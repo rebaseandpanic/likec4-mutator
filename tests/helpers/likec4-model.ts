@@ -895,6 +895,82 @@ export interface LikeC4ComputedView {
   autoLayout: { direction: string; rankSep?: number; nodeSep?: number };
   /** The view each node navigates to, for the nodes that have a `navigateTo` */
   navigateTo: Record<string, string>;
+  /** What LikeC4 computes for each node that is not a group, by node id (SC-004: node styles after style writes) */
+  nodeDetails: Record<string, LikeC4ComputedNodeDetails>;
+  /**
+   * The computed `@grN` group nodes as a tree, in LikeC4's order: the
+   * top-level groups, each with its nested groups.  Group ids depend on
+   * the order of entry, so groups are compared by this structure (title,
+   * props, enclosing group, members), not by id.
+   */
+  groups: LikeC4ComputedGroup[];
+  /** The rank constraints of an element view (`ranks` of the computed view); empty for other views and when none */
+  ranks: Array<{ type: string; nodes: string[] }>;
+  /** The display variant of a dynamic view (`diagram` when none is written); absent for other views */
+  variant?: string;
+  /** The edge routing LikeC4 uses: the view's `routing`, else the last `autoLayout` routing; absent when none */
+  routing?: string;
+  /** The navigation order LikeC4 keeps for the view; absent when none (or dropped) */
+  order?: number;
+  /** The computed title: `<folder> / <title or id>` in a folder, else the title; `null` when none */
+  title: string | null;
+}
+
+/** One computed node that is not a group, as far as the tests read it. */
+export interface LikeC4ComputedNodeDetails {
+  /** The enclosing node id (an element, a deployment node or a group `@grN`); `null` at the top */
+  parent: string | null;
+  /** Element kind or deployment node kind */
+  kind: string;
+  title: string;
+  color: string;
+  shape: string;
+  /** The icon, when LikeC4 computes one */
+  icon?: string;
+  /** The other style fields (`border`, `opacity`, `size`, `multiple`, …) as LikeC4 computes them */
+  style: Record<string, unknown>;
+  /** `null` / absent when none */
+  notation?: string | null;
+}
+
+/** One computed group (`@grN` node) of {@link LikeC4ComputedView.groups}. */
+export interface LikeC4ComputedGroup {
+  /** The title LikeC4 gives the group (what it computes for an untitled group included) */
+  title: string;
+  color: string;
+  /** `border`, `opacity`, … as LikeC4 computes them */
+  style: Record<string, unknown>;
+  /** The ids of the nodes that are not groups whose parent is this group, in LikeC4's order */
+  members: string[];
+  /** The groups whose parent is this group, in LikeC4's order */
+  groups: LikeC4ComputedGroup[];
+}
+
+/** A computed node, as far as {@link computedViews} reads it. */
+interface ComputedNode {
+  id: string;
+  kind: string;
+  parent: string | null;
+  title: string;
+  color: string;
+  shape: string;
+  icon?: string | null;
+  style: Record<string, unknown>;
+  notation?: string | null;
+  navigateTo?: string | null;
+}
+
+/** The computed group tree of {@link LikeC4ComputedView.groups}: the groups under `parent` (`null`: the top level). */
+function computedGroups(nodes: readonly ComputedNode[], parent: string | null): LikeC4ComputedGroup[] {
+  return nodes
+    .filter((n) => n.kind === '@group' && n.parent === parent)
+    .map((group) => ({
+      title: group.title,
+      color: group.color,
+      style: { ...group.style },
+      members: nodes.filter((n) => n.kind !== '@group' && n.parent === group.id).map((n) => n.id),
+      groups: computedGroups(nodes, group.id),
+    }));
 }
 
 /** A computed edge, as far as {@link computedViews} reads it. */
@@ -941,9 +1017,14 @@ export async function computedViews(
   for (const view of model?.views() ?? []) {
     const computed = view.$view as unknown as {
       _type: LikeC4ComputedView['type'];
-      nodes: ReadonlyArray<{ id: string; navigateTo?: string | null }>;
+      nodes: readonly ComputedNode[];
       edges: readonly ComputedEdge[];
       autoLayout: LikeC4ComputedView['autoLayout'];
+      ranks?: ReadonlyArray<{ type: string; nodes: readonly string[] }>;
+      variant?: string;
+      routing?: string;
+      order?: number;
+      title: string | null;
     };
     const steps: LikeC4ComputedStep[] = [];
     if (computed._type === 'dynamic') {
@@ -970,6 +1051,29 @@ export async function computedViews(
       steps,
       autoLayout: computed.autoLayout,
       navigateTo: Object.fromEntries(computed.nodes.flatMap((n) => (n.navigateTo ? [[n.id, n.navigateTo]] : []))),
+      nodeDetails: Object.fromEntries(
+        computed.nodes
+          .filter((n) => n.kind !== '@group')
+          .map((n) => [
+            n.id,
+            {
+              parent: n.parent,
+              kind: n.kind,
+              title: n.title,
+              color: n.color,
+              shape: n.shape,
+              ...(n.icon != null && { icon: n.icon }),
+              style: { ...n.style },
+              ...(n.notation !== undefined && { notation: n.notation }),
+            },
+          ]),
+      ),
+      groups: computedGroups(computed.nodes, null),
+      ranks: (computed.ranks ?? []).map((r) => ({ type: r.type, nodes: [...r.nodes] })),
+      ...(computed.variant !== undefined && { variant: computed.variant }),
+      ...(computed.routing !== undefined && { routing: computed.routing }),
+      ...(computed.order !== undefined && { order: computed.order }),
+      title: computed.title ?? null,
     };
   }
   return result;
