@@ -561,6 +561,7 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 - RES-spec-2 (INV-9 and SC-004 exception for the view `removeView` removes). Carrier: plan critique round 1, checked clean. Honoured by T027 and `expectComputedViewsSurvive(removedId)`.
 - RES-plan-1 · MAJOR · owner's round limit · stage 3, round 2 · invalid-`order` recovery bounded by the numeric literal rather than the line (P13, T008, T019, Risks: literal tokens across hidden tokens; exact span carried into replacement and removal) — fix of the last round without critique → carrier: test-plan critique
 - RES-plan-2 · MAJOR · owner's round limit · stage 3, round 2 · `renameGlobal` pairing with `expectedPrefix` as well as `expectedTarget` (P15, T006, T014, T024: incoming references with the text translated and the target translated; references inside the renamed definition with the frame translated and targets unchanged; nothing exempted) — fix of the last round without critique → carrier: test-plan critique
+- RES-tests-10 · MAJOR · owner's round limit · stage 4, round 1 · F11: T008's gate reads `inModel` as LikeC4's applicability, comment layouts included (spec INV-4 repair) — plan fix of the last test-plan round without critique → carrier: tree completeness critic
 
 ## Traceability to the spec
 
