@@ -63,9 +63,10 @@ Goal: read every construct of parts A and C of lc4m-15.32 structurally, add, upd
 - Values agree with LikeC4's parsed globals (`predicates`, `dynamicPredicates`, `styles`) (INV-4).
 
 ### US-6 — Add, update, replace and remove view rules of every kind (P1)
-- **Acceptance (add)**: Given a named view, when the caller adds a rule of any kind (D177: `include` / `exclude` by expression text; `style` by targets text, style fields and notation; `group` by title, props and nested rules; `rank` by value and targets text; `includeAncestors` by value; `global predicate` / `global style` by name) before a rule address or into a group (D178), then the rule is written there and the view reads back with it at the expected path, the other rules in their order; LikeC4's computed view after the write equals the expectation for the rule (FR-001).
+- **Kinds covered.** Add, replace and update take every rule kind except `autoLayout`, which is written only through `updateView({ autoLayout })` (lc4m-15.29 D33, D181); remove by address and move take every rule kind, `autoLayout` included. FR-002's tables list the kinds a container may hold, `autoLayout` among them; they are not a promise that every listed kind is an input of add / replace / update.
+- **Acceptance (add)**: Given a named view, when the caller adds a rule of any kind of the list below (D177: `include` / `exclude` by expression text; `style` by targets text, style fields and notation; `group` by title, props and nested rules; `rank` by value and targets text; `includeAncestors` by value; `global predicate` / `global style` by name) before a rule address or into a group (D178), then the rule is written there and the view reads back with it at the expected path, the other rules in their order; LikeC4's computed view after the write equals the expectation for the rule (FR-001).
 - **Update** (`updateViewRule`, D187): a style rule's targets (REPLACE), style fields (MERGE per field, `null` removes a field), notation (REPLACE, `null` removes); a group's title and props (REPLACE, `null` removes); a rank's value (`null` removes, LikeC4 then uses `same`) and targets; `includeAncestors`' value; a global reference's name. Untouched text inside the rule (comments, separators, field order) is kept; patching a predicate rule is rejected (it is replaced, as today).
-- **Replace** a rule at an address with a rule of any kind; **remove** a rule at any address, nested ones included; a group goes with its nested rules.
+- **Replace** a rule at an address with a rule of any kind add takes; **remove** a rule at any address, nested ones included; a group goes with its nested rules.
 - **Move** (`moveViewRule`) a rule from one address to another position — between top-level positions, into a group, out of a group, between groups — with source and destination addressed in the pre-move state (as lc4m-15.29 D37); moving a group into itself or one of its descendants is rejected.
 - Rejected before writing (FR-002): a rule kind the view type does not have (`group` and `rank` outside element views; `includeAncestors` outside deployment views; `global style` in deployment views; `global predicate` in deployment views; `exclude` in dynamic views; group nesting outside a group's allowed members: only predicates, `global predicate` and groups); targets that are not exactly one `FqnExpressions` (a `where`, a `with`, a trailing comma, another rule) or that do not resolve in the rule's scope; undeclared kinds, tags or custom colors; invalid style values (the element style checks: theme or declared custom color, library icon, no `file://`, opacity 0%–100%, keyword values); `element.kind` / `element.tag` targets in a deployment view's `style` (LikeC4 drops the whole view silently — spike); a `rank same` (written `same`) whose element-reference targets do not all share one written parent (LikeC4 error `All targets must have the same parent rank same`); a global reference whose name resolves to no definition of the right type (LikeC4 `Could not resolve reference`); a notation or group title containing a line break; an address that does not exist or whose text guard does not match.
 
@@ -83,11 +84,17 @@ Goal: read every construct of parts A and C of lc4m-15.32 structurally, add, upd
 - **Acceptance (add)**: Given any loaded workspace, when the caller adds a predicate group or dynamic predicate group (name, predicates), a global style (id, targets, style fields, notation) or a style group (id, `style` rules), with an optional `file`, then the definition is appended to the first `global` block of the chosen file — by default the first file in LikeC4 document order that has one, else the first file with a `model` block, else the first file, as for other blocks (lc4m-15.30 placement); a missing block is created at the end of the chosen file — and reads back as US-5; a view referencing it computes with it.
 - **Update**: a global style's targets, fields and notation as a style rule (US-6 update); rules inside a group added, updated and removed (predicates inside predicate groups, `include` only in dynamic ones; `style` rules inside style groups), with the US-6 checks for the rule in the global scope.
 - **Rename** a definition: every `global predicate` / `global style` reference to it in every loaded file is rewritten in the same write (D183); the new name must be free in its namespace and one `Id` token.
-- **Remove** a definition: rejected while views reference it, with an error listing every reference (file, line, column, view); with `cascade: true` every referring rule is removed (a view group it empties goes with it, as for other cascades), and a removal that would leave a view without its last content-producing statement is rejected in both modes (D183; a `global predicate` to a non-empty predicate group counts as content).
+- **Remove** a definition: rejected while any written reference refers to it — a rule of a view (at any depth) or a shared style of a `views` block, whether the block declares views or not — with an error listing every reference with file, line, column and its container (the view, or the `views` block when the reference is a shared style); with `cascade: true` every referring rule is removed, shared block styles included (a view group it empties goes with it, as for other cascades), and a removal that would leave a view without its last content-producing statement is rejected in both modes (D183; a `global predicate` to a non-empty predicate group counts as content).
 - Rejected: a name that is not one `Id` token or is already used in its namespace (LikeC4 `Duplicate …`); an empty definition (a group without predicates, a style group without styles — LikeC4 drops it silently and ignores references to it); a predicate kind the group type does not have (`exclude` in a dynamic predicate group); a rule check failing in the global scope; a global addressed by a name that is unknown or ambiguous.
 
-### US-10 — Element references inside `global { }` (P1)
-- **Acceptance**: Given predicates and style targets inside `global { }` that reference elements, when the caller renames or moves a referenced element, the references are rewritten like references in views (lc4m-15.30 rename / move), instead of the write being rejected; when the caller removes a referenced element, the removal is rejected listing them, and with `cascade: true` the predicate item or style target is removed (an emptied rule goes with it), except that a cascade emptying a global definition — its last predicate, the last target of a global style, the last `style` rule of a style group — is rejected in both modes (D184).
+### US-10 — References inside `global { }` (P1)
+Every reference class the library models in views is modelled inside `global { }` with the same policy (D184); each existing operation that consumes that class handles the references inside globals:
+- **Element references** (predicate items, style targets, their `where` / `with` subjects): `renameElement` / `moveElement` rewrite them like references in views (lc4m-15.30), instead of rejecting; `removeElement` rejects listing them and, with `cascade: true`, removes the predicate item or style target (an emptied rule goes with it).
+- **Deployment node and instance references** (LikeC4 resolves `global` references to elements, then deployment nodes, then instances): `removeDeploymentNode`, `removeDeploymentInstance` and `removeDeploymentExtend` reject listing them and, with `cascade: true`, remove the item or target, as for the same references in deployment views.
+- **`navigateTo` in a `with { }` of a global predicate**: `removeView` rejects listing it and, with `cascade: true`, removes the `navigateTo` property (a `with { }` it empties goes with it), as for `navigateTo` in view predicates.
+- **Kind and tag references** (`element.kind`, `element.tag`, `where kind is …`, `where tag is …` and their negated and participant forms): `renameKind` / `renameTag` rewrite them, `removeKind` / `removeTag` see them as uses (reject while used), with the same collision and ambiguity protection as in views; the use reports name their place as a modelled place instead of `global-or-import`.
+- In every case a cascade that would empty a global definition — its last predicate, the last target of a global style, the last `style` rule of a style group — is rejected in both modes (INV-10), every write keeps surviving references resolving the same (INV-8), and a rejected or failing write rolls back all files (FR-003).
+- **Acceptance**: each bullet above has a library test in default and cascade mode (where the operation has one), with LikeC4 validating the result, and an `apply` test for one representative operation.
 - Global references (`global predicate x`) are references to globals, not to elements; they are handled by US-9.
 
 ### US-11 — `apply` and CLI (P1)
@@ -104,8 +111,8 @@ Goal: read every construct of parts A and C of lc4m-15.32 structurally, add, upd
 | D180 | A view's folder is set by moving its declaration into a block of that folder in the same file (new block at the end when none) | the folder belongs to the block; a same-file move keeps every reference resolving the same | per-view folder text; cross-file moves |
 | D181 | `order`, `routing`, `variant` are own view properties, read as written and REPLACE-written; `autoLayout` routing is read, written through the `autoLayout` string | own values (D21); the string already writes routing | effective routing in the read; structured `autoLayout` input |
 | D182 | Globals are read with one call and written per definition and per rule inside a group; `global` blocks are created by the common placement rule | separate container with its own names; reuses rule specs and patches | generic rule-container addressing |
-| D183 | Global references follow the reference policy: rename rewrites, remove rejects or cascades, a view's last content is protected | same policy as every other reference (lc4m-15.30) | silent removal; blocking rename |
-| D184 | Element references inside `global { }` are modelled: rewritten by rename / move, cascaded by removal; a cascade never empties a global definition | otherwise globals written by the library block element renames forever; an empty definition is dropped silently by LikeC4 | keeping them unmodelled |
+| D183 | Global references — in view rules at any depth and in shared styles of `views` blocks — follow the reference policy: rename rewrites, remove rejects or cascades, a view's last content is protected | same policy as every other reference (lc4m-15.30) | silent removal; blocking rename |
+| D184 | Every reference class modelled in views (elements, deployment nodes and instances, `navigateTo`, kinds, tags) is modelled inside `global { }` with the same policy; a cascade never empties a global definition | otherwise globals written by the library block element renames forever; an empty definition is dropped silently by LikeC4 | keeping them unmodelled |
 | D185 | Global references report name + resolution to a definition of the right type | a write needs to know the reference is live | name only |
 | D186 | Rejections before writing mirror LikeC4 1.60.0 errors and silent drops (list in FR-002) | INV-1 and D34 | relying on the oracle |
 | D187 | Style rule patch: fields MERGE (`null` removes), targets and notation REPLACE; group fields REPLACE | a style rule is a set of independent fields; targets are one list | REPLACE whole style |
@@ -122,7 +129,7 @@ Goal: read every construct of parts A and C of lc4m-15.32 structurally, add, upd
 - **View queries** (extended): structured rule info for every kind; block listing; globals read.
 - **Rule writers** (extended / new): rule generation for every kind, rule patching in place, nested insertion, moves; block folder and view moves; global definitions and their rules; `global` block placement.
 - **Write checks** (extended): the FR-002 rejections; namespace uniqueness; rule-kind table per container.
-- **Reference writers** (extended): rename / move rewrite inside globals; removal policy for globals and for element references inside globals.
+- **Reference writers** (extended): rename / move rewrite inside globals; removal policy for globals and for every modelled reference class inside globals (US-10).
 - **`apply` and CLI** (extended): new operations and fields in the operation table.
 - **Test helper** (extended): computed node style, color, shape, notation, parent group, group nodes, ranks, variant, routing, order, title.
 
@@ -136,7 +143,7 @@ Read: documents → view index and globals index (with the logical and deploymen
 - **INV-4** Read values equal LikeC4 1.60.0's parse of the same text, for every field of US-1 to US-5, with these exceptions only: D18 written forms of style values; `sizing` (D188); the default `rank` value (reported absent, LikeC4 `same`); the view `routing` (own property, LikeC4 merges it with the last `autoLayout` routing); a negative or non-integer `order` (LikeC4 drops it); the shared styles LikeC4 prepends to views (reported per block, compared against LikeC4's prepended rules); definitions LikeC4 drops as duplicates or empty (reported as written); and the source-level fields LikeC4 does not keep (paths, text, ranges).
 - **INV-5** Text outside the edited ranges is unchanged byte for byte; a moved view keeps its text; edits keep indentation and line endings.
 - **INV-6** Generic: no kinds, tags, colors, names, folders or nesting depths are assumed.
-- **INV-7** Existing reads and writes keep their behaviour, except: rules of the former opaque kinds gain fields and paths (additive); rename, move and removal of elements referenced from `global { }` no longer reject (D184); `replaceViewRule` and `addViewRule` accept every rule kind (additive).
+- **INV-7** Existing reads and writes keep their behaviour, except: rules of the former opaque kinds gain fields and paths (additive); references inside `global { }` are modelled (D184, US-10) — rename and move of elements, kinds and tags rewrite them instead of rejecting, removals of elements, deployment nodes and instances, deployment `extend` blocks, views, kinds and tags report them as modelled references and cascade them, and use reports no longer give them the role `global-or-import`; `replaceViewRule` and `addViewRule` accept every rule kind except `autoLayout` (additive).
 - **INV-8** No accepted write changes the target a surviving reference resolves to (view rules, steps, `navigateTo`, `extends`, `of`, style and rank targets, references inside `global { }`, global references); references a write removes on purpose are not surviving.
 - **INV-9** Every named view LikeC4 computed before an accepted write is still computed after it (no write makes LikeC4 drop a view; generated and unnamed views exempt, as lc4m-15.29 INV-9).
 - **INV-10** A global definition the library writes or leaves after a cascade is never empty (D184).
@@ -146,12 +153,12 @@ Read: documents → view index and globals index (with the logical and deploymen
 |---|---|
 | View read | rules gain `path` and per-kind fields (US-1, US-2); views gain `order`, `routing`, `variant`; `autoLayout` gains `routing` |
 | New reads | list `views` blocks (US-4); read globals (US-5) |
-| View rule writes | add (any kind, before an address or into a group), replace (any kind), remove (any address), update (patch by kind), move |
+| View rule writes | add (any kind but `autoLayout`, before an address or into a group), replace (same kinds), remove (any address), update (patch by kind, same kinds), move (any rule) |
 | `updateView` | + `order`, `routing`, `variant`, `folder` |
 | `addView` | + `folder` |
 | `views` block writes | set folder; add / update / remove shared style (kinds `style`, `globalStyle`) |
 | Global writes | add definition, update global style, add / update / remove rule inside a group, rename, remove (`cascade`) |
-| Reference policy | global references and element references inside `global { }` join the lc4m-15.30 policy (D183, D184) |
+| Reference policy | global references (views and `views`-block styles) and every modelled reference class inside `global { }` join the lc4m-15.30 policy, for every operation consuming that class (D183, D184, US-10) |
 | `apply` / CLI | one operation and one generated command per write; strict validation |
 | LikeC4 scoping (1.60.0, read from the language server) | references inside a view rule resolve in the view's scope (lc4m-15.29 D25); inside `global { }` and `views`-block styles: element, then deployment node, then instance (any file of the project); global names resolve project-wide, case-sensitive, by type |
 
@@ -168,11 +175,11 @@ Read: documents → view index and globals index (with the logical and deploymen
 |---|---|
 | `listViews` / `getView`: opaque kinds `style`, `group`, `rank`, `globalPredicate`, `globalStyle`, `includeAncestors` with index, text, range | + `path`, structured fields per kind; nested group rules; view `order`, `routing`, `variant`; `autoLayout.routing` |
 | no read of `views` blocks or globals | + list `views` blocks; read globals |
-| `addViewRule` / `replaceViewRule`: `include` / `exclude` only; `removeViewRule`: top-level rules | every rule kind; nested addresses; + update and move of view rules |
+| `addViewRule` / `replaceViewRule`: `include` / `exclude` only; `removeViewRule`: top-level rules | every rule kind except `autoLayout` (kept with `updateView`); nested addresses; + update and move of view rules |
 | `updateView`: title, description, tags, links, `autoLayout` | + `order`, `routing`, `variant`, `folder` |
 | `addView`: first `views` block of the file | + `folder` |
 | no `views` block or global writes | + block folder and shared styles; global definitions and their rules, rename, remove |
-| rename / move / remove of an element referenced in `global { }`: rejected | rewritten / cascaded (D184) |
+| rename / move / remove of an element, deployment node / instance / extend, view, kind or tag referenced in `global { }`: rejected, or reported as `global-or-import` | rewritten / reported as modelled / cascaded (D184, US-10) |
 | `apply` and CLI: one op and command per write | + one per new write |
 
 ## Data / entities / migrations
@@ -207,7 +214,7 @@ No persistent data; `.c4` text only. No migration. New read types: rule fields p
 - **SC-003** Every successful write in the test suite on a valid input passes `expectValidLikeC4`; a write on an input that already has LikeC4 errors introduces no new error (INV-1).
 - **SC-004** After each write of US-6 to US-10, the view LikeC4 computes is compared with an expectation derived from the rule's meaning: node styles (color, shape, icon, notation, style fields) after style writes and global style writes; group nodes and parent assignments after group writes and moves (a nested group edited); `ranks` after rank writes; ancestors present after `includeAncestors true`; nodes after global predicate writes and cascades; `order`, `variant`, `routing` and the title path after property and folder writes; every named view computed before is still computed (INV-9).
 - **SC-005** Each rejection class of US-6 to US-10 and FR-002 has a test showing rejection with the field named and sources byte-identical; the `apply` path exits 1 and writes nothing.
-- **SC-006** Rename and removal of a referenced global, and of an element referenced inside `global { }`, are tested in default and cascade modes, including the protected last-content and non-empty-definition cases.
+- **SC-006** Rename and removal of a referenced global — referenced from view rules, nested groups and shared `views`-block styles (a block with views, a block without views, a block with only deployment views) — and every bullet of US-10 are tested in default and cascade modes, including the protected last-content and non-empty-definition cases.
 - **SC-007** All pre-existing tests pass, except tests that pinned behaviour INV-7 changes, which are rewritten to assert the new behaviour.
 - **SC-008** `npm run lint` and `npm test` pass; README documents the new reads, the rule kinds and their checks, paths and moves, folders and blocks, the globals API and the reference policy for globals; CHANGELOG lists additions and the Changed behaviour.
 - **SC-009** Version 0.13.0 is prepared (package.json, docs/likec4-coverage.md, CHANGELOG) and is not pushed, tagged or published without the owner's explicit command.
@@ -225,7 +232,8 @@ No persistent data; `.c4` text only. No migration. New read types: rule fields p
 - Q: Own or effective `routing`? → A: own property; `autoLayout` routing read separately (D181).
 - Q: Globals API shape? → A: one read, writes per definition and per group rule (D182).
 - Q: Remove / rename of a referenced global? → A: lc4m-15.30 policy, rename rewrites (D183).
-- Q: Element references inside `global { }`? → A: modelled (D184).
+- Q: References inside `global { }`? → A: every class modelled in views is modelled there, for every consuming operation (D184).
+- Q: Is `autoLayout` added by address? → A: no; it stays with `updateView` (lc4m-15.29 D33); removal by address and moves cover it.
 - Q: Rejections? → A: LikeC4 1.60.0 errors and silent drops (D186, FR-002).
 - Q: Style rule update semantics? → A: fields MERGE, targets / notation REPLACE (D187).
 - **Testing** (the testing section of the project instructions): unit level only (vitest; CLI tests run as subprocesses or through the program, as existing CLI tests do); integration, e2e and smoke are not provided by the project; mutation (StrykerJS) runs once at the end of the run on the test VM. Oracles: `expectValidLikeC4` (likec4 validate 1.60.0 in-process), LikeC4's parsed views and globals, and its computed views (extended helper, D189).
@@ -239,7 +247,7 @@ None.
 3. Read API (US-1 to US-5).
 4. View rule writers for every kind, nested insertion, update, move (US-6); view properties (US-7).
 5. Folders and `views`-block styles (US-8).
-6. Globals writes, rename, removal; element references inside globals (US-9, US-10).
+6. Globals writes, rename, removal; references inside globals for every consuming operation (US-9, US-10).
 7. `apply` / CLI, README, CHANGELOG, coverage, release (US-11).
 
 ## FOR-PLAN backlog
