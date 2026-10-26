@@ -9,6 +9,7 @@
  * separate arrays, so members are merged by CST offset.  It does not resolve
  * references (see `ViewReferenceResolver`).
  */
+import { GrammarUtils, type CstNode } from 'langium';
 import type { ViewRuleKind, ViewType } from './types.js';
 import { mergeOrder, toWorkspaceDocument, type IndexedDocument, type WorkspaceDocument, type WorkspaceDocumentAst } from './workspace-index.js';
 
@@ -34,14 +35,52 @@ export interface ViewBodyMember {
   node: ViewAstNode;
 }
 
-/** One rule of a view body. */
+/**
+ * One rule of a view body, of a group inside it, or a shared style of a
+ * `views` block.
+ */
 export interface ViewRuleEntry {
-  /** 0-based position in the view's rule list */
+  /** 0-based position in the enclosing list: the view's (or block's) rule list, or the group's rules */
   index: number;
+  /** Address (D178): `[i]` at the top level, `[i, j]` for rule `j` of the group at `i`, and so on */
+  path: number[];
   kind: ViewRuleKind;
   node: ViewAstNode;
   /** `include` / `exclude`: the expression values in source order, without the empty item of a trailing comma */
   items: ViewAstNode[];
+  /** `group`: its rules (predicates, global predicates, groups) in source order, recursively; empty for other kinds */
+  members: ViewRuleEntry[];
+  /** The enclosing group; undefined at the top level */
+  parent?: ViewRuleEntry;
+}
+
+/** A view property that is written at most once in effect: LikeC4 reads its first occurrence. */
+export interface ViewPropertyNodes {
+  /** `order` properties in source order */
+  order: ViewAstNode[];
+  /** `routing` properties in source order */
+  routing: ViewAstNode[];
+  /** `variant` properties in source order (dynamic views) */
+  variant: ViewAstNode[];
+}
+
+/** One `views [folder] { … }` block. */
+export interface ViewsBlockEntry {
+  node: ViewsBlockNode;
+  /** File of the document; undefined when the document was indexed without a name */
+  file?: string;
+  /** Position of the document in LikeC4's document order */
+  document: number;
+  /** 0-based position among the `views` blocks of its document (the block's address, D179) */
+  ordinal: number;
+  /** The folder string as the parser converted it (quotes removed); undefined when none is written */
+  folder?: string;
+  /** The CST node of the written folder string; undefined when none is written */
+  folderNode?: CstNode;
+  /** Shared styles (`style`, `global style`) in source order, paths `[i]` */
+  styles: ViewRuleEntry[];
+  /** The view declarations of the block, in source order */
+  declarations: ViewDeclaration[];
 }
 
 /**
@@ -91,6 +130,8 @@ export interface ViewDeclaration {
   body: ViewAstNode | undefined;
   /** The enclosing `views` block */
   block: ViewsBlockNode;
+  /** The index entry of the enclosing `views` block */
+  blockEntry: ViewsBlockEntry;
   /** File of the document; undefined when the document was indexed without a name */
   file?: string;
   /** Position of the document in LikeC4's document order */
@@ -105,6 +146,8 @@ export interface ViewDeclaration {
   rules: ViewRuleEntry[];
   /** Step statements in source order (dynamic views; empty otherwise) */
   steps: ViewStepStatementEntry[];
+  /** The `order`, `routing` and `variant` property nodes of the body */
+  properties: ViewPropertyNodes;
 }
 
 /** Where a reference to a view is written. */
@@ -156,6 +199,7 @@ export class ViewIndex {
   readonly documents: readonly IndexedDocument[];
 
   private readonly list: ViewDeclaration[] = [];
+  private readonly blockList: ViewsBlockEntry[] = [];
   private readonly byId = new Map<string, ViewDeclaration[]>();
   private readonly referrerList: ViewReferrer[] = [];
   private readonly referrersById = new Map<string, ViewReferrer[]>();
@@ -168,15 +212,18 @@ export class ViewIndex {
   constructor(documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>) {
     this.documents = mergeOrder(documents.map(toWorkspaceDocument));
     this.documents.forEach(({ file, ast }, document) => {
-      for (const block of (ast.views ?? []) as ViewsBlockNode[]) {
+      ((ast.views ?? []) as ViewsBlockNode[]).forEach((block, ordinal) => {
+        const entry = readBlock(block, file, document, ordinal);
+        this.blockList.push(entry);
         for (const node of block.views ?? []) {
           const type = VIEW_TYPES[node.$type ?? ''];
           if (!type) continue;
-          const declaration = readDeclaration(node, type, block, file, document);
+          const declaration = readDeclaration(node, type, entry, file, document);
+          entry.declarations.push(declaration);
           this.list.push(declaration);
           if (declaration.id !== undefined) push(this.byId, declaration.id, declaration);
         }
-      }
+      });
     });
     for (const declaration of this.list) {
       if (declaration.id !== undefined) declaration.declarationCount = this.byId.get(declaration.id)!.length;
@@ -204,6 +251,11 @@ export class ViewIndex {
     return this.list;
   }
 
+  /** Every `views` block, in LikeC4's document order, then source order. */
+  blocks(): readonly ViewsBlockEntry[] {
+    return this.blockList;
+  }
+
   /** The declarations of `id` (more than one is a LikeC4 error), in document order. */
   declarationsOf(id: string): readonly ViewDeclaration[] {
     return this.byId.get(id) ?? [];
@@ -220,11 +272,55 @@ export class ViewIndex {
   }
 }
 
+/** Read one `views` block, without its declarations (added by the caller). */
+function readBlock(node: ViewsBlockNode, file: string | undefined, document: number, ordinal: number): ViewsBlockEntry {
+  const folderNode =
+    node.folder !== undefined && node.$cstNode
+      ? GrammarUtils.findNodeForProperty(node.$cstNode as unknown as CstNode, 'folder')
+      : undefined;
+  return {
+    node,
+    ...(file !== undefined && { file }),
+    document,
+    ordinal,
+    ...(node.folder !== undefined && { folder: node.folder }),
+    ...(folderNode && { folderNode }),
+    styles: [...(node.styles ?? [])].sort((a, b) => offsetOf(a) - offsetOf(b)).map((style, i) => readRule(style, [i], undefined)),
+    declarations: [],
+  };
+}
+
+/** Read one rule at `path`; a group's rules are read recursively under it. */
+function readRule(node: ViewAstNode, path: number[], parent: ViewRuleEntry | undefined): ViewRuleEntry {
+  const entry: ViewRuleEntry = {
+    index: path[path.length - 1]!,
+    path,
+    kind: ruleKind(node),
+    node,
+    items: ruleItems(node),
+    members: [],
+    ...(parent && { parent }),
+  };
+  if (entry.kind === 'group') {
+    entry.members = [...((node.groupRules ?? []) as ViewAstNode[])]
+      .sort((a, b) => offsetOf(a) - offsetOf(b))
+      .map((member, j) => readRule(member, [...path, j], entry));
+  }
+  return entry;
+}
+
+/** Property AST type of each own view property that LikeC4 reads from its first occurrence. */
+const PROPERTY_KEYS: Readonly<Record<string, keyof ViewPropertyNodes>> = {
+  ViewOrderProperty: 'order',
+  ViewRoutingProperty: 'routing',
+  DynamicViewDisplayVariantProperty: 'variant',
+};
+
 /** Read one view declaration. */
 function readDeclaration(
   node: ViewAstNode,
   type: ViewType,
-  block: ViewsBlockNode,
+  blockEntry: ViewsBlockEntry,
   file: string | undefined,
   document: number,
 ): ViewDeclaration {
@@ -237,9 +333,12 @@ function readDeclaration(
     for (const step of (body.steps ?? []) as ViewAstNode[]) members.push({ kind: 'step', node: step });
     members.sort((a, b) => offsetOf(a.node) - offsetOf(b.node));
   }
-  const rules = members
-    .filter((m) => m.kind === 'rule')
-    .map((m, index): ViewRuleEntry => ({ index, kind: ruleKind(m.node), node: m.node, items: ruleItems(m.node) }));
+  const rules = members.filter((m) => m.kind === 'rule').map((m, index) => readRule(m.node, [index], undefined));
+  const properties: ViewPropertyNodes = { order: [], routing: [], variant: [] };
+  for (const member of members) {
+    const key = member.kind === 'property' ? PROPERTY_KEYS[member.node.$type ?? ''] : undefined;
+    if (key) properties[key].push(member.node);
+  }
   const steps = members
     .filter((m) => m.kind === 'step')
     .map((m, i) => readStatement(m.node, [i]));
@@ -248,7 +347,8 @@ function readDeclaration(
     type,
     node,
     body,
-    block,
+    block: blockEntry.node,
+    blockEntry,
     ...(file !== undefined && { file }),
     document,
     declarationCount: 1,
@@ -256,6 +356,7 @@ function readDeclaration(
     tagGroups: body?.tags ? tagGroups(body.tags as ViewAstNode) : [],
     rules,
     steps,
+    properties,
   };
 }
 
