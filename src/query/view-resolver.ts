@@ -19,11 +19,14 @@
  *    `extends` only an element view.
  *  - Tags, element kinds, deployment node kinds and relationship kinds
  *    resolve against the specifications of the workspace.
+ *  - `global predicate` / `global style` names resolve project-wide to a
+ *    definition of the type the place accepts (GR of `GlobalsIndex`).
  */
 import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js';
 import type { DeploymentIndex } from './deployment-index.js';
 import { resolveFqnRef } from './fqn.js';
-import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewStepStatementEntry } from './view-index.js';
+import { GlobalsIndex, type GlobalDefinition, type GlobalReferenceKind } from './globals-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewStepStatementEntry, ViewsBlockEntry } from './view-index.js';
 import type { ViewType } from './types.js';
 import { DocumentReferenceResolver, type WorkspaceIndex } from './workspace-index.js';
 
@@ -69,18 +72,22 @@ export class ViewReferenceResolver {
   /** Prepared scopes of each document, by position in document order */
   private readonly documentResolvers = new Map<number, DocumentReferenceResolver>();
   private readonly elementCache = new Map<string, string | undefined>();
+  private readonly globals: GlobalsIndex;
 
   /**
    * @param workspace   - Element index of the workspace
    * @param deployments - Deployment index of the same documents
    * @param views       - View index of the same documents
+   * @param globals     - Globals index of the same documents (built from the view index's documents when omitted)
    */
   constructor(
     private readonly workspace: WorkspaceIndex,
     deployments: DeploymentIndex,
     private readonly views: ViewIndex,
+    globals?: GlobalsIndex,
   ) {
     this.deploymentResolver = new DeploymentResolver(deployments, workspace);
+    this.globals = globals ?? new GlobalsIndex(views.documents.map((d) => (d.file !== undefined ? { file: d.file, ast: d.ast } : d.ast)));
   }
 
   /**
@@ -179,6 +186,17 @@ export class ViewReferenceResolver {
    */
   resolveViewText(text: string, role: ViewTargetRole): string | undefined {
     return this.views.declarationsOf(text).some((d) => TARGET_TYPES[role].has(d.type)) ? text : undefined;
+  }
+
+  /**
+   * GR: the global definition a `global predicate` / `global style`
+   * reference to `name` written in `place` resolves to — the body of a view
+   * (at any depth of its groups) or the shared styles of a `views` block;
+   * undefined when no definition of the type the place accepts has the
+   * name.
+   */
+  resolveGlobalReference(place: ViewBodyPlace | ViewsBlockEntry, kind: GlobalReferenceKind, name: string): GlobalDefinition | undefined {
+    return this.globals.resolve(kind, 'ordinal' in place ? 'viewsBlock' : place.type, name);
   }
 
   /** Whether `name` (without `#`) is a tag declared by a specification. */

@@ -9,6 +9,7 @@
 import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
+import { GlobalsIndex } from '../query/globals-index.js';
 import { ViewIndex, type ViewDeclaration, type ViewStepStatementEntry } from '../query/view-index.js';
 import { buildViewInfo } from '../query/view-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
@@ -477,6 +478,8 @@ export class LikeC4Mutator {
   private deployments: DeploymentIndex;
   /** View index over all documents */
   private views: ViewIndex;
+  /** Globals index of the current documents */
+  private globals: GlobalsIndex;
   /** Resolver of view references over the current indices; dropped when they are rebuilt */
   private viewReferenceResolver: ViewReferenceResolver | undefined;
   /** Reference catalogue of the current indices; dropped when they are rebuilt */
@@ -494,6 +497,7 @@ export class LikeC4Mutator {
     this.workspace = new WorkspaceIndex([]);
     this.deployments = new DeploymentIndex([]);
     this.views = new ViewIndex([]);
+    this.globals = new GlobalsIndex([]);
     this.deploymentQuery = this.createDeploymentQuery();
     this.parseAll();
   }
@@ -3510,6 +3514,7 @@ export class LikeC4Mutator {
     this.workspace = new WorkspaceIndex(documents);
     this.deployments = new DeploymentIndex(documents);
     this.views = new ViewIndex(documents);
+    this.globals = new GlobalsIndex(documents);
     this.viewReferenceResolver = undefined;
     this.catalogue = undefined;
     this.unmodelled = undefined;
@@ -4559,7 +4564,7 @@ export class LikeC4Mutator {
 
   /** Resolves the references written in views, over the current indices (built once per rebuild). */
   private viewResolver(): ViewReferenceResolver {
-    this.viewReferenceResolver ??= new ViewReferenceResolver(this.workspace, this.deployments, this.views);
+    this.viewReferenceResolver ??= new ViewReferenceResolver(this.workspace, this.deployments, this.views, this.globals);
     return this.viewReferenceResolver;
   }
 

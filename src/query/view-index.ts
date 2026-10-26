@@ -290,8 +290,11 @@ function readBlock(node: ViewsBlockNode, file: string | undefined, document: num
   };
 }
 
-/** Read one rule at `path`; a group's rules are read recursively under it. */
-function readRule(node: ViewAstNode, path: number[], parent: ViewRuleEntry | undefined): ViewRuleEntry {
+/**
+ * Read one rule at `path` — of a view, a group, a `views` block or a global
+ * definition; a group's rules are read recursively under it.
+ */
+export function readRule(node: ViewAstNode, path: number[], parent: ViewRuleEntry | undefined): ViewRuleEntry {
   const entry: ViewRuleEntry = {
     index: path[path.length - 1]!,
     path,
@@ -385,7 +388,7 @@ function ruleItems(node: ViewAstNode): ViewAstNode[] {
  * outermost node holds the last value; a trailing comma leaves a node
  * without a value, which is dropped.
  */
-function listValues(list: ViewAstNode, feature: string): ViewAstNode[] {
+export function listValues(list: ViewAstNode, feature: string): ViewAstNode[] {
   const values: ViewAstNode[] = [];
   for (let node: ViewAstNode | undefined = list; node; node = node.prev as ViewAstNode | undefined) {
     const value = node[feature] as ViewAstNode | undefined;
@@ -546,7 +549,8 @@ function isAstNode(value: unknown): value is ViewAstNode {
   return typeof value === 'object' && value !== null && typeof (value as ViewAstNode).$type === 'string';
 }
 
-function offsetOf(node: ViewAstNode): number {
+/** Start offset of `node` in its document (0 without a CST node). */
+export function offsetOf(node: ViewAstNode): number {
   return node.$cstNode?.offset ?? 0;
 }
 
