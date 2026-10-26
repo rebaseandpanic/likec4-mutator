@@ -144,3 +144,8 @@ Built by the lead from spec.md, plan.md (Traceability), tests.md and the task tr
 Plan tasks without a requirement id: none.
 Plan tasks missing in the tree: none.
 
+
+## Known residuals
+- RES-tree-1 · BLOCKER · owner's round limit · stage 5, completeness round 1 · F01: G5 and G6 were parallel owners of tests/cli/cli-operation-commands.test.ts; fixed by the edge T022 (lc4m-15.32.1.2.7.1) blocks-on T021 (lc4m-15.32.1.2.6.2) and the G6 / T022 prose — fix without re-check → carrier: review of the wave holding T021 and T022 (check the edge and the prose in the tracker)
+- RES-tree-2 · BLOCKER · owner's round limit · stage 5, completeness round 1 · F02: foreign-task references inside the Acceptance of T005, T008, T010, T011, T012, T013, T014, T015, T030 moved out of Acceptance — fix without re-check → carrier: review of the wave holding those tasks (check the task bodies in the tracker)
+- RES-tests-11 · MAJOR · owner's round limit · stage 5, completeness round 1 · F03/F04: row 13(c) control (T006) and the new row 72 (T023) — carrier: review of the waves holding T006 and T023
