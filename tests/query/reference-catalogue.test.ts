@@ -5,7 +5,9 @@
  * (file, offset, role, text, target, unmodelled), resolved and unresolved,
  * and text the parser could not recover stays outside both.  The place
  * resolver (`resolveAt`) links a text written at an entry's place as LikeC4
- * links it there (row 77).
+ * links it there (row 77).  References to global definitions (`global
+ * predicate` / `global style`, role `global-reference`) are catalogued with
+ * the definition LikeC4's linker binds them to (lc4m-15.32.1 row 12).
  *
  * FX are the reference fixtures `refs-catalog`, `refs-flows` and
  * `refs-import` (D116, D118); each gets an unresolved copy in which a few
@@ -51,6 +53,7 @@ const ROLES = [
   'rank-target',
   'opaque-flow',
   'global-or-import',
+  'global-reference',
 ] as const;
 
 /** A workspace: its files in load order, and the folders LikeC4 registers as projects. */
@@ -115,7 +118,7 @@ const UNRESOLVED: Workspace[] = [
 ];
 
 const oracle = (workspace: Workspace): Promise<LinkedCatalogueReference[]> =>
-  linkedCatalogueReferences(workspace.files, workspace.projects ? { projects: workspace.projects } : {});
+  linkedCatalogueReferences(workspace.files, { ...(workspace.projects && { projects: workspace.projects }), globalReferences: true });
 
 /** The library's catalogue of `files`, parsed standalone. */
 function catalogue(files: Record<string, string>): readonly CatalogueEntry[] {
@@ -409,7 +412,7 @@ describe('resolveAt agrees with LikeC4 at every place kind (row 77)', () => {
       .entries()
       .flatMap((entry) => {
         const target = entry.target;
-        if (target === undefined || 'view' in target) return [];
+        if (target === undefined || 'view' in target || 'global' in target) return [];
         const kind = placeKind(entry);
         if (seen.has(kind)) return [];
         seen.add(kind);
@@ -423,7 +426,7 @@ describe('resolveAt agrees with LikeC4 at every place kind (row 77)', () => {
   it('covers every place kind of the fixtures', () => {
     const kinds = new Set(ALTERNATIVES.map(([kind]) => kind));
     // P: the roles with element, node or instance targets are all there.
-    for (const role of ROLES.filter((role) => !['navigate-to', 'view-extends'].includes(role))) {
+    for (const role of ROLES.filter((role) => !['navigate-to', 'view-extends', 'global-reference'].includes(role))) {
       expect([...kinds].some((kind) => kind.startsWith(`${role} `) || kind === role), role).toBe(true);
     }
     expect(kinds.size).toBeGreaterThan(ROLES.length);
@@ -434,7 +437,7 @@ describe('resolveAt agrees with LikeC4 at every place kind (row 77)', () => {
     async (_, text, workspace, catalogue, entry) => {
       const source = workspace.files[entry.file]!;
       const copy = { ...workspace.files, [entry.file]: source.slice(0, entry.offset) + text + source.slice(entry.end) };
-      const linked = (await linkedCatalogueReferences(copy, workspace.projects ? { projects: workspace.projects } : {})).filter(
+      const linked = (await oracle({ ...workspace, files: copy })).filter(
         (r) => r.file === entry.file && r.offset === entry.offset,
       );
       expect(linked.map((r) => r.text)).toEqual([text]);
@@ -511,5 +514,66 @@ describe('a par block inside an opaque block (row 3)', () => {
     expect(inside.length).toBeGreaterThan(0);
     expect(inside.map((r) => [r.unmodelled, r.role])).toEqual(inside.map(() => [true, 'opaque-flow']));
     expect(catalogue(NESTED.files).map(tuple).sort()).toEqual(references.map(tuple).sort());
+  });
+});
+
+describe('references to global definitions (row 12, lc4m-15.32.1)', () => {
+  const STYLES: Workspace[] = [
+    { name: 'styles-catalog', files: readFixture('styles-catalog') },
+    { name: 'styles-flows', files: readFixture('styles-flows') },
+  ];
+  const [STYLES_CATALOG, STYLES_FLOWS] = STYLES as [Workspace, Workspace];
+  /** Copies in which definitions are renamed (their references stop resolving) and an element view names a dynamic predicate group. */
+  const STYLES_UNRESOLVED: Workspace[] = [
+    {
+      name: 'styles-catalog, unresolved',
+      files: [
+        ['spec.c4', 'style faded app.* {', 'style fadedGone app.* {'],
+        ['views.c4', '    global predicate coreOnly\n    style * {', '    global predicate callers\n    style * {'],
+      ].reduce((files, [file, from, to]) => edited(files, file!, from!, to!), STYLES_CATALOG.files),
+    },
+    {
+      name: 'styles-flows, unresolved',
+      files: [
+        ['deployment.c4', 'dynamicPredicateGroup flowExtras {', 'dynamicPredicateGroup flowExtrasGone {'],
+        ['platform.c4', 'styleGroup hotOnes {', 'styleGroup hotOnesGone {'],
+      ].reduce((files, [file, from, to]) => edited(files, file!, from!, to!), STYLES_FLOWS.files),
+    },
+  ];
+  const ALL = [...STYLES, ...STYLES_UNRESOLVED];
+
+  it('catalogues every global predicate / global style reference with the target LikeC4 links, unresolved ones included', async () => {
+    // FX-P: the styles fixtures are valid.
+    for (const workspace of STYLES) await expectValidLikeC4(workspace.files);
+    // P: an element view's `global predicate` to a dynamic predicate group is left unresolved by LikeC4's
+    // linker; the dynamic view's reference to the same group resolves.
+    const copy = await oracle(STYLES_UNRESOLVED[0]!);
+    expect(copy.filter((r) => r.role === 'global-reference' && r.text === 'callers').map((r) => [r.file, r.target])).toEqual([
+      ['views.c4', null],
+      ['views.c4', { global: { namespace: 'predicate', name: 'callers' } }],
+    ]);
+    for (const workspace of ALL) {
+      const expected = (await oracle(workspace)).filter((r) => r.role === 'global-reference');
+      expect(expected.length, workspace.name).toBeGreaterThan(0);
+      const entries = catalogue(workspace.files).filter((e) => e.role === 'global-reference');
+      expect(entries.map(tuple), workspace.name).toEqual(expected.map(tuple));
+    }
+    // At any depth of a view and in `views`-block styles; resolved and unresolved.
+    const entries = ALL.flatMap((workspace) => catalogue(workspace.files)).filter((e) => e.role === 'global-reference');
+    const inside = (entry: CatalogueEntry, type: string): boolean => {
+      for (let up = entry.node.$container; up; up = up.$container) if (up.$type === type) return true;
+      return false;
+    };
+    expect(entries.some((e) => inside(e, 'ViewRuleGroup')), 'in a group').toBe(true);
+    expect(entries.some((e) => e.node.$container?.$type === 'ModelViews'), 'in views-block styles').toBe(true);
+    expect(entries.some((e) => inside(e, 'DynamicView')), 'in a dynamic view').toBe(true);
+    expect(entries.some((e) => e.target === undefined), 'an unresolved reference').toBe(true);
+    expect(entries.every((e) => e.statementClass === 'rule' && e.containers[0] === e.node), 'a rule of its own').toBe(true);
+  });
+
+  it.each(ALL.map((workspace) => [workspace.name, workspace] as const))('equals the oracle one to one on %s', async (_, workspace) => {
+    const expected = (await oracle(workspace)).map(tuple).sort();
+    expect(expected.length).toBeGreaterThan(0);
+    expect(catalogue(workspace.files).map(tuple).sort()).toEqual(expected);
   });
 });

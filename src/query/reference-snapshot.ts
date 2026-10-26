@@ -16,10 +16,12 @@
  *    enclosing block that bears on resolution, from the top-level block
  *    inwards, each as a descriptor (`model`, `deployment`, `views`,
  *    `el:<fqn>`, `extend:<target>`, `node:<id>`, `inst:<id>`,
- *    `dextend:<path>`, `view:<name>`) with its ordinal among the siblings
- *    with the same descriptor in the parent frame.  So equal reference texts
- *    in two `extend` scopes, and repeated same-target `extend` blocks, keep
- *    distinct keys.  A step's key has no path, so a step moved into or out
+ *    `dextend:<path>`, `view:<name>`, `global:<type>:<name>` for the body of
+ *    a global definition) with its ordinal among the siblings with the same
+ *    descriptor in the parent frame.  So equal reference texts in two
+ *    `extend` scopes or two global definitions, and repeated same-target
+ *    `extend` blocks, keep distinct keys.  A reference to a global
+ *    definition is keyed by the name written.  A step's key has no path, so a step moved into or out
  *    of a `par` block keeps its key.
  *  - **Removal.**  A removing write passes the AST nodes it deletes; the
  *    references inside them are left out, and ordinals count the surviving
@@ -30,6 +32,7 @@
  *    that resolved before and now resolves differently is a change.
  */
 import { readStrictFqnRef } from './fqn.js';
+import { GLOBAL_AST_TYPES } from './globals-index.js';
 import type { DeploymentIndex } from './deployment-index.js';
 import type { CatalogueEntry, ReferenceCatalogue } from './reference-catalogue.js';
 
@@ -203,6 +206,14 @@ export function takeReferenceSnapshot(
       case 'DynamicView':
       case 'DeploymentView':
         return { descriptor: `view:${node.name ?? ''}` };
+      case 'GlobalPredicateGroup':
+      case 'GlobalDynamicPredicateGroup':
+      case 'GlobalStyle':
+      case 'GlobalStyleGroup': {
+        const type = GLOBAL_AST_TYPES[node.$type]!;
+        const name = type === 'style' || type === 'styleGroup' ? (node['id'] as AstLike | undefined)?.name : node.name;
+        return { descriptor: `global:${type}:${name ?? ''}` };
+      }
       default:
         return undefined;
     }
@@ -360,6 +371,10 @@ function referenceTarget(entry: CatalogueEntry): ReferenceTarget | undefined {
   const target = entry.target;
   if (target === undefined) return undefined;
   if ('view' in target) return { key: `view:${target.view}`, display: `view '${target.view}'` };
+  if ('global' in target) {
+    const { namespace, name } = target.global;
+    return { key: `global:${namespace}:${name}`, display: `global ${namespace === 'predicate' ? 'predicate group' : 'style'} '${name}'` };
+  }
   if ('model' in target) {
     const deploymentPlace = entry.role === 'deployment-relationship-endpoint' || entry.view?.type === 'deployment';
     return { key: `element:${target.model}`, display: deploymentPlace ? `element '${target.model}'` : `'${target.model}'` };

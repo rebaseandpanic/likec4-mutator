@@ -3,7 +3,9 @@
  * on hand-written pre- and post-write texts: extend scopes, strict-path
  * targets, survivors under an explicit removal set, change detection and
  * the internal errors; the view references, always covered since the
- * snapshot is built on the reference catalogue (lc4m-15.30, US-4).
+ * snapshot is built on the reference catalogue (lc4m-15.30, US-4); the
+ * frames of global definitions and the keys of references to them
+ * (lc4m-15.32.1 row 13).
  *
  * Expected targets are LikeC4 1.60.0's own observations of the same
  * sources: the targets its linker bound (`linkedReferences`), the endpoints
@@ -16,6 +18,7 @@ import { DeploymentIndex } from '../../src/query/deployment-index.js';
 import { buildReferenceCatalogue } from '../../src/query/reference-catalogue.js';
 import {
   compareReferenceSnapshots,
+  pairReferenceSnapshots,
   takeReferenceSnapshot,
   type ReferenceRecord,
   type ReferenceSnapshot,
@@ -672,6 +675,115 @@ views {
     const changes = compareReferenceSnapshots(snapshot(parse({ 'm.c4': NAVIGATING })), snapshot(parse({ 'm.c4': RETYPED })), new Map());
     expect(changes.map((c) => ({ role: c.role, text: c.text, before: c.before.key, after: c.after?.key }))).toEqual([
       { role: 'relationship navigateTo', text: 'flow', before: viewKeyOf(linked[0]!), after: viewKeyOf(linked[1]!) },
+    ]);
+  });
+});
+
+describe('global definitions and references to them (row 13, lc4m-15.32.1)', () => {
+  const MODEL = `${SPEC}model {
+  x = service
+  y = service
+}
+`;
+
+  it('frames the body of each global definition: two groups trading places keep their own references', async () => {
+    const definitions = (first: string, second: string): string =>
+      `${MODEL}global {
+  predicateGroup ${first} {
+    include x
+  }
+  predicateGroup ${second} {
+    include x
+  }
+}
+`;
+    const pre = { 'm.c4': definitions('a', 'b') };
+    const post = { 'm.c4': definitions('b', 'a') };
+    await expectValidLikeC4(pre);
+    await expectValidLikeC4(post);
+    /** Offset of the `x` written in group `group` of `source`. */
+    const xIn = (source: string, group: string): number => source.indexOf('include x', source.indexOf(`predicateGroup ${group} {`)) + 'include '.length;
+    const before = snapshot(parse(pre));
+    const after = snapshot(parse(post));
+    const xs = before.records.filter((r) => r.text === 'x');
+    expect(xs.map((r) => r.frames)).toEqual([['global:predicateGroup:a#0'], ['global:predicateGroup:b#0']]);
+    expect(new Set(xs.map((r) => r.key)).size).toBe(2);
+    const pairs = pairReferenceSnapshots(before, after, new Map())
+      .filter(([old]) => old.text === 'x')
+      .map(([old, now]) => [old.offset, now.offset]);
+    expect(pairs).toEqual([
+      [xIn(pre['m.c4'], 'a'), xIn(post['m.c4'], 'a')],
+      [xIn(pre['m.c4'], 'b'), xIn(post['m.c4'], 'b')],
+    ]);
+    expect(compareReferenceSnapshots(before, after, new Map())).toEqual([]);
+  });
+
+  /**
+   * A view with two global predicate references in the order `order`, and
+   * the definition of `g1` as `g1Type`; `g1` holds no reference, so its
+   * body keeps no record whose frame names its type.
+   */
+  const viewWith = (order: [string, string], g1Type = 'predicateGroup'): Record<string, string> => ({
+    'm.c4': `${MODEL}global {
+  ${g1Type} g1 {
+    include *
+  }
+  predicateGroup g2 {
+    include y
+  }
+}
+views {
+  view v {
+    include *
+    global predicate ${order[0]}
+    global predicate ${order[1]}
+  }
+}
+`,
+  });
+  /** Offset of the name written after the `global predicate` that names `name`. */
+  const named = (source: string, name: string): number => source.indexOf(`global predicate ${name}\n`) + 'global predicate '.length;
+
+  it('keys a reference to a global definition by the name written: swapped references pair with their own names', async () => {
+    const pre = viewWith(['g1', 'g2']);
+    const post = viewWith(['g2', 'g1']);
+    await expectValidLikeC4(pre);
+    await expectValidLikeC4(post);
+    // P: LikeC4 links both references in both texts.
+    for (const files of [pre, post]) {
+      const linked = (await linkedCatalogueReferences(files, { globalReferences: true })).filter((r) => r.role === 'global-reference');
+      expect(linked.map((r) => [r.text, r.target])).toEqual(
+        (files === pre ? ['g1', 'g2'] : ['g2', 'g1']).map((name) => [name, { global: { namespace: 'predicate', name } }]),
+      );
+    }
+    const before = snapshot(parse(pre));
+    const after = snapshot(parse(post));
+    expect(recordsOf(before, 'global predicate reference').map((r) => [r.text, r.target?.key])).toEqual([
+      ['g1', 'global:predicate:g1'],
+      ['g2', 'global:predicate:g2'],
+    ]);
+    const pairs = pairReferenceSnapshots(before, after, new Map())
+      .filter(([old]) => old.role === 'global predicate reference')
+      .map(([old, now]) => [old.text, old.offset, now.text, now.offset]);
+    expect(pairs).toEqual([
+      ['g1', named(pre['m.c4']!, 'g1'), 'g1', named(post['m.c4']!, 'g1')],
+      ['g2', named(pre['m.c4']!, 'g2'), 'g2', named(post['m.c4']!, 'g2')],
+    ]);
+    expect(compareReferenceSnapshots(before, after, new Map())).toEqual([]);
+  });
+
+  it('reports a reference whose definition stops being of the type the view accepts (control)', async () => {
+    const pre = viewWith(['g1', 'g2']);
+    const post = viewWith(['g2', 'g1'], 'dynamicPredicateGroup');
+    // P: in the after text LikeC4 leaves the element view's `global predicate g1` unresolved.
+    const linked = (await linkedCatalogueReferences(post, { globalReferences: true })).filter((r) => r.role === 'global-reference');
+    expect(linked.map((r) => [r.text, r.target])).toEqual([
+      ['g2', { global: { namespace: 'predicate', name: 'g2' } }],
+      ['g1', null],
+    ]);
+    const changes = compareReferenceSnapshots(snapshot(parse(pre)), snapshot(parse(post)), new Map());
+    expect(changes.map((c) => [c.role, c.text, c.before.key, c.after?.key])).toEqual([
+      ['global predicate reference', 'g1', 'global:predicate:g1', undefined],
     ]);
   });
 });

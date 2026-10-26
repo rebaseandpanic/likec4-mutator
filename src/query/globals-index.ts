@@ -31,7 +31,7 @@ export const GLOBAL_NAMESPACE: Readonly<Record<GlobalType, GlobalNamespace>> = {
 };
 
 /** Definition type of each AST type inside `global { }`. */
-const GLOBAL_TYPES: Readonly<Record<string, GlobalType>> = {
+export const GLOBAL_AST_TYPES: Readonly<Record<string, GlobalType>> = {
   GlobalPredicateGroup: 'predicateGroup',
   GlobalDynamicPredicateGroup: 'dynamicPredicateGroup',
   GlobalStyle: 'style',
@@ -134,7 +134,7 @@ export class GlobalsIndex {
           (a, b) => offsetOf(a) - offsetOf(b),
         );
         for (const member of members) {
-          const type = GLOBAL_TYPES[member.$type ?? ''];
+          const type = GLOBAL_AST_TYPES[member.$type ?? ''];
           if (!type) continue;
           const definition = readDefinition(member, type, block);
           block.definitions.push(definition);

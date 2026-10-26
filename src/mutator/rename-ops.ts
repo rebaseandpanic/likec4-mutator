@@ -51,9 +51,9 @@ export class Substitution {
     return this.deployments.get(id) ?? id;
   }
 
-  /** σ of a reference target. */
+  /** σ of a reference target; a view and a global definition map to themselves. */
   target(target: CatalogueTarget): CatalogueTarget {
-    if ('view' in target) return target;
+    if ('view' in target || 'global' in target) return target;
     if ('model' in target) return { model: this.element(target.model) };
     if (target.element !== undefined) return { deployment: this.deployment(target.deployment), element: this.element(target.element) };
     return { deployment: this.deployment(target.deployment) };
@@ -287,6 +287,7 @@ export function fullText(
   instanceElement: (id: string) => string | undefined,
 ): string {
   if ('view' in target) return target.view;
+  if ('global' in target) return target.global.name;
   if ('model' in target) return sigma.element(target.model);
   if (target.element === undefined) return sigma.deployment(target.deployment);
   const element = sigma.element(target.element);
@@ -300,13 +301,14 @@ export function fullText(
 export function targetKey(target: CatalogueTarget | undefined): string {
   if (target === undefined) return '';
   if ('view' in target) return `view:${target.view}`;
+  if ('global' in target) return `global:${target.global.namespace}:${target.global.name}`;
   if ('model' in target) return `element:${target.model}`;
   return target.element !== undefined ? `deployment:${target.deployment}/element:${target.element}` : `deployment:${target.deployment}`;
 }
 
 /** The element or deployment id a resolved reference names by its last segment. */
 function namedId(target: CatalogueTarget): string | undefined {
-  if ('view' in target) return undefined;
+  if ('view' in target || 'global' in target) return undefined;
   if ('model' in target) return target.model;
   return target.element ?? target.deployment;
 }

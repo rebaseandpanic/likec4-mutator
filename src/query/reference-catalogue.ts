@@ -7,7 +7,9 @@
  *  - **Entries.**  One entry per written reference: every topmost `FqnRef`
  *    chain, every `StrictFqnRef` chain (`extend <node>`), every
  *    `StrictFqnElementRef` chain (`extend <element>`), every view reference
- *    (`extends`, `navigateTo`) and every imported name, resolved or not, per
+ *    (`extends`, `navigateTo`), every `global predicate` / `global style`
+ *    reference (in a view at any depth of its groups, and in the shared
+ *    styles of a `views` block) and every imported name, resolved or not, per
  *    document in source order, documents in LikeC4's document order.  Text
  *    the parser could not recover has no AST node and no entry.
  *  - **Role.**  The FR-001 role of the place the reference is written at
@@ -24,7 +26,9 @@
  *    references through `DeploymentResolver` as LikeC4 scopes them there —
  *    an element in the document scope (no container scope, as a view `of`),
  *    then a deployment node, then an instance; an imported name as the root
- *    element of that name.  A reference is resolved from its AST segments,
+ *    element of that name; a reference to a global definition through GR
+ *    (`ViewReferenceResolver.resolveGlobalReference`): a definition of the
+ *    type the place accepts, project-wide.  A reference is resolved from its AST segments,
  *    never from its written text, which may hold whitespace and comments
  *    after a dot.
  *  - **Statement class and containers.**  The FR-003 class of the view
@@ -40,7 +44,8 @@
 import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js';
 import type { DeploymentAstNode, DeploymentIndex } from './deployment-index.js';
 import { resolveFqnRef } from './fqn.js';
-import type { ViewAstNode, ViewDeclaration, ViewIndex } from './view-index.js';
+import { GLOBAL_NAMESPACE, type GlobalNamespace, type GlobalReferenceKind } from './globals-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewsBlockEntry } from './view-index.js';
 import { ViewReferenceResolver, type ViewTargetRole } from './view-resolver.js';
 import { DocumentReferenceResolver, resolveDocumentReferences, type WorkspaceIndex } from './workspace-index.js';
 
@@ -62,7 +67,9 @@ import { DocumentReferenceResolver, resolveDocumentReferences, type WorkspaceInd
  * - `style-target`: a target of a view or `views`-block style rule;
  * - `rank-target`: a target of a `rank` rule;
  * - `opaque-flow`: any reference at an unmodelled flow place;
- * - `global-or-import`: any reference in a `global` block or an `import`.
+ * - `global-or-import`: any reference in a `global` block or an `import`;
+ * - `global-reference`: a `global predicate` / `global style` reference to
+ *   a global definition (a view rule at any depth, a `views`-block style).
  */
 export type CatalogueRole =
   | 'relationship-endpoint'
@@ -79,14 +86,15 @@ export type CatalogueRole =
   | 'style-target'
   | 'rank-target'
   | 'opaque-flow'
-  | 'global-or-import';
+  | 'global-or-import'
+  | 'global-reference';
 
 /**
  * What a reference links to: a logical element, a deployment node or
  * instance (with the element when the path steps into the instance's
- * element), or a view.
+ * element), a view, or a global definition by namespace and name.
  */
-export type CatalogueTarget = LinkedTarget | { view: string };
+export type CatalogueTarget = LinkedTarget | { view: string } | { global: { namespace: GlobalNamespace; name: string } };
 
 /**
  * The FR-003 class of the view statement a reference is written in: a rule
@@ -174,6 +182,13 @@ const ITEM_LISTS: ReadonlySet<string> = new Set(['Expressions', 'FqnExpressions'
 
 const VIEW_REFERENCE_TYPES: ReadonlySet<string> = new Set(['ViewRef', 'DynamicViewRef', 'ElementViewRef']);
 
+/** The rule nodes that reference a global definition, with the reference kind and the property holding the name. */
+const GLOBAL_REFERENCE_TYPES: Readonly<Record<string, { kind: GlobalReferenceKind; property: string }>> = {
+  ViewRuleGlobalPredicateRef: { kind: 'globalPredicate', property: 'predicate' },
+  DynamicViewGlobalPredicateRef: { kind: 'globalPredicate', property: 'predicate' },
+  ViewRuleGlobalStyle: { kind: 'globalStyle', property: 'style' },
+};
+
 /** The catalogue of one generation of the indices. */
 export class ReferenceCatalogue {
   /**
@@ -212,7 +227,7 @@ export class ReferenceCatalogue {
   intoElement(fqn: string): CatalogueEntry[] {
     return this.list.filter((entry) => {
       const target = entry.target;
-      if (target === undefined || 'view' in target) return false;
+      if (target === undefined || 'view' in target || 'global' in target) return false;
       const element = 'model' in target ? target.model : target.element;
       return element !== undefined && inSubtree(element, fqn);
     });
@@ -226,6 +241,14 @@ export class ReferenceCatalogue {
   /** The entries whose target is the view `id`. */
   toView(id: string): CatalogueEntry[] {
     return this.list.filter((entry) => entry.target !== undefined && 'view' in entry.target && entry.target.view === id);
+  }
+
+  /** The entries whose target is the global definition `name` of `namespace`. */
+  toGlobal(namespace: GlobalNamespace, name: string): CatalogueEntry[] {
+    return this.list.filter(
+      (entry) =>
+        entry.target !== undefined && 'global' in entry.target && entry.target.global.namespace === namespace && entry.target.global.name === name,
+    );
   }
 }
 
@@ -244,6 +267,7 @@ export function buildReferenceCatalogue(
   const deploymentResolver = new DeploymentResolver(deployments, workspace);
   const viewResolver = new ViewReferenceResolver(workspace, deployments, views);
   const declarations = new Map<object, ViewDeclaration>(views.declarations().map((d) => [d.node, d]));
+  const blocks = new Map<object, ViewsBlockEntry>(views.blocks().map((b) => [b.node, b]));
 
   const extendTargets = new Map<object, string | undefined>();
   for (const extend of deployments.allExtendBlocks()) {
@@ -251,7 +275,7 @@ export function buildReferenceCatalogue(
     if (ref && typeof ref === 'object') extendTargets.set(ref, deploymentResolver.extendTarget(extend));
   }
 
-  const places = new PlaceResolver(workspace, deployments, views, deploymentResolver, viewResolver, declarations);
+  const places = new PlaceResolver(workspace, deployments, views, deploymentResolver, viewResolver, declarations, blocks);
 
   const documents = views.documents.map(({ file, ast }) => ({ file: file ?? '', ast: ast as object }));
   const list: CatalogueEntry[] = [];
@@ -311,6 +335,8 @@ export function buildReferenceCatalogue(
         case 'StrictFqnElementRef':
           return model(known(modelTargets, node));
       }
+      const globalReference = GLOBAL_REFERENCE_TYPES[node.$type ?? ''];
+      if (globalReference) return globalTarget(viewResolver, globalReference.kind, globalPlace(node, context, blocks), text);
       // A topmost `FqnRef`.
       if (context.view) {
         const declaration = context.view;
@@ -357,6 +383,7 @@ class PlaceResolver {
     private readonly deploymentResolver: DeploymentResolver,
     private readonly viewResolver: ViewReferenceResolver,
     private readonly declarations: ReadonlyMap<object, ViewDeclaration>,
+    private readonly blocks: ReadonlyMap<object, ViewsBlockEntry>,
   ) {}
 
   resolveAt(place: ReferencePlace, text: string): CatalogueTarget | undefined {
@@ -374,6 +401,11 @@ class PlaceResolver {
         return deployment(this.deploymentResolver.resolveStrictText(text));
       case 'StrictFqnElementRef':
         return model(this.workspace.has(text) ? text : undefined);
+    }
+    const globalReference = GLOBAL_REFERENCE_TYPES[node.$type ?? ''];
+    if (globalReference) {
+      const place = globalPlace(node, contextOf(node, this.declarations), this.blocks);
+      return globalTarget(this.viewResolver, globalReference.kind, place, text);
     }
     // A topmost `FqnRef`: the text is written in its stead, in the same containers.
     const written = writtenAt(node, text);
@@ -438,6 +470,26 @@ function model(fqn: string | undefined): CatalogueTarget | undefined {
   return fqn === undefined ? undefined : { model: fqn };
 }
 
+/** The place a reference to a global definition is written at: its view, else the `views` block whose shared styles hold it. */
+function globalPlace(
+  node: ViewAstNode,
+  context: ReferenceContext,
+  blocks: ReadonlyMap<object, ViewsBlockEntry>,
+): ViewDeclaration | ViewsBlockEntry | undefined {
+  return context.view ?? (node.$container ? blocks.get(node.$container) : undefined);
+}
+
+/** GR of a reference of `kind` to `name` written at `place`, as a catalogue target. */
+function globalTarget(
+  resolver: ViewReferenceResolver,
+  kind: GlobalReferenceKind,
+  place: ViewDeclaration | ViewsBlockEntry | undefined,
+  name: string,
+): CatalogueTarget | undefined {
+  const definition = place && resolver.resolveGlobalReference(place, kind, name);
+  return definition && { global: { namespace: GLOBAL_NAMESPACE[definition.type], name: definition.name } };
+}
+
 /** Where a reference sits, from its AST containers. */
 interface ReferenceContext {
   /** The top-level block it is written in (`Model`, `ModelDeployments`, `ModelViews`, `Globals`, `ImportsFromPoject`, …) */
@@ -476,6 +528,11 @@ function contextOf(node: ViewAstNode, declarations: ReadonlyMap<object, ViewDecl
   let inStep = false;
   let inRule = false;
   let inBody = false;
+  if (Object.hasOwn(GLOBAL_REFERENCE_TYPES, node.$type ?? '')) {
+    // A reference to a global definition is a rule of its own.
+    context.containers.push(node);
+    inRule = true;
+  }
   for (let child = node, up = node.$container; up; child = up, up = up.$container) {
     const type = up.$type ?? '';
     if (isUnmodelledPlace(up)) {
@@ -522,6 +579,7 @@ function modelledRole(node: ViewAstNode): CatalogueRole {
     case 'Imported':
       return 'global-or-import';
   }
+  if (Object.hasOwn(GLOBAL_REFERENCE_TYPES, node.$type ?? '')) return 'global-reference';
   const container = node.$container;
   switch (container?.$type) {
     case 'Relation':
@@ -558,6 +616,11 @@ function describe(node: ViewAstNode, context: ReferenceContext): string {
       return 'extend target';
     case 'ElementViewRef':
       return 'view extends';
+    case 'ViewRuleGlobalPredicateRef':
+    case 'DynamicViewGlobalPredicateRef':
+      return 'global predicate reference';
+    case 'ViewRuleGlobalStyle':
+      return 'global style reference';
     case 'ViewRef':
       return 'element with navigateTo';
     case 'DynamicViewRef':
@@ -617,6 +680,11 @@ function readReference(node: ViewAstNode): { text: string; cst: NonNullable<View
   if (type === 'Imported') {
     const imported = node['imported'] as { $refText?: string; $refNode?: ViewAstNode['$cstNode'] } | undefined;
     return imported?.$refText === undefined || !imported.$refNode ? undefined : { text: imported.$refText, cst: imported.$refNode };
+  }
+  const globalReference = GLOBAL_REFERENCE_TYPES[type];
+  if (globalReference) {
+    const ref = node[globalReference.property] as { $refText?: string; $refNode?: ViewAstNode['$cstNode'] } | undefined;
+    return ref?.$refText === undefined || !ref.$refNode ? undefined : { text: ref.$refText, cst: ref.$refNode };
   }
   return undefined;
 }
