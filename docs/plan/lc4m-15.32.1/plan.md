@@ -206,7 +206,7 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
     - `ranks`, `variant`, `routing`, `order` and `title` (the folder path).
   - **Deployment views are proven by computed views like the others (FR-001, SC-004).** No parse-only fallback. Consuming tests assert a nonempty computed node set and the presence of each node a style write targets as preconditions.
   - That `include env.**` computes an empty deployment view is recorded in the test plan as a separate investigation. Fixtures do not depend on that selector.
-  - **Gate:** existing oracle consumers unchanged (narrow: `tests/likec4-validate-oracle.test.ts`, `tests/mutator/title-slash.test.ts`, `tests/query/views-read.test.ts`). A precondition test on both T001 fixtures asserts nonempty computed deployment views and a computed style on a targeted deployment node.
+  - **Gate:** existing oracle consumers unchanged (narrow: `tests/likec4-validate-oracle.test.ts`, `tests/mutator/title-slash.test.ts`, `tests/query/views-read.test.ts`). A precondition test (`tests/query/styles-fixtures.test.ts`) on both T001 fixtures asserts nonempty computed deployment views and a computed style on a targeted deployment node.
 - **T003 — Oracle: parsed rules, blocks, globals (staged contract, P17).**
   - **File:** `tests/helpers/likec4-model.ts`.
   - **Mechanism:**
@@ -215,7 +215,7 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
     - `parsedGlobals(files)`: per document `c4Globals`, plus the project merge;
     - `expectViewsBlocksAgreeWithLikeC4`, which compares shared styles with the `prepended` rules of element and dynamic views, and none for deployment views;
     - `expectGlobalsAgreeWithLikeC4`;
-    - `linkedCatalogueReferences` reports the linker targets of `ViewRuleGlobalPredicateRef`, `DynamicViewGlobalPredicateRef` and `ViewRuleGlobalStyle`.
+    - `linkedCatalogueReferences` reports the linker targets of `ViewRuleGlobalPredicateRef`, `DynamicViewGlobalPredicateRef` and `ViewRuleGlobalStyle` behind an opt-in option, which T006 turns on together with the library's catalogue entries (Changelog).
   - `tests/types/view-contract.ts` keeps its existing obligations unchanged in this task. `expectSameRules` is not switched.
   - **Gate:** `npm run lint`; narrow runs of `tests/query/views-read.test.ts` and `tests/query/view-rules-read.test.ts` unchanged and green.
 - **T004 — ViewIndex: rule tree, blocks, properties.**
@@ -442,7 +442,8 @@ End of wave 1 (after T019): full suite in three parts.
 
 - **T026 — Globals modelled: the switch (D184, D194, INV-7).** Requires planning.
   - **Files:** `src/query/reference-catalogue.ts`, `src/query/unmodelled.ts`, `src/query/kind-places.ts`, `src/mutator/cascade-ops.ts` (definition containers; the NE report, rejected in both modes), `src/mutator/mutator.ts` (`removeDeploymentExtend`'s listing includes catalogue entries inside globals that resolve into the block's nodes and instances, in its existing error form; `RemovalReference.global`; additions no longer reach the inventory for globals), `src/mutator/write-checks.ts`, README "Reference policy".
-  - **Pinned tests rewritten (SC-007):** `tests/query/reference-catalogue.test.ts`, `tests/mutator/add-references-stability.test.ts`, `rename-element.test.ts`, `move-element.test.ts`, `specification-rename-remove.test.ts`, `specification-write.test.ts`, `remove-element-references.test.ts`, `deployment-remove-references.test.ts`, `views-remove.test.ts`, `view-rules-write.test.ts`.
+  - **Pinned tests rewritten (SC-007):** `tests/query/reference-catalogue.test.ts`, `tests/query/kind-places.test.ts`, `tests/mutator/add-references-stability.test.ts`, `rename-element.test.ts`, `move-element.test.ts`, `specification-rename-remove.test.ts`, `remove-element-references.test.ts`, `deployment-remove-references.test.ts`, `views-remove.test.ts`; `specification-write.test.ts` and `view-rules-write.test.ts` are run narrowly and kept unchanged (no assertion INV-7 changes was found in them; a red case there is handled under testing guidelines §9, never by weakening).
+  - **Oracle:** `tests/helpers/likec4-model.ts` changes in this same commit: its Globals boundary (`unmodelledContainer`, `fqnRefRole` for global containers, `linkedKindReferences.unmodelled`) switches with the library's.
   - **Mechanism:** P16.
   - **The INV-7 addition case** is in the rewritten `tests/mutator/add-references-stability.test.ts`, on the T001 input. An `addElement` whose new name is written inside a global predicate is accepted when no resolution changes, and rejected on `name` when it would capture the reference (INV-8).
   - **Gate (class):**
@@ -622,3 +623,6 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 | RES-plan-1 | T008, T019 |
 | RES-plan-2 | T006, T014, T024 |
 | FOR-PLAN (prev-linked `FqnExpressions`; `RULE_KINDS`; title path; `@grN` by structure; `IGNORED_REFERENCE_TYPES` / `Globals`; `contentCount`) | T011; T004; T002; T002; T006, T026; T025 |
+
+## Changelog
+- 2026-10-27 · After PLAN-READY, from the test-plan author's friction (stage 4): T002's fixture precondition test is `tests/query/styles-fixtures.test.ts`; T003's global-reference entries of `linkedCatalogueReferences` are opt-in until T006 enables them (otherwise the one-to-one catalogue equality is red between T003 and T006); T026 also switches the oracle's Globals boundary in `tests/helpers/likec4-model.ts` and rewrites `tests/query/kind-places.test.ts`, while `specification-write` and `view-rules-write` stay unchanged; the guard literal of `tests/cli/cli-operation-commands.test.ts` grows with each task that adds operations (35 … 50). P13 details (D197–D199 on lc4m-15.32.1): replacing an `order` keeps a `;` that follows the literal (`order 3;`), removal takes the property with its `;` and, when alone on its line, the line; a repeated `order` is replaced in its first occurrence and the later occurrences are removed; an address whose `index` and `path` disagree is rejected on `<field>.path`.
