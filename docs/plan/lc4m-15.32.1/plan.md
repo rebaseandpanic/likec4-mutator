@@ -30,6 +30,7 @@
   - Patches follow D187. Moves use recursive boundary paths (D178).
   - Folder changes move the view declaration's text within its file, with an explicit relocation pairing of the reference snapshot (D180).
   - Global writes live in a new `src/mutator/global-ops.ts` and use a `global` keyword in `block-placement.ts`.
+  - Global renames translate both the pairing prefixes and the targets of the snapshot (D183).
 - **Wiring and proof.**
   - Each new public write method lands with its `apply` operation, generated command and README section in the same commit (D196). The compile-time method classification of `src/cli/read-commands.ts` forces this.
   - The test oracle is extended first, with computed node styles, groups, ranks, variant, routing, order, title path and parsed globals. Its public-type contract is strengthened in the commits that publish the fields.
@@ -47,7 +48,10 @@
   - `BodyInsertions.forViewBody` (`body-layout.ts:123`) knows view bodies only. Group bodies have props before `groupRules` (grammar `ViewRuleGroup`, whose members are only `ViewRulePredicate | ViewRuleGlobalPredicateRef | ViewRuleGroup`).
   - `buildMergeStyleEdits` (`style-ops.ts:33`) does per-field style merges.
   - Step-move helpers in `step-ops.ts`: `statementText`, `indentedText`, `removeStatementEdit`, `isOwnBoundary`. `levelOf` (`:530`) handles paths of length one or two only. Moved-text helpers in `rename-ops.ts`: `declarationText`, `indented`. They move and reindent text only; they do no reference pairing.
-- **Reference snapshot.** `takeReferenceSnapshot` keys every reference with its frame path, which includes `views#<ordinal>` and `view:<id>#<ordinal>` (`reference-snapshot.ts:180`). `pairReferenceSnapshots` / `compareReferenceSnapshots` accept `PairingOptions.expectedPrefix` / `expectedTarget` (`:222`), which rename and move already use (`mutator.ts:4247`). `writeViewEdits` (`mutator.ts:2710`) and `rejectChangedReferences` (`:4337`) pass no pairing options.
+- **Reference snapshot.**
+  - `takeReferenceSnapshot` keys every reference by its file, frame path (including `views#<ordinal>` and `view:<id>#<ordinal>`, `reference-snapshot.ts:180`), role and **written text** (`referencePrefix`, `:213`).
+  - `pairReferenceSnapshots` groups records by `PairingOptions.expectedPrefix` (or their own prefix) before pairing. `compareReferenceSnapshots` applies `expectedTarget` to the resulting pairs only (`:222`, `:249`, `:315`). Rename and move already use both (`mutator.ts:4247`).
+  - `writeViewEdits` (`mutator.ts:2710`) and `rejectChangedReferences` (`:4337`) pass no pairing options.
 - **Reference policy today:**
   - `UNMODELLED_TYPES` includes `Globals` (`reference-catalogue.ts:153`). References inside get the role `global-or-import`, and their targets come from `resolveGlobalReference` (`:323-326`).
   - The unmodelled inventory ignores `GlobalStyleId`, `GlobalPredicateGroup` and `GlobalDynamicPredicateGroup` (`unmodelled.ts:89`).
@@ -66,16 +70,25 @@
 - **LikeC4 1.60.0 facts read from `node_modules`:**
   - `parseViewOrder` (`Base.mjs:78`): dropped when the CST text has `order -`, or when the value is not a non-negative safe integer. It reads the first `order` property.
   - `parseViewRouting`: the first `routing` property, else the routing of the last `autoLayout`.
+  - `toAutoLayout` omits routing from the parsed rule.
   - `variant`: the first property.
   - `parseViewRuleGroup`: gives `{ title, groupRules, color?, border?, opacity? }`.
   - `parseViewRuleRank`: `rank ?? 'same'`.
   - `parseViewRuleStyle`: gives `{ targets, style, notation? }`.
   - `viewRuleRankChecks` (`validation/view-checks.mjs`, `areSame`) compares the written parent chains of the targets for a written `same`.
   - `GlobalsParser`: definitions are kept per name. A repeat is logged and skipped. An empty group is not stored.
-- **Probes observed while planning** (the spike, and probes reported in plan critique round 1):
+- **Probes observed while planning** (the spike, and probes reported in plan critique rounds 1 and 2):
   - A deployment view with an `element.kind` style target disappears from the computed views without an error.
-  - `include environment.**` computed an empty deployment view. `include environment.n.i` together with `style environment.n.i { color red }` computed a node with `color: "red"`. A wildcard include also gave a nonempty styled view.
-  - `order -1` parses to the AST value `1`, with the CST text `order -1` and a lexer error. `order 1.5` parses with no AST value, the CST text `order`, and a parser error.
+  - `include environment.**` computed an empty deployment view. `include environment.n.i` with `style environment.n.i { color red }` computed a node with `color: "red"`. A wildcard include gave a nonempty styled view.
+  - The standalone parser on invalid `order` values:
+
+    | Source fragment | Property CST | AST value |
+    |---|---|---|
+    | `order -1 include * }` | `order -1` | `1` |
+    | `order 1.5 include * }` | `order` | absent |
+    | `order -1;` | `order -1;` | `1` |
+    | `order`, a newline, then `-1` | `order`, newline, `-1` | `1` |
+
   - Computed group nodes are `@grN` with `parent`. `ranks`, `variant`, `routing` and `order` are present on computed views.
 - **Contracts touched:**
   - public read types (additive);
@@ -92,11 +105,11 @@ Not applicable: one repository, one stream. The internal contracts consumed acro
 - the oracle extension;
 - the rule tree and block index;
 - `GlobalsIndex`;
-- catalogue entries for global references;
+- catalogue entries and snapshot frames for globals;
 - `ViewRuleSpec` with its generator;
 - the container kind table and rule check;
 - addresses, insertion anchors and recursive move boundaries;
-- relocation pairing;
+- the pairing option on view writes;
 - the `global` placement;
 - the `nullableNumber` field kind.
 
@@ -123,7 +136,7 @@ Not applicable: one repository, one stream. The internal contracts consumed acro
 | P1 (D196) | Each new public write method lands with its `apply` operation, in the same task: the `Mutation` member, its `MUTATION_FIELDS` entry, `validateMutation`, the dispatch and lines in `run-operation.ts`, its generated command, its README section, and cases in `tests/cli/cli-operation-commands.test.ts` (`CASES` and `REJECTIONS`). New fields of existing operations go in the task that adds them to the library. | `EVERY_METHOD_CLASSIFIED` (`read-commands.ts:290`) and `assertNever` make a public method without an operation fail to compile. Documentation stays in the same commit. | One `apply` group at the end: it does not compile. |
 | P2 | `ViewRuleAddress` becomes `{ index?, path?, text? }`. `index` alone is top level; `path` reaches any depth (`[i]`, `[i, j]`, `[i, j, k]`, …). When both are given they must name the same rule. Read rules report both `index` (position in the enclosing list) and `path`. | D178 keeps `{ index }` valid (INV-7) and follows the step-path technique. | A second, nested-only address type. |
 | P3 | Rule input is `ViewRuleSpec`, a union discriminated by `kind`: `include` / `exclude` `{ expression }` (the existing `ViewRuleText`, still exported); `style` `{ targets, style?, notation? }`; `group` `{ title?, color?, border?, opacity?, rules? }`; `rank` `{ value?, targets }`; `includeAncestors` `{ value }`; `globalPredicate` / `globalStyle` `{ name }`. `ViewRulePatch` is per kind as D187 defines it. | D177 and D187. One generator and one checker per kind. | Text-only rules; structured expressions (D23). |
-| P4 | **Container kind table (KT)**, one constant in `src/mutator/rule-specs.ts`. It maps each container to its allowed kinds verbatim from FR-002: element, dynamic and deployment view, group, `views` block, predicate group, dynamic predicate group, style group. Every add, replace, move, block write, global write, the `apply` validator and the fixture coverage of T001 use it. `autoLayout` as an input of add / replace / update is rejected separately (US-6 "Kinds covered"). | The single statement of FR-002; no per-writer list. | Per-method kind checks. |
+| P4 | **Container kind table (KT)**, one constant in `src/mutator/rule-specs.ts`. It maps each container to its allowed kinds verbatim from FR-002: element, dynamic and deployment view, group, `views` block, predicate group, dynamic predicate group, style group. Every add, replace, move, block write, global write, the `apply` validator and the fixture coverage of T001 use it.<br>Read coverage of the legal pairs is partitioned by published surface: view and group containers in T007, `views`-block pairs in T009, global-group pairs in T010. The union is required at the MVP stop.<br>`autoLayout` as an input of add / replace / update is rejected separately (US-6 "Kinds covered"). | The single statement of FR-002; each read task closes the pairs of the surface it publishes. | Per-method kind checks; one task gating pairs it does not publish. |
 | P5 | **Scopes.** View rules resolve in the view's scope (`ViewReferenceResolver`, lc4m-15.29 D25). Shared styles of `views` blocks and everything inside `global { }` resolve in the global scope: element, then deployment node, then instance (`DeploymentResolver.resolveGlobalReference`, D184). Their targets are reported as `ViewReference<LinkedTarget>`. | This mirrors LikeC4's linker, and the catalogue already resolves those places this way (`reference-catalogue.ts:323`). | A separate resolver. |
 | P6 | **Rank-same predicate (RS)**, defined once in `rule-specs.ts`. It applies only when `same` is written. The targets that are element references must have written parent chains that are equal link by link, compared by resolved target (LikeC4's `areSame`). A rank without a value is not checked. | The spec edge case on `rank { a }`, and LikeC4's `viewRuleRankChecks`. | Comparing the FQN parents of the resolved targets. |
 | P7 | **Global resolution (GR)**, defined once in the `GlobalsIndex`. A `global predicate` written in an element view (top level or in a group) names a predicate group. One written in a dynamic view names a dynamic predicate group. `global style` (element or dynamic view top level, `views`-block styles) names a global style or a style group. The reference resolves when a definition of that namespace and type with that name exists. Names are case-sensitive and project-wide. The predicate namespace holds predicate groups and dynamic predicate groups; the style namespace holds styles and style groups. | D185 and the spike: names are reused across namespaces; `Duplicate …` within one. | Name only. |
@@ -132,9 +145,9 @@ Not applicable: one repository, one stream. The internal contracts consumed acro
 | P10 | **Global writes** take `(type, name, …)` like `renameKind(type, name, newName)`. `GlobalType` is `predicateGroup`, `dynamicPredicateGroup`, `style` or `styleGroup`. Names must be one `Id` token (`isLikeC4Id`) and free in their namespace. Operations:<br>• `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup`, `addGlobalStyle`, `addGlobalStyleGroup`;<br>• `updateGlobalStyle`;<br>• `addGlobalRule`, `updateGlobalRule`, `removeGlobalRule`;<br>• `renameGlobal`, `removeGlobal`. | D182; `apply` and CLI fields stay flat strings (`--type`, `--name`). | One `addGlobal` with a union of options; generic container addressing (rejected by the spec). |
 | P11 | **Reads.** `listViewsBlocks(opts?: { file? }): ViewsBlockInfo[]` and `getGlobals(): GlobalsInfo` (four lists in LikeC4 document order; each definition has `declarationCount`). A block address is `{ file, index }`, the index counting the `views` blocks of that file. Shared styles are addressed `{ index, text? }`. | D179, D182; read-table forms `filter` and `none` exist already. | Reporting shared styles inside each view. |
 | P12 | **Folder move (D180), text.** The view's declaration text, leading comments included, is cut and inserted with `declarationText` / `indented` (`rename-ops.ts`). These helpers move and reindent text only; reference stability is P20's job. The target is the first block of the file whose folder normalizes, as LikeC4 does, to the value (`null`, `''` or blank means none). Otherwise a new `views '<folder>' { … }` block goes at the end of the file through a folder-aware header in `blockInsertEdit`. The folder text is written with `escapeString`; a line break is rejected. | INV-5 (a moved view keeps its text). | Per-view folder text; moves across files. |
-| P13 | **Own properties (D181).**<br>• `order` is read as `{ value, inModel }`:<br>  – `value` is the written numeric literal. It comes from the AST when the property parsed cleanly. For an invalid written form it comes from the source text: the token run after the `order` keyword up to the end of the line, comments excluded, accepted when it matches a numeric literal with optional `-` and fraction. The AST then holds `1` for `order -1` and no value for `order 1.5` (probe).<br>  – `inModel` is LikeC4's `parseViewOrder` applicability predicate, mirrored once and kept separate from the value recovery: CST text `order -`, or a value that is not a non-negative safe integer, gives `false`.<br>• `order`, `routing` and `variant` are read from their first occurrence (LikeC4 `find`).<br>• Updates REPLACE every occurrence, the recovered literal's span included; `null` removes all of them. New ones are written after tags, before the first rule or step.<br>• `ViewAutoLayout` gains `routing`. | US-3 / INV-4: the written value of a dropped `order` must be reportable, and the AST alone loses it. | AST-only reading (reports `1` for `-1` and nothing for `1.5`). |
+| P13 | **Own properties (D181).**<br>• `order` is read as `{ value, inModel }`:<br>  – `value` is the written numeric literal. It comes from the AST when the property parsed cleanly.<br>  – For an invalid written form it comes from the lexer tokens of the source after the `order` keyword. The AST holds `1` for `order -1` and no value for `order 1.5`, and the CST may miss the literal. Hidden tokens (whitespace, newlines, comments) are skipped. Exactly the literal is consumed: an optional `-`, the digits, an optional `.` plus digits. Recovery stops at the literal's end, whatever follows (`;`, `}`, another construct on the same line).<br>  – The recovered **literal span** (first to last literal token) is kept with the property for writes.<br>  – `inModel` is LikeC4's `parseViewOrder` applicability predicate, mirrored once and kept separate from the value recovery: CST text `order -`, or a value that is not a non-negative safe integer, or no value, gives `false`.<br>• `order`, `routing` and `variant` are read from their first occurrence (LikeC4 `find`).<br>• Updates REPLACE every occurrence: the edit spans the property's CST joined with its literal span, and nothing beyond it, so adjacent syntax and bytes are kept. `null` removes the same span. New ones are written after tags, before the first rule or step.<br>• `ViewAutoLayout` gains `routing`. | US-3 / INV-4: the written value of a dropped `order` must be reportable whatever the layout; neither the AST nor the CST holds it. | AST-only reading; line-bounded recovery (fails before `;`, `}` or following syntax, and across a newline). |
 | P14 | **New field kind `nullableNumber`** (`KindsFor` accepts `number | null`). Encoded as `--order <n>` with `--unset-order`. | `updateView.order` is `number | null`, which has no compatible kind today. | `json` for one number. |
-| P15 | **References to globals are catalogued** with role `global-reference` and target `{ global: { namespace, name } }`. `statementClass` is `rule`; the containers are the rule and the enclosing groups. `ReferenceCatalogue.toGlobal` is added. The snapshot keys them, and frames the inside of global definitions as `global:<type>:<name>#k`; blocks keep `views#k`. `renameGlobal` rewrites the references through `PairingOptions.expectedTarget` (old key → renamed key), so every rewritten reference is still paired and compared, not exempted. | D183, INV-8 by the existing snapshot mechanism. | Name matching by text at write time; exempting rewritten references. |
+| P15 | **References to globals are catalogued** with role `global-reference` and target `{ global: { namespace, name } }`. `statementClass` is `rule`; the containers are the rule and the enclosing groups. `ReferenceCatalogue.toGlobal` is added. The snapshot keys them, and frames the inside of global definitions as `global:<type>:<name>#k`; blocks keep `views#k`.<br>`renameGlobal` pairs every reference with **both** `PairingOptions` translations:<br>(a) **incoming global references** of the renamed definition: `expectedPrefix` replaces the written text old → new in the prefix (file, frames and role kept); `expectedTarget` maps `global:<ns>:<old>` → `global:<ns>:<new>`;<br>(b) **references carried inside the renamed definition** (element, deployment and `navigateTo` references in its body): `expectedPrefix` translates the frame `global:<type>:<old>#k` → `global:<type>:<new>#k`; targets are unchanged (own target key).<br>Every other prefix is unchanged. Every surviving reference is paired and its expected target compared; none is exempted. | D183, INV-8. The snapshot prefix contains the written text and the definition frame, so `expectedTarget` alone cannot pair them (probe: "not found after the write"). | Name matching by text at write time; target-only translation; exempting rewritten or carried references. |
 | P16 | **Globals modelled (D184, INV-7), in one switch.** `Globals` leaves `UNMODELLED_TYPES`, which serves the catalogue, the unmodelled inventory and the kind places.<br>• References inside take the view roles: `predicate-item`, `style-target`, `navigate-to`. Kind places get `…:predicate` / `…:style-target`, with `GlobalStyle` added to `RULE_ROLES` and `EXPRESSION_CONTEXTS`.<br>• Containers end with the global definition, for NE.<br>• `global-or-import` remains for imports only.<br>• `RemovalReference` gains optional `global: { type, name }` and `viewsBlock: { file, index }`.<br>• No operation gains a mode (D194).<br>• Additions (`addElement`, `addDeploymentNode`, `addDeploymentInstance`, `addView`) are no longer rejected by `rejectCapturedName` for a name written inside `global { }`. They are guarded by the reference-stability check (INV-8). | One boundary decides every consumer; the spec's INV-7 lists the addition change. | Modelling class by class. |
 | P17 | **Oracle staging.**<br>• New comparison helpers, mappings and `Reported*` shapes land in Foundational (T003) as separate types or optional members. The existing assignability obligations of `tests/types/view-contract.ts` stay unchanged there.<br>• Each read task strengthens the contract for what it publishes, atomically with the public fields and the comparison switch:<br>  – T007: rule fields and paths; the kind-only `OPAQUE_RULE_SHAPES` comparison is replaced by field comparison;<br>  – T008: view properties;<br>  – T009: `ViewsBlockInfo → ReportedViewsBlock`;<br>  – T010: `GlobalsInfo → ReportedGlobals`.<br>• Every INV-4 exception is a labelled branch. | Each commit is green, and no weak comparison or loosened contract survives the task that publishes a field. | Strengthening the contract in T003 (red until T007); switching the comparison early. |
 | P18 | **Text form of generated rules.** One construct per line, indented one level, through `BodyInsertions`:<br>• `style <targets> {` with one field per line, then `notation '…'`;<br>• `group ['title'] {` with props first, then rules;<br>• `rank [value] { <targets> }`;<br>• `includeAncestors true|false`;<br>• `global predicate|style <name>`.<br>Strings are single-line (D191). | INV-5 and the grammar's order. | Single-line blocks. |
@@ -150,7 +163,8 @@ Not applicable: one repository, one stream. The internal contracts consumed acro
 | `GlobalsIndex` (`src/query/globals-index.ts`) | Namespaces, duplicates, definition rules with paths, and GR / NE need one structure (US-5, US-9). | Repeated scans, and two definitions of GR. |
 | Container kind table and `ViewRuleSpec` generator (`src/mutator/rule-specs.ts`) | Eight containers × eight kinds of FR-002, in one place. | Per-writer lists drifting from FR-002. |
 | Recursive move boundary resolver (P19) | The step helper is limited to depth 2. | Silent no-ops for real moves at depth ≥ 3. |
-| Relocation pairing option on view writes (P20) | Folder moves change snapshot frames. | Folder moves with references throw, or INV-8 is unguarded. |
+| Pairing options on view and global writes (P15, P20) | Folder moves change snapshot frames; global renames change written texts and definition frames. | Folder moves and renames with references throw, or INV-8 is unguarded. |
+| Literal-bounded token recovery of an invalid `order` (P13) | Neither the AST nor the CST holds the written literal. | The required written value cannot be reported or replaced exactly. |
 | `nullableNumber` field kind | `order` in the CLI (P14). | `--order` as JSON. |
 
 No new dependency.
@@ -163,7 +177,7 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
 
 - **T001 [TEST] — Fixtures.**
   - **Files:** `tests/fixtures/styles-catalog/`, `tests/fixtures/styles-flows/` (new, multi-file, neutral names, unrelated kinds, tags and custom colors; INV-6, SC-002).
-  - **Mechanism:** coverage is defined over the **legal** rule/container pairs of KT (P4). Every allowed pair appears at least once across the two fixtures:
+  - **Mechanism:** coverage is defined over the **legal** rule/container pairs of KT (P4). Every allowed pair of all eight containers appears at least once across the two fixtures:
     - `style` with every `FqnExpr` target form (`*`, a reference, `.*`, `.**`, `._`, `element.kind` and `element.tag` with `=` and `!=`) in element and dynamic views. Deployment-view `style` uses node and instance targets only.
     - every `StyleProperty` alternative (`sizing` included) and `notation`;
     - `rank` with each `RankValue` and without one;
@@ -175,11 +189,11 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
     - `order`, `routing`, `variant`, `autoLayout … ortho`;
     - several `views` blocks per file, with and without folder (a blank folder too), holding shared `style` and `global style`;
     - a block without views, and a block with only deployment views;
-    - `global { }` blocks in several files with every definition type in mixed order, two `global` blocks in one file, and element, deployment-node, instance and `navigateTo` references inside them;
+    - `global { }` blocks in several files with every definition type in mixed order and all their legal rule kinds, two `global` blocks in one file, and element, deployment-node, instance and `navigateTo` references inside definitions of both namespaces;
     - every deployment view with a nonempty computed node set: targeted includes such as `include env.n.i` or a wildcard, not relying on `include env.**`;
-    - **the INV-7 addition input:** a `global` predicate group whose predicate names an element by a short name. This is the input of the addition case in T026: an `addElement` whose new name is written inside the global predicate, accepted when no resolution changes and rejected when it would capture the reference;
+    - **the INV-7 addition input:** a `global` predicate group whose predicate names an element by a short name. This is the input of the addition case in T026;
     - a CRLF file.
-  - Illegal pairs (`global style` in a group or a deployment view, `rank` in a group, `exclude` in a dynamic view or dynamic group) and inputs with LikeC4 errors (duplicates, negative or fractional `order`) are **only** inline inputs of the rejection and read tests, never fixtures.
+  - Illegal pairs (`global style` in a group or a deployment view, `rank` in a group, `exclude` in a dynamic view or dynamic group) and inputs with LikeC4 errors (duplicates, invalid `order` literals) are **only** inline inputs of the rejection and read tests, never fixtures.
   - **Gate:** both fixtures pass `expectValidLikeC4`, asserted as a precondition by each consuming test file.
 
 ### Phase Foundational (BLOCKING)
@@ -221,10 +235,10 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
     - the resolver exposes GR for a view place and for a block place.
   - **Gate:** `tsc`. Behaviour is covered by T006 and T010.
 - **T006 — Catalogue and snapshot for global references (P15).**
-  - **Files:** `src/query/reference-catalogue.ts`, `src/query/reference-snapshot.ts`, `src/mutator/rename-ops.ts` (`Substitution.target` passes `{ global }` through).
+  - **Files:** `src/query/reference-catalogue.ts`, `src/query/reference-snapshot.ts` (the `global:<type>:<name>#k` frame for the bodies of global definitions; `global-reference` records keyed with their written name text), `src/mutator/rename-ops.ts` (`Substitution.target` passes `{ global }` through).
   - **Gate:**
     - `tests/query/reference-catalogue.test.ts` and `tests/query/reference-snapshot.test.ts` extended: every global reference of both fixtures has the linker's target, unresolved ones included (an element view's `global predicate` to a dynamic group);
-    - equal reference texts in two definitions keep distinct keys;
+    - equal reference texts in two definitions keep distinct keys (distinct `global:` frames);
     - existing assertions unchanged.
 
 ### Phase — US-1 to US-5: read API (MVP)
@@ -239,32 +253,39 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
     - nested rules are recursive;
     - `rank` reports its value only when written;
     - global references are `ViewReference` with GR.
-  - `ViewOpaqueRuleKind` stays exported, its JSDoc stating that the kinds are now structured (INV-7, additive).
-  - **Gate (class):**
-    - on both fixtures, every rule at every depth equals LikeC4's parsed rule field by field;
-    - every target form, style property and legal rule/container pair appears in a compared example;
+  - The rule builder is shared with T009 and T010. `ViewOpaqueRuleKind` stays exported, its JSDoc stating that the kinds are now structured (INV-7, additive).
+  - **Gate (class)** — bounded to the containers this task publishes (element, dynamic and deployment views, and groups):
+    - on both fixtures, every rule of every view at every depth equals LikeC4's parsed rule field by field;
+    - every target form, style property and legal rule/container pair of those containers appears in a compared example;
     - dedicated INV-4 examples: D18 forms, `sizing`, absent rank, `includeAncestors` written twice;
     - a read on a workspace with a syntax error elsewhere succeeds;
     - narrow runs of `views-read.test.ts`, `view-rules-read.test.ts` and `view-styles-read.test.ts` green under the field comparison (SC-002, SC-007);
     - lint green with the strengthened contract.
+  - Block and global-group pairs close in T009 and T010.
 - **T008 — View properties (US-3).**
   - **Files:** `src/query/view-query.ts`, `src/query/types.ts`, the oracle comparison of `order` / `variant` / `routing` in `expectViewsAgreeWithLikeC4`, `tests/types/view-contract.ts` (strengthened for the properties), README; new `tests/query/view-properties-read.test.ts`.
-  - **Mechanism:** P13, the value recovery and the applicability predicate as two functions.
+  - **Mechanism:** P13. Two functions:
+    - the literal-bounded token recovery, which returns the value and its span;
+    - LikeC4's applicability predicate.
   - **Gate (class):**
     - every view of both fixtures equals LikeC4's parsed `order`, `variant` and routing under the labelled exceptions;
-    - inline inputs: `order -1` reads `{ value: -1, inModel: false }`, `order 1.5` reads `{ value: 1.5, inModel: false }`, a repeated `order` reads the first, a valid `order 3` reads `{ value: 3, inModel: true }` and agrees with LikeC4;
+    - inline inputs, each reading `{ value: -1 | 1.5, inModel: false }` with the recovered span equal to the literal's bytes: negative and fractional literals before `;` (`order -1;`), before following same-line syntax (`order -1 include * }`, `order 1.5 include * }`), before `}` (`order 1.5 }`), and with a newline (and a comment) between the keyword and the literal;
+    - a repeated `order` reads the first;
+    - a valid `order 3` reads `{ value: 3, inModel: true }` and agrees with LikeC4;
     - a view `routing` with an `autoLayout` routing reports both, and LikeC4's effective routing equals "the property, else the last `autoLayout`";
     - `autoLayout.routing` read.
 - **T009 — `listViewsBlocks` (US-4).**
   - **Files:** `src/query/view-query.ts`, `src/mutator/mutator.ts`, `src/query/types.ts`, `src/index.ts`, `src/cli/read-commands.ts` (`list-views-blocks`, filter `file`), `tests/types/view-contract.ts` (`ViewsBlockInfo → ReportedViewsBlock`), README; new `tests/query/views-blocks-read.test.ts`, cases in `tests/cli/cli-read-commands.test.ts`.
   - **Gate (class):**
     - every block of both fixtures: folder (LikeC4 normalization), ids in source order, shared styles through `expectViewsBlocksAgreeWithLikeC4`, including a block without views and one with only deployment views;
+    - every legal `views`-block pair of KT (`style` with its target forms and style properties, `globalStyle`) appears in a compared example;
     - the `file` filter;
     - the read command `--json` equals the method's value, and the text form exits 0.
 - **T010 — `getGlobals` (US-5).**
   - **Files:** `src/query/globals-query.ts` (new), `src/mutator/mutator.ts`, `src/query/types.ts`, `src/index.ts`, `src/cli/read-commands.ts` (`get-globals`), `tests/types/view-contract.ts` (`GlobalsInfo → ReportedGlobals`), README; new `tests/query/globals-read.test.ts`, cases in `tests/cli/cli-read-commands.test.ts`.
   - **Gate (class):**
     - both fixtures equal `parsedGlobals` (per document and merged) field by field;
+    - every legal global-group pair of KT appears in a compared example: include and exclude in predicate groups, include in dynamic groups, `style` in style groups, plus the targets and fields of global styles;
     - a duplicate name is reported for each definition (inline input);
     - a name reused across namespaces;
     - an empty group reported as written;
@@ -298,9 +319,9 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
     - `ruleBoundary(view, to)` implements P19: parent path, terminal, own-boundary test, self or descendant test;
     - `BodyInsertions.forRuleContainer` for group bodies (props first, then rules), `views` blocks and global groups.
   - **Gate:** narrow run of `insert-layout.test.ts` unchanged. The boundary classes are gated in T018.
-- **T014 — Placement for `global` and folder blocks; relocation pairing.**
-  - **Files:** `src/mutator/block-placement.ts` (`BlockKeyword` + `global`, chooser by folder, optional header), `src/mutator/mutator.ts` (`writeViewEdits` / `rejectChangedReferences` take an optional `PairingOptions`, P20).
-  - **Gate:** narrow runs of the deployment and view placement tests (`deployment-nodes-add`, `views-add`) unchanged. Relocation pairing is gated in T020.
+- **T014 — Placement for `global` and folder blocks; pairing option.**
+  - **Files:** `src/mutator/block-placement.ts` (`BlockKeyword` + `global`, chooser by folder, optional header), `src/mutator/mutator.ts` (`writeViewEdits` / `rejectChangedReferences` take an optional `PairingOptions` with `expectedPrefix` and `expectedTarget`, used by P20 and P15).
+  - **Gate:** narrow runs of the deployment and view placement tests (`deployment-nodes-add`, `views-add`) unchanged. The pairing is gated in T020 and T024.
 - **T015 — Field kind `nullableNumber`.**
   - **Files:** `src/mutations-file.ts`, `src/cli/encoding.ts`.
   - **Gate:** build and lint only. The decoder is asserted through `update-view --order` / `--unset-order` in T019.
@@ -312,7 +333,7 @@ STOP after G3: narrow runs of the test files named in T011–T015 unchanged and 
 - **T016 — Add, replace and remove every kind, nested (US-6).**
   - **Files:** `src/mutator/mutator.ts`, `src/mutator/view-ops.ts`, `src/mutations-file.ts` (`requireRule` becomes a strict per-kind `ViewRuleSpec` validator; addresses with `path`; `addViewRule.into`), README "Writing rules"; new `tests/mutator/view-styles-write.test.ts`, `tests/cli/cli-apply-view-styles.test.ts`. Rewrites the pinned `tests/cli/cli-apply-views.test.ts:212` and the pinned cases of `tests/mutator/view-rules-write.test.ts` (SC-007).
   - **Gate (class):**
-    - for each legal kind × container of KT on the three view types, the computed view equals the hand-written expectation (FR-001, SC-004):
+    - for each legal kind × container of KT on the three view types and groups, the computed view equals the hand-written expectation (FR-001, SC-004):
       - node color, shape, icon, notation and style fields after `style`, deployment views included through targeted nodes;
       - group nodes, parents and titles after `group`, a nested group included;
       - `ranks` after `rank`;
@@ -348,7 +369,7 @@ STOP after G3: narrow runs of the test files named in T011–T015 unchanged and 
   - **Files:** `src/mutator/view-ops.ts`, `src/mutator/mutator.ts`, `src/mutations-file.ts` (`order` as `nullableNumber`, `routing` / `variant` as `nullableString`), README "Updating views"; new `tests/mutator/views-update-properties.test.ts`.
   - **Gate (class):**
     - each property: replace, insert, `null` removes;
-    - a written `order -1` / `order 1.5` is replaced whole (span per P13);
+    - every T008 invalid-literal layout (before `;`, before following same-line syntax, before `}`, keyword and literal on different lines) is replaced and, separately, removed over exactly the span of P13. The bytes before and after the span (the `;`, the following rule, the `}`, the newline layout outside the span) are byte-identical, and the result parses and validates;
     - LikeC4's parsed and computed values carry the value (computed routing for `ortho` only);
     - rejections (negative, non-integer or unsafe `order`; keywords outside the set; `variant` outside dynamic views) byte-identical;
     - a view `routing` while an `autoLayout` routing exists is accepted (INV-1);
@@ -398,9 +419,12 @@ End of wave 1 (after T019): full suite in three parts.
     - computed views referencing the group equal the expectation;
     - rejections byte-identical (INV-2, INV-10).
 - **T024 — `renameGlobal` (D183, P15).**
-  - **Files:** `src/mutator/global-ops.ts`, `src/mutator/mutator.ts`, apply operation, README "Reference policy"; new `tests/mutator/globals-rename.test.ts`.
+  - **Files:** `src/mutator/global-ops.ts`, `src/mutator/mutator.ts` (rename through the T014 pairing option with both translations of P15), apply operation, README "Reference policy"; new `tests/mutator/globals-rename.test.ts`.
   - **Gate (class):**
-    - references from view rules, nested groups and shared block styles (a block with views, without views, with only deployment views) are rewritten across files, each paired and compared under `expectedTarget`;
+    - renames in **both namespaces**: a predicate group, a dynamic predicate group, a global style, a style group;
+    - each with incoming references from view rules, nested groups and shared block styles (a block with views, without views, with only deployment views) across files, rewritten and paired under the translated prefix and target;
+    - each renamed definition carries resolved element, deployment and `navigateTo` references in its body, paired under the translated frame, targets unchanged;
+    - nothing is exempted, and the comparison reports no change;
     - a same-named definition in the other namespace is untouched;
     - computed views are unchanged except the name;
     - an ambiguous or unknown definition is rejected; rejected writes leave every file byte-identical (FR-003);
@@ -476,11 +500,11 @@ End of wave 1 (after T019): full suite in three parts.
 | Stream | Repository (exactly one) | Group | Tasks in order | Group rationale |
 |---|---|---|---|---|
 | S1 | likec4-mutator | G1 Oracle and read foundation | T001, T002, T003, T004, T005, T006 | Fixtures, oracle and indexes every read and write consumes; reviewed before any public surface depends on them. |
-| S1 | likec4-mutator | G2 Read API | T007, T008, T009, T010 | US-1 to US-5, the MVP; each read is fully compared and its type contract strengthened in the commit that publishes it (P17). |
-| S1 | likec4-mutator | G3 Write foundation | T011, T012, T013, T014, T015 | Shared write seams: spec and generator, KT check, addresses and recursive boundaries, placement and relocation pairing, field kind. |
+| S1 | likec4-mutator | G2 Read API | T007, T008, T009, T010 | US-1 to US-5, the MVP; each read is fully compared, closes the KT pairs of its surface, and strengthens its type contract in the commit that publishes it (P4, P17). |
+| S1 | likec4-mutator | G3 Write foundation | T011, T012, T013, T014, T015 | Shared write seams: spec and generator, KT check, addresses and recursive boundaries, placement and pairing option, field kind. |
 | S1 | likec4-mutator | G4 View rule and property writers | T016, T017, T018, T019 | US-6 and US-7 share `view-ops.ts`, `ruleAt`, `checkRuleSpec` and the computed-view expectations. |
 | S1 | likec4-mutator | G5 Folders and blocks | T020, T021 | US-8: one mechanism, a block as the container (folder placement with relocation pairing, block-level styles). |
-| S1 | likec4-mutator | G6 Global definitions | T022, T023, T024, T025 | US-9 shares `global-ops.ts`, GR, NE and the global placement. |
+| S1 | likec4-mutator | G6 Global definitions | T022, T023, T024, T025 | US-9 shares `global-ops.ts`, GR, NE, the global placement and the pairing option. |
 | S1 | likec4-mutator | G7 References inside globals | T026, T027 | US-10: one boundary switch landing atomically with its pinned-test rewrites, and its row matrix reviewed with it. |
 | S1 | likec4-mutator | G8 Docs and release | T028, T029, T030, T031 | Cross-cutting documentation of the finished surface; the version last. |
 
@@ -492,11 +516,11 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 - G1:
   - T001 → T002 → T003. T002 asserts its nonempty deployment preconditions on the T001 fixtures.
   - T004 → T005 → T006.
-- G2 needs G1. T007 needs T003 (staged shapes), T004 and T005. T008 and T009 need T004. T010 needs T005. **STOP & VALIDATE: MVP.**
+- G2 needs G1. T007 needs T003 (staged shapes), T004 and T005. T008 and T009 need T004. T009 and T010 reuse T007's rule builder. T010 needs T005. **STOP & VALIDATE: MVP.**
 - G3 needs G2. T012 needs T011. T013 needs T004. T014 (placement, pairing option) needs the existing snapshot API only. T015 is independent.
-- G4 needs G3. T016 → T017 → T018 → T019. T018 needs T013's `ruleBoundary`; T019 needs T015.
-- G5 needs G4 and T014 (relocation pairing, folder header).
-- G6 needs G3, T006 and G4 (style patching in T023 reuses T017). T025 needs T024.
+- G4 needs G3. T016 → T017 → T018 → T019. T018 needs T013's `ruleBoundary`; T019 needs T015 and T008's literal span.
+- G5 needs G4 and T014.
+- G6 needs G3, T006 (global frames and keys) and G4 (style patching in T023 reuses T017). T024 needs T014's pairing option. T025 needs T024.
 - G7 needs G6 (NE and CP before the switch). T027 needs T026.
 - G8 needs every other group. T031 is last.
 
@@ -505,11 +529,17 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 1. **MVP = G1 + G2 (reads).** STOP & VALIDATE:
    - narrow runs of every test file named in T001–T010 green;
    - every read compared field by field on both fixtures;
+   - the full KT legal-pair union compared across T007 (views and groups), T009 (`views` blocks) and T010 (global groups);
    - every INV-4 exception shown by a dedicated example (SC-002);
    - the strengthened type contracts compile (lint).
 2. **G3.** STOP: narrow runs of the files named in T011–T015 unchanged and green; lint.
-3. **G4.** STOP: FR-001 computed-view expectations per legal kind and container, deployment views included; SC-005 rejection classes; Wv; `apply` / CLI cases. **End of wave 1:** full suite in three parts.
-4. **G5 + G6.** STOP: relocation LINK on folder moves; rename and remove of referenced globals in both modes (SC-006); FR-003 atomicity (narrow runs of the T020–T025 files).
+3. **G4.** STOP:
+   - FR-001 computed-view expectations per legal kind and container, deployment views included;
+   - SC-005 rejection classes;
+   - the invalid-`order` replacement and removal byte-exact;
+   - Wv; `apply` / CLI cases.
+   - **End of wave 1:** full suite in three parts.
+4. **G5 + G6.** STOP: relocation LINK on folder moves; rename pairing in both namespaces; rename and remove of referenced globals in both modes (SC-006); FR-003 atomicity (narrow runs of the T020–T025 files).
 5. **G7.** STOP: the US-10 matrix green; the rewritten pinned files green in narrow runs (SC-007); the INV-7 addition case.
 6. **G8.** STOP, at the end of wave 2: `npm run lint`, the full suite in three parts, `npm run build` (T031). The release is prepared, not published.
 
@@ -517,8 +547,8 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 
 - **The T026 boundary switch** changes every removal, rename, kind and addition policy at once. Mitigations: one commit with the pinned-test rewrites; narrow runs of those files and of the CLI reference files; the T027 matrix; the full suite at the end of wave 2. Rollback: revert T026 alone (G6 does not depend on it).
 - **The deployment selector `include env.**`** computed an empty deployment view (spike). It is recorded for separate investigation in the test plan. The oracle is not weakened: fixtures use targeted includes, and every deployment style write is asserted on computed node styles (T002 preconditions).
-- **Relocation pairing (P20)** depends on locating the moved declaration's new frames in the edited generation. A mismatch surfaces as the snapshot's internal "not found" error. T020 gates moves into existing and new blocks with references inside and outside the moved view.
-- **Recovery of an invalid `order` literal from the source** is limited to a numeric literal after `order` on the same line, as P13 states. Anything else reads as no `order` value, with `inModel: false`.
+- **Pairing translations (P15, P20)** depend on locating the moved declaration's new frames, and on rewriting exactly the old name in incoming prefixes and the definition frame. A mismatch surfaces as the snapshot's internal "not found" error. T020 and T024 gate both directions with references inside and outside the moved or renamed construct.
+- **Token recovery of an invalid `order`** reads the lexer stream after the keyword, consumes exactly one numeric literal (optional `-`, digits, optional fraction) across hidden tokens, and keeps its span. Text after `order` that is not such a literal reads as no value, with `inModel: false`. T008 and T019 gate the layout classes.
 - **Insertion into single-line groups and blocks.** `BodyInsertions` rewrites the block. `applyEditsToFile` refuses unparsable output, and the tests cover `{ }`, one-line and CRLF bodies.
 - **Probe parsers for targets and rules** could accept text that escapes its place. The `tokensWithin` guard is reused, and escape cases are in the T016 rejection class.
 - **Load on the shared host.** CLI cases run in process; runs go only through the wrapper, per the test schedule.
@@ -528,6 +558,8 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 
 - RES-spec-1 (`removeDeploymentExtend` row: nodes and instances of the removed block). Carrier: plan critique round 1, checked clean. Honoured by T026 (listing) and T027 (a referenced-node test and a referenced-instance test).
 - RES-spec-2 (INV-9 and SC-004 exception for the view `removeView` removes). Carrier: plan critique round 1, checked clean. Honoured by T027 and `expectComputedViewsSurvive(removedId)`.
+- RES-plan-1 · MAJOR · owner's round limit · stage 3, round 2 · invalid-`order` recovery bounded by the numeric literal rather than the line (P13, T008, T019, Risks: literal tokens across hidden tokens; exact span carried into replacement and removal) — fix of the last round without critique → carrier: test-plan critique
+- RES-plan-2 · MAJOR · owner's round limit · stage 3, round 2 · `renameGlobal` pairing with `expectedPrefix` as well as `expectedTarget` (P15, T006, T014, T024: incoming references with the text translated and the target translated; references inside the renamed definition with the frame translated and targets unchanged; nothing exempted) — fix of the last round without critique → carrier: test-plan critique
 
 ## Traceability to the spec
 
@@ -539,7 +571,7 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 | US-4 | T003, T004, T009 |
 | US-5 | T003, T005, T010 |
 | US-6 | T011, T012, T013, T016, T017, T018 |
-| US-7 | T015, T019 |
+| US-7 | T008 (literal span), T015, T019 |
 | US-8 | T014, T020, T021 |
 | US-9 | T005, T014, T022, T023, T024, T025 |
 | US-10 | T006, T026, T027 |
@@ -551,14 +583,14 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 | INV-5 | T013, T016–T020 |
 | INV-6 | T001, T012 |
 | INV-7 | T004, T007, T016, T026 (incl. the addition case), T027, T030 |
-| INV-8 | T006, T014 (P20), T016–T021, T024, T026, T027 |
+| INV-8 | T006, T014 (P15, P20), T016–T021, T024, T026, T027 |
 | INV-9 | T002, T016–T021, T025, T027 |
 | INV-10 | T005 (NE), T022, T023, T026, T027 |
 | FR-001 | T002, T016, T017, T018, T021, T023 |
 | FR-002 | T011, T012, T016, T019, T021, T022 |
 | FR-003 | T024, T025, T026 |
 | SC-001 | T029 |
-| SC-002 | T001, T003, T007–T010 |
+| SC-002 | T001, T003, T007–T010 (KT union at the MVP stop) |
 | SC-003 | T016–T025, T027 |
 | SC-004 | T002, T016–T021, T023, T025, T027 |
 | SC-005 | T016–T023 |
@@ -572,7 +604,7 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 | D180 | T014, T020 (P12, P20) |
 | D181 | T008, T019 (P13) |
 | D182 | T005, T010, T022, T023 (P10, P11) |
-| D183 | T006, T024, T025 (P9, P15) |
+| D183 | T006, T014, T024, T025 (P9, P15) |
 | D184 | T026, T027 (P16) |
 | D185 | T005, T007 (P7) |
 | D186 | T012, T016–T023 |
@@ -587,4 +619,6 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 | D195 | T023 |
 | D196 | P1; T009, T010, T016–T025 (operation, command and README with each library task), T028 |
 | RES-spec-1, RES-spec-2 | T026, T027 |
+| RES-plan-1 | T008, T019 |
+| RES-plan-2 | T006, T014, T024 |
 | FOR-PLAN (prev-linked `FqnExpressions`; `RULE_KINDS`; title path; `@grN` by structure; `IGNORED_REFERENCE_TYPES` / `Globals`; `contentCount`) | T011; T004; T002; T002; T006, T026; T025 |
