@@ -651,6 +651,15 @@ export interface ViewAutoLayout {
  */
 export type ViewOpaqueRuleKind = 'style' | 'group' | 'rank' | 'globalPredicate' | 'globalStyle' | 'includeAncestors';
 
+/** The display variants of a dynamic view (`DynamicViewDisplayVariantValue`). */
+export type ViewVariant = 'diagram' | 'sequence';
+
+/** A view's `order` property: the literal as written and whether LikeC4 applies it (see {@link ViewInfo.order}). */
+export interface ViewOrder {
+  value?: number;
+  inModel: boolean;
+}
+
 /** The values of a `rank` rule (`RankValue`). */
 export type ViewRankValue = 'same' | 'min' | 'max' | 'source' | 'sink';
 
@@ -944,6 +953,17 @@ export interface ViewInfo {
   sourceRange: SourceRange;
   /** False for a declaration without a body: LikeC4 builds no view from it */
   inModel: boolean;
+  /**
+   * The view's own `order` (the first one written): `value` is the numeric
+   * literal as written (`-1`, `1.5`; absent when none is written after the
+   * keyword), `inModel` whether LikeC4 applies it — a negative (`order -1`)
+   * or non-integer value is a LikeC4 error that drops the property
+   */
+  order?: ViewOrder;
+  /** The view's own `routing` property (the first one written); not the routing LikeC4 derives from the last `autoLayout` */
+  routing?: ViewRouting;
+  /** Dynamic views: the `variant` property (the first one written) */
+  variant?: ViewVariant;
   /** Rules in source order (for dynamic views, without the steps) */
   rules: ViewRuleInfo[];
   /** Dynamic views only: step statements in source order */

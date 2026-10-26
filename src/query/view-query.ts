@@ -13,6 +13,7 @@
  * their written form (D18), and block-level styles are not rules of the
  * view.
  */
+import { getServices } from '../parser/services.js';
 import type { LinkedTarget } from './deployment-resolver.js';
 import { resolveFqnRef } from './fqn.js';
 import { markdownAsString, removeIndent, toSingleLine, unescapeKeepingSlash } from './likec4-text.js';
@@ -22,6 +23,7 @@ import type {
   ViewElementExpression,
   ViewGlobalReference,
   ViewInfo,
+  ViewOrder,
   ViewPredicateItem,
   ViewReference,
   ViewRelationExpression,
@@ -34,6 +36,7 @@ import type {
   ViewStepInfo,
   ViewStepStatementInfo,
   ViewText,
+  ViewVariant,
   ViewWhereCondition,
   ViewWhereLeaf,
   ViewWithProperties,
@@ -67,6 +70,11 @@ export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceReso
   const folder = view.block.folder && view.block.folder.trim() !== '' ? toSingleLine(view.block.folder) : undefined;
   const ofRef = view.node.viewOf as ViewAstNode | undefined;
   const extendsText = resolver.extendsText(view);
+  // LikeC4 reads the first occurrence of each property (`find`).
+  const orderNode = view.properties.order[0];
+  const order = orderNode && readViewOrder(orderNode).order;
+  const routing = view.properties.routing[0]?.value;
+  const variant = view.properties.variant[0]?.value;
   return {
     id: view.id ?? null,
     type: view.type,
@@ -80,6 +88,9 @@ export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceReso
     file: view.file ?? '',
     sourceRange: toSourceRange(view.node.$cstNode),
     inModel: view.body !== undefined,
+    ...(order && { order }),
+    ...(typeof routing === 'string' && { routing: routing as ViewRouting }),
+    ...(typeof variant === 'string' && { variant: variant as ViewVariant }),
     rules: buildViewRules(view, resolver),
     ...(view.type === 'dynamic' && { steps: buildViewSteps(view, resolver) }),
   };
@@ -198,6 +209,66 @@ export function buildRuleInfo(
     }
   }
   return info;
+}
+
+/** A view `order` property as read, with the span of its written literal. */
+export interface ViewOrderRead {
+  order: ViewOrder;
+  /** The span of the written numeric literal, an optional `-` included; undefined when none is written after the keyword */
+  literal?: { offset: number; end: number };
+}
+
+/**
+ * Read an `order` property (P13): the literal as written, recovered from
+ * the lexer tokens after the keyword ({@link recoverOrderLiteral}) — the AST
+ * holds `1` for `order -1` and nothing for `order 1.5` — and whether LikeC4
+ * applies the property ({@link orderInModel}), decided separately.
+ */
+export function readViewOrder(prop: ViewAstNode): ViewOrderRead {
+  const cst = prop.$cstNode as (ViewAstNode['$cstNode'] & { root?: { fullText?: string } }) | undefined;
+  const keywordEnd = (cst?.offset ?? 0) + 'order'.length;
+  const literal = cst?.root?.fullText !== undefined ? recoverOrderLiteral(cst.root.fullText, keywordEnd) : undefined;
+  const value = literal?.value ?? (typeof prop.value === 'number' ? prop.value : undefined);
+  return {
+    order: { ...(value !== undefined && { value }), inModel: orderInModel(prop) },
+    ...(literal && { literal: { offset: literal.offset, end: literal.end } }),
+  };
+}
+
+/**
+ * The numeric literal written after `from` in `text` (the end of an
+ * `order` keyword): hidden tokens (whitespace, line breaks, comments) are
+ * skipped, then exactly the literal is taken — an optional `-` (which the
+ * lexer reports as an error), the digits, an optional `.` and digits — and
+ * nothing after it, whatever follows (`;`, `}`, another construct on the
+ * same line).  Undefined when the first token after the keyword is not a
+ * number.
+ */
+export function recoverOrderLiteral(text: string, from: number): { value: number; offset: number; end: number } | undefined {
+  const { tokens, errors } = getServices().likec4.parser.Lexer.tokenize(text.slice(from));
+  const number = tokens[0];
+  if (!number || (number.tokenType.name !== 'Number' && number.tokenType.name !== 'Float')) return undefined;
+  const before = errors.filter((e) => e.offset < number.startOffset);
+  const minus = before.length === 1 && before[0]!.length === 1 && text[from + before[0]!.offset] === '-' ? before[0]! : undefined;
+  if (before.length > 0 && !minus) return undefined;
+  const magnitude = Number(number.image);
+  return {
+    value: minus ? -magnitude : magnitude,
+    offset: from + (minus ? minus.offset : number.startOffset),
+    end: from + number.startOffset + number.image.length,
+  };
+}
+
+/**
+ * Whether LikeC4 applies an `order` property (LS `parseViewOrder`): not
+ * when its CST text has `order` followed by `-` (a recovered negative
+ * literal), and only for a non-negative safe integer value.  Decided from
+ * the AST value and the CST text, not from the recovered literal: with a
+ * comment between `order` and `-1`, LikeC4 applies `1`.
+ */
+export function orderInModel(prop: ViewAstNode): boolean {
+  if (/^\s*order\b\s*-/.test(prop.$cstNode?.text ?? '')) return false;
+  return typeof prop.value === 'number' && Number.isSafeInteger(prop.value) && prop.value >= 0;
 }
 
 /** A `MarkdownOrString` AST value. */

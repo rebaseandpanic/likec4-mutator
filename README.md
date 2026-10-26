@@ -1746,7 +1746,12 @@ A view reports its own values, as LikeC4 parses the declaration:
 - `folder` — the folder string of the enclosing `views` block;
 - `file`, `sourceRange` — where the declaration is written;
 - `inModel` — `false` for a declaration without a body (`view v`): LikeC4 builds no view from it;
+- `order` — `{ value?, inModel }`: `value` is the numeric literal as written after the keyword (`3`, `-1`, `1.5`; absent when none is written), `inModel` whether LikeC4 applies it — a negative or non-integer `order` is a LikeC4 error that drops the property (with a comment between `order` and `-1`, LikeC4 applies `1`);
+- `routing` — the view's own `routing` property, `spline` or `ortho`; when it is absent, LikeC4 uses the routing of the last `autoLayout` rule, which is reported on that rule (both written: LikeC4 uses the property and warns);
+- `variant` — a dynamic view's `variant`, `diagram` or `sequence`;
 - `rules` — see below; `steps` — dynamic views only, see below.
+
+`order`, `routing` and `variant` are read from their first occurrence, as LikeC4 reads them; a view that `extends` another reports only its own.
 
 Absent fields mean the view declares none.  Values a view gets through `extends` from its parent, the element title LikeC4 shows for an untitled `view of X`, and the default title of `index` are not applied.  Views LikeC4 generates — an `index` when none is declared, implicit views — are not listed.  An id declared more than once (a LikeC4 error) is listed once per declaration; `getView` reports its first declaration in LikeC4 document order.
 

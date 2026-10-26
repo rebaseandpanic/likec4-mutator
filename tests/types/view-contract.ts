@@ -7,6 +7,7 @@
  */
 import type {
   ViewInfo,
+  ViewOrder,
   ViewPredicateItem,
   ViewRuleInfo,
   ViewRuleTarget,
@@ -35,6 +36,7 @@ export type ViewContract = [
   Assignable<ViewInfo, ReportedViewSteps>,
   Assignable<ViewRuleInfo, ReportedViewRule>,
   Assignable<ViewRuleTarget, ReportedRuleTarget>,
+  Assignable<ViewOrder, NonNullable<ReportedView['order']>>,
   Assignable<ViewPredicateItem, ReportedPredicateItem>,
   Assignable<ViewWhereCondition, ReportedWhereCondition>,
   Assignable<ViewStepStatementInfo, ReportedStepStatement>,

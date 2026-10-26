@@ -786,6 +786,12 @@ export interface LikeC4ParsedView {
   links: Array<{ url: string; title?: string }> | null;
   viewOf?: string;
   extends?: string;
+  /** The `order` LikeC4 applies (LS `parseViewOrder`); absent when none or dropped */
+  order?: number;
+  /** The view's `routing` property, else the routing of its last `autoLayout` (LS `parseViewRouting`) */
+  routing?: string;
+  /** Dynamic views: the `variant` property */
+  variant?: string;
   /** Block-level styles of the enclosing `views` block first (see {@link ParsedViewEntry.prepended}), then the view's own rules */
   rules: unknown[];
   /** Dynamic views only */
@@ -2932,10 +2938,9 @@ export async function expectStepsAgreeWithLikeC4(views: ReportedViewSteps[], fil
  * US-4, INV-4): type; id (named views); `of`, `extends`; title and folder;
  * description; tags in LikeC4's order (D39); links; rules as
  * {@link expectRulesAgreeWithLikeC4}; steps as
- * {@link expectStepsAgreeWithLikeC4}.  Every exception of INV-4 is applied
- * (see the labelled branches); LikeC4's `variant` and `order` are not
- * fields of the library's views.  `files` are expected to have no LikeC4
- * errors.
+ * {@link expectStepsAgreeWithLikeC4}; `order`, `routing` and `variant`.
+ * Every exception of INV-4 is applied (see the labelled branches).
+ * `files` are expected to have no LikeC4 errors, except a dropped `order`.
  */
 export async function expectViewsAgreeWithLikeC4(views: ReportedView[], files: Record<string, string>): Promise<void> {
   for (const { actual, expected, name } of await pairViews(views, files)) {
@@ -2958,6 +2963,18 @@ export async function expectViewsAgreeWithLikeC4(views: ReportedView[], files: R
       actual.links?.map((l) => (l.label === undefined ? { url: l.url } : { url: l.url, title: l.label })) ?? null,
       `${name} links`,
     ).toEqual(lc4.links?.map((l) => (l.title === undefined ? { url: l.url } : { url: l.url, title: l.title })) ?? null);
+    expect(actual.variant, `${name} variant`).toBe(lc4.variant);
+    // INV-4 exception: own routing (D181).  The library reports the view's
+    // property; LikeC4's parsed routing is the property, else the routing
+    // of the view's last `autoLayout`.
+    const lastLayout = actual.rules.filter((r) => r.kind === 'autoLayout').at(-1);
+    expect(actual.routing ?? lastLayout?.autoLayout?.routing, `${name} routing`).toBe(lc4.routing);
+    // INV-4 exception: a dropped `order`.  The library reports the written
+    // literal and whether LikeC4 applies it; an applied negative literal
+    // (a comment between `order` and `-`) is applied unsigned.
+    const order = actual.order;
+    const applied = order?.inModel ? (order.value !== undefined && order.value < 0 ? -order.value : order.value) : undefined;
+    expect(applied, `${name} order`).toBe(lc4.order);
   }
   await expectRulesAgreeWithLikeC4(views, files);
   await expectStepsAgreeWithLikeC4(views, files);
