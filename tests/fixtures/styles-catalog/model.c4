@@ -1,0 +1,33 @@
+model {
+  customer = actor 'Customer'
+
+  app = system 'App' {
+    web = service 'Web' {
+      #edge
+    }
+    api = service 'API' {
+      #core
+      handler = service 'Handler'
+      worker = service 'Worker'
+    }
+    db = store 'Database'
+  }
+
+  partner = system 'Partner' {
+    gateway = service 'Gateway' {
+      #legacy
+    }
+  }
+
+  customer -> app.web 'uses'
+  app.web -> app.api 'calls'
+  app.api.handler -> app.db 'reads'
+  app.api.worker -> app.db 'writes'
+  app.api -> partner.gateway 'syncs'
+}
+
+global {
+  predicateGroup shortRefs {
+    include api.handler
+  }
+}

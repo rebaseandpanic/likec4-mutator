@@ -1,0 +1,197 @@
+views {
+  style * {
+    color secondary
+  }
+  global style muted
+
+  view landscape {
+    title 'Landscape'
+    order 1
+    routing ortho
+    include *
+    include app.*, partner.*
+    exclude partner
+    global predicate coreOnly
+    style * {
+      color secondary
+      opacity 80%
+    }
+    style app.web {
+      color ink
+      shape browser
+      border solid
+      icon tech:react
+      iconColor sky
+      iconSize sm
+      iconPosition left
+      multiple false
+      size lg
+      padding md
+      textSize xs
+      sizing fixed
+      notation 'Front end'
+    }
+    style app.* {
+      icon none
+    }
+    style app.** {
+      border none
+    }
+    style app._ {
+      icon https://example.com/icons/app.svg
+    }
+    style element.kind = store, element.kind != actor {
+      shape cylinder
+    }
+    style element.tag = #edge, element.tag != #legacy {
+      multiple true
+    }
+    global style faded
+    rank same {
+      app.web, app.api
+    }
+    rank min {
+      customer, partner
+    }
+    rank max {
+      app.db, partner.gateway
+    }
+    autoLayout TopBottom 60 40 ortho
+  }
+
+  view apiView of app.api {
+    title 'API'
+    include *
+    group 'Outer' {
+      color ink
+      border dashed
+      opacity 30%
+      include app.api.handler
+      exclude app.db
+      global predicate coreOnly
+      group {
+        include app.api.worker
+        group 'Inner' {
+          border none
+          include app.db
+          group 'Deepest' {
+            include partner.gateway
+          }
+        }
+      }
+    }
+    group 'Props only' {
+      color amber
+    }
+    rank source {
+      app.api.handler, app.api.worker
+    }
+    rank sink {
+      app.db, partner.gateway
+    }
+    rank {
+      customer, app.web
+    }
+    autoLayout LeftRight
+  }
+
+  dynamic view checkout {
+    title 'Checkout'
+    variant sequence
+    order 2
+    customer -> app.web 'opens'
+    app.web -> app.api 'submits'
+    app.api -> app.db 'stores'
+    include partner
+    global predicate callers
+    style * {
+      color secondary
+    }
+    style app.web {
+      icon tech:react
+      notation 'Entry'
+    }
+    style app.*, app.** {
+      border dotted
+    }
+    style app._ {
+      opacity 70%
+    }
+    style element.kind = store, element.kind != service {
+      shape cylinder
+    }
+    style element.tag = #core, element.tag != #edge {
+      color ink
+    }
+    global style emphasis
+    autoLayout LeftRight
+  }
+}
+
+views 'Platform / Core' {
+  style app.db {
+    color ink
+    icon tech:postgresql
+  }
+  global style faded
+
+  view coreView {
+    title 'Core'
+    include app.**
+    autoLayout TopBottom
+  }
+
+  deployment view prodDeploy {
+    title 'Production'
+    order 3
+    routing spline
+    include prod.vm1.webI, prod.vm1.apiI
+    include prod.vm2.dbI
+    includeAncestors false
+    exclude stage
+    style prod.vm1 {
+      color ink
+    }
+    style prod.vm1.apiI {
+      shape rectangle
+      notation 'API instance'
+    }
+    includeAncestors true
+    autoLayout LeftRight 80 ortho
+  }
+}
+
+views '' {
+  view legacyView {
+    include partner.*
+    style partner.gateway {
+      color red
+    }
+    autoLayout BottomTop
+  }
+}
+
+views 'Shared' {
+  style * {
+    opacity 90%
+  }
+  global style muted
+}
+
+views 'Ops' {
+  style * {
+    color ink
+  }
+
+  deployment view stageDeploy {
+    include stage.vm3.apiS
+    include *
+    style stage.vm3 {
+      border dashed
+    }
+    style stage.vm3.apiS {
+      color green
+    }
+    includeAncestors true
+  }
+}

@@ -1,0 +1,19 @@
+specification {
+  element person
+  element platform
+  element module
+  element queue {
+    style {
+      shape queue
+    }
+  }
+
+  tag hot
+  tag cold
+  tag beta
+
+  color sand #c2b280
+
+  deploymentNode cluster
+  deploymentNode rack
+}

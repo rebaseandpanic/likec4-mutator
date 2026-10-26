@@ -1,0 +1,40 @@
+global {
+  dynamicPredicateGroup callers {
+    include customer, app.web
+    include app.api with {
+      navigateTo apiView
+      color ink
+    }
+  }
+
+  style hosts prod.vm1, prod.vm2.dbI {
+    color amber
+    border dashed
+  }
+
+  styleGroup emphasis {
+    style app.api {
+      color ink
+      shape rectangle
+      notation 'Core'
+    }
+  }
+}
+
+global {
+  predicateGroup hosted {
+    include prod.vm1, stage.vm3.apiS
+    exclude prod.vm2.dbI
+    include app.web with {
+      navigateTo landscape
+    }
+  }
+
+  style legacyOnes element.kind = service, element.tag != #core {
+    iconColor red
+  }
+
+  dynamicPredicateGroup backends {
+    include app.api.* where kind is service
+  }
+}

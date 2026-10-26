@@ -1,0 +1,69 @@
+views 'Flows' {
+  global style hotOnes
+  style shop.events {
+    color sand
+  }
+
+  dynamic view orderFlow {
+    title 'Order flow'
+    variant diagram
+    routing ortho
+    user -> shop.front 'orders'
+    shop.front -> shop.orders 'places'
+    shop.orders -> shop.events 'emits'
+    include ledger.books
+    global predicate flowExtras
+    global predicate orderSide
+    style * {
+      opacity 90%
+    }
+    style shop.front {
+      color sand
+      shape browser
+      icon https://example.com/icons/front.svg
+      multiple false
+      sizing fixed
+      notation 'Front'
+    }
+    style shop.*, shop.** {
+      border solid
+    }
+    style element.kind = queue, element.tag != #cold {
+      size xl
+    }
+    global style calm
+    autoLayout TopBottom ortho
+  }
+
+  view flowOverview {
+    title 'Flow overview'
+    order 0
+    routing spline
+    include *
+    group 'Commerce' {
+      opacity 10%
+      group 'Orders' {
+        color sand
+        group 'Intake' {
+          include shop.orders.intake
+          exclude shop.orders.billing
+        }
+        global predicate commerce
+      }
+      include shop.front
+    }
+    group {
+      border dotted
+    }
+    rank same {
+      shop.front, shop.events
+    }
+    rank sink {
+      ledger, user
+    }
+    style element.tag = #beta {
+      color red
+    }
+    autoLayout LeftRight 50 ortho
+  }
+}

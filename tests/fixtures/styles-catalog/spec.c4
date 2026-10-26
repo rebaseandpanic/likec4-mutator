@@ -1,0 +1,46 @@
+specification {
+  element actor {
+    style {
+      shape person
+    }
+  }
+  element system
+  element service
+  element store {
+    style {
+      shape storage
+    }
+  }
+
+  tag edge
+  tag core
+  tag legacy
+
+  color ink #1a2b3c
+
+  deploymentNode zone
+  deploymentNode host
+}
+
+global {
+  styleGroup muted {
+    style * {
+      opacity 60%
+    }
+    style element.tag = #legacy {
+      color gray
+      border dotted
+    }
+  }
+
+  predicateGroup coreOnly {
+    include app.*
+    exclude app.db
+    include * where tag is #core
+  }
+
+  style faded app.* {
+    opacity 40%
+    notation 'Faded'
+  }
+}

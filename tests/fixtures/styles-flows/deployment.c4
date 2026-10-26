@@ -1,0 +1,34 @@
+deployment {
+  cluster eu {
+    rack r1 {
+      frontI = instanceOf shop.front
+      ordersI = instanceOf shop.orders
+    }
+    rack r2 {
+      eventsI = instanceOf shop.events
+    }
+  }
+  cluster us {
+    rack r3 {
+      booksI = instanceOf ledger.books
+    }
+  }
+}
+
+global {
+  style racks eu.r1, us.r3.booksI {
+    border dotted
+    notation 'Rack'
+  }
+
+  dynamicPredicateGroup flowExtras {
+    include ledger.books with {
+      navigateTo platformMap
+    }
+  }
+
+  predicateGroup racked {
+    include eu.r2.eventsI
+    exclude us.r3
+  }
+}

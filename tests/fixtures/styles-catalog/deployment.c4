@@ -1,0 +1,16 @@
+deployment {
+  zone prod {
+    host vm1 {
+      webI = instanceOf app.web
+      apiI = instanceOf app.api
+    }
+    host vm2 {
+      dbI = instanceOf app.db
+    }
+  }
+  zone stage {
+    host vm3 {
+      apiS = instanceOf app.api
+    }
+  }
+}

@@ -1,0 +1,100 @@
+global {
+  predicateGroup commerce {
+    include shop.*
+    exclude shop.events
+    include shop.front -> shop.orders with {
+      color sand
+    }
+    include * where kind is queue and tag is not #hot
+    include shop.orders with {
+      navigateTo orderFlow
+    }
+  }
+
+  styleGroup hotOnes {
+    style element.tag = #hot {
+      color sand
+    }
+    style shop._ {
+      iconPosition top
+    }
+    style element.kind != person {
+      textSize md
+    }
+  }
+
+  style calm * {
+    opacity 50%
+    padding sm
+  }
+
+  dynamicPredicateGroup orderSide {
+    include shop.orders.*, shop.orders.**
+  }
+}
+
+views '   ' {
+  view platformMap {
+    title 'Platform map'
+    order 4
+    include *
+    include shop.*
+    style shop.front {
+      color sand
+      shape mobile
+      border dashed
+      opacity 75%
+      icon aws:lambda
+      iconColor primary
+      iconSize lg
+      iconPosition right
+      multiple true
+      size sm
+      padding lg
+      textSize sm
+      sizing auto
+      notation 'Front module'
+    }
+    style shop._, ledger.* {
+      color muted
+    }
+    style element.kind = queue {
+      icon none
+    }
+    rank source {
+      user, shop
+    }
+    rank {
+      shop.front, shop.orders
+    }
+    global style calm
+    autoLayout TopBottom
+  }
+
+  deployment view euDeploy {
+    include eu.r1.frontI, eu.r1.ordersI
+    include eu.*
+    include eu.r2.eventsI
+    style eu.r1 {
+      color sand
+    }
+    style eu.r2.eventsI {
+      icon tech:kafka
+    }
+    includeAncestors true
+    autoLayout TopBottom
+  }
+}
+
+views {
+  view ledgerView of ledger {
+    include *
+    include ledger.books
+    exclude user
+    global predicate commerce
+    rank max {
+      ledger.books, shop.orders
+    }
+    autoLayout RightLeft
+  }
+}

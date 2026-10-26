@@ -1,0 +1,29 @@
+model {
+  user = person 'User'
+
+  shop = platform 'Shop' {
+    front = module 'Front' {
+      #hot
+    }
+    orders = module 'Orders' {
+      #hot
+      intake = module 'Intake'
+      billing = module 'Billing'
+    }
+    events = queue 'Events' {
+      #cold
+    }
+  }
+
+  ledger = platform 'Ledger' {
+    books = module 'Books' {
+      #beta
+    }
+  }
+
+  user -> shop.front 'browses'
+  shop.front -> shop.orders 'places'
+  shop.orders.intake -> shop.events 'emits'
+  shop.orders.billing -> ledger.books 'posts'
+  shop.events -> ledger 'feeds'
+}
