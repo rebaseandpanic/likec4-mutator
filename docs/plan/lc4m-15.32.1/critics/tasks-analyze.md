@@ -139,6 +139,7 @@ Built by the lead from spec.md, plan.md (Traceability), tests.md and the task tr
 | 69 | T022 | lc4m-15.32.1.2.7.1 | embedded in lc4m-15.32.1.2.7.1 |
 | 70 | T024 | lc4m-15.32.1.2.7.3 | embedded in lc4m-15.32.1.2.7.3 |
 | 71 | T025 | lc4m-15.32.1.2.7.4 | embedded in lc4m-15.32.1.2.7.4 |
+| 72 | T023 | lc4m-15.32.1.2.7.2 | embedded in lc4m-15.32.1.2.7.2 (added after completeness F04) |
 
 Plan tasks without a requirement id: none.
 Plan tasks missing in the tree: none.

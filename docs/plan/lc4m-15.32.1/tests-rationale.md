@@ -24,7 +24,7 @@ Matrix: `tests.md` v2, after critique round 1 (F01–F10; D197–D200). This fil
 | `tests/mutator/views-folders.test.ts` (new) | 32–34, 67 | T020 | T020 |
 | `tests/mutator/views-blocks-write.test.ts` (new) | 35, 36, 68 | T021 | T021 |
 | `tests/mutator/globals-add.test.ts` (new) | 37, 38, 69 | T022 | T022 |
-| `tests/mutator/globals-rules.test.ts` (new) | 39, 40 | T023 | T023 |
+| `tests/mutator/globals-rules.test.ts` (new) | 39, 40, 72 | T023 | T023 |
 | `tests/mutator/globals-rename.test.ts` (new) | 41, 42, 70 | T024 | T024 |
 | `tests/mutator/globals-remove.test.ts` (new) | 43–45, 71 | T025 | T025 |
 | `tests/query/kind-places.test.ts` | 47 | T026 | T026 |
@@ -122,7 +122,7 @@ Checks:
 - (b) before: `view v { include *; global predicate g1; global predicate g2 }`; after: `g2` before `g1`.
   - With text in the key, each pairs with its own name, and there is no change.
   - Without text, the ordinal pairs `g1` with `g2`, targets differ, and a change is reported → red.
-- (c) control: after names `g3` in place of `g1` → a change is reported for the `g1` record, so the comparison is shown to be live.
+- (c) control: the after text keeps `global predicate g1`, but `g1` is defined as a dynamic predicate group; the element view's reference no longer resolves, and `compareReferenceSnapshots` returns a target change for it (stable text, so pairing succeeds and the comparison is live).
 
 **h) Expected sources.**
 - CMP+ values: spec literals (the written color, shape, notation, rank value, direction), or a hand-written equivalent text computed by LikeC4.
