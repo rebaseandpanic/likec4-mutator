@@ -206,7 +206,7 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
     - `ranks`, `variant`, `routing`, `order` and `title` (the folder path).
   - **Deployment views are proven by computed views like the others (FR-001, SC-004).** No parse-only fallback. Consuming tests assert a nonempty computed node set and the presence of each node a style write targets as preconditions.
   - That `include env.**` computes an empty deployment view is recorded in the test plan as a separate investigation. Fixtures do not depend on that selector.
-  - **Gate:** existing oracle consumers unchanged (narrow: `tests/likec4-validate-oracle.test.ts`, `tests/mutator/title-slash.test.ts`, `tests/query/views-read.test.ts`). A precondition test (`tests/query/styles-fixtures.test.ts`) on both T001 fixtures asserts nonempty computed deployment views and a computed style on a targeted deployment node.
+  - **Gate:** existing oracle consumers unchanged (narrow: `tests/likec4-validate-oracle.test.ts`, `tests/mutator/title-slash.test.ts`, `tests/query/views-read.test.ts`). The consuming product tests (T007, T016, T021 rows) assert as preconditions that the fixtures validate, that every deployment view computes a nonempty node set holding each styled node, and the computed style of a targeted deployment node; there is no standalone fixture or oracle test.
 - **T003 — Oracle: parsed rules, blocks, globals (staged contract, P17).**
   - **File:** `tests/helpers/likec4-model.ts`.
   - **Mechanism:**
@@ -269,7 +269,7 @@ Every task's acceptance is: code, plus `npm run lint`, plus a narrow run of its 
     - LikeC4's applicability predicate.
   - **Gate (class):**
     - every view of both fixtures equals LikeC4's parsed `order`, `variant` and routing under the labelled exceptions;
-    - inline inputs, each reading `{ value: -1 | 1.5, inModel: false }` with the recovered span equal to the literal's bytes: negative and fractional literals before `;` (`order -1;`), before following same-line syntax (`order -1 include * }`, `order 1.5 include * }`), before `}` (`order 1.5 }`), and with a newline (and a comment) between the keyword and the literal;
+    - inline inputs, each reading `value: -1 | 1.5` (the written literal) with `inModel` equal to LikeC4's applicability for that text (false for the layouts LikeC4 drops; for a comment between `order` and a `-` literal LikeC4 applies the unsigned value, spec INV-4): negative and fractional literals before `;` (`order -1;`), before following same-line syntax (`order -1 include * }`, `order 1.5 include * }`), before `}` (`order 1.5 }`), with a newline between the keyword and the literal, and with a comment between them; the span is observed through T019's writes;
     - a repeated `order` reads the first;
     - a valid `order 3` reads `{ value: 3, inModel: true }` and agrees with LikeC4;
     - a view `routing` with an `autoLayout` routing reports both, and LikeC4's effective routing equals "the property, else the last `autoLayout`";
@@ -626,3 +626,4 @@ No solo groups. Waves of 20 commits: wave 1 is G1 to G4 (19 tasks, ending with T
 
 ## Changelog
 - 2026-10-27 · After PLAN-READY, from the test-plan author's friction (stage 4): T002's fixture precondition test is `tests/query/styles-fixtures.test.ts`; T003's global-reference entries of `linkedCatalogueReferences` are opt-in until T006 enables them (otherwise the one-to-one catalogue equality is red between T003 and T006); T026 also switches the oracle's Globals boundary in `tests/helpers/likec4-model.ts` and rewrites `tests/query/kind-places.test.ts`, while `specification-write` and `view-rules-write` stay unchanged; the guard literal of `tests/cli/cli-operation-commands.test.ts` grows with each task that adds operations (35 … 50). P13 details (D197–D199 on lc4m-15.32.1): replacing an `order` keeps a `;` that follows the literal (`order 3;`), removal takes the property with its `;` and, when alone on its line, the line; a repeated `order` is replaced in its first occurrence and the later occurrences are removed; an address whose `index` and `path` disagree is rejected on `<field>.path`.
+- 2026-10-27 · After the test-plan critique (F04, F11): T002's standalone precondition test is dropped (its preconditions live in the consuming product tests); T008's gate reads `inModel` as LikeC4's applicability, comment layouts included (spec INV-4 repair).
