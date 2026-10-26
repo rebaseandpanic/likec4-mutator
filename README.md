@@ -1756,9 +1756,15 @@ Reads are best effort on files with syntax errors: views the parser recovers are
 
 `rules` lists the rules of the view body in source order — for a dynamic view its rules only, its steps are reported separately.  Each rule has:
 
-- `index` — its 0-based position in this list, and `text` — its exact source text, with `sourceRange`.  A rule is addressed by `{ index, text? }`: when `text` is given it must equal the rule's text as read, otherwise a write is rejected;
-- `kind` — `include`, `exclude`, `autoLayout`, or the stage-6 rules reported by kind only: `style`, `group`, `rank`, `globalPredicate`, `globalStyle`, `includeAncestors`;
-- `autoLayout` — `{ direction, rankSep?, nodeSep? }` (direction as written, e.g. `LeftRight`); a view may have several `autoLayout` rules, LikeC4 uses the last;
+- `index` — its 0-based position in this list (for a rule inside a group, in the group's list), and `text` — its exact source text, with `sourceRange`.  A rule is addressed by `{ index, text? }`: when `text` is given it must equal the rule's text as read, otherwise a write is rejected;
+- `path` — the rule's address at any depth: `[i]` at the top level of the view, `[i, j]` for rule `j` of the group at `i`, `[i, j, k]` one group deeper, and so on;
+- `kind` — `include`, `exclude`, `autoLayout`, `style`, `group`, `rank`, `globalPredicate`, `globalStyle` or `includeAncestors`, with the fields of its kind below;
+- `autoLayout` — `{ direction, rankSep?, nodeSep?, routing? }` (direction as written, e.g. `LeftRight`; `routing` `spline` or `ortho` when written); a view may have several `autoLayout` rules, LikeC4 uses the last;
+- `style` rules — `targets` (each with its `text`, `sourceRange` and `expression`, an element expression as for `items`; deployment views target nodes and instances), `style` (the style fields as written: `color`, `shape`, `border`, `opacity` such as `'40%'`, `icon`, `iconColor`, `iconSize`, `iconPosition`, `multiple`, `size`, `padding`, `textSize`; `{}` for `style * { }`; `sizing` is kept in the text but not reported) and `notation` (single line, the first one written);
+- `group` — `title` when written, `color`, `border`, `opacity` as written, and `rules`: its predicates, `global predicate` references and nested groups in source order, recursively, each with its own `index` and `path` (a group with props only has `rules: []`);
+- `rank` — `value` (`same`, `min`, `max`, `source`, `sink`) only when written — LikeC4 uses `same` when none is — and `targets` as for `style`;
+- `includeAncestors` — `value`, its boolean (written twice, both are reported; LikeC4 uses the last);
+- `globalPredicate`, `globalStyle` — `global`: the name as written (`text`) and the definition it resolves to (`target`: `{ type, name }`, `null` when none): an element view's `global predicate` names a predicate group, a dynamic view's a dynamic predicate group, `global style` a global style or a style group; names are case-sensitive and project-wide;
 - `items` — the items of an `include` / `exclude` in source order (a trailing comma adds none), each with its `text`, `sourceRange` and structure:
   - `expression` — an element expression (`wildcard`; `element` with its reference and selector `children` `.*`, `descendants` `.**` or `expanded` `._`; `elementKind` / `elementTag` with `=` or `!=`) or a relation expression (`direct`, `incoming`, `outgoing`, `inOut`, with the relationship kind and the form it is written in — `bracket` `-[k]->` or `dot` `.k` — and the bidirectional flag);
   - `where` — the condition tree: `{ and: [...] }`, `{ or: [...] }`, `{ not }`, and leaves `{ field: 'tag' | 'kind' | 'metadata', participant?, key?, operator?, value? }` with the operator as written (`=`, `!=`, `is`, `is not`);

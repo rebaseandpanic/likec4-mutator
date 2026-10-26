@@ -628,6 +628,9 @@ export type ViewText = { md: string } | { txt: string };
 /** The direction keywords of `autoLayout`. */
 export type ViewLayoutDirection = 'TopBottom' | 'BottomTop' | 'LeftRight' | 'RightLeft';
 
+/** The edge routing keywords (`EdgeRoutingValue`): of a view's `routing` property and of an `autoLayout` rule. */
+export type ViewRouting = 'spline' | 'ortho';
+
 /** The values of an `autoLayout` rule. */
 export interface ViewAutoLayout {
   /** Direction keyword as written */
@@ -636,13 +639,44 @@ export interface ViewAutoLayout {
   rankSep?: number;
   /** Node spacing, when written (only after a rank spacing) */
   nodeSep?: number;
+  /** Edge routing, when written (LikeC4 applies the last `autoLayout`'s when the view has no `routing` property) */
+  routing?: ViewRouting;
 }
 
 /**
- * Stage-6 rule kinds, reported as opaque positions: their contents are not
- * structured, but they have an address and can be removed.
+ * The rule kinds beyond include / exclude / autoLayout: `style`, `group`,
+ * `rank`, `globalPredicate`, `globalStyle`, `includeAncestors`.  Once
+ * reported as opaque positions, they are now read structurally (see the
+ * per-kind fields of {@link ViewRuleInfo}); the name is kept.
  */
 export type ViewOpaqueRuleKind = 'style' | 'group' | 'rank' | 'globalPredicate' | 'globalStyle' | 'includeAncestors';
+
+/** The values of a `rank` rule (`RankValue`). */
+export type ViewRankValue = 'same' | 'min' | 'max' | 'source' | 'sink';
+
+/** The type of a global definition: the predicate namespace holds predicate groups of both kinds, the style namespace global styles and style groups. */
+export type GlobalType = 'predicateGroup' | 'dynamicPredicateGroup' | 'style' | 'styleGroup';
+
+/**
+ * A `global predicate` / `global style` reference: the name as written, and
+ * the definition it resolves to — a predicate group for an element view's
+ * `global predicate`, a dynamic predicate group for a dynamic view's, a
+ * global style or style group for `global style`; `null` when no
+ * definition of such a type has the name (names are case-sensitive).
+ */
+export type ViewGlobalReference = ViewReference<{ type: GlobalType; name: string }>;
+
+/**
+ * A target of a `style` or `rank` rule (or of a global style): its source
+ * text and its element expression, references resolved as at the place of
+ * the rule (a view's scope; deployment references in deployment views).
+ */
+export interface ViewRuleTarget {
+  /** The target's source text */
+  text: string;
+  sourceRange: SourceRange;
+  expression: ViewElementExpression;
+}
 
 /** The kind of a view rule. */
 export type ViewRuleKind = 'include' | 'exclude' | 'autoLayout' | ViewOpaqueRuleKind;
@@ -749,12 +783,27 @@ export interface ViewPredicateItem {
 }
 
 /**
- * One rule of a view, in source order.  Its address is
- * {@link ViewRuleAddress}: `index` plus, optionally, `text` as a guard.
+ * One rule of a view (or of a group inside it), in source order.  Its
+ * address is {@link ViewRuleAddress}: `index` plus, optionally, `text` as a
+ * guard.  Per kind:
+ * - `include` / `exclude`: `items`;
+ * - `autoLayout`: `autoLayout`;
+ * - `style`: `targets`, `style` (the fields as written: opacity `'40%'`,
+ *   size tokens and icon paths unchanged; `sizing` is not reported) and
+ *   `notation` (single line);
+ * - `group`: `title`, `color`, `border`, `opacity` as written, and its
+ *   `rules` (predicates, global predicates, groups) recursively;
+ * - `rank`: `value` when written (LikeC4 uses `same` otherwise) and
+ *   `targets`;
+ * - `includeAncestors`: `value`, its boolean;
+ * - `globalPredicate` / `globalStyle`: `global`, the name and what it
+ *   resolves to.
  */
 export interface ViewRuleInfo {
-  /** 0-based position in the view's rule list */
+  /** 0-based position in the enclosing list: the view's rule list, or the group's rules */
   index: number;
+  /** Address: `[i]` at the top level of the view, `[i, j]` for rule `j` of the group at `i`, and so on */
+  path: number[];
   kind: ViewRuleKind;
   /** Exact source text of the rule */
   text: string;
@@ -763,6 +812,26 @@ export interface ViewRuleInfo {
   items?: ViewPredicateItem[];
   /** `autoLayout`: its values */
   autoLayout?: ViewAutoLayout;
+  /** `style`, `rank`: the targets in order */
+  targets?: ViewRuleTarget[];
+  /** `style`: the style fields as written */
+  style?: ElementStyle;
+  /** `style`: the notation, when written */
+  notation?: string;
+  /** `group`: the title, when written */
+  title?: string;
+  /** `group`: `color` as written */
+  color?: string;
+  /** `group`: `border` as written */
+  border?: string;
+  /** `group`: `opacity` as written (`'20%'`) */
+  opacity?: string;
+  /** `group`: its rules in source order */
+  rules?: ViewRuleInfo[];
+  /** `rank`: the value when written; `includeAncestors`: its boolean */
+  value?: ViewRankValue | boolean;
+  /** `globalPredicate`, `globalStyle`: the name and the definition it resolves to */
+  global?: ViewGlobalReference;
 }
 
 /** The body of a dynamic step (`{ ... }` after it).  Style values as written. */

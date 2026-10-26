@@ -179,6 +179,8 @@ describe('source-only rule fields (row 11)', () => {
       ['globalStyle', 'global style faded'],
     ]);
     expect(rulesOf(catalog, 'runtime').map((r) => r.kind)).toEqual(['include', 'exclude', 'exclude', 'style', 'includeAncestors', 'autoLayout']);
+    // Top-level rules: the path is the index (lc4m-15.32.1 row 5, D178).
+    for (const rule of [...shop, ...rulesOf(catalog, 'runtime')]) expect(rule.path, rule.text).toEqual([rule.index]);
   });
 
   it('a dynamic view whose rules and steps interleave lists only its rules', () => {

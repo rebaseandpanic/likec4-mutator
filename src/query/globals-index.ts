@@ -12,12 +12,11 @@
  * The index reads the unlinked AST of the standalone parser and does not
  * resolve the references written inside definitions.
  */
-import type { ViewType } from './types.js';
+import type { GlobalType, ViewType } from './types.js';
 import { listValues, offsetOf, readRule, type ViewAstNode, type ViewRuleEntry } from './view-index.js';
 import { mergeOrder, toWorkspaceDocument, type IndexedDocument, type WorkspaceDocument, type WorkspaceDocumentAst } from './workspace-index.js';
 
-/** The type of a global definition. */
-export type GlobalType = 'predicateGroup' | 'dynamicPredicateGroup' | 'style' | 'styleGroup';
+export type { GlobalType };
 
 /** The namespace of a global name: predicate groups of both kinds, or global styles and style groups. */
 export type GlobalNamespace = 'predicate' | 'style';

@@ -2250,13 +2250,12 @@ export type ReportedGlobalReference = ReportedReference<{ type: ReportedGlobalTy
 
 /**
  * One rule of a view (US-2), of a group, of a `views` block or of a
- * global group.  The per-kind fields are optional members until the read
- * task that publishes them strengthens the contract (P17).
+ * global group, with the fields of its kind.
  */
 export interface ReportedViewRule {
   kind: 'include' | 'exclude' | 'autoLayout' | ReportedOpaqueRuleKind;
   /** Address (D178): `[i]` in the enclosing container's rule list, `[i, j]` for rule `j` of the group at `i`, … */
-  path?: number[];
+  path: number[];
   /** include / exclude only */
   items?: ReportedPredicateItem[];
   /** autoLayout only; `direction` is the keyword as written (`TopBottom`, …); `routing` when written */
@@ -2656,7 +2655,7 @@ export function expectSameRuleFields(
   expect(actual.map((r) => r.kind), `${name} rule kinds`).toHaveLength(expected.length);
   actual.forEach((rule, i) => {
     const where = `${name} rules[${[...parent, i].join(', ')}]`;
-    if (rule.path !== undefined) expect(rule.path, `${where} path`).toEqual([...parent, i]);
+    expect(rule.path, `${where} path`).toEqual([...parent, i]);
     expect(lc4ViewRule(rule, viewType), where).toEqual(withoutSizing(computedIcon(expected[i])));
     if (rule.kind === 'group') {
       const groupRules = (expected[i] as { groupRules?: unknown[] }).groupRules ?? [];
@@ -2665,46 +2664,13 @@ export function expectSameRuleFields(
   });
 }
 
-/** How LikeC4's parsed form of each opaque rule kind is recognized (the keys its parser writes). */
-const OPAQUE_RULE_SHAPES: Record<ReportedOpaqueRuleKind, (rule: Record<string, unknown>) => boolean> = {
-  style: (r) => 'targets' in r && 'style' in r && !('rank' in r),
-  group: (r) => 'groupRules' in r,
-  rank: (r) => 'rank' in r,
-  globalPredicate: (r) => 'predicateId' in r,
-  globalStyle: (r) => 'styleId' in r,
-  includeAncestors: (r) => 'includeAncestors' in r,
-};
-
-/** Assert the library's rules of one view against LikeC4's parsed rules of that view (prepended block styles already removed). */
+/**
+ * Assert the library's rules of one view against LikeC4's parsed rules of
+ * that view (prepended block styles already removed): every kind field by
+ * field, see {@link expectSameRuleFields}.
+ */
 function expectSameRules(actual: ReportedViewRule[], expected: unknown[], viewType: ReportedView['type'], name: string): void {
-  expect(actual.map((r) => r.kind), `${name} rule kinds`).toHaveLength(expected.length);
-  actual.forEach((rule, i) => {
-    const lc4 = computedIcon(expected[i]) as Record<string, unknown>;
-    const where = `${name} rules[${i}]`;
-    switch (rule.kind) {
-      case 'include':
-      case 'exclude': {
-        const items = (rule.items ?? []).map((item) => lc4PredicateItem(item, viewType)).filter((x) => x !== undefined);
-        expect({ [rule.kind]: items }, where).toEqual(lc4);
-        break;
-      }
-      case 'autoLayout': {
-        const layout = rule.autoLayout!;
-        expect(
-          {
-            direction: LAYOUT_DIRECTIONS[layout.direction] ?? layout.direction,
-            ...(layout.rankSep !== undefined && { rankSep: layout.rankSep }),
-            ...(layout.nodeSep !== undefined && { nodeSep: layout.nodeSep }),
-          },
-          where,
-        ).toEqual(lc4);
-        break;
-      }
-      default:
-        // Opaque stage-6 rules (D30): only the kind is compared.
-        expect(OPAQUE_RULE_SHAPES[rule.kind](lc4), `${where} is LikeC4's ${rule.kind} rule: ${JSON.stringify(lc4)}`).toBe(true);
-    }
-  });
+  expectSameRuleFields(actual, expected, viewType, name);
 }
 
 /** A parsed LikeC4 step, as far as the comparisons read it. */
@@ -2919,12 +2885,13 @@ function ownRules(entry: ParsedViewEntry, name: string): unknown[] {
 /**
  * Assert that the library's rules of `views` — every declared view of
  * `files` — equal LikeC4's parsed rules (US-2, US-3), view by view: rule
- * kinds in order; include / exclude items with their structure, references
- * as resolved and `with` / `where` contents; `autoLayout` values; opaque
- * stage-6 rules by kind.  Exceptions (INV-4): block-level styles removed from
- * LikeC4's list; D34 constructs LikeC4 drops; D18 written style values;
- * bodyless views by absence; source-only fields (index, text, ranges, kind
- * form, `#`) ignored.
+ * kinds in order, paths; include / exclude items with their structure,
+ * references as resolved and `with` / `where` contents; `autoLayout` values;
+ * the fields of every other kind ({@link expectSameRuleFields}).  Exceptions
+ * (INV-4): block-level styles removed from LikeC4's list; D34 constructs
+ * LikeC4 drops; D18 written style values; `sizing`; the default rank value;
+ * `autoLayout` routing; bodyless views by absence; source-only fields
+ * (index, text, ranges, kind form, `#`) ignored.
  */
 export async function expectRulesAgreeWithLikeC4(views: ReportedViewRules[], files: Record<string, string>): Promise<void> {
   for (const { actual, expected, name } of await pairViews(views, files)) {
@@ -3095,9 +3062,7 @@ export async function expectGlobalsAgreeWithLikeC4(globals: ReportedGlobals, fil
   const byOffset = <T extends ReportedGlobalDefinition>(list: T[], file: string): T[] =>
     list.filter((d) => d.file === file).sort((a, b) => a.sourceRange.offset - b.sourceRange.offset);
   const rulesWithPaths = (rules: ReportedViewRule[], name: string): void =>
-    rules.forEach((r, i) => {
-      if (r.path !== undefined) expect(r.path, `${name} rules[${i}] path`).toEqual([i]);
-    });
+    rules.forEach((r, i) => expect(r.path, `${name} rules[${i}] path`).toEqual([i]));
   const merged: LikeC4ParsedGlobals = { predicates: {}, dynamicPredicates: {}, styles: {} };
   for (const { file, globals: parsed } of lc4.documents) {
     const kept: LikeC4ParsedGlobals = { predicates: {}, dynamicPredicates: {}, styles: {} };
@@ -3116,7 +3081,12 @@ export async function expectGlobalsAgreeWithLikeC4(globals: ReportedGlobals, fil
       ...byOffset(globals.styles, file).map((d) => ({
         name: d.name,
         offset: d.sourceRange.offset,
-        rules: [lc4ViewRule({ kind: 'style', targets: d.targets, style: d.style, ...(d.notation !== undefined && { notation: d.notation }) }, 'element')],
+        rules: [
+          lc4ViewRule(
+            { kind: 'style', path: [0], targets: d.targets, style: d.style, ...(d.notation !== undefined && { notation: d.notation }) },
+            'element',
+          ),
+        ],
       })),
       ...byOffset(globals.styleGroups, file).map((d) => {
         rulesWithPaths(d.styles, `${file}: ${d.name}`);

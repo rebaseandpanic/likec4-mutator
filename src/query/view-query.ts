@@ -20,12 +20,16 @@ import { toSourceRange } from './source-range.js';
 import { readElementStyleProps, readKindRelationshipStyle } from './style-read.js';
 import type {
   ViewElementExpression,
+  ViewGlobalReference,
   ViewInfo,
   ViewPredicateItem,
   ViewReference,
   ViewRelationExpression,
+  ViewRankValue,
   ViewRelationKind,
+  ViewRouting,
   ViewRuleInfo,
+  ViewRuleTarget,
   ViewStepBody,
   ViewStepInfo,
   ViewStepStatementInfo,
@@ -34,7 +38,7 @@ import type {
   ViewWhereLeaf,
   ViewWithProperties,
 } from './types.js';
-import type { ViewAstNode, ViewDeclaration, ViewStepSegment, ViewStepStatementEntry } from './view-index.js';
+import { listValues, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepSegment, type ViewStepStatementEntry } from './view-index.js';
 import { contributesSteps, type ViewReferenceResolver, type ViewTargetRole } from './view-resolver.js';
 
 /**
@@ -101,30 +105,99 @@ function viewTitle(value: unknown): string | undefined {
 
 /**
  * The rules of `view` in source order: for a dynamic view only its rules
- * (its steps are read separately).  Rules of the enclosing `views { style … }`
- * block are not rules of the view and are not listed.
+ * (its steps are read separately), each with its path and the fields of its
+ * kind, a group's rules nested in it.  Rules of the enclosing
+ * `views { style … }` block are not rules of the view and are not listed.
  */
 export function buildViewRules(view: ViewDeclaration, resolver: ViewReferenceResolver): ViewRuleInfo[] {
   const reader = new PredicateReader(view, resolver);
-  return view.rules.map((rule): ViewRuleInfo => {
-    const cst = rule.node.$cstNode;
-    const info: ViewRuleInfo = {
-      index: rule.index,
-      kind: rule.kind,
-      text: cst?.text ?? '',
-      sourceRange: toSourceRange(cst),
-    };
-    if (rule.kind === 'include' || rule.kind === 'exclude') info.items = rule.items.map((item) => reader.item(item));
-    if (rule.kind === 'autoLayout') {
-      const node = rule.node as ViewAstNode & { direction?: string; rankSep?: unknown; nodeSep?: unknown };
+  const globalReference = (kind: 'globalPredicate' | 'globalStyle', name: string): ViewGlobalReference => {
+    const definition = resolver.resolveGlobalReference(view, kind, name);
+    return { text: name, target: definition ? { type: definition.type, name: definition.name } : null };
+  };
+  return view.rules.map((rule) => buildRuleInfo(rule, reader, globalReference));
+}
+
+/**
+ * One rule entry with its path and the fields of its kind, as LikeC4 parses
+ * the rule (LS `parseElementViewRule`, `parseViewRuleGroup`,
+ * `parseViewRuleRank`, `parseViewRuleStyle`, `parseDeploymentViewRule`),
+ * except that style values keep their written form (D18), `sizing` is not
+ * reported (D188) and a rank's value is reported only when written.
+ *
+ * @param reader          - Reads the predicate items and element expressions at the rule's place
+ * @param globalReference - Resolves a `global predicate` / `global style` name at the rule's place (GR)
+ */
+export function buildRuleInfo(
+  rule: ViewRuleEntry,
+  reader: Pick<PredicateReader, 'item' | 'elementExpression'>,
+  globalReference: (kind: 'globalPredicate' | 'globalStyle', name: string) => ViewGlobalReference,
+): ViewRuleInfo {
+  const node = rule.node;
+  const cst = node.$cstNode;
+  const info: ViewRuleInfo = {
+    index: rule.index,
+    path: rule.path,
+    kind: rule.kind,
+    text: cst?.text ?? '',
+    sourceRange: toSourceRange(cst),
+  };
+  const targets = (): ViewRuleTarget[] =>
+    node.targets
+      ? listValues(node.targets as ViewAstNode, 'value').map((target) => ({
+          text: target.$cstNode?.text ?? '',
+          sourceRange: toSourceRange(target.$cstNode),
+          expression: reader.elementExpression(target),
+        }))
+      : [];
+  switch (rule.kind) {
+    case 'include':
+    case 'exclude':
+      info.items = rule.items.map((item) => reader.item(item));
+      break;
+    case 'autoLayout': {
       info.autoLayout = {
         direction: node.direction as NonNullable<ViewRuleInfo['autoLayout']>['direction'],
         ...(typeof node.rankSep === 'number' && { rankSep: node.rankSep }),
         ...(typeof node.nodeSep === 'number' && { nodeSep: node.nodeSep }),
+        ...(typeof node.routing === 'string' && { routing: node.routing as ViewRouting }),
       };
+      break;
     }
-    return info;
-  });
+    case 'style': {
+      const props = (node.props ?? []) as ViewAstNode[];
+      info.targets = targets();
+      const style = readElementStyleProps(props.filter((p) => p.$type !== 'NotationProperty'));
+      info.style = style ?? {};
+      // LikeC4 reads the first notation, dedented and trimmed, and drops an empty one (LS `parseViewRuleStyle`).
+      const notation = markdownAsString(props.find((p) => p.$type === 'NotationProperty')?.value as MarkdownOrStringNode | undefined);
+      if (notation) info.notation = notation;
+      break;
+    }
+    case 'group': {
+      if (typeof node.title === 'string') info.title = toSingleLine(node.title);
+      const props = readElementStyleProps((node.props ?? []) as ViewAstNode[]);
+      if (props?.color !== undefined) info.color = props.color;
+      if (props?.border !== undefined) info.border = props.border;
+      if (props?.opacity !== undefined) info.opacity = props.opacity;
+      info.rules = rule.members.map((member) => buildRuleInfo(member, reader, globalReference));
+      break;
+    }
+    case 'rank':
+      if (typeof node.value === 'string') info.value = node.value as ViewRankValue;
+      info.targets = targets();
+      break;
+    case 'includeAncestors':
+      info.value = node.value === true;
+      break;
+    case 'globalPredicate':
+    case 'globalStyle': {
+      const ref = (rule.kind === 'globalPredicate' ? node.predicate : node.style) as { $refText?: string } | undefined;
+      info.global = globalReference(rule.kind, ref?.$refText ?? '');
+      break;
+    }
+  }
+  return info;
 }
 
 /** A `MarkdownOrString` AST value. */
@@ -202,7 +275,7 @@ class PredicateReader {
   }
 
   /** An element expression: wildcard, reference with selector, `element.kind` / `element.tag`. */
-  private elementExpression(node: ViewAstNode): ViewElementExpression {
+  elementExpression(node: ViewAstNode): ViewElementExpression {
     switch (node.$type) {
       case 'WildcardExpression':
         return { type: 'wildcard' };
