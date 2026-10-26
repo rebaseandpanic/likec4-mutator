@@ -854,6 +854,49 @@ export async function parsedViews(files: Record<string, string>, project?: LikeC
   return result;
 }
 
+/** LikeC4's parsed globals: rules by name, per namespace map (`ParsedAstGlobals`). */
+export interface LikeC4ParsedGlobals {
+  /** Predicate groups: their `include` / `exclude` rules */
+  predicates: Record<string, unknown[]>;
+  /** Dynamic predicate groups: their `include` rules */
+  dynamicPredicates: Record<string, unknown[]>;
+  /** Global styles (one style rule) and style groups (their style rules) */
+  styles: Record<string, unknown[]>;
+}
+
+/** {@link parsedGlobals}: LikeC4's globals of each document, and of the project. */
+export interface ParsedGlobalsResult {
+  /** `c4Globals` of each document's parse, in LikeC4's document order */
+  documents: Array<{ file: string; globals: LikeC4ParsedGlobals }>;
+  /** The project's globals (`globals` of the parsed model: the documents' maps assigned over each other in document order) */
+  merged: LikeC4ParsedGlobals;
+}
+
+/**
+ * LikeC4's parsed globals of `files`: per document, `c4Globals` of
+ * `ModelParser.parse(doc)` (LS `GlobalsParser`: within a document the first
+ * definition of a predicate name and of a style name is kept, a repeat is
+ * logged and skipped, an empty group is not stored); for the project, the
+ * `globals` of `ModelBuilder.parseModel()` (LS `MergedSpecification`:
+ * `Object.assign` of the documents' maps in document order).
+ */
+export async function parsedGlobals(files: Record<string, string>): Promise<ParsedGlobalsResult> {
+  const { services, documents } = await buildWorkspace(files);
+  const modelParser = services.likec4.ModelParser as unknown as {
+    parse(doc: LangiumDocument): { c4Globals: LikeC4ParsedGlobals };
+  };
+  const model = await services.likec4.ModelBuilder.parseModel();
+  const merged = (model?.$data as unknown as { globals?: LikeC4ParsedGlobals } | undefined)?.globals ?? {
+    predicates: {},
+    dynamicPredicates: {},
+    styles: {},
+  };
+  return {
+    documents: documents.map((document) => ({ file: fileName(document), globals: modelParser.parse(document).c4Globals })),
+    merged,
+  };
+}
+
 /** The file name of a workspace document, as given to the helpers. */
 function fileName(document: LangiumDocument): string {
   return document.uri.path.slice(SOURCES.length);
@@ -1291,7 +1334,21 @@ export type CatalogueReferenceRole =
   /** any reference at an unmodelled flow place */
   | 'opaque-flow'
   /** any reference in a `global` block or an `import` */
-  | 'global-or-import';
+  | 'global-or-import'
+  /**
+   * `global predicate` / `global style` reference to a global definition
+   * (reported only with the `globalReferences` option of
+   * {@link linkedCatalogueReferences})
+   */
+  | 'global-reference';
+
+/** The target of a `global-reference`: the definition's namespace (predicate groups of both kinds, or styles and style groups) and name. */
+export interface LinkedGlobalTarget {
+  global: { namespace: 'predicate' | 'style'; name: string };
+}
+
+/** The target of a {@link LinkedCatalogueReference}. */
+export type LinkedCatalogueTarget = LinkedViewTarget | LinkedGlobalTarget;
 
 /** One reference of {@link linkedCatalogueReferences}. */
 export interface LinkedCatalogueReference {
@@ -1304,7 +1361,7 @@ export interface LinkedCatalogueReference {
   /** The reference as written (a whole dotted chain) */
   text: string;
   /** The target LikeC4's linker bound it to; `null` when it left the reference unresolved, an ambiguous name included */
-  target: LinkedViewTarget | null;
+  target: LinkedCatalogueTarget | null;
   /** The reference lies at an unmodelled place (see {@link unmodelledContainer}) */
   unmodelled: boolean;
 }
@@ -1400,20 +1457,29 @@ function fqnRefRole(node: AstNode): CatalogueReferenceRole {
  * file in source order.  Independent of the library.
  *
  * `options.projects` registers top-level folders as projects, as for
- * {@link validateLikeC4}.
+ * {@link validateLikeC4}.  With `options.globalReferences` (off by
+ * default), every `global predicate` / `global style` reference — of an
+ * element view (at any depth of its groups), a dynamic view or a `views`
+ * block — is reported too, with role `global-reference` and the linker's
+ * target: a `predicateGroup` for an element view's `global predicate`, a
+ * `dynamicPredicateGroup` for a dynamic view's, a `style` or `styleGroup`
+ * for `global style` (`null` when none of that type has the name).
  */
 export async function linkedCatalogueReferences(
   files: Record<string, string>,
-  options: { projects?: readonly string[] } = {},
+  options: { projects?: readonly string[]; globalReferences?: boolean } = {},
 ): Promise<LinkedCatalogueReference[]> {
   const { services, documents } = await buildWorkspace(files, undefined, options.projects);
-  return catalogueEntries(services, documents).map((entry) => entry.reference);
+  return catalogueEntries(services, documents, { globalReferences: options.globalReferences ?? false }).map(
+    (entry) => entry.reference,
+  );
 }
 
 /** The references of {@link linkedCatalogueReferences} of built `documents`, each with its AST node. */
 function catalogueEntries(
   services: Awaited<ReturnType<typeof buildWorkspace>>['services'],
   documents: LangiumDocument[],
+  options: { globalReferences: boolean } = { globalReferences: false },
 ): Array<{ reference: LinkedCatalogueReference; node: AstNode }> {
   const fqnIndex = services.likec4.FqnIndex;
   const fqn = (node: AstNode): string => fqnIndex.resolve(node as Parameters<typeof fqnIndex.resolve>[0]);
@@ -1442,7 +1508,7 @@ function catalogueEntries(
       written: { offset: number; text: string; range: { start: { line: number } } },
       node: AstNode,
       modelledRole: () => CatalogueReferenceRole,
-      target: LinkedViewTarget | null,
+      target: LinkedCatalogueTarget | null,
     ): void => {
       const boundary = unmodelledContainer(node);
       const role: CatalogueReferenceRole = !boundary
@@ -1499,6 +1565,19 @@ function catalogueEntries(
           const imported = (node as AstNode & { imported: LinkedRef & { $refNode?: CstNode } }).imported;
           const target = imported.ref ? { model: fqn(imported.ref) } : null;
           report(imported.$refNode!, node, () => 'global-or-import', target);
+          break;
+        }
+        case 'ViewRuleGlobalPredicateRef':
+        case 'DynamicViewGlobalPredicateRef':
+        case 'ViewRuleGlobalStyle': {
+          if (!options.globalReferences) break;
+          const isStyle = node.$type === 'ViewRuleGlobalStyle';
+          const ref = (node as AstNode & { predicate?: LinkedRef & { $refNode?: CstNode }; style?: LinkedRef & { $refNode?: CstNode } })[
+            isStyle ? 'style' : 'predicate'
+          ]!;
+          const name = (ref.ref as (AstNode & { name?: string }) | undefined)?.name;
+          const target: LinkedGlobalTarget | null = name ? { global: { namespace: isStyle ? 'style' : 'predicate', name } } : null;
+          report(ref.$refNode!, node, () => 'global-reference', target);
           break;
         }
       }
@@ -2048,8 +2127,8 @@ export async function expectSigmaImage(
   const sizes = (groups: Map<string, LinkedCatalogueReference[]>) =>
     Object.fromEntries([...groups].map(([key, list]) => [key, list.length]));
   expect(sizes(now.groups), 'references by construct and role under σ').toEqual(sizes(was.groups));
-  const mapTarget = (t: LinkedViewTarget | null): LinkedViewTarget | null =>
-    t === null || 'view' in t ? t : (endpoint(t) as LinkedViewTarget);
+  const mapTarget = (t: LinkedCatalogueTarget | null): LinkedCatalogueTarget | null =>
+    t === null || 'view' in t || 'global' in t ? t : (endpoint(t) as LinkedViewTarget);
   const changed: string[] = [];
   for (const [key, list] of was.groups) {
     list.forEach((old, i) => {
@@ -2153,13 +2232,102 @@ export interface ReportedPredicateItem {
 /** The stage-6 rule kinds reported as opaque positions (D30). */
 export type ReportedOpaqueRuleKind = 'style' | 'group' | 'rank' | 'globalPredicate' | 'globalStyle' | 'includeAncestors';
 
-/** One rule of a view (US-2). */
+/** A global definition type (P10): the predicate namespace holds the first two, the style namespace the last two. */
+export type ReportedGlobalType = 'predicateGroup' | 'dynamicPredicateGroup' | 'style' | 'styleGroup';
+
+/** A target of a `style` or `rank` rule, or of a global style (US-1): its source text and its element expression. */
+export interface ReportedRuleTarget {
+  text: string;
+  expression: ReportedElementExpression;
+}
+
+/**
+ * A `global predicate` / `global style` reference (US-2, D185): the name as
+ * written, and the definition of the right type it resolves to (`null`
+ * when none).
+ */
+export type ReportedGlobalReference = ReportedReference<{ type: ReportedGlobalType; name: string }>;
+
+/**
+ * One rule of a view (US-2), of a group, of a `views` block or of a
+ * global group.  The per-kind fields are optional members until the read
+ * task that publishes them strengthens the contract (P17).
+ */
 export interface ReportedViewRule {
   kind: 'include' | 'exclude' | 'autoLayout' | ReportedOpaqueRuleKind;
+  /** Address (D178): `[i]` in the enclosing container's rule list, `[i, j]` for rule `j` of the group at `i`, … */
+  path?: number[];
   /** include / exclude only */
   items?: ReportedPredicateItem[];
-  /** autoLayout only; `direction` is the keyword as written (`TopBottom`, …) */
-  autoLayout?: { direction: string; rankSep?: number; nodeSep?: number };
+  /** autoLayout only; `direction` is the keyword as written (`TopBottom`, …); `routing` when written */
+  autoLayout?: { direction: string; rankSep?: number; nodeSep?: number; routing?: string };
+  /** style, rank: the targets in order */
+  targets?: ReportedRuleTarget[];
+  /** style: the style fields as written (D18), `sizing` not reported (D188): the library's `ElementStyle` (an interface, so typed as an object) */
+  style?: object;
+  /** style: single line */
+  notation?: string;
+  /** group: the title, when written */
+  title?: string;
+  /** group: `color` as written */
+  color?: string;
+  /** group: `border` as written */
+  border?: string;
+  /** group: `opacity` as written (`'20%'`) */
+  opacity?: string;
+  /** group: its rules in source order (predicates, global predicates, groups) */
+  rules?: ReportedViewRule[];
+  /** rank: the value as written (absent when none is written; LikeC4 then uses `same`); includeAncestors: its boolean */
+  value?: string | boolean;
+  /** globalPredicate, globalStyle */
+  global?: ReportedGlobalReference;
+}
+
+/** A `views` block (US-4, D179), as far as {@link expectViewsBlocksAgreeWithLikeC4} reads it. */
+export interface ReportedViewsBlock {
+  file: string;
+  /** Position among the `views` blocks of its file */
+  index: number;
+  /** The folder as LikeC4 reads it (single line); absent when none or blank */
+  folder?: string;
+  /** The shared styles (kinds `style`, `globalStyle`), paths `[i]` */
+  styles: ReportedViewRule[];
+  /** The ids of the views the block declares, in source order; `null` for an unnamed view */
+  views: Array<string | null>;
+}
+
+/** Fields of every global definition (US-5). */
+export interface ReportedGlobalDefinition {
+  name: string;
+  file: string;
+  sourceRange: { offset: number };
+  /** How many definitions of the project have this name in its namespace (more than one: LikeC4's `Duplicate …` error) */
+  declarationCount: number;
+}
+
+/** A predicate group or dynamic predicate group: its predicates (kinds `include` / `exclude`, paths `[i]`). */
+export interface ReportedGlobalPredicateGroup extends ReportedGlobalDefinition {
+  predicates: ReportedViewRule[];
+}
+
+/** A global style: its targets, style fields (D18, no `sizing`) and notation, as a style rule. */
+export interface ReportedGlobalStyle extends ReportedGlobalDefinition {
+  targets: ReportedRuleTarget[];
+  style: object;
+  notation?: string;
+}
+
+/** A style group: its `style` rules (paths `[i]`). */
+export interface ReportedGlobalStyleGroup extends ReportedGlobalDefinition {
+  styles: ReportedViewRule[];
+}
+
+/** The globals of a workspace (US-5): each list in LikeC4's document order, then source order. */
+export interface ReportedGlobals {
+  predicateGroups: ReportedGlobalPredicateGroup[];
+  dynamicPredicateGroups: ReportedGlobalPredicateGroup[];
+  styles: ReportedGlobalStyle[];
+  styleGroups: ReportedGlobalStyleGroup[];
 }
 
 /** A step body (US-4); style values in their written form. */
@@ -2227,6 +2395,12 @@ export interface ReportedView {
   rules: ReportedViewRule[];
   /** Dynamic views only */
   steps?: ReportedStepStatement[];
+  /** The view's own `order` (D181): the written literal, and whether LikeC4 applies it */
+  order?: { value?: number; inModel: boolean };
+  /** The view's own `routing` property, as written */
+  routing?: string;
+  /** Dynamic views: the `variant` property, as written */
+  variant?: string;
 }
 
 /** The fields {@link expectRulesAgreeWithLikeC4} reads. */
@@ -2383,6 +2557,113 @@ function lc4PredicateItem(item: ReportedPredicateItem, viewType: ReportedView['t
 
 /** LikeC4's direction of an `autoLayout` keyword (LS `toAutoLayout`). */
 const LAYOUT_DIRECTIONS: Record<string, string> = { TopBottom: 'TB', BottomTop: 'BT', LeftRight: 'LR', RightLeft: 'RL' };
+
+/** Style fields as written (D18), mapped onto LikeC4's parsed values (LS `parseStyleProps`). */
+function lc4StyleFields(style: object | undefined): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries((style ?? {}) as Record<string, string | boolean | undefined>)) {
+    if (value !== undefined) result[key] = writtenStyleValue(key, value);
+  }
+  return result;
+}
+
+/** The targets of a `style` / `rank` rule or a global style, in LikeC4's parsed form. */
+function lc4Targets(targets: ReportedRuleTarget[] | undefined): unknown[] {
+  return (targets ?? []).map((t) => lc4ElementExpr(t.expression));
+}
+
+/** A rule of any kind in LikeC4's parsed form (LS `ViewsParser`, `DeploymentViewParser`, `GlobalsParser`); `undefined` for none. */
+function lc4ViewRule(rule: ReportedViewRule, viewType: ReportedView['type']): unknown {
+  switch (rule.kind) {
+    case 'include':
+    case 'exclude':
+      return { [rule.kind]: (rule.items ?? []).map((item) => lc4PredicateItem(item, viewType)).filter((x) => x !== undefined) };
+    case 'autoLayout': {
+      // INV-4 exception: own routing.  LikeC4's parsed `autoLayout` has no
+      // routing (LS `toAutoLayout`); it is merged into the view's `routing`
+      // and compared there.
+      const layout = rule.autoLayout!;
+      return {
+        direction: LAYOUT_DIRECTIONS[layout.direction] ?? layout.direction,
+        ...(layout.rankSep !== undefined && { rankSep: layout.rankSep }),
+        ...(layout.nodeSep !== undefined && { nodeSep: layout.nodeSep }),
+      };
+    }
+    case 'style':
+      return {
+        targets: lc4Targets(rule.targets),
+        style: lc4StyleFields(rule.style),
+        ...(rule.notation !== undefined && { notation: rule.notation }),
+      };
+    case 'group':
+      return {
+        title: rule.title ?? null,
+        groupRules: (rule.rules ?? []).map((r) => lc4ViewRule(r, viewType)),
+        ...lc4StyleFields({ color: rule.color, border: rule.border, opacity: rule.opacity }),
+      };
+    case 'rank':
+      // INV-4 exception: the default rank value.  The library reports the
+      // value only when written; LikeC4 parses an absent one as `same`.
+      return { rank: rule.value ?? 'same', targets: lc4Targets(rule.targets) };
+    case 'includeAncestors':
+      return { includeAncestors: rule.value };
+    case 'globalPredicate':
+      return { predicateId: rule.global?.text };
+    case 'globalStyle':
+      return { styleId: rule.global?.text };
+  }
+}
+
+/**
+ * LikeC4's parsed rules with `sizing` taken out of every style.
+ *
+ * INV-4 exception: `sizing` (D188).  LikeC4 parses it into a style rule's
+ * `style`; the library does not report it.
+ */
+function withoutSizing(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSizing);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => {
+      if (key === 'style' && typeof v === 'object' && v !== null && !Array.isArray(v)) {
+        const { sizing: _sizing, ...rest } = v as Record<string, unknown>;
+        return [key, rest];
+      }
+      return [key, withoutSizing(v)];
+    }),
+  );
+}
+
+/**
+ * Assert rules of any kind (US-1, US-2) — of a view (its own rules, block
+ * styles removed), a group, a `views` block or a global group — against
+ * LikeC4's parsed rules field by field: kinds in order; include / exclude
+ * items as {@link expectRulesAgreeWithLikeC4}; `autoLayout` values; style
+ * targets (structure, as resolved), fields and notation; group title, props
+ * and nested rules recursively; rank value and targets; `includeAncestors`;
+ * global reference names.  A rule's `path`, when reported, is its position
+ * under `parent`.  Exceptions (INV-4): D18 written style values; `sizing`;
+ * the default rank value; `autoLayout` routing (compared as the view's
+ * routing); D34 constructs LikeC4 drops; source-only fields (text, ranges).
+ */
+export function expectSameRuleFields(
+  actual: ReportedViewRule[],
+  expected: unknown[],
+  viewType: ReportedView['type'],
+  name: string,
+  parent: number[] = [],
+): void {
+  expect(actual.map((r) => r.kind), `${name} rule kinds`).toHaveLength(expected.length);
+  actual.forEach((rule, i) => {
+    const where = `${name} rules[${[...parent, i].join(', ')}]`;
+    if (rule.path !== undefined) expect(rule.path, `${where} path`).toEqual([...parent, i]);
+    expect(lc4ViewRule(rule, viewType), where).toEqual(withoutSizing(computedIcon(expected[i])));
+    if (rule.kind === 'group') {
+      const groupRules = (expected[i] as { groupRules?: unknown[] }).groupRules ?? [];
+      expectSameRuleFields(rule.rules ?? [], groupRules, viewType, name, [...parent, i]);
+    }
+  });
+}
 
 /** How LikeC4's parsed form of each opaque rule kind is recognized (the keys its parser writes). */
 const OPAQUE_RULE_SHAPES: Record<ReportedOpaqueRuleKind, (rule: Record<string, unknown>) => boolean> = {
@@ -2713,4 +2994,151 @@ export async function expectViewsAgreeWithLikeC4(views: ReportedView[], files: R
   }
   await expectRulesAgreeWithLikeC4(views, files);
   await expectStepsAgreeWithLikeC4(views, files);
+}
+
+// ----- `views` blocks and globals ---------------------------------------------
+
+/** LikeC4's reading of a block folder (LS `parseViews`): blank means none; else `toSingleLine` (dedented, trimmed, lines joined by a space). */
+function lc4Folder(folder: string | undefined): string | undefined {
+  if (!folder || folder.trim() === '') return undefined;
+  const lines = folder.split(/\r?\n/);
+  const indents = lines.slice(1).filter((l) => l.trim() !== '').map((l) => l.length - l.trimStart().length);
+  const indent = indents.length > 0 ? Math.min(...indents) : 0;
+  return [lines[0]!, ...lines.slice(1).map((l) => l.slice(indent))].join('\n').trim().split('\n').join(' ');
+}
+
+/**
+ * Assert that `blocks` — every `views` block the library reports for
+ * `files` — equal LikeC4's `views` blocks (US-4, D179), file by file in
+ * source order: the file and `index` among the blocks of that file; the
+ * folder as LikeC4 reads it (blank: none), which is the prefix of the
+ * computed title of every view of the block; the ids of the views it
+ * declares, in order; its shared styles field by field
+ * ({@link expectSameRuleFields}) against LikeC4's parse of the block's
+ * `styles`, with paths `[i]`.
+ *
+ * INV-4 exception: the shared styles LikeC4 prepends to views.  They are
+ * reported per block; that LikeC4 prepends exactly them to each element and
+ * dynamic view of the block, and nothing to its deployment views, is
+ * asserted here on LikeC4's parsed views.
+ */
+export async function expectViewsBlocksAgreeWithLikeC4(blocks: ReportedViewsBlock[], files: Record<string, string>): Promise<void> {
+  const { services, documents } = await buildWorkspace(files);
+  const modelParser = services.likec4.ModelParser as unknown as {
+    parse(doc: LangiumDocument): { c4Views: LikeC4ParsedView[] };
+    forDocument(doc: LangiumDocument): LikeC4DocumentParser;
+  };
+  const locator = services.workspace.AstNodeLocator;
+  expect([...new Set(blocks.map((b) => b.file))].filter((f) => !(f in files)), 'files of the reported blocks').toEqual([]);
+  for (const document of documents) {
+    const file = fileName(document);
+    const parser = modelParser.forDocument(document);
+    const root = document.parseResult.value as AstNode & { views: ViewsBlockNode[] };
+    const parsed = modelParser.parse(document).c4Views;
+    const reported = blocks.filter((b) => b.file === file).sort((a, b) => a.index - b.index);
+    expect(reported.map((b) => b.index), `${file}: block indices`).toEqual(root.views.map((_, i) => i));
+    root.views.forEach((node, i) => {
+      const block = reported[i]!;
+      const name = `${file}: views block ${i}`;
+      const folder = lc4Folder(node.folder);
+      expect(block.folder, `${name} folder`).toBe(folder);
+      const declared = node.views as Array<AstNode & { name?: string; body?: AstNode & { rules: AstNode[] } }>;
+      expect(block.views, `${name} views`).toEqual(declared.map((v) => v.name ?? null));
+      const styles = node.styles.flatMap((s) => [parser.parseViewRuleStyleOrGlobalRef(s)].flat());
+      expectSameRuleFields(block.styles, styles, 'element', `${name} styles`);
+      for (const view of parsed) {
+        const declaration = locator.getAstNode(root, view.astPath);
+        if (!declaration || !declared.includes(declaration as (typeof declared)[number])) continue;
+        const where = `${name}: view ${view.id}`;
+        if (folder !== undefined) expect(view.title?.startsWith(`${folder} / `), `${where} title ${view.title}`).toBe(true);
+        if (view._type === 'deployment') {
+          // LikeC4 prepends no block style to a deployment view (LS:6411): its rules are its own.
+          expect(view.rules, `${where} rules`).toHaveLength((declaration as (typeof declared)[number]).body?.rules.length ?? 0);
+        } else {
+          expect(view.rules.slice(0, styles.length), `${where}: block styles prepended`).toEqual(styles);
+        }
+      }
+    });
+  }
+}
+
+/** The LikeC4 diagnostic of a repeated global name, per namespace (LS validation). */
+const DUPLICATE_GLOBAL: Record<'predicate' | 'style', (name: string) => string> = {
+  predicate: (name) => `Duplicate GlobalPredicateGroup or GlobalDynamicPredicateGroup name '${name}'`,
+  style: (name) => `Duplicate GlobalStyleId name '${name}'`,
+};
+
+/**
+ * Assert that `globals` — what the library reports for `files` — equal
+ * LikeC4's parsed globals (US-5) field by field, per document and for the
+ * project ({@link parsedGlobals}): predicate groups and dynamic predicate
+ * groups with their predicates (as {@link expectSameRuleFields}, paths
+ * `[i]`), global styles as one style rule, style groups with their style
+ * rules.  Each definition's `declarationCount` is the number of LikeC4's
+ * `Duplicate …` diagnostics for its name in its namespace (1 when none).
+ *
+ * INV-4 exception: definitions LikeC4 drops as duplicates or empty.  The
+ * library reports every definition as written; LikeC4's maps are expected to
+ * hold what its parser keeps of them (LS `GlobalsParser`): per document, in
+ * source order, a predicate-namespace name already stored as a predicate
+ * group is skipped (so a repeated dynamic group replaces the earlier one,
+ * and a predicate group after a dynamic group of the same name is kept
+ * too), a style-namespace name already stored is skipped, and an empty
+ * definition is not stored; the project's maps assign the documents' over
+ * each other in document order.
+ */
+export async function expectGlobalsAgreeWithLikeC4(globals: ReportedGlobals, files: Record<string, string>): Promise<void> {
+  const lc4 = await parsedGlobals(files);
+  const diagnostics = await validateLikeC4(files);
+  const all = [...globals.predicateGroups, ...globals.dynamicPredicateGroups, ...globals.styles, ...globals.styleGroups];
+  expect([...new Set(all.map((d) => d.file))].filter((f) => !(f in files)), 'files of the reported globals').toEqual([]);
+  const byOffset = <T extends ReportedGlobalDefinition>(list: T[], file: string): T[] =>
+    list.filter((d) => d.file === file).sort((a, b) => a.sourceRange.offset - b.sourceRange.offset);
+  const rulesWithPaths = (rules: ReportedViewRule[], name: string): void =>
+    rules.forEach((r, i) => {
+      if (r.path !== undefined) expect(r.path, `${name} rules[${i}] path`).toEqual([i]);
+    });
+  const merged: LikeC4ParsedGlobals = { predicates: {}, dynamicPredicates: {}, styles: {} };
+  for (const { file, globals: parsed } of lc4.documents) {
+    const kept: LikeC4ParsedGlobals = { predicates: {}, dynamicPredicates: {}, styles: {} };
+    const predicateNamespace = [
+      ...byOffset(globals.predicateGroups, file).map((d) => ({ d, dynamic: false })),
+      ...byOffset(globals.dynamicPredicateGroups, file).map((d) => ({ d, dynamic: true })),
+    ].sort((a, b) => a.d.sourceRange.offset - b.d.sourceRange.offset);
+    for (const { d, dynamic } of predicateNamespace) {
+      rulesWithPaths(d.predicates, `${file}: ${d.name}`);
+      if (d.name in kept.predicates || d.predicates.length === 0) continue;
+      (dynamic ? kept.dynamicPredicates : kept.predicates)[d.name] = d.predicates.map((r) =>
+        lc4ViewRule(r, dynamic ? 'dynamic' : 'element'),
+      );
+    }
+    const styleNamespace = [
+      ...byOffset(globals.styles, file).map((d) => ({
+        name: d.name,
+        offset: d.sourceRange.offset,
+        rules: [lc4ViewRule({ kind: 'style', targets: d.targets, style: d.style, ...(d.notation !== undefined && { notation: d.notation }) }, 'element')],
+      })),
+      ...byOffset(globals.styleGroups, file).map((d) => {
+        rulesWithPaths(d.styles, `${file}: ${d.name}`);
+        return { name: d.name, offset: d.sourceRange.offset, rules: d.styles.map((r) => lc4ViewRule(r, 'element')) };
+      }),
+    ].sort((a, b) => a.offset - b.offset);
+    for (const { name, rules } of styleNamespace) {
+      if (name in kept.styles || rules.length === 0) continue;
+      kept.styles[name] = rules;
+    }
+    expect(kept, `${file}: globals`).toEqual(withoutSizing(computedIcon(parsed)));
+    Object.assign(merged.predicates, kept.predicates);
+    Object.assign(merged.dynamicPredicates, kept.dynamicPredicates);
+    Object.assign(merged.styles, kept.styles);
+  }
+  expect(merged, 'project globals').toEqual(withoutSizing(computedIcon(lc4.merged)));
+  const count = (namespace: 'predicate' | 'style', name: string): number =>
+    Math.max(1, diagnostics.filter((m) => m.endsWith(`: ${DUPLICATE_GLOBAL[namespace](name)}`)).length);
+  for (const d of [...globals.predicateGroups, ...globals.dynamicPredicateGroups]) {
+    expect(d.declarationCount, `${d.file}: ${d.name} declarationCount`).toBe(count('predicate', d.name));
+  }
+  for (const d of [...globals.styles, ...globals.styleGroups]) {
+    expect(d.declarationCount, `${d.file}: ${d.name} declarationCount`).toBe(count('style', d.name));
+  }
 }
