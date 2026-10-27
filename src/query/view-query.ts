@@ -117,7 +117,7 @@ function blockFolder(folder: string | undefined): string | undefined {
  * views it declares.
  */
 export function buildViewsBlockInfo(block: ViewsBlockEntry, resolver: ViewReferenceResolver): ViewsBlockInfo {
-  const reader = new PredicateReader('global', resolver);
+  const reader = globalScopeReader(resolver);
   const globalReference = (kind: 'globalPredicate' | 'globalStyle', name: string): ViewGlobalReference => {
     const definition = resolver.resolveGlobalReference(block, kind, name);
     return { text: name, target: definition ? { type: definition.type, name: definition.name } : null };
@@ -131,6 +131,11 @@ export function buildViewsBlockInfo(block: ViewsBlockEntry, resolver: ViewRefere
     views: block.declarations.map((d) => d.id ?? null),
     sourceRange: toSourceRange(block.node.$cstNode),
   };
+}
+
+/** A reader of predicate items and element expressions in the global scope (`views`-block styles, `global { }`). */
+export function globalScopeReader(resolver: ViewReferenceResolver): Pick<PredicateReader, 'item' | 'elementExpression'> {
+  return new PredicateReader('global', resolver);
 }
 
 /**

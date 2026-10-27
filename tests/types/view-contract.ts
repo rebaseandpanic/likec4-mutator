@@ -6,6 +6,7 @@
  * compares exactly what the library publishes.
  */
 import type {
+  GlobalsInfo,
   ViewInfo,
   ViewOrder,
   ViewPredicateItem,
@@ -18,6 +19,7 @@ import type {
 } from '../../src/index.js';
 import type {
   ReportedPredicateItem,
+  ReportedGlobals,
   ReportedRuleTarget,
   ReportedViewsBlock,
   ReportedStepStatement,
@@ -40,6 +42,7 @@ export type ViewContract = [
   Assignable<ViewRuleTarget, ReportedRuleTarget>,
   Assignable<ViewOrder, NonNullable<ReportedView['order']>>,
   Assignable<ViewsBlockInfo, ReportedViewsBlock>,
+  Assignable<GlobalsInfo, ReportedGlobals>,
   Assignable<ViewPredicateItem, ReportedPredicateItem>,
   Assignable<ViewWhereCondition, ReportedWhereCondition>,
   Assignable<ViewStepStatementInfo, ReportedStepStatement>,

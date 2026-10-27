@@ -12,6 +12,7 @@ import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef }
 import { GlobalsIndex } from '../query/globals-index.js';
 import { ViewIndex, type ViewDeclaration, type ViewStepStatementEntry } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
+import { buildGlobalsInfo } from '../query/globals-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
 import {
   DeploymentQuery,
@@ -72,6 +73,7 @@ import type {
   SpecificationInfo,
   ViewInfo,
   ViewsBlockInfo,
+  GlobalsInfo,
   ViewRuleAddress,
   ViewStepAddress,
   ViewStepWriteResult,
@@ -730,6 +732,23 @@ export class LikeC4Mutator {
       .blocks()
       .filter((block) => opts?.file === undefined || block.file === opts.file)
       .map((block) => buildViewsBlockInfo(block, resolver));
+  }
+
+  /**
+   * Return the definitions of every `global { }` block: predicate groups,
+   * dynamic predicate groups, global styles and style groups, each list in
+   * LikeC4 document order, then source order.  Each definition has its name,
+   * file, source range and `declarationCount` (more than one: a LikeC4
+   * `Duplicate …` error in its namespace — predicate groups of both kinds
+   * share one, global styles and style groups another); predicate groups
+   * their predicates and style groups their `style` rules as view rules
+   * with paths `[i]`, a global style its targets, style fields and notation.
+   * Every definition is reported as written, those LikeC4 drops (repeated or
+   * empty) included.  References inside resolve as LikeC4 scopes
+   * `global { }`: an element, then a deployment node, then an instance.
+   */
+  getGlobals(): GlobalsInfo {
+    return buildGlobalsInfo(this.globals, this.viewResolver());
   }
 
   // ---------------------------------------------------------------------------

@@ -5,8 +5,8 @@
  * `get-*` construct exits 1 while an absent specification and empty lists
  * succeed (D148), an unnamed view is listed but not addressable, the new
  * commands print readable text naming what they read, and `list-elements`
- * keeps its text (INV-6).  `list-views-blocks` joins them (lc4m-15.32.1
- * row 9).
+ * keeps its text (INV-6).  `list-views-blocks` and `get-globals` join
+ * them (lc4m-15.32.1 rows 9, 11).
  *
  * The program runs in process through `buildProgram`.  Expected sides are
  * the library methods' own values for the same arguments, and for row 31
@@ -119,6 +119,7 @@ const READS: ReadCase[] = [
     call: (m) => m.listViewsBlocks({ file: 'platform.c4' }),
     unfiltered: (m) => m.listViewsBlocks(),
   },
+  { args: ['get-globals'], call: (m) => m.getGlobals() },
   { args: ['list-deployment-nodes'], call: (m) => m.listDeploymentNodes() },
   { args: ['list-deployment-nodes', '--kind', 'pod'], call: (m) => m.listDeploymentNodes({ kind: 'pod' }), unfiltered: (m) => m.listDeploymentNodes() },
   {
@@ -198,6 +199,17 @@ describe('row 28: a missing get-* exits 1; no specification and empty lists succ
     expect(result.stderr).not.toBe('');
   });
 
+  it('get-globals of a model without globals succeeds; --json prints four empty lists', async () => {
+    const empty = { predicateGroups: [], dynamicPredicateGroups: [], styles: [], styleGroups: [] };
+    expect(mutatorOf(EMPTY).getGlobals()).toEqual(empty);
+    const text = await read(EMPTY, ['get-globals']);
+    expect(text.code).toBe(0);
+    expect(text.stderr).toBe('');
+    const json = await read(EMPTY, ['get-globals', '--json']);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout)).toEqual(empty);
+  });
+
   it('get-specification of a model without one succeeds; --json prints null', async () => {
     expect(mutatorOf(EMPTY).getSpecification()).toBeNull();
     const text = await read(EMPTY, ['get-specification']);
@@ -272,6 +284,13 @@ describe('row 30: the new read commands print readable text naming what they rea
     },
     { args: ['list-views'], names: (m: LikeC4Mutator) => ids(m.listViews()) },
     { args: ['get-view', '--id', 'landing'], names: (m: LikeC4Mutator) => [m.getView('landing')!.id!] },
+    {
+      args: ['get-globals'],
+      names: (m: LikeC4Mutator) => {
+        const g = m.getGlobals();
+        return [...g.predicateGroups, ...g.dynamicPredicateGroups, ...g.styles, ...g.styleGroups].map((d) => d.name);
+      },
+    },
     {
       args: ['list-views-blocks'],
       names: (m: LikeC4Mutator) => m.listViewsBlocks().flatMap((b) => [b.file, ...b.views.flatMap((v) => (v === null ? [] : [v]))]),

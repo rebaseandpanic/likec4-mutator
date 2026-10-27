@@ -1,0 +1,167 @@
+/**
+ * The `global { }` blocks through the public read `getGlobals` (lc4m-15.32.1
+ * US-5, D182; row 10): every predicate group, dynamic predicate group,
+ * global style and style group, as written, with `declarationCount` per
+ * namespace, and the references inside resolved as LikeC4 links them.
+ *
+ * Expected values come from LikeC4 1.60.0's parse of the same files
+ * (`expectGlobalsAgreeWithLikeC4`: per document and merged, with its
+ * `Duplicate …` diagnostics), its linker (`linkedCatalogueReferences`), the
+ * container kind table of the plan (P4) and the input text itself.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import type { GlobalsInfo, ViewElementExpression, ViewPredicateItem, ViewRuleInfo } from '../../src/query/types.js';
+import { expectGlobalsAgreeWithLikeC4, expectValidLikeC4, linkedCatalogueReferences, validateLikeC4 } from '../helpers/likec4-model.js';
+
+/** Every `.c4` file of a fixture workspace. */
+function readWorkspace(name: string): Record<string, string> {
+  const root = join(import.meta.dirname, '..', 'fixtures', name);
+  return Object.fromEntries(readdirSync(root).sort().map((file) => [file, readFileSync(join(root, file), 'utf8')]));
+}
+
+const FIXTURES = ['styles-catalog', 'styles-flows'] as const;
+
+/** Every definition of `globals`, with its type. */
+function definitions(globals: GlobalsInfo) {
+  return [
+    ...globals.predicateGroups.map((d) => ({ type: 'predicateGroup', ...d })),
+    ...globals.dynamicPredicateGroups.map((d) => ({ type: 'dynamicPredicateGroup', ...d })),
+    ...globals.styles.map((d) => ({ type: 'style', ...d })),
+    ...globals.styleGroups.map((d) => ({ type: 'styleGroup', ...d })),
+  ];
+}
+
+/** The references written in an element expression, in source order. */
+function expressionReferences(e: ViewElementExpression): Array<{ text: string; target: unknown }> {
+  return e.type === 'element' ? [e.ref] : [];
+}
+
+/** The references of a predicate item, in source order: the expression's, then a `navigateTo`. */
+function itemReferences(item: ViewPredicateItem): Array<{ text: string; target: unknown }> {
+  const e = item.expression;
+  const refs =
+    e.type === 'direct'
+      ? [...expressionReferences(e.source), ...expressionReferences(e.target)]
+      : e.type === 'incoming'
+        ? expressionReferences(e.target)
+        : e.type === 'outgoing'
+          ? expressionReferences(e.source)
+          : e.type === 'inOut'
+            ? expressionReferences(e.element)
+            : expressionReferences(e);
+  const navigate = item.with?.navigateTo;
+  return navigate ? [...refs, { text: navigate.text, target: navigate.target === null ? null : { view: navigate.target } }] : refs;
+}
+
+/** The references of a rule inside a global definition, in source order. */
+function ruleReferences(rule: ViewRuleInfo): Array<{ text: string; target: unknown }> {
+  return [...(rule.items ?? []).flatMap(itemReferences), ...(rule.targets ?? []).flatMap((t) => expressionReferences(t.expression))];
+}
+
+describe('getGlobals on the styles fixtures (row 10)', () => {
+  it.each(FIXTURES)('%s: equals LikeC4\'s parsed globals, per document and merged', async (fixture) => {
+    const files = readWorkspace(fixture);
+    // FX-P: valid.
+    await expectValidLikeC4(files);
+    const globals = LikeC4Mutator.fromFiles(files).getGlobals();
+    expect(definitions(globals).length).toBeGreaterThan(0);
+    await expectGlobalsAgreeWithLikeC4(globals, files);
+  });
+
+  it.each(FIXTURES)('%s: references inside the definitions resolve as LikeC4 links them', async (fixture) => {
+    const files = readWorkspace(fixture);
+    const globals = LikeC4Mutator.fromFiles(files).getGlobals();
+    const linked = (await linkedCatalogueReferences(files)).filter((r) => r.role === 'global-or-import');
+    for (const file of Object.keys(files)) {
+      const reported = definitions(globals)
+        .filter((d) => d.file === file)
+        .sort((a, b) => a.sourceRange.offset - b.sourceRange.offset)
+        .flatMap((d) =>
+          'predicates' in d
+            ? d.predicates.flatMap(ruleReferences)
+            : 'styles' in d
+              ? d.styles.flatMap(ruleReferences)
+              : d.targets.flatMap((t) => expressionReferences(t.expression)),
+        );
+      expect(reported, file).toEqual(linked.filter((r) => r.file === file).map((r) => ({ text: r.text, target: r.target })));
+    }
+  });
+
+  it('covers every legal global-group pair of the container kind table, and the parts of a global style', () => {
+    const all = FIXTURES.map((fixture) => LikeC4Mutator.fromFiles(readWorkspace(fixture)).getGlobals());
+    const kinds = (lists: ViewRuleInfo[][]) => [...new Set(lists.flat().map((r) => r.kind))].sort();
+    expect(kinds(all.flatMap((g) => g.predicateGroups.map((d) => d.predicates)))).toEqual(['exclude', 'include']);
+    expect(kinds(all.flatMap((g) => g.dynamicPredicateGroups.map((d) => d.predicates)))).toEqual(['include']);
+    expect(kinds(all.flatMap((g) => g.styleGroups.map((d) => d.styles)))).toEqual(['style']);
+    const styles = all.flatMap((g) => g.styles);
+    expect(styles.some((s) => s.targets.length > 1), 'several targets').toBe(true);
+    expect(styles.some((s) => Object.keys(s.style).length > 1), 'several style fields').toBe(true);
+    expect(styles.some((s) => s.notation !== undefined), 'a notation').toBe(true);
+    // Paths of the rules inside groups.
+    for (const g of all) {
+      for (const d of [...g.predicateGroups, ...g.dynamicPredicateGroups]) expect(d.predicates.map((r) => r.path)).toEqual(d.predicates.map((_, i) => [i]));
+      for (const d of g.styleGroups) expect(d.styles.map((r) => r.path)).toEqual(d.styles.map((_, i) => [i]));
+    }
+  });
+});
+
+const SPEC = `specification {
+  element e
+  deploymentNode zone
+}
+model {
+  a = e
+  shared = e
+}
+deployment {
+  zone shared
+}
+`;
+
+describe('duplicate, cross-namespace and empty definitions (row 10)', () => {
+  it('reports a name written twice in its namespace for each definition, declarationCount 2', async () => {
+    const files = { 'm.c4': `${SPEC}global {\n  predicateGroup g {\n    include a\n  }\n  predicateGroup g {\n    include shared\n  }\n}\n` };
+    // P: LikeC4 reports the duplicate.
+    expect((await validateLikeC4(files)).filter((m) => m.includes("Duplicate GlobalPredicateGroup or GlobalDynamicPredicateGroup name 'g'"))).toHaveLength(2);
+    const globals = LikeC4Mutator.fromFiles(files).getGlobals();
+    expect(globals.predicateGroups.map((d) => [d.name, d.declarationCount, d.predicates.length])).toEqual([
+      ['g', 2, 1],
+      ['g', 2, 1],
+    ]);
+    await expectGlobalsAgreeWithLikeC4(globals, files);
+  });
+
+  it('reports a name reused across namespaces once in each, declarationCount 1', async () => {
+    const files = { 'm.c4': `${SPEC}global {\n  predicateGroup g {\n    include a\n  }\n  style g * {\n    color red\n  }\n}\n` };
+    // P: no LikeC4 error.
+    await expectValidLikeC4(files);
+    const globals = LikeC4Mutator.fromFiles(files).getGlobals();
+    expect(definitions(globals).map((d) => [d.type, d.name, d.declarationCount])).toEqual([
+      ['predicateGroup', 'g', 1],
+      ['style', 'g', 1],
+    ]);
+    await expectGlobalsAgreeWithLikeC4(globals, files);
+  });
+
+  it('reports an empty group as written', async () => {
+    const files = { 'm.c4': `${SPEC}global {\n  predicateGroup empty {\n  }\n  styleGroup none {\n  }\n}\n` };
+    const globals = LikeC4Mutator.fromFiles(files).getGlobals();
+    expect([globals.predicateGroups.map((d) => [d.name, d.predicates]), globals.styleGroups.map((d) => [d.name, d.styles])]).toEqual([
+      [['empty', []]],
+      [['none', []]],
+    ]);
+    await expectGlobalsAgreeWithLikeC4(globals, files);
+  });
+
+  it('resolves a name that is both an element and a deployment node to the element', async () => {
+    const files = { 'm.c4': `${SPEC}global {\n  predicateGroup g {\n    include shared\n  }\n}\n` };
+    await expectValidLikeC4(files);
+    const linked = (await linkedCatalogueReferences(files)).filter((r) => r.role === 'global-or-import');
+    expect(linked.map((r) => [r.text, r.target])).toEqual([['shared', { model: 'shared' }]]);
+    const item = LikeC4Mutator.fromFiles(files).getGlobals().predicateGroups[0]!.predicates[0]!.items![0]!;
+    expect(item.expression).toEqual({ type: 'element', ref: { text: 'shared', target: { model: 'shared' } } });
+  });
+});

@@ -180,6 +180,24 @@ export const READ_COMMANDS = [
     ),
   }),
   read({
+    command: 'get-globals',
+    method: 'getGlobals',
+    description: 'Get the global predicate groups, dynamic predicate groups, styles and style groups',
+    form: 'none',
+    params: [],
+    render: (g) => {
+      const line = (type: string) => (d: { name: string; file: string; sourceRange: { line: number } }) =>
+        `${type}  ${d.name}  (${d.file}:${d.sourceRange.line + 1})`;
+      const lines = [
+        ...g.predicateGroups.map(line('predicateGroup')),
+        ...g.dynamicPredicateGroups.map(line('dynamicPredicateGroup')),
+        ...g.styles.map(line('style')),
+        ...g.styleGroups.map(line('styleGroup')),
+      ];
+      return lines.length === 0 ? ['No global definitions found'] : lines;
+    },
+  }),
+  read({
     command: 'get-view',
     method: 'getView',
     description: 'Get a single view by its id',

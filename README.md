@@ -291,6 +291,7 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 | `get-specification` | `getSpecification` | — |
 | `list-views` | `listViews` | `--type`, `--file` |
 | `list-views-blocks` | `listViewsBlocks` | `--file` |
+| `get-globals` | `getGlobals` | — |
 | `get-view` | `getView` | `--id` |
 | `list-deployment-nodes` | `listDeploymentNodes` | `--kind`, `--parent-id` |
 | `get-deployment-node` | `getDeploymentNode` | `--id` |
@@ -1770,6 +1771,21 @@ Reads are best effort on files with syntax errors: views the parser recovers are
 ```typescript
 mutator.listViewsBlocks({ file: 'views.c4' });
 // [{ file: 'views.c4', index: 0, folder: 'Overview', styles: [ ... ], views: ['index', 'flow'], sourceRange: { ... } }]
+```
+
+#### Globals
+
+`getGlobals()` returns the definitions of every `global { }` block in four lists — `predicateGroups`, `dynamicPredicateGroups`, `styles`, `styleGroups` — each in LikeC4 document order, then source order.  Each definition has its `name`, `file`, `sourceRange` and `declarationCount`:
+
+- `predicates` — of a predicate group (`include` / `exclude`) or a dynamic predicate group (`include`), as view rules with paths `[i]`;
+- `targets`, `style`, `notation` — of a global style, as a view `style` rule;
+- `styles` — of a style group, its `style` rules with paths `[i]`.
+
+Names are case-sensitive and project-wide; predicate groups of both kinds share one namespace, global styles and style groups another, so `predicateGroup g` and `style g` coexist.  A name defined more than once in its namespace (LikeC4's `Duplicate …` error) is reported for each definition, with `declarationCount` above 1.  A definition LikeC4 drops — a repeated name, or a group written empty — is reported as written.  References inside resolve as LikeC4 scopes `global { }`: an element in the document scope, then a deployment node, then an instance (`target` `{ model }` or `{ deployment }`).
+
+```typescript
+const { predicateGroups, styles } = mutator.getGlobals();
+// predicateGroups[0]: { name: 'core', file: 'spec.c4', sourceRange: { ... }, declarationCount: 1, predicates: [ ... ] }
 ```
 
 #### Rules

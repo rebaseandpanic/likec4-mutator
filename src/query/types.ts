@@ -995,6 +995,59 @@ export interface ViewsBlockInfo {
   sourceRange: SourceRange;
 }
 
+/** Fields of every global definition. */
+export interface GlobalDefinitionInfo {
+  /** The name as written (case-sensitive, project-wide) */
+  name: string;
+  /** File the definition is written in */
+  file: string;
+  sourceRange: SourceRange;
+  /**
+   * How many definitions of the workspace have this name in its namespace —
+   * predicate groups of both kinds share one, global styles and style
+   * groups another.  More than one is a LikeC4 `Duplicate …` error: LikeC4
+   * keeps one of them, and a write addressing the name is rejected as
+   * ambiguous
+   */
+  declarationCount: number;
+}
+
+/**
+ * A predicate group or a dynamic predicate group: its predicates in source
+ * order, as view rules (`include` / `exclude`; `include` only in a dynamic
+ * group) with paths `[i]`.  Empty when written without predicates (LikeC4
+ * then drops the group and ignores references to it).
+ */
+export interface GlobalPredicateGroupInfo extends GlobalDefinitionInfo {
+  predicates: ViewRuleInfo[];
+}
+
+/** A global style: its targets, style fields as written (`sizing` not reported) and notation, as a view `style` rule. */
+export interface GlobalStyleInfo extends GlobalDefinitionInfo {
+  targets: ViewRuleTarget[];
+  style: ElementStyle;
+  notation?: string;
+}
+
+/** A style group: its `style` rules in source order, with paths `[i]`. */
+export interface GlobalStyleGroupInfo extends GlobalDefinitionInfo {
+  styles: ViewRuleInfo[];
+}
+
+/**
+ * The global definitions of every `global { }` block, each list in LikeC4
+ * document order, then source order.  References inside them resolve as
+ * LikeC4 scopes `global { }`: an element in the document scope, then a
+ * deployment node, then an instance (`target` in the deployment-target
+ * shape).
+ */
+export interface GlobalsInfo {
+  predicateGroups: GlobalPredicateGroupInfo[];
+  dynamicPredicateGroups: GlobalPredicateGroupInfo[];
+  styles: GlobalStyleInfo[];
+  styleGroups: GlobalStyleGroupInfo[];
+}
+
 /** Address of a rule: its index in the view's rule list, and optionally its source text, which must match. */
 export interface ViewRuleAddress {
   index: number;
