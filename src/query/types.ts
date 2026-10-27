@@ -970,6 +970,31 @@ export interface ViewInfo {
   steps?: ViewStepStatementInfo[];
 }
 
+/**
+ * A `views [folder] { … }` block.  It is addressed by its file and its
+ * `index` among the `views` blocks of that file.
+ */
+export interface ViewsBlockInfo {
+  /** File the block is written in */
+  file: string;
+  /** 0-based position among the `views` blocks of its file */
+  index: number;
+  /** The folder as LikeC4 reads it (single line); absent when none is written or it is blank */
+  folder?: string;
+  /**
+   * The shared styles (`style`, `global style`) in source order, with paths
+   * `[i]`: LikeC4 applies them before the own rules of each element and
+   * dynamic view of the block, and not to its deployment views.  Their
+   * references resolve as LikeC4 scopes a `views` block: an element, then a
+   * deployment node, then an instance (`target` in the deployment-target
+   * shape)
+   */
+  styles: ViewRuleInfo[];
+  /** The ids of the views the block declares, in source order; `null` for an unnamed element view */
+  views: Array<string | null>;
+  sourceRange: SourceRange;
+}
+
 /** Address of a rule: its index in the view's rule list, and optionally its source text, which must match. */
 export interface ViewRuleAddress {
   index: number;

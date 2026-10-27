@@ -5,7 +5,8 @@
  * `get-*` construct exits 1 while an absent specification and empty lists
  * succeed (D148), an unnamed view is listed but not addressable, the new
  * commands print readable text naming what they read, and `list-elements`
- * keeps its text (INV-6).
+ * keeps its text (INV-6).  `list-views-blocks` joins them (lc4m-15.32.1
+ * row 9).
  *
  * The program runs in process through `buildProgram`.  Expected sides are
  * the library methods' own values for the same arguments, and for row 31
@@ -112,6 +113,12 @@ const READS: ReadCase[] = [
   { args: ['list-views', '--type', 'dynamic'], call: (m) => m.listViews({ type: 'dynamic' }), unfiltered: (m) => m.listViews() },
   { args: ['list-views', '--file', 'platform.c4'], call: (m) => m.listViews({ file: 'platform.c4' }), unfiltered: (m) => m.listViews() },
   { args: ['get-view', '--id', 'landing'], call: (m) => m.getView('landing') },
+  { args: ['list-views-blocks'], call: (m) => m.listViewsBlocks() },
+  {
+    args: ['list-views-blocks', '--file', 'platform.c4'],
+    call: (m) => m.listViewsBlocks({ file: 'platform.c4' }),
+    unfiltered: (m) => m.listViewsBlocks(),
+  },
   { args: ['list-deployment-nodes'], call: (m) => m.listDeploymentNodes() },
   { args: ['list-deployment-nodes', '--kind', 'pod'], call: (m) => m.listDeploymentNodes({ kind: 'pod' }), unfiltered: (m) => m.listDeploymentNodes() },
   {
@@ -203,7 +210,15 @@ describe('row 28: a missing get-* exits 1; no specification and empty lists succ
     expect(JSON.parse(json.stdout)).toBeNull();
   });
 
-  it.each(['list-elements', 'get-relationships', 'list-views', 'list-deployment-nodes', 'list-deployment-instances', 'list-deployment-relationships'])(
+  it.each([
+    'list-elements',
+    'get-relationships',
+    'list-views',
+    'list-views-blocks',
+    'list-deployment-nodes',
+    'list-deployment-instances',
+    'list-deployment-relationships',
+  ])(
     '%s of a model with none succeeds; --json prints []',
     async (command) => {
       const text = await read(EMPTY, [command]);
@@ -257,6 +272,10 @@ describe('row 30: the new read commands print readable text naming what they rea
     },
     { args: ['list-views'], names: (m: LikeC4Mutator) => ids(m.listViews()) },
     { args: ['get-view', '--id', 'landing'], names: (m: LikeC4Mutator) => [m.getView('landing')!.id!] },
+    {
+      args: ['list-views-blocks'],
+      names: (m: LikeC4Mutator) => m.listViewsBlocks().flatMap((b) => [b.file, ...b.views.flatMap((v) => (v === null ? [] : [v]))]),
+    },
     { args: ['list-deployment-nodes'], names: (m: LikeC4Mutator) => ids(m.listDeploymentNodes()) },
     { args: ['get-deployment-node', '--id', 'main.front'], names: (m: LikeC4Mutator) => [m.getDeploymentNode('main.front')!.id] },
     { args: ['get-deployment-node-kind', '--kind', 'pod'], names: (m: LikeC4Mutator) => [m.getDeploymentNodeKind('pod')!.kind] },

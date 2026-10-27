@@ -14,10 +14,12 @@ import type {
   ViewStepInfo,
   ViewStepStatementInfo,
   ViewWhereCondition,
+  ViewsBlockInfo,
 } from '../../src/index.js';
 import type {
   ReportedPredicateItem,
   ReportedRuleTarget,
+  ReportedViewsBlock,
   ReportedStepStatement,
   ReportedView,
   ReportedViewRule,
@@ -37,6 +39,7 @@ export type ViewContract = [
   Assignable<ViewRuleInfo, ReportedViewRule>,
   Assignable<ViewRuleTarget, ReportedRuleTarget>,
   Assignable<ViewOrder, NonNullable<ReportedView['order']>>,
+  Assignable<ViewsBlockInfo, ReportedViewsBlock>,
   Assignable<ViewPredicateItem, ReportedPredicateItem>,
   Assignable<ViewWhereCondition, ReportedWhereCondition>,
   Assignable<ViewStepStatementInfo, ReportedStepStatement>,

@@ -61,6 +61,7 @@ export type {
   ViewWhereCondition,
   ViewWhereLeaf,
   ViewWithProperties,
+  ViewsBlockInfo,
   ViewWriteResult,
 } from './query/types.js';
 export type { DeploymentTarget, LinkedTarget } from './query/deployment-resolver.js';

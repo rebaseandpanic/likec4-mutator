@@ -11,7 +11,7 @@ import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
 import { GlobalsIndex } from '../query/globals-index.js';
 import { ViewIndex, type ViewDeclaration, type ViewStepStatementEntry } from '../query/view-index.js';
-import { buildViewInfo } from '../query/view-query.js';
+import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
 import {
   DeploymentQuery,
@@ -71,6 +71,7 @@ import type {
   RelationshipInfo,
   SpecificationInfo,
   ViewInfo,
+  ViewsBlockInfo,
   ViewRuleAddress,
   ViewStepAddress,
   ViewStepWriteResult,
@@ -710,6 +711,25 @@ export class LikeC4Mutator {
   getView(id: string): ViewInfo | null {
     const view = this.views.declarationsOf(id)[0];
     return view ? buildViewInfo(view, this.viewResolver()) : null;
+  }
+
+  /**
+   * List the `views` blocks of every file, in LikeC4 document order, then
+   * source order: each with its file and `index` among the blocks of that
+   * file (its address), its folder as LikeC4 reads it (absent when none or
+   * blank), its shared styles (`style`, `global style`) as rules with paths
+   * `[i]`, and the ids of the views it declares.  Shared styles are not
+   * rules of the views: LikeC4 applies them before the own rules of each
+   * element and dynamic view of the block, and not to its deployment views.
+   *
+   * @param opts.file - Only the blocks of this loaded file (exact file name)
+   */
+  listViewsBlocks(opts?: { file?: string }): ViewsBlockInfo[] {
+    const resolver = this.viewResolver();
+    return this.views
+      .blocks()
+      .filter((block) => opts?.file === undefined || block.file === opts.file)
+      .map((block) => buildViewsBlockInfo(block, resolver));
   }
 
   // ---------------------------------------------------------------------------

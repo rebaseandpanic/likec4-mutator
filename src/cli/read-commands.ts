@@ -165,6 +165,21 @@ export const READ_COMMANDS = [
     render: listed('views', (v) => [v.id ?? '<unnamed>', `[${v.type}]`, ...quoted(v.title), `(${v.file})`].join('  ')),
   }),
   read({
+    command: 'list-views-blocks',
+    method: 'listViewsBlocks',
+    description: 'List the views blocks with their folder, shared styles and views, optionally of one file',
+    form: 'filter',
+    params: [{ name: 'file', description: 'Filter by the loaded file the block is written in' }],
+    render: listed('views blocks', (b) =>
+      [
+        `${b.file}#${b.index}`,
+        ...quoted(b.folder),
+        `views: ${b.views.length === 0 ? '-' : b.views.map((v) => v ?? '<unnamed>').join(', ')}`,
+        `styles: ${b.styles.length}`,
+      ].join('  '),
+    ),
+  }),
+  read({
     command: 'get-view',
     method: 'getView',
     description: 'Get a single view by its id',

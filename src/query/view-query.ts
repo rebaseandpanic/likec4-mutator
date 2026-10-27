@@ -40,8 +40,17 @@ import type {
   ViewWhereCondition,
   ViewWhereLeaf,
   ViewWithProperties,
+  ViewsBlockInfo,
 } from './types.js';
-import { listValues, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepSegment, type ViewStepStatementEntry } from './view-index.js';
+import {
+  listValues,
+  type ViewAstNode,
+  type ViewDeclaration,
+  type ViewRuleEntry,
+  type ViewsBlockEntry,
+  type ViewStepSegment,
+  type ViewStepStatementEntry,
+} from './view-index.js';
 import { contributesSteps, type ViewReferenceResolver, type ViewTargetRole } from './view-resolver.js';
 
 /**
@@ -67,7 +76,7 @@ export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceReso
       const label = typeof p.title === 'string' && p.title !== '' ? toSingleLine(p.title) : undefined;
       return label === undefined ? { url: p.value as string } : { url: p.value as string, label };
     });
-  const folder = view.block.folder && view.block.folder.trim() !== '' ? toSingleLine(view.block.folder) : undefined;
+  const folder = blockFolder(view.block.folder);
   const ofRef = view.node.viewOf as ViewAstNode | undefined;
   const extendsText = resolver.extendsText(view);
   // LikeC4 reads the first occurrence of each property (`find`).
@@ -93,6 +102,34 @@ export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceReso
     ...(typeof variant === 'string' && { variant: variant as ViewVariant }),
     rules: buildViewRules(view, resolver),
     ...(view.type === 'dynamic' && { steps: buildViewSteps(view, resolver) }),
+  };
+}
+
+/** A block folder as LikeC4 reads it (LS `parseViews`): none when absent or blank, else on one line. */
+function blockFolder(folder: string | undefined): string | undefined {
+  return folder && folder.trim() !== '' ? toSingleLine(folder) : undefined;
+}
+
+/**
+ * A `views` block (D179): its file and position among the blocks of that
+ * file, its folder as LikeC4 reads it, its shared styles as rules (paths
+ * `[i]`; references resolved in the global scope, P5) and the ids of the
+ * views it declares.
+ */
+export function buildViewsBlockInfo(block: ViewsBlockEntry, resolver: ViewReferenceResolver): ViewsBlockInfo {
+  const reader = new PredicateReader('global', resolver);
+  const globalReference = (kind: 'globalPredicate' | 'globalStyle', name: string): ViewGlobalReference => {
+    const definition = resolver.resolveGlobalReference(block, kind, name);
+    return { text: name, target: definition ? { type: definition.type, name: definition.name } : null };
+  };
+  const folder = blockFolder(block.folder);
+  return {
+    file: block.file ?? '',
+    index: block.ordinal,
+    ...(folder !== undefined && { folder }),
+    styles: block.styles.map((style) => buildRuleInfo(style, reader, globalReference)),
+    views: block.declarations.map((d) => d.id ?? null),
+    sourceRange: toSourceRange(block.node.$cstNode),
   };
 }
 
@@ -285,10 +322,14 @@ export function viewText(value: unknown): ViewText | undefined {
   return { txt: typeof v.text === 'string' ? removeIndent(v.text) : '' };
 }
 
-/** Reads the predicate items of one view. */
+/**
+ * Reads the predicate items and element expressions written at one place:
+ * the body of a view (references resolved in the view's scope), or the
+ * global scope of `views`-block styles and `global { }` (P5).
+ */
 class PredicateReader {
   constructor(
-    private readonly view: ViewDeclaration,
+    private readonly view: ViewDeclaration | 'global',
     private readonly resolver: ViewReferenceResolver,
   ) {}
 
@@ -364,6 +405,7 @@ class PredicateReader {
   /** An element reference, resolved as LikeC4 scopes it in this view. */
   private elementRef(ref: unknown): ViewReference | ViewReference<LinkedTarget> {
     const text = (ref as ViewAstNode | undefined)?.$cstNode?.text ?? resolveFqnRef(ref);
+    if (this.view === 'global') return { text, target: this.resolver.resolveGlobalScopeRef(ref) ?? null };
     if (this.view.type === 'deployment') return { text, target: this.resolver.resolveDeploymentRef(ref) ?? null };
     return { text, target: this.resolver.resolveElementRef(this.view, ref) ?? null };
   }

@@ -290,6 +290,7 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 | `get-relationships` | `getRelationships` | `--source-fqn`, `--target-fqn` |
 | `get-specification` | `getSpecification` | — |
 | `list-views` | `listViews` | `--type`, `--file` |
+| `list-views-blocks` | `listViewsBlocks` | `--file` |
 | `get-view` | `getView` | `--id` |
 | `list-deployment-nodes` | `listDeploymentNodes` | `--kind`, `--parent-id` |
 | `get-deployment-node` | `getDeploymentNode` | `--id` |
@@ -1756,6 +1757,20 @@ A view reports its own values, as LikeC4 parses the declaration:
 Absent fields mean the view declares none.  Values a view gets through `extends` from its parent, the element title LikeC4 shows for an untitled `view of X`, and the default title of `index` are not applied.  Views LikeC4 generates — an `index` when none is declared, implicit views — are not listed.  An id declared more than once (a LikeC4 error) is listed once per declaration; `getView` reports its first declaration in LikeC4 document order.
 
 Reads are best effort on files with syntax errors: views the parser recovers are listed.
+
+#### `views` blocks
+
+`listViewsBlocks(opts?)` lists the `views` blocks of every file, in LikeC4 document order, then source order; `opts.file` keeps the blocks of one file (exact file name).  A block is addressed by its `file` and its `index` among the `views` blocks of that file.  Each block reports:
+
+- `file`, `index`, `sourceRange`;
+- `folder` — as LikeC4 reads it, on one line; absent when none is written or it is blank (`views '' { … }`);
+- `styles` — the shared styles (`style` and `global style` rules) in source order, with the fields of view rules (see Rules) and paths `[i]`; their references resolve as LikeC4 scopes a `views` block — an element in the document scope, then a deployment node, then an instance (`target` in the `{ model }` / `{ deployment }` shape).  LikeC4 applies them before the own rules of each element and dynamic view of the block, and not to its deployment views; they are not listed among the rules of the views.  A target that links to a deployment node or instance is reported, but LikeC4 drops it from the style;
+- `views` — the ids of the views the block declares, in source order (`null` for an unnamed view).
+
+```typescript
+mutator.listViewsBlocks({ file: 'views.c4' });
+// [{ file: 'views.c4', index: 0, folder: 'Overview', styles: [ ... ], views: ['index', 'flow'], sourceRange: { ... } }]
+```
 
 #### Rules
 

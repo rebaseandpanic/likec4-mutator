@@ -2572,9 +2572,25 @@ function lc4StyleFields(style: object | undefined): Record<string, unknown> {
   return result;
 }
 
-/** The targets of a `style` / `rank` rule or a global style, in LikeC4's parsed form. */
-function lc4Targets(targets: ReportedRuleTarget[] | undefined): unknown[] {
-  return (targets ?? []).map((t) => lc4ElementExpr(t.expression));
+/**
+ * The targets of a `style` / `rank` rule or a global style, in LikeC4's
+ * parsed form.
+ *
+ * INV-4 exception: D34 constructs LikeC4 drops.  Outside deployment views
+ * LikeC4 keeps only model element expressions as targets (LS
+ * `parseViewRuleStyle` / `parseViewRuleRank`: `isFqnExpr`), so a target
+ * that links to a deployment node or instance — possible where references
+ * resolve in the global scope (`views`-block styles, global styles) — is
+ * dropped from its parse; the library reports it as written.
+ */
+function lc4Targets(targets: ReportedRuleTarget[] | undefined, viewType: ReportedView['type']): unknown[] {
+  return (targets ?? [])
+    .filter((t) => {
+      if (viewType === 'deployment' || t.expression.type !== 'element') return true;
+      const target = t.expression.ref.target;
+      return !(typeof target === 'object' && target !== null && 'deployment' in target);
+    })
+    .map((t) => lc4ElementExpr(t.expression));
 }
 
 /** A rule of any kind in LikeC4's parsed form (LS `ViewsParser`, `DeploymentViewParser`, `GlobalsParser`); `undefined` for none. */
@@ -2596,7 +2612,7 @@ function lc4ViewRule(rule: ReportedViewRule, viewType: ReportedView['type']): un
     }
     case 'style':
       return {
-        targets: lc4Targets(rule.targets),
+        targets: lc4Targets(rule.targets, viewType),
         style: lc4StyleFields(rule.style),
         ...(rule.notation !== undefined && { notation: rule.notation }),
       };
@@ -2609,7 +2625,7 @@ function lc4ViewRule(rule: ReportedViewRule, viewType: ReportedView['type']): un
     case 'rank':
       // INV-4 exception: the default rank value.  The library reports the
       // value only when written; LikeC4 parses an absent one as `same`.
-      return { rank: rule.value ?? 'same', targets: lc4Targets(rule.targets) };
+      return { rank: rule.value ?? 'same', targets: lc4Targets(rule.targets, viewType) };
     case 'includeAncestors':
       return { includeAncestors: rule.value };
     case 'globalPredicate':
