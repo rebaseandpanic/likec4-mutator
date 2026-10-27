@@ -247,6 +247,17 @@ export class DeploymentResolver {
   }
 
   /**
+   * What a reference written as `text` directly in `container` — a `global`
+   * block or a `views` block of a document, or the document itself — links
+   * to, as {@link resolveGlobalReference} links a written one; undefined
+   * when it does not resolve.
+   */
+  resolveGlobalText(text: string, container: DeploymentAstNode): LinkedTarget | undefined {
+    const ref = writtenRef(text, container);
+    return ref && toTarget(this.resolveRef(ref, 'global'));
+  }
+
+  /**
    * What a parsed `FqnRef` written in a `global` block or a `views`-block
    * style rule links to.  LikeC4 offers a parentless name there as an
    * element, then a deployment node, then a deployed instance

@@ -22,6 +22,7 @@ import {
   isReferenceForm,
   libraryIconNames,
   parseAutoLayout,
+  parseRuleTargets,
   parseStyleProperty,
   parseViewRule,
   type IncludeViewType,
@@ -32,9 +33,11 @@ import {
 import { resolveFqnRef } from '../query/fqn.js';
 import type { CatalogueRole } from '../query/reference-catalogue.js';
 import type { KindPlaceRole } from '../query/kind-places.js';
+import type { ViewAstNode } from '../query/view-index.js';
 import type { ViewBodyPlace, ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { isLinkUrl, viewIncludeExpression, type ElementStyle, type RelationshipStyle } from './codegen.js';
+import { containerAllows, sameWrittenParents, viewContainer, type RuleContainer, type ViewRuleSpec } from './rule-specs.js';
 
 /**
  * A write was rejected before anything changed because a value it would
@@ -430,6 +433,21 @@ export interface ViewRuleText {
   expression: string;
 }
 
+/**
+ * The predicates of a global group, written in the global scope of a
+ * document: those of a predicate group parse as an element view's, those
+ * of a dynamic predicate group as a dynamic view's; references resolve as
+ * LikeC4 scopes `global { }` — an element, then a deployment node, then an
+ * instance — from `scope`, the block (or document root) they are written in.
+ */
+export interface GlobalScopePlace {
+  type: 'element' | 'dynamic';
+  scope: ViewAstNode;
+}
+
+/** Where the predicates of an `include` / `exclude` rule are written: a view body, or a global group. */
+export type RuleBodyPlace = ViewBodyPlace | GlobalScopePlace;
+
 /** Rule kinds each view type has (a dynamic view has no `exclude`). */
 const RULE_KINDS: Readonly<Record<IncludeViewType, readonly ViewRuleKeyword[]>> = {
   element: ['include', 'exclude'],
@@ -523,7 +541,7 @@ interface RuleContents {
  */
 export function checkViewRule(
   rule: ViewRuleText,
-  place: ViewBodyPlace,
+  place: RuleBodyPlace,
   resolver: ViewReferenceResolver,
   workspace: WorkspaceIndex,
   fields: { kind: string; expression: string },
@@ -562,7 +580,11 @@ export function checkViewRule(
 
   // (3) References
   for (const { text, inRelation } of contents.refs) {
-    if (place.type === 'deployment') {
+    if ('scope' in place) {
+      if (resolver.resolveGlobalScopeText(text, place.scope) === undefined) {
+        fail(`'${text}' does not resolve to an element, deployment node or instance (unknown, or not unique where it is written)`);
+      }
+    } else if (place.type === 'deployment') {
       const target = resolver.resolveDeploymentText(place, text);
       if (!target) fail(`'${text}' does not resolve to a deployment node, instance or element in this view`);
       else if ('model' in target) {
@@ -679,4 +701,255 @@ function collectRuleContents(
       }
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Rules of every kind (D177, FR-002)
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a rule is written:
+ * - `view` — the top level of a view body, or a group inside it (`group`
+ *   true); references resolve in the view's scope;
+ * - `global` — the shared styles of a `views` block or a global group;
+ *   references resolve in the global scope from `scope`, the block (or the
+ *   document root) the rule is written in.
+ */
+export type RuleSpecPlace =
+  | { scope: 'view'; view: ViewBodyPlace; group?: boolean }
+  | { scope: 'global'; container: 'viewsBlock' | 'predicateGroup' | 'dynamicPredicateGroup' | 'styleGroup'; node: ViewAstNode };
+
+/** The rule kinds of a {@link ViewRuleSpec}. */
+const SPEC_KINDS: readonly string[] = ['include', 'exclude', 'style', 'group', 'rank', 'includeAncestors', 'globalPredicate', 'globalStyle'];
+
+/** The values of `rank`. */
+const RANK_VALUES: readonly string[] = ['same', 'min', 'max', 'source', 'sink'];
+
+/** Whether `value` holds a line break. */
+function hasLineBreak(value: string): boolean {
+  return /[\r\n]/.test(value);
+}
+
+/**
+ * The admissibility check of a rule of any kind written at `place`
+ * (FR-002, D186): what LikeC4 1.60.0 would report as an error or drop
+ * silently is rejected before writing.  In order:
+ *
+ *  1. kind — one of the kinds a write takes (`autoLayout` is written with
+ *     `updateView`), and one the container holds (KT, see
+ *     {@link CONTAINER_KINDS}): no `group` or `rank` outside element views,
+ *     no `includeAncestors` outside deployment views, no global reference
+ *     in deployment views, no `exclude` in dynamic views and dynamic
+ *     predicate groups, only predicates, global predicates and groups in a
+ *     group;
+ *  2. `include` / `exclude` — {@link checkViewRule} at the place (a global
+ *     group's predicates as an element or dynamic view's, resolved in the
+ *     global scope);
+ *  3. `style` / `rank` targets — exactly one comma-separated list of element
+ *     expressions (no `where`, `with`, relation, trailing comma or further
+ *     text); each reference resolves at the place (view scope; nodes and
+ *     instances in a deployment view; the global scope elsewhere, where a
+ *     target linking to a deployment node or instance is rejected: LikeC4
+ *     drops it from the style); `element.kind` / `element.tag` name
+ *     declared kinds and tags, and are rejected in a deployment view's style
+ *     (LikeC4 drops the view); a model element in a deployment view's style
+ *     is rejected, as for its predicates;
+ *  4. style fields, group `color` / `border` / `opacity` — the element
+ *     style checks ({@link checkStyle}); `sizing` is not a field;
+ *  5. a `rank same` — its element-reference targets share one written
+ *     parent (RS, {@link sameWrittenParents}; LikeC4 error `All targets must
+ *     have the same parent rank same`); a rank value is one of `same`, `min`,
+ *     `max`, `source`, `sink`;
+ *  6. a global reference — a name (one `Id` token) that resolves to a
+ *     definition of the type the place accepts (GR);
+ *  7. notation and group title — single-line strings;
+ *  8. a group's rules — each checked as a rule of a group, recursively.
+ *
+ * @param field - The error field of the rule (`rule`, `mutations[i].rule`, `rules[2]`); failures name `<field>.<property>`
+ * @throws {InvalidWriteError} naming the offending field
+ */
+export function checkRuleSpec(
+  spec: ViewRuleSpec,
+  place: RuleSpecPlace,
+  resolver: ViewReferenceResolver,
+  workspace: WorkspaceIndex,
+  field: string,
+): void {
+  if (typeof spec !== 'object' || spec === null) throw new InvalidWriteError(field, `${quote(spec)} is not a rule`);
+  const kind: unknown = spec.kind;
+  if (kind === 'autoLayout') {
+    throw new InvalidWriteError(`${field}.kind`, "'autoLayout' is written with updateView({ autoLayout }), not as a rule");
+  }
+  if (typeof kind !== 'string' || !SPEC_KINDS.includes(kind)) {
+    throw new InvalidWriteError(`${field}.kind`, `${quote(kind)} is not a rule kind: expected one of ${SPEC_KINDS.join(', ')}`);
+  }
+  const container: RuleContainer =
+    place.scope === 'global' ? place.container : place.group ? 'group' : viewContainer(place.view.type);
+  if (!containerAllows(container, spec.kind)) {
+    throw new InvalidWriteError(`${field}.kind`, `${quote(kind)} is not a rule kind of ${CONTAINER_NAMES[container]}`);
+  }
+  const string = (key: string, value: unknown): string => {
+    if (typeof value !== 'string') throw new InvalidWriteError(`${field}.${key}`, `${quote(value)} is not a string`);
+    return value;
+  };
+  const singleLine = (key: string, value: unknown): void => {
+    if (value === undefined) return;
+    if (hasLineBreak(string(key, value))) throw new InvalidWriteError(`${field}.${key}`, `${quote(value)} holds a line break; expected one line`);
+  };
+
+  switch (spec.kind) {
+    case 'include':
+    case 'exclude': {
+      const body: RuleBodyPlace =
+        place.scope === 'view'
+          ? place.view
+          : { type: place.container === 'dynamicPredicateGroup' ? 'dynamic' : 'element', scope: place.node };
+      checkViewRule(spec, body, resolver, workspace, { kind: `${field}.kind`, expression: `${field}.expression` });
+      return;
+    }
+    case 'style':
+      checkRuleTargets(string('targets', spec.targets), 'style', place, resolver, `${field}.targets`);
+      if (spec.style !== undefined && (typeof spec.style !== 'object' || spec.style === null)) {
+        throw new InvalidWriteError(`${field}.style`, `${quote(spec.style)} is not a style`);
+      }
+      checkStyle(spec.style, 'element', workspace, `${field}.style`);
+      singleLine('notation', spec.notation);
+      return;
+    case 'group': {
+      singleLine('title', spec.title);
+      checkGroupProps(spec, workspace, field);
+      if (spec.rules !== undefined && !Array.isArray(spec.rules)) {
+        throw new InvalidWriteError(`${field}.rules`, `${quote(spec.rules)} is not a list of rules`);
+      }
+      if (place.scope !== 'view') return;
+      (spec.rules ?? []).forEach((rule, i) =>
+        checkRuleSpec(rule, { scope: 'view', view: place.view, group: true }, resolver, workspace, `${field}.rules[${i}]`),
+      );
+      return;
+    }
+    case 'rank': {
+      if (spec.value !== undefined && !RANK_VALUES.includes(spec.value as string)) {
+        throw new InvalidWriteError(`${field}.value`, `${quote(spec.value)} is not a rank value: expected one of ${RANK_VALUES.join(', ')}`);
+      }
+      const chains = checkRuleTargets(string('targets', spec.targets), 'rank', place, resolver, `${field}.targets`);
+      if (spec.value === 'same' && !sameWrittenParents(chains)) {
+        throw new InvalidWriteError(
+          `${field}.targets`,
+          `${quote(spec.targets)}: the element targets of 'rank same' must share one written parent (LikeC4 reports: All targets must have the same parent rank same)`,
+        );
+      }
+      return;
+    }
+    case 'includeAncestors': {
+      const value: unknown = spec.value;
+      if (typeof value !== 'boolean') throw new InvalidWriteError(`${field}.value`, `${quote(value)} is not a boolean`);
+      return;
+    }
+    case 'globalPredicate':
+    case 'globalStyle': {
+      const name = string('name', spec.name);
+      if (!isLikeC4Id(name)) throw new InvalidWriteError(`${field}.name`, `${quote(name)} is not a name of a global definition (one identifier)`);
+      const at = place.scope === 'global' ? 'viewsBlock' : place.view.type;
+      if (!resolver.resolveGlobalName(spec.kind, at, name)) {
+        const expected =
+          spec.kind === 'globalStyle' ? 'a global style or style group' : at === 'dynamic' ? 'a dynamic predicate group' : 'a predicate group';
+        throw new InvalidWriteError(`${field}.name`, `${quote(name)} is not ${expected}: LikeC4 could not resolve the reference`);
+      }
+      return;
+    }
+  }
+}
+
+/** A container named for messages. */
+const CONTAINER_NAMES: Readonly<Record<RuleContainer, string>> = {
+  elementView: 'an element view',
+  dynamicView: 'a dynamic view',
+  deploymentView: 'a deployment view',
+  group: 'a group',
+  viewsBlock: 'the shared styles of a views block',
+  predicateGroup: 'a predicate group',
+  dynamicPredicateGroup: 'a dynamic predicate group',
+  styleGroup: 'a style group',
+};
+
+/** The `color`, `border` and `opacity` of a group: the element style checks of each. */
+function checkGroupProps(spec: { color?: unknown; border?: unknown; opacity?: unknown }, workspace: WorkspaceIndex, field: string): void {
+  const props: Record<string, unknown> = {};
+  for (const key of ['color', 'border', 'opacity'] as const) if (spec[key] !== undefined) props[key] = spec[key];
+  checkStyle(props as ElementStyle, 'element', workspace, field);
+}
+
+/**
+ * Step 3 of {@link checkRuleSpec}: the targets of a `style` or `rank` rule
+ * at `place`.  Returns the written parent chain of each element-reference
+ * target (for RS).
+ */
+function checkRuleTargets(
+  targets: string,
+  kind: 'style' | 'rank',
+  place: RuleSpecPlace,
+  resolver: ViewReferenceResolver,
+  field: string,
+): Array<Array<string | undefined>> {
+  const fail = (detail: string): never => {
+    throw new InvalidWriteError(field, `${quote(targets)}: ${detail}`);
+  };
+  const at = place.scope === 'view' ? place.view.type : place.container === 'viewsBlock' ? 'viewsBlock' : 'global';
+  const values = parseRuleTargets(targets, at, kind);
+  if (!values) {
+    fail(`is not exactly one list of ${kind} targets: expected element expressions such as '*', 'app.api', 'app.*' or 'element.kind = service', comma-separated`);
+  }
+  const deployment = place.scope === 'view' && place.view.type === 'deployment';
+  const resolve = (text: string): string | undefined => {
+    if (place.scope === 'global') {
+      const target = resolver.resolveGlobalScopeText(text, place.node);
+      return target === undefined ? undefined : 'model' in target ? target.model : `deployment:${target.deployment}`;
+    }
+    if (deployment) {
+      const target = resolver.resolveDeploymentText(place.view, text);
+      if (target === undefined) return undefined;
+      if ('model' in target) return target.model;
+      return target.element === undefined ? `deployment:${target.deployment}` : `deployment:${target.deployment}/element:${target.element}`;
+    }
+    return resolver.resolveElementText(place.view, text);
+  };
+  const chains: Array<Array<string | undefined>> = [];
+  for (const value of values!) {
+    switch (value.$type) {
+      case 'WildcardExpression':
+        break;
+      case 'ElementKindExpression':
+      case 'ElementTagExpression': {
+        if (deployment) fail("'element.kind' / 'element.tag' in a deployment view's style: LikeC4 drops the whole view");
+        // `element.kind` holds the kind reference; `element.tag` a `TagRef` holding the tag reference.
+        const ref = (value.$type === 'ElementKindExpression' ? value.kind : (value.tag as { tag?: unknown } | undefined)?.tag) as
+          | { $refText?: unknown }
+          | undefined;
+        const name = String(ref?.$refText ?? '');
+        if (value.$type === 'ElementKindExpression' && !resolver.isElementKind(name)) fail(`element kind '${name}' is not declared by a specification of the loaded files`);
+        if (value.$type === 'ElementTagExpression' && !resolver.isTag(name.replace(/^#/, ''))) {
+          fail(`tag '${name.replace(/^#/, '')}' is not declared by a specification of the loaded files`);
+        }
+        break;
+      }
+      default: {
+        const ref = value.ref as ParsedAstNode;
+        const text = resolveFqnRef(ref);
+        const target = resolve(text);
+        if (target === undefined) fail(`'${text}' does not resolve where the rule is written (unknown, or not unique)`);
+        if (deployment && !target!.startsWith('deployment:')) {
+          fail(`'${text}' is a model reference; a deployment view's style targets deployment nodes and instances`);
+        }
+        if (deployment && target!.includes('/element:')) {
+          fail(`'${text}' refers into the internals of an instance: expected a deployment node or instance`);
+        }
+        if (place.scope === 'global' && target!.startsWith('deployment:')) {
+          fail(`'${text}' is a deployment node or instance, which LikeC4 drops from a style outside deployment views`);
+        }
+        const segments = text.split('.');
+        chains.push(segments.slice(0, -1).map((_, i) => resolve(segments.slice(0, segments.length - 1 - i).join('.'))));
+      }
+    }
+  }
+  return chains;
 }

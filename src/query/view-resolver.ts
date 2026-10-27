@@ -25,7 +25,7 @@
 import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js';
 import type { DeploymentIndex } from './deployment-index.js';
 import { resolveFqnRef } from './fqn.js';
-import { GlobalsIndex, type GlobalDefinition, type GlobalReferenceKind } from './globals-index.js';
+import { GlobalsIndex, type GlobalDefinition, type GlobalReferenceKind, type GlobalReferencePlace } from './globals-index.js';
 import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewStepStatementEntry, ViewsBlockEntry } from './view-index.js';
 import type { ViewType } from './types.js';
 import { DocumentReferenceResolver, type WorkspaceIndex } from './workspace-index.js';
@@ -181,6 +181,20 @@ export class ViewReferenceResolver {
    */
   resolveGlobalScopeRef(ref: unknown): LinkedTarget | undefined {
     return this.deploymentResolver.resolveGlobalReference(ref as Parameters<DeploymentResolver['resolveGlobalReference']>[0]);
+  }
+
+  /**
+   * What a reference written as `text` in a `views`-block style rule or
+   * inside `global { }` links to: `container` is the block (or the
+   * document root) it is written in, in the document whose scope applies.
+   */
+  resolveGlobalScopeText(text: string, container: ViewAstNode): LinkedTarget | undefined {
+    return this.deploymentResolver.resolveGlobalText(text, container as Parameters<DeploymentResolver['resolveGlobalText']>[1]);
+  }
+
+  /** GR by the kind of place: the definition a reference of `kind` to `name` written at a place of `place` resolves to. */
+  resolveGlobalName(kind: GlobalReferenceKind, place: GlobalReferencePlace, name: string): GlobalDefinition | undefined {
+    return this.globals.resolve(kind, place, name);
   }
 
   /** What a parsed `FqnRef` in the body of a deployment view links to. */

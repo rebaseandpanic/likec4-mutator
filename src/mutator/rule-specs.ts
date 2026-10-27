@@ -115,3 +115,22 @@ export function containerAllows(container: RuleContainer, kind: ViewRuleKind): b
 export function viewContainer(type: 'element' | 'dynamic' | 'deployment'): RuleContainer {
   return type === 'element' ? 'elementView' : type === 'dynamic' ? 'dynamicView' : 'deploymentView';
 }
+
+/**
+ * RS (P6): whether the element-reference targets of a `rank same` share one
+ * written parent, as LikeC4 checks it (LS `viewRuleRankChecks`, `areSame`):
+ * the written parent chain of each target — what each prefix of the
+ * written reference links to, the nearest first (`a.b.c` → `a.b`, `a`) — is
+ * equal, link by link, to the first target's.  A link that does not
+ * resolve is `undefined`, and equal to another that does not.  The FQN
+ * parents of the targets are not compared: `rank same { api, cloud.db }`
+ * fails even when `api` is `cloud.api`.  Applies only when `same` is
+ * written (a rank without a value is not checked).
+ *
+ * @param parentChains - Per element-reference target, its written parent chain
+ */
+export function sameWrittenParents(parentChains: ReadonlyArray<ReadonlyArray<string | undefined>>): boolean {
+  const [first, ...rest] = parentChains;
+  if (!first) return true;
+  return rest.every((chain) => chain.length === first.length && chain.every((link, i) => link === first[i]));
+}
