@@ -160,6 +160,7 @@ import {
   addGroupRuleEdits,
   addViewRuleEdits,
   updateViewRuleEdits,
+  moveViewRuleEdits,
   removeViewRuleEdit,
   replaceViewRuleEdit,
   extendsParent,
@@ -167,7 +168,8 @@ import {
   type GenerateViewOpts,
   type UpdateViewPatch,
 } from './view-ops.js';
-import { dynamicView, namedView, ruleAt, ruleInsertion, stepAt } from './view-address.js';
+import { dynamicView, isInsideRule, isOwnRuleBoundary, namedView, ruleAt, ruleBoundary, ruleInsertion, stepAt } from './view-address.js';
+import { containerAllows, viewContainer } from './rule-specs.js';
 import {
   checkViewStep,
   indentedText,
@@ -2494,6 +2496,46 @@ export class LikeC4Mutator {
     if (patch.kind === 'globalPredicate' || patch.kind === 'globalStyle') removed.add(rule.node);
     const field = patch.kind === 'globalPredicate' || patch.kind === 'globalStyle' ? 'patch.name' : 'targets' in patch ? 'patch.targets' : 'patch';
     this.writeViewEdits(file, updateViewRuleEdits(this.document(file), rule, patch), removed, field);
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Move the rule at `from` of the named view `id` — any kind, `autoLayout`
+   * included, at any depth — to the boundary `to` (D178, P19): parent path
+   * plus terminal index, both in the pre-move state.  `to` is `[i]` before
+   * the top-level rule `i` (`[n]` after the last one), `[i, j]` before rule
+   * `j` of the group at `i` (`[i, n]` at its end), and so on at any depth.
+   * Moving a rule right before or right after itself changes nothing
+   * (`changedFiles: []`).  The rule's text moves as written, its lines
+   * re-indented to the destination.
+   *
+   * @returns `{ changedFiles }`
+   * @throws {InvalidWriteError} on `id`, `from.*`, or `to` — not a boundary,
+   *   inside the moved rule itself (a group into itself or a descendant), or
+   *   in a container that does not take the rule's kind (`style` or
+   *   `autoLayout` into a group)
+   */
+  moveViewRule(id: string, from: ViewRuleAddress, to: number[]): ViewWriteResult {
+    const view = namedView(this.views, id);
+    const rule = ruleAt(view, from, 'from');
+    const boundary = ruleBoundary(view, to, 'to');
+    if (isOwnRuleBoundary(rule.path, to)) return { changedFiles: [] };
+    if (isInsideRule(rule.path, to)) {
+      throw new InvalidWriteError('to', `${JSON.stringify(to)} lies inside the moved rule at ${JSON.stringify(rule.path)}`);
+    }
+    const container = boundary.group ? 'group' : viewContainer(view.type);
+    if (!containerAllows(container, rule.kind)) {
+      throw new InvalidWriteError(
+        'to',
+        `${JSON.stringify(to)} is in ${boundary.group ? 'a group' : `a ${view.type} view`}, which does not take ${rule.kind === 'include' || rule.kind === 'exclude' || rule.kind === 'autoLayout' ? 'an' : 'a'} ${rule.kind} rule`,
+      );
+    }
+    const file = this.viewFile(view);
+    const edits = moveViewRuleEdits(this.document(file), view, rule, {
+      ...(boundary.group && { group: boundary.group }),
+      ...(boundary.before && { before: boundary.before }),
+    });
+    this.writeViewEdits(file, edits, new Set(), 'to');
     return { changedFiles: [file] };
   }
 

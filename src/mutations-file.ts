@@ -129,6 +129,13 @@ export interface UpdateViewRuleMutation {
   patch: ViewRulePatch;
 }
 
+export interface MoveViewRuleMutation {
+  op: 'moveViewRule';
+  id: string;
+  from: ViewRuleAddress;
+  to: number[];
+}
+
 export interface RemoveViewRuleMutation {
   op: 'removeViewRule';
   id: string;
@@ -513,6 +520,7 @@ export type Mutation =
   | AddViewRuleMutation
   | ReplaceViewRuleMutation
   | UpdateViewRuleMutation
+  | MoveViewRuleMutation
   | RemoveViewRuleMutation
   | RemoveViewMutation
   | AddViewStepMutation
@@ -1417,6 +1425,7 @@ export const MUTATION_FIELDS = {
   addViewRule: { id: reqStr, rule: reqJson, before: json, into: json },
   replaceViewRule: { id: reqStr, address: reqJson, rule: reqJson },
   updateViewRule: { id: reqStr, address: reqJson, patch: reqJson },
+  moveViewRule: { id: reqStr, from: reqJson, to: reqJson },
   removeViewRule: { id: reqStr, address: reqJson },
   removeView: { id: reqStr, cascade: presence },
   addViewStep: { id: reqStr, step: reqJson, path: json },
@@ -1687,6 +1696,11 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'id', path);
       ruleAddressAt(m, 'address', path, true);
       requireRulePatch(m, 'patch', path);
+      return;
+    case 'moveViewRule':
+      requireString(m, 'id', path);
+      ruleAddressAt(m, 'from', path, true);
+      pathAt(m, 'to', path, true);
       return;
     case 'removeViewRule':
       requireString(m, 'id', path);

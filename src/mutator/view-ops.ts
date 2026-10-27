@@ -385,3 +385,44 @@ export function updateViewRuleEdits(doc: ParsedDocument, rule: ViewRuleEntry, pa
     }
   }
 }
+
+/**
+ * The edits that move the rule `rule` of `view` to a boundary (P19,
+ * resolved against the pre-move rules): its text — lines re-indented to the
+ * destination — goes before the rule `before`, or at the end of the
+ * destination container (a group, else the view's top level) when there is
+ * none, and its old lines go.
+ */
+export function moveViewRuleEdits(
+  doc: ParsedDocument,
+  view: ViewDeclaration,
+  rule: ViewRuleEntry,
+  destination: { group?: ViewRuleEntry; before?: ViewRuleEntry },
+): TextEdit[] {
+  const { fullText } = doc;
+  const cst = rule.node.$cstNode;
+  if (!cst || !view.body) throw new Error('internal: a rule to move without a CST node');
+  const ownIndent = getNodeIndent(rule.node, fullText);
+  const text = fullText
+    .slice(cst.offset, cst.end)
+    .split(/\r?\n/)
+    .map((line, i) => (i === 0 ? line : line.startsWith(ownIndent) ? line.slice(ownIndent.length) : line.trimStart()))
+    .join('\n');
+  const inserts = destination.group
+    ? BodyInsertions.forRuleContainer(
+        destination.group.node as Parameters<typeof BodyInsertions.forRuleContainer>[0],
+        destination.group.members.map((m) => m.node) as Parameters<typeof BodyInsertions.forRuleContainer>[1],
+        fullText,
+        getNodeIndent(destination.group.node, fullText),
+      )
+    : BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, getNodeIndent(view.node, fullText));
+  const lines = `${text
+    .split('\n')
+    .map((line) => (line === '' ? '' : inserts.innerIndent + line))
+    .join('\n')}\n`;
+  const anchor = destination.before?.node.$cstNode?.offset;
+  if (anchor === undefined) inserts.append(lines);
+  else inserts.before(anchor, lines);
+  const { offset, end, newText } = buildRemovalEdit(fullText, cst.offset, cst.end);
+  return inserts.apply([{ offset, end, newText }]);
+}

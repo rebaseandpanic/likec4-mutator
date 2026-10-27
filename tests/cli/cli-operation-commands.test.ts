@@ -653,6 +653,12 @@ const CASES: Case[] = [
     call: (m) => m.updateViewRule('v', { index: 1 }, { kind: 'style', notation: null }),
   },
   {
+    model: 'rules',
+    args: ['move-view-rule', '--id', 'v', '--from', '{"index":3,"text":"global predicate pg"}', '--to', '[1]'],
+    mutation: { op: 'moveViewRule', id: 'v', from: { index: 3, text: 'global predicate pg' }, to: [1] },
+    call: (m) => m.moveViewRule('v', { index: 3, text: 'global predicate pg' }, [1]),
+  },
+  {
     model: 'flows',
     args: ['remove-view-rule', '--id', 'platform', '--address', '{"index":1,"text":"exclude jobs"}'],
     mutation: { op: 'removeViewRule', id: 'platform', address: { index: 1, text: 'exclude jobs' } },
@@ -758,7 +764,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
       (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
-    expect(generated).toHaveLength(35);
+    expect(generated).toHaveLength(36);
 
     for (const c of CASES) expect(c.args[0], c.mutation.op).toBe(kebab(c.mutation.op));
   });
@@ -807,6 +813,18 @@ describe('lc4m-15.32.1 row 22: add-view-rule / replace-view-rule with rules of o
     const before = modelFiles('flows')['platform.c4']!;
     expect(before.split(crlf(from))).toHaveLength(2);
     expect(command.files['platform.c4']).toBe(before.replace(crlf(from), crlf(to)));
+  });
+});
+
+describe('lc4m-15.32.1 row 27: move-view-rule writes the literal text', SLOW, () => {
+  it('moves the global predicate before the style rule', async () => {
+    const command = await runCommand('rules', ['move-view-rule', '--id', 'v', '--from', '{"index":3,"text":"global predicate pg"}', '--to', '[1]']);
+    expect(command.stderr).toBe('');
+    expect(command.code).toBe(0);
+    const before = modelFiles('rules')['model.c4']!;
+    expect(command.files['model.c4']).toBe(
+      before.replace('    global predicate pg\n', '').replace('    include *, cloud.*\n', '    include *, cloud.*\n    global predicate pg\n'),
+    );
   });
 });
 
@@ -994,6 +1012,20 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'addViewRule', id: 'landing', rule: { kind: 'includeAncestors', value: true } },
     field: 'rule.kind',
     flag: 'rule.kind',
+  },
+  {
+    model: 'rules',
+    args: ['move-view-rule', '--id', 'v', '--from', '{"index":1}', '--to', '[9]'],
+    mutation: { op: 'moveViewRule', id: 'v', from: { index: 1 }, to: [9] },
+    field: 'to',
+    flag: 'to',
+  },
+  {
+    model: 'rules',
+    args: ['move-view-rule', '--id', 'v', '--from', '{"path":[7]}', '--to', '[0]'],
+    mutation: { op: 'moveViewRule', id: 'v', from: { path: [7] }, to: [0] },
+    field: 'from.path',
+    flag: 'from.path',
   },
   ...(
     [

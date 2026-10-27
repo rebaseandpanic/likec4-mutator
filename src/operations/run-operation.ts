@@ -124,6 +124,10 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(mutator.updateViewRule(m.id, m.address, m.patch));
     }
+    case 'moveViewRule': {
+      const m = mutation;
+      return done(mutator.moveViewRule(m.id, m.from, m.to));
+    }
     case 'removeViewRule': {
       const m = mutation;
       return done(mutator.removeViewRule(m.id, m.address));
