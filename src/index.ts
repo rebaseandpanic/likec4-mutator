@@ -85,6 +85,16 @@ export { InvalidWriteError, ReferencedRemovalError } from './mutator/write-check
 export { RelationshipAmbiguityError } from './mutator/relationship-selector.js';
 export type { RelatedConstruct, RemovalReference, RemovalReferenceRole, ViewRuleText } from './mutator/write-checks.js';
 export type {
+  GlobalReferenceRuleSpec,
+  GroupRuleSpec,
+  IncludeAncestorsRuleSpec,
+  RankRuleSpec,
+  StylePatch,
+  StyleRuleSpec,
+  ViewRulePatch,
+  ViewRuleSpec,
+} from './mutator/rule-specs.js';
+export type {
   AddDeploymentExtendOpts,
   AddDeploymentInstanceOpts,
   AddDeploymentNodeOpts,

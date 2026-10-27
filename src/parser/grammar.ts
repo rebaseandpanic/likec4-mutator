@@ -247,6 +247,129 @@ function tokensWithin(document: Record<string, unknown>, start: number, end: num
 }
 
 /**
+ * A place a rule is probed in: the top level of a view of a type, a group
+ * inside an element view, the shared styles of a `views` block, or a
+ * global group.
+ */
+export type RuleProbePlace =
+  | { container: 'view'; type: IncludeViewType }
+  | { container: 'group' }
+  | { container: 'viewsBlock' }
+  | { container: 'predicateGroup' }
+  | { container: 'dynamicPredicateGroup' }
+  | { container: 'styleGroup' };
+
+/** The probe source around a rule written at `place`, and how to reach the rule list of the place in the parsed document. */
+function ruleProbe(place: RuleProbePlace): { prefix: string; suffix: string; rules: (document: Record<string, unknown>) => unknown[] | undefined } {
+  type Node = Record<string, unknown>;
+  const list = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? value : undefined);
+  const onlyView = (document: Node): Node | undefined => {
+    if (!onlyBlock(document, 'views') || !emptyBlockStyles(document)) return undefined;
+    const views = list((list(document.views)![0] as Node).views);
+    return views?.length === 1 ? (views[0] as Node) : undefined;
+  };
+  const onlyGlobal = (document: Node, property: string): unknown[] | undefined => {
+    if (!onlyBlock(document, 'globals')) return undefined;
+    const block = list(document.globals)![0] as Node;
+    const definitions = [...(list(block.predicates) ?? []), ...(list(block.styles) ?? [])] as Node[];
+    return definitions.length === 1 ? list(definitions[0]![property]) : undefined;
+  };
+  switch (place.container) {
+    case 'view':
+      return {
+        prefix: `views {\n${VIEW_KEYWORD[place.type]} probe {\n`,
+        suffix: '\n}\n}\n',
+        rules: (document) => {
+          const body = onlyView(document)?.body as Node | undefined;
+          if (!body || (list(body.props)?.length ?? 0) > 0 || (list(body.steps)?.length ?? 0) > 0) return undefined;
+          return list(body.rules) ?? [];
+        },
+      };
+    case 'group':
+      return {
+        prefix: 'views {\nview probe {\ngroup {\n',
+        suffix: '\n}\n}\n}\n',
+        rules: (document) => {
+          const rules = list((onlyView(document)?.body as Node | undefined)?.rules);
+          const group = rules?.length === 1 ? (rules[0] as Node) : undefined;
+          if (group?.$type !== 'ViewRuleGroup' || (list(group.props)?.length ?? 0) > 0) return undefined;
+          return list(group.groupRules) ?? [];
+        },
+      };
+    case 'viewsBlock':
+      return {
+        prefix: 'views {\n',
+        suffix: '\n}\n',
+        rules: (document) => {
+          if (!onlyBlock(document, 'views')) return undefined;
+          const block = list(document.views)![0] as Node;
+          return (list(block.views)?.length ?? 0) > 0 ? undefined : (list(block.styles) ?? []);
+        },
+      };
+    case 'predicateGroup':
+      return { prefix: 'global {\npredicateGroup probe {\n', suffix: '\n}\n}\n', rules: (document) => onlyGlobal(document, 'predicates') };
+    case 'dynamicPredicateGroup':
+      return { prefix: 'global {\ndynamicPredicateGroup probe {\n', suffix: '\n}\n}\n', rules: (document) => onlyGlobal(document, 'predicates') };
+    case 'styleGroup':
+      return { prefix: 'global {\nstyleGroup probe {\n', suffix: '\n}\n}\n', rules: (document) => onlyGlobal(document, 'styles') };
+  }
+}
+
+/**
+ * The single rule that `text` — a whole rule, keyword included — forms at
+ * `place`: the text parses without errors where the place puts it, adds
+ * exactly one rule and nothing else (no property, step, view, block or
+ * definition), and every token of it belongs to that rule (a text that
+ * closes the probe container and opens another construct is rejected even
+ * where the wrapper still parses).  Undefined otherwise.
+ */
+export function probeRule(place: RuleProbePlace, text: string): ParsedAstNode | undefined {
+  const probe = ruleProbe(place);
+  const document = parseClean(`${probe.prefix}${text}${probe.suffix}`);
+  if (!document) return undefined;
+  const rules = probe.rules(document);
+  if (rules?.length !== 1) return undefined;
+  const rule = rules[0] as ParsedAstNode & { $cstNode?: CstNodeView };
+  return tokensWithin(document, probe.prefix.length, probe.prefix.length + text.length, rule) ? rule : undefined;
+}
+
+/** Where the targets of a `style` or `rank` rule are written: a view of a type (`rank`: element views only), a `views` block, or a global style or style group. */
+export type RuleTargetsPlace = IncludeViewType | 'viewsBlock' | 'global';
+
+/**
+ * The target expressions that `text` forms as the targets of a `kind` rule
+ * written at `place`: exactly one `FqnExpressions` list — comma-separated
+ * element expressions (`*`, a reference with or without `.*`, `.**`, `._`,
+ * `element.kind`, `element.tag`) — with no trailing comma, every token of
+ * the text inside it.  A `where`, a `with`, a relation, another rule or any
+ * text outside the list makes it undefined.  The values are returned in
+ * source order.
+ */
+export function parseRuleTargets(text: string, place: RuleTargetsPlace, kind: 'style' | 'rank' = 'style'): ParsedAstNode[] | undefined {
+  if (kind === 'rank' && place !== 'element') return undefined;
+  const probePlace: RuleProbePlace =
+    place === 'viewsBlock' ? { container: 'viewsBlock' } : place === 'global' ? { container: 'styleGroup' } : { container: 'view', type: place };
+  const head = kind === 'rank' ? 'rank {\n' : 'style ';
+  const tail = kind === 'rank' ? '\n}' : ' {\n}';
+  const probe = ruleProbe(probePlace);
+  const source = `${probe.prefix}${head}${text}${tail}${probe.suffix}`;
+  const document = parseClean(source);
+  if (!document) return undefined;
+  const rules = probe.rules(document);
+  if (rules?.length !== 1) return undefined;
+  const targets = (rules[0] as Record<string, unknown>).targets as (ParsedAstNode & { $cstNode?: CstNodeView; value?: ParsedAstNode; prev?: unknown }) | undefined;
+  // A trailing comma leaves the outermost link of the list without a value.
+  if (!targets?.value) return undefined;
+  const start = probe.prefix.length + head.length;
+  if (!tokensWithin(document, start, start + text.length, targets)) return undefined;
+  const values: ParsedAstNode[] = [];
+  for (let link: typeof targets | undefined = targets; link; link = link.prev as typeof targets | undefined) {
+    if (link.value) values.push(link.value);
+  }
+  return values.reverse();
+}
+
+/**
  * Whether `expression` — the text written after the `include` keyword — forms
  * exactly one `include` rule in the body of a view of `type` (see
  * {@link parseViewRule}).

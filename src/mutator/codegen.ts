@@ -6,6 +6,7 @@
  * correct indentation strings.
  */
 import { isLikeC4Id, isSingleIncludeRule, type IncludeViewType } from '../parser/grammar.js';
+import type { ViewRuleSpec } from './rule-specs.js';
 
 // ---------------------------------------------------------------------------
 // Element generation
@@ -529,6 +530,53 @@ export function generateView(opts: GenerateViewOpts): string {
  */
 export function generateViewRule(indent: string, rule: { kind: 'include' | 'exclude'; expression: string }): string {
   return `${indent}${rule.kind} ${rule.expression}`;
+}
+
+/**
+ * The text of a view rule of any kind (P18), at `indent`, without a
+ * trailing newline; nested lines one `step` deeper.  One construct per
+ * line:
+ * - `include` / `exclude` and the expression as given;
+ * - `style <targets> {`, one style field per line, then `notation '…'`, `}`;
+ * - `group ['title'] {`, its `color` / `border` / `opacity` first, then its
+ *   rules, `}`;
+ * - `rank [value] { <targets> }`;
+ * - `includeAncestors true|false`;
+ * - `global predicate|style <name>`.
+ * Targets and expressions are written as given (checked before writing);
+ * the notation and the title are single-line strings (D191).
+ */
+export function generateRule(indent: string, spec: ViewRuleSpec, step = '  '): string {
+  const inner = indent + step;
+  switch (spec.kind) {
+    case 'include':
+    case 'exclude':
+      return generateViewRule(indent, spec);
+    case 'style': {
+      const lines = [
+        ...elementStyleEntries(spec.style ?? {}).map(([key, value]) => `${inner}${key} ${value}`),
+        ...(spec.notation !== undefined ? [`${inner}notation '${escapeString(spec.notation)}'`] : []),
+      ];
+      return [`${indent}style ${spec.targets} {`, ...lines, `${indent}}`].join('\n');
+    }
+    case 'group': {
+      const props = elementStyleEntries({ color: spec.color, border: spec.border, opacity: spec.opacity } as ElementStyle);
+      const lines = [
+        ...props.map(([key, value]) => `${inner}${key} ${value}`),
+        ...(spec.rules ?? []).map((rule) => generateRule(inner, rule, step)),
+      ];
+      const head = spec.title === undefined ? 'group {' : `group '${escapeString(spec.title)}' {`;
+      return [`${indent}${head}`, ...lines, `${indent}}`].join('\n');
+    }
+    case 'rank':
+      return `${indent}rank ${spec.value === undefined ? '' : `${spec.value} `}{ ${spec.targets} }`;
+    case 'includeAncestors':
+      return `${indent}includeAncestors ${spec.value}`;
+    case 'globalPredicate':
+      return `${indent}global predicate ${spec.name}`;
+    case 'globalStyle':
+      return `${indent}global style ${spec.name}`;
+  }
 }
 
 export interface GenerateStepOpts {
