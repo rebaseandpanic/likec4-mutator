@@ -2301,6 +2301,20 @@ export class LikeC4Mutator {
       if (!Array.isArray(patch.links)) throw new InvalidWriteError('links', `expected an array of links, got ${JSON.stringify(patch.links)}`);
       checkLinks(patch.links);
     }
+    if (patch.order !== undefined && patch.order !== null && !(Number.isSafeInteger(patch.order) && patch.order >= 0)) {
+      throw new InvalidWriteError('order', `${JSON.stringify(patch.order)} is not a non-negative safe integer (null removes the property)`);
+    }
+    if (patch.routing !== undefined && patch.routing !== null && patch.routing !== 'spline' && patch.routing !== 'ortho') {
+      throw new InvalidWriteError('routing', `${JSON.stringify(patch.routing)} is not a routing: expected 'spline' or 'ortho' (null removes the property)`);
+    }
+    if (patch.variant !== undefined) {
+      if (view.type !== 'dynamic') {
+        throw new InvalidWriteError('variant', `view '${id}' is a ${view.type} view; only dynamic views have a variant`);
+      }
+      if (patch.variant !== null && patch.variant !== 'diagram' && patch.variant !== 'sequence') {
+        throw new InvalidWriteError('variant', `${JSON.stringify(patch.variant)} is not a variant: expected 'diagram' or 'sequence' (null removes the property)`);
+      }
+    }
     if (patch.autoLayout !== undefined && patch.autoLayout !== null) {
       if (patch.autoLayout === '') {
         throw new InvalidWriteError('autoLayout', "'' is not a layout directive; null removes every autoLayout rule");

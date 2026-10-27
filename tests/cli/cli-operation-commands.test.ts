@@ -90,7 +90,7 @@ const MODELS = {
     'model.c4':
       'specification {\n  element e\n}\nmodel {\n  cloud = e {\n    api = e\n    db = e\n  }\n}\n' +
       'global {\n  predicateGroup pg {\n    include cloud\n  }\n  dynamicPredicateGroup dg {\n    include cloud\n  }\n}\n' +
-      "views {\n  view v of cloud {\n    include *, cloud.*\n    style cloud.api {\n      color red\n      notation 'API'\n    }\n" +
+      "views {\n  view v of cloud {\n    order 1\n    include *, cloud.*\n    style cloud.api {\n      color red\n      notation 'API'\n    }\n" +
       '    rank same { cloud.api, cloud.db }\n    global predicate pg\n  }\n}\n',
   },
 } as const satisfies Record<string, string | Record<string, string>>;
@@ -640,6 +640,24 @@ const CASES: Case[] = [
     mutation: { op: 'replaceViewRule', id: 'platform', address: { index: 1 }, rule: { kind: 'exclude', expression: 'portal.jobs' } },
     call: (m) => m.replaceViewRule('platform', { index: 1 }, { kind: 'exclude', expression: 'portal.jobs' }),
   },
+  ...(
+    [
+      ['rules', ['--id', 'v', '--order', '3'], { id: 'v', order: 3 }],
+      ['rules', ['--id', 'v', '--unset-order'], { id: 'v', order: null }],
+      ['rules', ['--id', 'v', '--routing', 'ortho'], { id: 'v', routing: 'ortho' }],
+      ['flows', ['--id', 'checkout', '--variant', 'diagram'], { id: 'checkout', variant: 'diagram' }],
+    ] as const
+  ).map(
+    ([model, flags, fields]): Case => ({
+      model,
+      args: ['update-view', ...flags],
+      mutation: { op: 'updateView', ...fields },
+      call: (m) => {
+        const { id, ...patch } = fields as { id: string };
+        return m.updateView(id, patch);
+      },
+    }),
+  ),
   {
     model: 'rules',
     args: ['update-view-rule', '--id', 'v', '--address', '{"index":1}', '--patch', '{"kind":"style","style":{"color":"amber","shape":"cylinder"}}'],
@@ -813,6 +831,30 @@ describe('lc4m-15.32.1 row 22: add-view-rule / replace-view-rule with rules of o
     const before = modelFiles('flows')['platform.c4']!;
     expect(before.split(crlf(from))).toHaveLength(2);
     expect(command.files['platform.c4']).toBe(before.replace(crlf(from), crlf(to)));
+  });
+});
+
+describe('lc4m-15.32.1 row 31: update-view --order / --unset-order', SLOW, () => {
+  it.each([
+    ['--order 3', ['--order', '3'], '    order 3\n'],
+    ['--unset-order', ['--unset-order'], ''],
+  ])('%s writes the literal text', async (_, flags, line) => {
+    const command = await runCommand('rules', ['update-view', '--id', 'v', ...flags]);
+    expect(command.stderr).toBe('');
+    expect(command.code).toBe(0);
+    expect(command.files['model.c4']).toBe(modelFiles('rules')['model.c4']!.replace('    order 1\n', line));
+  });
+
+  it.each(
+    [['--order', 'abc'], ['--order', '3', '--unset-order']].flatMap((flags) =>
+      [false, true].map((json) => [`${flags.join(' ')}${json ? ' --json' : ''}`, json ? [...flags, '--json'] : flags] as const),
+    ),
+  )('rejects %s naming the flag, nothing written', async (_, flags) => {
+    const command = await runCommand('rules', ['update-view', '--id', 'v', ...flags]);
+    expect(command.code).toBe(1);
+    expect(command.stdout).toBe('');
+    expect(command.stderr.startsWith('Error: --order: ')).toBe(true);
+    expect(command.files).toEqual(modelFiles('rules'));
   });
 });
 
@@ -1013,6 +1055,7 @@ const REJECTIONS: Rejection[] = [
     field: 'rule.kind',
     flag: 'rule.kind',
   },
+  { model: 'rules', args: ['update-view', '--id', 'v', '--order', '-1'], mutation: { op: 'updateView', id: 'v', order: -1 }, field: 'order', flag: 'order' },
   {
     model: 'rules',
     args: ['move-view-rule', '--id', 'v', '--from', '{"index":1}', '--to', '[9]'],

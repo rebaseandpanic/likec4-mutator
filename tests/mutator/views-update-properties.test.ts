@@ -1,0 +1,244 @@
+/**
+ * `updateView` with the view properties `order`, `routing` and `variant`
+ * (lc4m-15.32.1 US-7, D181, P13, D197, D198; rows 28–30 and 66): replaced in
+ * place, added after the tags and before the first rule or step, removed
+ * with `null`; an invalid `order` literal replaced or removed over exactly
+ * its span; the rejections.
+ *
+ * Expected values come from LikeC4 1.60.0 (`parsedViews`, `computedViews`,
+ * `validateLikeC4`), the literal outputs of tests-rationale §4b and
+ * hand-written texts.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { computedViews, expectAcceptedWrite, expectValidLikeC4, parsedViews, validateLikeC4 } from '../helpers/likec4-model.js';
+import { expectValidViewWrite, expectViewWriteOnInvalidInput } from '../helpers/view-writes.js';
+
+const HEAD = `specification {
+  element e
+  tag t
+}
+model {
+  a = e
+  b = e
+  a -> b
+}
+`;
+
+/** One file: the head and `views` written as given. */
+const withViews = (views: string): Record<string, string> => ({ 'm.c4': `${HEAD}views {\n${views}}\n` });
+
+/** LikeC4's parsed view `id`. */
+async function lc4View(files: Record<string, string>, id: string) {
+  const entry = (await parsedViews(files)).find((p) => p.view.id === id);
+  expect(entry, `LikeC4 parses view ${id}`).toBeDefined();
+  return entry!.view as typeof entry extends undefined ? never : NonNullable<typeof entry>['view'] & { order?: number; routing?: string; variant?: string };
+}
+
+const VIEWS = `  view v {
+    #t
+    title 'V'
+    include *
+  }
+  dynamic view d {
+    title 'D'
+    a -> b
+    include a
+  }
+  view w {
+    order 1
+    routing spline
+    include *
+  }
+  dynamic view x {
+    variant diagram
+    a -> b
+  }
+`;
+const FILES = withViews(VIEWS);
+
+describe('order, routing and variant (row 28)', () => {
+  it('the input is valid', async () => {
+    await expectValidLikeC4(FILES);
+  });
+
+  it('adds them after the tags and title, before the first rule or step', async () => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    mutator.updateView('v', { order: 3, routing: 'ortho' });
+    mutator.updateView('d', { order: 0, variant: 'sequence' });
+    expect(mutator.serialize()['m.c4']).toBe(
+      FILES['m.c4']!.replace("    title 'V'\n    include *\n", "    title 'V'\n    order 3\n    routing ortho\n    include *\n").replace(
+        "    title 'D'\n    a -> b\n",
+        "    title 'D'\n    order 0\n    variant sequence\n    a -> b\n",
+      ),
+    );
+    const after = mutator.serialize();
+    expect([mutator.getView('v')!.order, mutator.getView('v')!.routing, mutator.getView('d')!.variant]).toEqual([{ value: 3, inModel: true }, 'ortho', 'sequence']);
+    const [v, d] = [await lc4View(after, 'v'), await lc4View(after, 'd')];
+    expect([v.order, v.routing, d.order, d.variant]).toEqual([3, 'ortho', 0, 'sequence']);
+    const computed = await computedViews(after);
+    expect([computed.v!.order, computed.v!.routing, computed.d!.order, computed.d!.variant]).toEqual([3, 'ortho', 0, 'sequence']);
+    await expectValidViewWrite(mutator, FILES);
+  });
+
+  it('replaces them in place', async () => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    mutator.updateView('w', { order: 7, routing: 'ortho' });
+    mutator.updateView('x', { variant: 'sequence' });
+    expect(mutator.serialize()['m.c4']).toBe(
+      FILES['m.c4']!.replace('    order 1\n    routing spline\n', '    order 7\n    routing ortho\n').replace('    variant diagram\n', '    variant sequence\n'),
+    );
+    const computed = await computedViews(mutator.serialize());
+    expect([computed.w!.order, computed.w!.routing, computed.x!.variant]).toEqual([7, 'ortho', 'sequence']);
+    await expectValidViewWrite(mutator, FILES);
+  });
+
+  it('removes them with null', async () => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    mutator.updateView('w', { order: null, routing: null });
+    mutator.updateView('x', { variant: null });
+    expect(mutator.serialize()['m.c4']).toBe(FILES['m.c4']!.replace('    order 1\n    routing spline\n', '').replace('    variant diagram\n', ''));
+    const [w, x] = [await lc4View(mutator.serialize(), 'w'), await lc4View(mutator.serialize(), 'x')];
+    expect([w.order, w.routing, x.variant]).toEqual([undefined, undefined, undefined]);
+    await expectValidViewWrite(mutator, FILES);
+  });
+
+  it('computes routing ortho, and no routing for spline', async () => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    mutator.updateView('v', { routing: 'spline' });
+    expect((await computedViews(mutator.serialize())).v!.routing).toBeUndefined();
+    mutator.updateView('v', { routing: 'ortho' });
+    expect((await computedViews(mutator.serialize())).v!.routing).toBe('ortho');
+  });
+
+  it('accepts a view routing next to an autoLayout routing (LikeC4 warns only)', async () => {
+    const files = withViews('  view v {\n    include *\n    autoLayout TopBottom spline\n  }\n');
+    const mutator = LikeC4Mutator.fromFiles(files);
+    mutator.updateView('v', { routing: 'ortho' });
+    expect(mutator.serialize()['m.c4']).toBe(files['m.c4']!.replace('    include *\n', '    routing ortho\n    include *\n'));
+    expect((await lc4View(mutator.serialize(), 'v')).routing).toBe('ortho');
+    await expectAcceptedWrite(files, mutator.serialize());
+  });
+
+  it('replaces the first of a repeated order and removes the later ones (D198)', async () => {
+    const files = withViews('  view v {\n    order 1\n    order 2\n    include *\n  }\n');
+    const mutator = LikeC4Mutator.fromFiles(files);
+    mutator.updateView('v', { order: 3 });
+    expect(mutator.serialize()['m.c4']).toBe(files['m.c4']!.replace('    order 1\n    order 2\n', '    order 3\n'));
+    expect(mutator.getView('v')!.order).toEqual({ value: 3, inModel: true });
+    expect((await lc4View(mutator.serialize(), 'v')).order).toBe(3);
+    await expectValidViewWrite(mutator, files);
+  });
+});
+
+describe('an invalid order replaced or removed over its span (row 29, rationale §4b)', () => {
+  /** [layout, view lines, after replacement with 3, after removal]: four-space indentation. */
+  const LAYOUTS: Array<[string, string, string, string]> = [
+    ['order -1; alone', '    order -1;\n    include *\n  }\n', '    order 3;\n    include *\n  }\n', '    include *\n  }\n'],
+    ['order -1 include * } on one line', '    order -1 include * }\n', '    order 3 include * }\n', '     include * }\n'],
+    ['order 1.5 include * } on one line', '    order 1.5 include * }\n', '    order 3 include * }\n', '     include * }\n'],
+    ['order 1.5 }', '    order 1.5 }\n', '    order 3 }\n', '     }\n'],
+    ['order and -1 on two lines', '    order\n    -1\n    include *\n  }\n', '    order 3\n    include *\n  }\n', '    include *\n  }\n'],
+    ['order and 1.5 on two lines', '    order\n    1.5\n    include *\n  }\n', '    order 3\n    include *\n  }\n', '    include *\n  }\n'],
+    ['a block comment before -1', '    order /* c */ -1\n    include *\n  }\n', '    order 3\n    include *\n  }\n', '    include *\n  }\n'],
+    ['a line comment before -1', '    order // c\n    -1\n    include *\n  }\n', '    order 3\n    include *\n  }\n', '    include *\n  }\n'],
+  ];
+  const text = (body: string, eol: string) => withViews(`  view v {\n${body}`)['m.c4']!.replace(/\n/g, eol);
+
+  it.each(LAYOUTS.flatMap(([name, body, replaced]) => ['\n', '\r\n'].map((eol) => [`${name} (${JSON.stringify(eol)})`, body, replaced, eol] as const)))(
+    'replacement: %s',
+    async (_, body, replaced, eol) => {
+      const mutator = LikeC4Mutator.fromFiles({ 'm.c4': text(body, eol) });
+      mutator.updateView('v', { order: 3 });
+      expect(mutator.serialize()['m.c4']).toBe(text(replaced, eol));
+      expect((await lc4View(mutator.serialize(), 'v')).order).toBe(3);
+    },
+  );
+
+  it.each(LAYOUTS.flatMap(([name, body, , removed]) => ['\n', '\r\n'].map((eol) => [`${name} (${JSON.stringify(eol)})`, body, removed, eol] as const)))(
+    'removal: %s',
+    async (_, body, removed, eol) => {
+      const mutator = LikeC4Mutator.fromFiles({ 'm.c4': text(body, eol) });
+      mutator.updateView('v', { order: null });
+      expect(mutator.serialize()['m.c4']).toBe(text(removed, eol));
+      const files = mutator.serialize();
+      expect((await validateLikeC4(files)).filter((m) => m.includes('order'))).toEqual([]);
+      expect((await lc4View(files, 'v')).order).toBeUndefined();
+    },
+  );
+
+  it('order with no literal: a value is written and the rule kept; null removes the keyword', async () => {
+    const files = withViews('  view v {\n    order include *\n  }\n');
+    const set = LikeC4Mutator.fromFiles(files);
+    set.updateView('v', { order: 3 });
+    const after = set.serialize()['m.c4']!;
+    expect(after.match(/\border\b/g)).toHaveLength(1);
+    expect((await lc4View(set.serialize(), 'v')).order).toBe(3);
+    expect(set.getView('v')!.order).toEqual({ value: 3, inModel: true });
+    expect(set.getView('v')!.rules.map((r) => r.text)).toEqual(['include *']);
+    const unset = LikeC4Mutator.fromFiles(files);
+    unset.updateView('v', { order: null });
+    expect(unset.serialize()['m.c4']).not.toMatch(/\border\b/);
+    expect(unset.getView('v')!.rules.map((r) => r.text)).toEqual(['include *']);
+  });
+});
+
+describe('rejections (row 30)', () => {
+  function expectRejected(mutator: LikeC4Mutator, field: string, write: () => unknown): void {
+    const before = [mutator.serialize(), mutator.listViews()];
+    let error: unknown;
+    try {
+      write();
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect((error as InvalidWriteError).field).toBe(field);
+    expect([mutator.serialize(), mutator.listViews()]).toEqual(before);
+  }
+
+  it.each([
+    ['order -1', 'v', { order: -1 }, 'order'],
+    ['order 1.5', 'v', { order: 1.5 }, 'order'],
+    ['order 2^53', 'v', { order: 2 ** 53 }, 'order'],
+    ['routing curved', 'v', { routing: 'curved' }, 'routing'],
+    ['variant grid', 'd', { variant: 'grid' }, 'variant'],
+    ['variant on an element view', 'v', { variant: 'sequence' }, 'variant'],
+  ])('%s → %s', (_, id, patch, field) => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    expectRejected(mutator, field, () => mutator.updateView(id, patch as never));
+  });
+
+  it('variant on a deployment view → variant', () => {
+    const files = { 'm.c4': `${HEAD}deployment {\n}\nviews {\n  deployment view p {\n    include *\n  }\n}\n`.replace('  tag t\n', '  tag t\n  deploymentNode zone\n') };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expectRejected(mutator, 'variant', () => mutator.updateView('p', { variant: 'sequence' }));
+  });
+
+  it('accepts order 0 and a dynamic view variant (controls)', async () => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    mutator.updateView('v', { order: 0 });
+    mutator.updateView('d', { variant: 'sequence' });
+    await expectValidViewWrite(mutator, FILES);
+  });
+});
+
+describe('view properties on an input with an unrelated LikeC4 error (row 66)', () => {
+  it('writes order and routing, introducing no error', async () => {
+    const root = join(import.meta.dirname, '..', 'fixtures', 'views-catalog');
+    const files = {
+      ...Object.fromEntries(readdirSync(root).sort().map((f) => [f, readFileSync(join(root, f), 'utf8')])),
+      'broken.c4': 'model {\n  x -> ghost\n}\n',
+    };
+    expect((await validateLikeC4(files)).some((m) => m.startsWith('broken.c4'))).toBe(true);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    mutator.updateView('landscape', { order: 2, routing: 'ortho' });
+    const from = '    link https://example.com/runbook\n    include *\n';
+    expect(files['views.c4']!.split(from)).toHaveLength(2);
+    expect(mutator.serialize()['views.c4']).toBe(files['views.c4']!.replace(from, '    link https://example.com/runbook\n    order 2\n    routing ortho\n    include *\n'));
+    await expectViewWriteOnInvalidInput(mutator, files);
+  });
+});

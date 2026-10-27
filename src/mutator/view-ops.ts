@@ -13,6 +13,7 @@ import { blockInsertEdit, type BlockPlacement } from './block-placement.js';
 import { BodyInsertions } from './body-layout.js';
 import { buildRemovalEdit, buildReplaceLinksEdit, buildReplaceTagsInPlaceEdit, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
+import { readViewOrder } from '../query/view-query.js';
 import { InvalidWriteError } from './write-checks.js';
 
 export type { GenerateViewOpts };
@@ -98,6 +99,49 @@ export interface UpdateViewPatch {
   tags?: string[];
   links?: Array<{ url: string; label?: string }>;
   autoLayout?: string | null;
+  /** The view's navigation order: a non-negative safe integer; `null` removes it */
+  order?: number | null;
+  /** The view's edge routing; `null` removes the property (an `autoLayout` routing is written with `autoLayout`) */
+  routing?: 'spline' | 'ortho' | null;
+  /** A dynamic view's display variant; `null` removes it */
+  variant?: 'diagram' | 'sequence' | null;
+}
+
+/** The own view properties written by keyword and value (D181). */
+const OWN_PROPERTIES = ['order', 'routing', 'variant'] as const;
+
+/**
+ * The span of a view property `node` (P13): its CST, joined for `order`
+ * with the literal recovered after the keyword — the AST and CST may miss
+ * an invalid literal (`order -1`, `order 1.5`).  For a replacement the span
+ * ends with the literal, so a `;` after it is kept (D197).
+ */
+function propertySpan(node: ViewAstNode, key: (typeof OWN_PROPERTIES)[number], purpose: 'replace' | 'remove'): { offset: number; end: number } {
+  const cst = node.$cstNode!;
+  const literal = key === 'order' ? readViewOrder(node).literal : undefined;
+  if (!literal) {
+    if (purpose === 'replace' && key === 'order' && /;\s*$/.test(cst.text ?? '')) {
+      return { offset: cst.offset, end: cst.offset + (cst.text ?? '').replace(/\s*;\s*$/, '').length };
+    }
+    return { offset: cst.offset, end: cst.end };
+  }
+  return { offset: cst.offset, end: purpose === 'replace' ? literal.end : Math.max(cst.end, literal.end) };
+}
+
+/**
+ * The edit that removes a property span: with its line(s) when nothing else
+ * stands on them, else exactly its bytes (a rule or `}` after it on the same
+ * line is kept).
+ */
+function removeSpan(fullText: string, span: { offset: number; end: number }): TextEdit {
+  const lineStart = fullText.lastIndexOf('\n', span.offset - 1) + 1;
+  const newline = fullText.indexOf('\n', span.end);
+  const lineEnd = newline === -1 ? fullText.length : newline;
+  if (/^[ \t]*$/.test(fullText.slice(lineStart, span.offset)) && /^[ \t]*\r?$/.test(fullText.slice(span.end, lineEnd))) {
+    const { offset, end, newText } = buildRemovalEdit(fullText, span.offset, span.end);
+    return { offset, end, newText };
+  }
+  return { offset: span.offset, end: span.end, newText: '' };
 }
 
 /** The text of a view string property. */
@@ -128,6 +172,7 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
       ...(patch.links ?? []).map(
         (link) => `${inner}link ${formatLinkUrl(link.url)}${link.label ? ` '${escapeString(link.label)}'` : ''}\n`,
       ),
+      ...OWN_PROPERTIES.flatMap((key) => (typeof patch[key] === 'string' || typeof patch[key] === 'number' ? [`${inner}${key} ${patch[key]}\n`] : [])),
       ...(typeof patch.autoLayout === 'string' ? [`${inner}autoLayout ${patch.autoLayout}\n`] : []),
     ];
     const end = view.node.$cstNode?.end;
@@ -170,6 +215,21 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
 
   if (patch.links !== undefined) {
     edits.push(...buildReplaceLinksEdit(view.node as unknown as BodyOwnerNode, fullText, indent, patch.links, inserts));
+  }
+
+  // `order`, `routing`, `variant` (D181): LikeC4 reads the first occurrence; it is replaced, later ones removed (D198).
+  for (const key of OWN_PROPERTIES) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    const [first, ...later] = view.properties[key];
+    for (const node of value === null ? view.properties[key] : later) edits.push(removeSpan(fullText, propertySpan(node, key, 'remove')));
+    if (value === null) continue;
+    if (first) {
+      const span = propertySpan(first, key, 'replace');
+      edits.push({ offset: span.offset, end: span.end, newText: `${key} ${value}` });
+    } else {
+      inserts.addProperty(`${inserts.innerIndent}${key} ${value}\n`);
+    }
   }
 
   if (patch.autoLayout !== undefined) {

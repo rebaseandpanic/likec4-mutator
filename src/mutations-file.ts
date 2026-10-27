@@ -105,6 +105,9 @@ export interface UpdateViewMutation {
   tags?: string[];
   links?: LinkSpec[];
   autoLayout?: string | null;
+  order?: number | null;
+  routing?: 'spline' | 'ortho' | null;
+  variant?: 'diagram' | 'sequence' | null;
 }
 
 export interface AddViewRuleMutation {
@@ -1421,6 +1424,9 @@ export const MUTATION_FIELDS = {
     tags: tagList,
     links: json,
     autoLayout: nullStr,
+    order: { kind: 'nullableNumber' },
+    routing: nullStr,
+    variant: nullStr,
   },
   addViewRule: { id: reqStr, rule: reqJson, before: json, into: json },
   replaceViewRule: { id: reqStr, address: reqJson, rule: reqJson },
@@ -1675,6 +1681,11 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalNullableString(m, 'autoLayout', path);
+      if (m.order !== undefined && m.order !== null && typeof m.order !== 'number') {
+        throw new MutationsFileError(`${path}.order`, `expected a number or null, got ${describeValue(m.order)}`);
+      }
+      if (m.routing !== null) optionalEnum(m, 'routing', path, ['spline', 'ortho']);
+      if (m.variant !== null) optionalEnum(m, 'variant', path, ['diagram', 'sequence']);
       formChecks('updateView', path, () => {
         checkTags(m.tags as string[] | undefined, undefined);
         checkLinks(m.links as LinkSpec[] | undefined);

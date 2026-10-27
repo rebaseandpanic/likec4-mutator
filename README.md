@@ -238,6 +238,7 @@ A command's flags are its operation's fields in kebab-case (`viewId` → `--view
 | --- | --- | --- |
 | text | `--field <text>`, taken literally: `--title null` is the four-letter text, `--title ''` the empty text | `--title 'Payments API'` |
 | a field that accepts `null` (removes the property; for `moveElement`, `parent: null` is the model level) | also `--unset-field`, which passes `null`; giving both is rejected | `update-view --id index --unset-title` |
+| a number that accepts `null` (`updateView`'s `order`) | `--field <number>`, plus `--unset-field`; a value that is not a number, or both flags, is rejected | `update-view --id index --order 3` |
 | a selector's `matchBidirectional`, where `false` differs from leaving it out | `--field true` or `--field false` | `--match-bidirectional false` |
 | a switch that matters only when on (`cascade`, `bidirectional`, `shared`) | `--field`, without a value | `--cascade` |
 | a number (`occurrence`) | `--field <number>`, a JSON number | `--occurrence 2` |
@@ -679,7 +680,7 @@ Every view write of the library is an op with the same fields as its arguments �
 
 | op | fields besides `op` and `id` |
 | --- | --- |
-| `updateView` | `title`, `description`, `autoLayout` (a string, or `null` to remove), `tags`, `links` |
+| `updateView` | `title`, `description`, `autoLayout` (a string, or `null` to remove), `tags`, `links`, `order` (a number or `null`), `routing`, `variant` (`null` removes) |
 | `addViewRule` | `rule` (a rule of any kind but `autoLayout`, see [Writing rules](#writing-rules): only the fields of its kind), `before` or `into` `{ index?, path?, text? }` |
 | `replaceViewRule` | `address` `{ index?, path?, text? }`, `rule` |
 | `updateViewRule` | `address`, `patch` (see [Writing rules](#writing-rules): `kind` and only the fields of that kind; `null` removes) |
@@ -1866,14 +1867,17 @@ mutator.addView({
 
 - `title`, `description` — REPLACE; `null` removes the property, `''` is written as an empty string;
 - `tags` — REPLACE (declared tags only; `[]` removes them); `links` — REPLACE (`{ url, label? }`; `[]` removes them);
-- `autoLayout` — replaces the view's last `autoLayout` rule in place (the one LikeC4 uses), or is appended as the last rule; `null` removes every `autoLayout` rule.
+- `autoLayout` — replaces the view's last `autoLayout` rule in place (the one LikeC4 uses), or is appended as the last rule; `null` removes every `autoLayout` rule;
+- `order` — a non-negative safe integer, REPLACE; `null` removes it. LikeC4 reads the first `order`: it is replaced and later ones are removed. An invalid literal already written (`order -1`, `order 1.5`, with comments or a line break before it) is replaced or removed over exactly the keyword and the literal: a `;` after it is kept by a replacement and removed with it, a line the property stands alone on goes with it, a rule or `}` after it on its line is kept;
+- `routing` — `spline` or `ortho`, REPLACE; `null` removes it. Written next to an `autoLayout` routing, LikeC4 uses the property (and warns); the `autoLayout` routing is written with `autoLayout`;
+- `variant` — a dynamic view's `diagram` or `sequence`, REPLACE; `null` removes it.
 
 ```typescript
 mutator.updateView('appView', { title: 'App', tags: ['next'], autoLayout: 'LeftRight' });
 // { changedFiles: ['views.c4'] }
 ```
 
-Properties go where the grammar puts them: tags first in the body, then the other properties, before any rule or step; a view declared without a body (`view v`) gets one, and LikeC4 then makes it a view. Other text and comments of the body are kept. The update is allowed while another loaded file has syntax errors; an edit that would leave the view's own file unparsable is refused, on `id`. Rejected, with nothing changed: an `id` that names no view, an unnamed view or a view declared more than once (`id`); an undeclared tag (`tags[i]`); an invalid link URL (`links[i].url`); an invalid `autoLayout`, `''` included (`autoLayout`).
+Properties go where the grammar puts them: tags first in the body, then the other properties, before any rule or step; a view declared without a body (`view v`) gets one, and LikeC4 then makes it a view. Other text and comments of the body are kept. The update is allowed while another loaded file has syntax errors; an edit that would leave the view's own file unparsable is refused, on `id`. Rejected, with nothing changed: an `id` that names no view, an unnamed view or a view declared more than once (`id`); an undeclared tag (`tags[i]`); an invalid link URL (`links[i].url`); an invalid `autoLayout`, `''` included (`autoLayout`); an `order` that is negative, not an integer or not a safe integer (`order`); another `routing` (`routing`); another `variant`, or a `variant` of an element or deployment view (`variant`).
 
 #### Writing rules
 
