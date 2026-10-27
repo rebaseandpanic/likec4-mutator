@@ -1,0 +1,357 @@
+/**
+ * Patching view rules in place with `updateViewRule` (lc4m-15.32.1 US-6
+ * update, D187; rows 23, 24, 64): style targets replaced, fields merged,
+ * notation replaced or removed; group title and props; rank value and
+ * targets; `includeAncestors`; global reference names — every other byte of
+ * the rule kept, and the rejections of the patch seam (RS, GR, values,
+ * kinds, addresses).
+ *
+ * Expected values come from LikeC4 1.60.0 (`validateLikeC4`, `computedViews`,
+ * its diagnostics), hand-written literal texts and the spec's rejection list.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import type { ViewRulePatch } from '../../src/mutator/rule-specs.js';
+import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { computedViews, expectValidLikeC4, parsedViews, validateLikeC4, type LikeC4ComputedView } from '../helpers/likec4-model.js';
+import { editedLines, expectValidViewWrite, expectViewWriteOnInvalidInput } from '../helpers/view-writes.js';
+
+/** `text` with LF line breaks written as CRLF. */
+const crlf = (text: string): string => text.replace(/\n/g, '\r\n');
+
+const SOURCE = crlf(`specification {
+  element e
+  deploymentNode zone
+  deploymentNode host
+}
+model {
+  cloud = e {
+    api = e
+    db = e
+  }
+  b = e
+  c = e
+}
+deployment {
+  zone z {
+    host h {
+      i = instanceOf b
+    }
+  }
+}
+global {
+  predicateGroup g1 {
+    include b
+  }
+  predicateGroup g2 {
+    include c
+  }
+  style s1 b {
+    color amber
+  }
+  style s2 b {
+    color green
+  }
+}
+views {
+  view v {
+    include cloud, cloud.*
+    style cloud.api {
+      // the API
+      sizing fixed
+      opacity: 40%;
+      color red
+      notation 'API'
+    }
+    group 'Outer' {
+      color red
+      group 'Inner' {
+        color green
+        include b
+      }
+    }
+    rank same { cloud.api, cloud.db }
+    global predicate g1
+    global style s1
+    style cloud.db {
+      color red
+    }
+  }
+  deployment view d {
+    include z.h.i
+    includeAncestors false
+  }
+}
+`);
+const FILES = { 'm.c4': SOURCE };
+
+/** `FILES` with `from` replaced by `to` (both written with LF, compared as CRLF); `from` must occur once. */
+function expected(from: string, to: string): string {
+  expect(SOURCE.split(crlf(from)), from).toHaveLength(2);
+  return SOURCE.replace(crlf(from), crlf(to));
+}
+
+async function view(files: Record<string, string>, id: string): Promise<LikeC4ComputedView> {
+  const computed = (await computedViews(files))[id];
+  expect(computed, `LikeC4 computes view '${id}'`).toBeDefined();
+  return computed!;
+}
+
+/** Patch the rule at `address` of `id` on a fresh mutator; the mutator and its output. */
+function patched(id: string, address: { index?: number; path?: number[] }, patch: ViewRulePatch) {
+  const mutator = LikeC4Mutator.fromFiles(FILES);
+  expect(mutator.updateViewRule(id, address, patch)).toEqual({ changedFiles: ['m.c4'] });
+  return { mutator, after: mutator.serialize() };
+}
+
+describe('patching rules in place (row 23)', () => {
+  it('the input is valid', async () => {
+    await expectValidLikeC4(FILES);
+  });
+
+  it('style targets: replaced; the old target loses the style, the new one gains it', async () => {
+    const { mutator, after } = patched('v', { index: 1 }, { kind: 'style', targets: 'cloud.db' });
+    expect(after['m.c4']).toBe(expected('    style cloud.api {\n      // the API', '    style cloud.db {\n      // the API'));
+    expect(mutator.getView('v')!.rules[1]!.targets!.map((t) => t.text)).toEqual(['cloud.db']);
+    const [before, now] = [await view(FILES, 'v'), await view(after, 'v')];
+    expect([before.nodeDetails['cloud.api']!.notation, now.nodeDetails['cloud.api']!.notation ?? null]).toEqual(['API', null]);
+    expect(now.nodeDetails['cloud.db']!.notation).toBe('API');
+    await expectValidViewWrite(mutator, FILES, editedLines(FILES, after, 'm.c4'));
+  });
+
+  it('style fields: merged per field; null removes; sizing, the comment and the separators kept', async () => {
+    const { mutator, after } = patched('v', { index: 1 }, { kind: 'style', style: { color: 'amber', shape: 'cylinder', opacity: null } });
+    expect(after['m.c4']).toBe(
+      expected(
+        "      sizing fixed\n      opacity: 40%;\n      color red\n      notation 'API'\n    }\n",
+        "      sizing fixed\n      color amber\n      notation 'API'\n      shape cylinder\n    }\n",
+      ),
+    );
+    expect(mutator.getView('v')!.rules[1]!.style).toEqual({ color: 'amber', shape: 'cylinder' });
+    const [before, now] = [(await view(FILES, 'v')).nodeDetails['cloud.api']!, (await view(after, 'v')).nodeDetails['cloud.api']!];
+    expect([before.color, before.style.opacity]).toEqual(['red', 40]);
+    expect([now.color, now.shape, now.style.opacity === 40, now.style.sizing]).toEqual(['amber', 'cylinder', false, 'fixed']);
+    await expectValidViewWrite(mutator, FILES);
+  });
+
+  it('notation: replaced, and removed with null', async () => {
+    const replaced = patched('v', { index: 1 }, { kind: 'style', notation: 'Service' });
+    expect(replaced.after['m.c4']).toBe(expected("      notation 'API'\n", "      notation 'Service'\n"));
+    expect((await view(replaced.after, 'v')).nodeDetails['cloud.api']!.notation).toBe('Service');
+    await expectValidViewWrite(replaced.mutator, FILES);
+    const removed = patched('v', { index: 1 }, { kind: 'style', notation: null });
+    expect(removed.after['m.c4']).toBe(expected("      color red\n      notation 'API'\n", '      color red\n'));
+    expect((await view(removed.after, 'v')).nodeDetails['cloud.api']!.notation ?? null).toBeNull();
+    await expectValidViewWrite(removed.mutator, FILES);
+  });
+
+  it('removing the last style field leaves the braces, which LikeC4 accepts', async () => {
+    const { mutator, after } = patched('v', { index: 6 }, { kind: 'style', style: { color: null } });
+    expect(after['m.c4']).toBe(expected('    style cloud.db {\n      color red\n    }\n', '    style cloud.db {\n    }\n'));
+    expect(mutator.getView('v')!.rules[6]!.style).toEqual({});
+    await expectValidViewWrite(mutator, FILES);
+  });
+
+  it('a nested group: title and props replaced, a prop removed with null', async () => {
+    const { mutator, after } = patched('v', { path: [2, 0] }, { kind: 'group', title: 'Renamed', color: null, border: 'dotted' });
+    expect(after['m.c4']).toBe(
+      expected("      group 'Inner' {\n        color green\n        include b\n", "      group 'Renamed' {\n        border dotted\n        include b\n"),
+    );
+    const [before, now] = [(await view(FILES, 'v')).groups[0]!.groups[0]!, (await view(after, 'v')).groups[0]!.groups[0]!];
+    expect([before.title, before.color]).toEqual(['Inner', 'green']);
+    expect([now.title, now.color === 'green', now.style.border, now.members]).toEqual(['Renamed', false, 'dotted', ['b']]);
+    await expectValidViewWrite(mutator, FILES);
+  });
+
+  it('a group title removed with null', async () => {
+    const { mutator, after } = patched('v', { index: 2 }, { kind: 'group', title: null });
+    expect(after['m.c4']).toBe(expected("    group 'Outer' {\n", '    group {\n'));
+    expect(mutator.getView('v')!.rules[2]!.title).toBeUndefined();
+    await expectValidViewWrite(mutator, FILES);
+  });
+
+  it('rank: value set, removed with null (LikeC4 then ranks same), targets replaced', async () => {
+    const ranks = async (files: Record<string, string>) => (await view(files, 'v')).ranks.map((r) => [r.type, [...r.nodes].sort()]);
+    expect(await ranks(FILES)).toEqual([['same', ['cloud.api', 'cloud.db']]]);
+    const min = patched('v', { index: 3 }, { kind: 'rank', value: 'min' });
+    expect(min.after['m.c4']).toBe(expected('    rank same {', '    rank min {'));
+    expect(await ranks(min.after)).toEqual([['min', ['cloud.api', 'cloud.db']]]);
+    await expectValidViewWrite(min.mutator, FILES);
+    const none = patched('v', { index: 3 }, { kind: 'rank', value: null });
+    expect(none.after['m.c4']).toBe(expected('    rank same {', '    rank {'));
+    expect(none.mutator.getView('v')!.rules[3]!.value).toBeUndefined();
+    expect(await ranks(none.after)).toEqual([['same', ['cloud.api', 'cloud.db']]]);
+    await expectValidViewWrite(none.mutator, FILES);
+    const targets = patched('v', { index: 3 }, { kind: 'rank', targets: 'cloud.db' });
+    expect(targets.after['m.c4']).toBe(expected('    rank same { cloud.api, cloud.db }', '    rank same { cloud.db }'));
+    expect(await ranks(targets.after)).toEqual([['same', ['cloud.db']]]);
+    await expectValidViewWrite(targets.mutator, FILES, editedLines(FILES, targets.after, 'm.c4'));
+  });
+
+  it('includeAncestors: false → true brings the ancestors, true → false takes them away', async () => {
+    expect((await view(FILES, 'd')).nodes).toEqual(['z.h.i']);
+    const on = patched('d', { index: 1 }, { kind: 'includeAncestors', value: true });
+    expect(on.after['m.c4']).toBe(expected('    includeAncestors false\n', '    includeAncestors true\n'));
+    expect([...(await view(on.after, 'd')).nodes].sort()).toEqual(['z', 'z.h', 'z.h.i']);
+    await expectValidViewWrite(on.mutator, FILES);
+    on.mutator.updateViewRule('d', { index: 1 }, { kind: 'includeAncestors', value: false });
+    expect(on.mutator.serialize()).toEqual(FILES);
+    expect((await view(on.mutator.serialize(), 'd')).nodes).toEqual(['z.h.i']);
+  });
+
+  it('a global predicate name: the view computes with the new group, as if it were written inline', async () => {
+    const { mutator, after } = patched('v', { index: 4 }, { kind: 'globalPredicate', name: 'g2' });
+    expect(after['m.c4']).toBe(expected('    global predicate g1\n', '    global predicate g2\n'));
+    const inline = { 'm.c4': expected('    global predicate g1\n', '    include c\n') };
+    expect([...(await view(after, 'v')).nodes].sort()).toEqual([...(await view(inline, 'v')).nodes].sort());
+    expect((await view(after, 'v')).nodes).toContain('c');
+    await expectValidViewWrite(mutator, FILES, editedLines(FILES, after, 'm.c4'));
+  });
+
+  it('a global style name: the nodes take the new style', async () => {
+    const { mutator, after } = patched('v', { index: 5 }, { kind: 'globalStyle', name: 's2' });
+    expect(after['m.c4']).toBe(expected('    global style s1\n', '    global style s2\n'));
+    expect([(await view(FILES, 'v')).nodeDetails['b']!.color, (await view(after, 'v')).nodeDetails['b']!.color]).toEqual(['amber', 'green']);
+    await expectValidViewWrite(mutator, FILES, editedLines(FILES, after, 'm.c4'));
+  });
+});
+
+/** BI: rejected on `field`, sources and reads unchanged. */
+function expectRejected(mutator: LikeC4Mutator, field: string, write: () => unknown): void {
+  const before = [mutator.serialize(), mutator.listViews(), mutator.listViewsBlocks(), mutator.getGlobals()];
+  let error: unknown;
+  try {
+    write();
+  } catch (err) {
+    error = err;
+  }
+  expect(error, 'the write is rejected').toBeInstanceOf(InvalidWriteError);
+  expect((error as InvalidWriteError).field).toBe(field);
+  expect([mutator.serialize(), mutator.listViews(), mutator.listViewsBlocks(), mutator.getGlobals()]).toEqual(before);
+}
+
+describe('rejected patches (row 24)', () => {
+  const RS = {
+    'm.c4': `specification {
+  element e
+}
+model {
+  cloud = e {
+    api = e
+    db = e
+  }
+}
+global {
+  predicateGroup pg {
+    include cloud
+  }
+  predicateGroup pg2 {
+    include cloud.api
+  }
+  dynamicPredicateGroup dg {
+    include cloud
+  }
+  style s * {
+    color red
+  }
+}
+views {
+  view v of cloud {
+    include *, cloud.*
+    rank same { cloud.api, cloud.db }
+    rank { api, cloud.db }
+    global predicate pg
+    global style s
+  }
+}
+`,
+  };
+
+  it('RS: a rank same patched to targets of two written parents, or a value-less rank patched to same', async () => {
+    // P: LikeC4 reports both texts.
+    for (const text of [RS['m.c4'].replace('rank same { cloud.api, cloud.db }', 'rank same { api, cloud.db }'), RS['m.c4'].replace('rank { api, cloud.db }', 'rank same { api, cloud.db }')]) {
+      expect((await validateLikeC4({ 'm.c4': text })).some((m) => m.endsWith('All targets must have the same parent rank same'))).toBe(true);
+    }
+    const mutator = LikeC4Mutator.fromFiles(RS);
+    expectRejected(mutator, 'patch.targets', () => mutator.updateViewRule('v', { index: 1 }, { kind: 'rank', targets: 'api, cloud.db' }));
+    expectRejected(mutator, 'patch.value', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'rank', value: 'same' }));
+  });
+
+  it('RS controls: targets with one written parent, and min on the value-less rank, are accepted', async () => {
+    const mutator = LikeC4Mutator.fromFiles(RS);
+    mutator.updateViewRule('v', { index: 1 }, { kind: 'rank', targets: 'cloud.db, cloud.api' });
+    mutator.updateViewRule('v', { index: 2 }, { kind: 'rank', value: 'min' });
+    await expectValidViewWrite(mutator, RS, editedLines(RS, mutator.serialize(), 'm.c4'));
+  });
+
+  it('GR: a global predicate patched to a dynamic group or an absent name, a global style to a predicate group', () => {
+    const mutator = LikeC4Mutator.fromFiles(RS);
+    expectRejected(mutator, 'patch.name', () => mutator.updateViewRule('v', { index: 3 }, { kind: 'globalPredicate', name: 'dg' }));
+    expectRejected(mutator, 'patch.name', () => mutator.updateViewRule('v', { index: 3 }, { kind: 'globalPredicate', name: 'nope' }));
+    expectRejected(mutator, 'patch.name', () => mutator.updateViewRule('v', { index: 4 }, { kind: 'globalStyle', name: 'pg' }));
+  });
+
+  it('GR control: another predicate group is accepted', async () => {
+    const mutator = LikeC4Mutator.fromFiles(RS);
+    mutator.updateViewRule('v', { index: 3 }, { kind: 'globalPredicate', name: 'pg2' });
+    await expectValidViewWrite(mutator, RS, editedLines(RS, mutator.serialize(), 'm.c4'));
+  });
+
+  it.each([
+    ['an include rule', { index: 0 }, { kind: 'style', notation: 'x' }, 'patch.kind'],
+    ['a patch of another kind', { index: 1 }, { kind: 'style', notation: 'x' }, 'patch.kind'],
+    ['a field of another kind', { index: 4 }, { kind: 'globalStyle', name: 's', rank: 'x' }, 'patch.rank'],
+  ])('rejects %s on %s', (_, address, patch, field) => {
+    const mutator = LikeC4Mutator.fromFiles(RS);
+    expectRejected(mutator, field, () => mutator.updateViewRule('v', address, patch as unknown as ViewRulePatch));
+  });
+
+  it.each([
+    ['a bad color', { kind: 'style', style: { color: 'nocolor' } }, 'patch.style.color'],
+    ['a notation with a line break', { kind: 'style', notation: 'a\nb' }, 'patch.notation'],
+    ['a target that does not resolve', { kind: 'style', targets: 'nothing' }, 'patch.targets'],
+    ['a sizing field', { kind: 'style', style: { sizing: 'fixed' } }, 'patch.style.sizing'],
+  ])('style patches: %s → %s', (_, patch, field) => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    expectRejected(mutator, field, () => mutator.updateViewRule('v', { index: 1 }, patch as unknown as ViewRulePatch));
+  });
+
+  it('group and rank patches with invalid values', () => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    expectRejected(mutator, 'patch.title', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'a\nb' }));
+    expectRejected(mutator, 'patch.opacity', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', opacity: '200%' }));
+    expectRejected(mutator, 'patch.value', () => mutator.updateViewRule('v', { index: 3 }, { kind: 'rank', value: 'top' as never }));
+  });
+
+  it('an unknown id, the generated id of an unnamed view, an address out of range', async () => {
+    const mutator = LikeC4Mutator.fromFiles(RS);
+    const patch: ViewRulePatch = { kind: 'rank', value: 'min' };
+    expectRejected(mutator, 'id', () => mutator.updateViewRule('nope', { index: 1 }, patch));
+    const unnamed = { 'm.c4': `${RS['m.c4']}views {\n  view of cloud {\n    rank min { cloud.api, cloud.db }\n  }\n}\n` };
+    const id = (await parsedViews(unnamed)).find((p) => !p.named)!.view.id;
+    const withUnnamed = LikeC4Mutator.fromFiles(unnamed);
+    expectRejected(withUnnamed, 'id', () => withUnnamed.updateViewRule(id, { index: 0 }, patch));
+    expectRejected(mutator, 'address.path', () => mutator.updateViewRule('v', { path: [1, 0] }, patch));
+    expectRejected(mutator, 'address.path', () => mutator.updateViewRule('v', { path: [9] }, patch));
+  });
+});
+
+describe('a patch on an input with an unrelated LikeC4 error (row 64)', () => {
+  it('merges a style field, introducing no error', async () => {
+    const root = join(import.meta.dirname, '..', 'fixtures', 'views-catalog');
+    const files = {
+      ...Object.fromEntries(readdirSync(root).sort().map((f) => [f, readFileSync(join(root, f), 'utf8')])),
+      'broken.c4': 'model {\n  x -> ghost\n}\n',
+    };
+    expect((await validateLikeC4(files)).some((m) => m.startsWith('broken.c4'))).toBe(true);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const index = mutator.getView('shopView')!.rules.findIndex((r) => r.kind === 'style');
+    mutator.updateViewRule('shopView', { index }, { kind: 'style', style: { shape: 'cylinder' } });
+    const from = '    style shop.orders {\n      color brand\n    }\n';
+    expect(files['views.c4']!.split(from)).toHaveLength(2);
+    expect(mutator.serialize()['views.c4']).toBe(files['views.c4']!.replace(from, '    style shop.orders {\n      color brand\n      shape cylinder\n    }\n'));
+    await expectViewWriteOnInvalidInput(mutator, files);
+  });
+});

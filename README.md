@@ -207,6 +207,7 @@ The command of an operation is the operation name in kebab-case, except the five
 | `updateView` | `update-view` |
 | `removeView` | `remove-view` |
 | `addViewRule` | `add-view-rule` |
+| `updateViewRule` | `update-view-rule` |
 | `replaceViewRule` | `replace-view-rule` |
 | `removeViewRule` | `remove-view-rule` |
 | `addViewStep` | `add-view-step` |
@@ -680,6 +681,7 @@ Every view write of the library is an op with the same fields as its arguments �
 | `updateView` | `title`, `description`, `autoLayout` (a string, or `null` to remove), `tags`, `links` |
 | `addViewRule` | `rule` (a rule of any kind but `autoLayout`, see [Writing rules](#writing-rules): only the fields of its kind), `before` or `into` `{ index?, path?, text? }` |
 | `replaceViewRule` | `address` `{ index?, path?, text? }`, `rule` |
+| `updateViewRule` | `address`, `patch` (see [Writing rules](#writing-rules): `kind` and only the fields of that kind; `null` removes) |
 | `removeViewRule` | `address` |
 | `removeView` | `cascade` (boolean) |
 | `addViewStep` | `step` `{ source, target, direction?, kind?, kindForm?, title?, description?, technology?, notes?, notation?, navigateTo?, color?, line?, head?, tail? }`, `path` |
@@ -1909,6 +1911,7 @@ mutator.removeViewRule('appView', { path: [2, 0] });
   - a notation or a title with a line break.
 - **`element.kind` and `element.tag` in a deployment view.** LikeC4 1.60.0 leaves a deployment view out of its computed views, without an error, when an `include` or `exclude` rule or a style target of it uses an `element.kind` or `element.tag` expression. The library accepts, reads, renames and removes such expressions in rules as written, and rejects them as new style targets; LikeC4 still does not show the view.
 - **Replace and remove** take any rule at any depth — `autoLayout` included; a group goes with its rules; a removed rule's lines go, its trailing comma with it.
+- **Patch** — `updateViewRule(id, address, patch)` changes a rule in place, its `patch.kind` the kind of the rule at the address: a `style`'s `targets` replaced, its `style` merged per field (`null` removes a field; removing the last one leaves `{ }`), its `notation` replaced (`null` removes it); a `group`'s `title`, `color`, `border`, `opacity` replaced (`null` removes; a new prop goes before the group's rules); a `rank`'s `value` replaced (`null` removes it: LikeC4 then uses `same`) and `targets` replaced; an `includeAncestors`'s `value`; a global reference's `name`. Every other byte of the rule — comments, separators such as `opacity: 40%;`, field order, `sizing` — is kept. Each patched value is checked as for `addViewRule`, the `rank same` parent check on the patched value and targets included; an `include` / `exclude` is replaced instead (`patch.kind`), an `autoLayout` written with `updateView`; a field of another kind is rejected on `patch.<field>`.
 - **Rejected**, with nothing changed: an `id` that names no view, an unnamed view or a view declared more than once (`id`); an address out of range, through a rule that is not a group, with `index` and `path` naming different rules, or with a `text` that does not match (`address.index`, `address.path`, `address.text`, likewise `before.*`, `into.*`); a kind the place does not take, `autoLayout` included (`rule.kind`, `rule.rules[i].kind` inside a group); the rule's values (`rule.expression`, `rule.targets`, `rule.style.<field>`, `rule.color` / `rule.border` / `rule.opacity`, `rule.value`, `rule.name`, `rule.notation`, `rule.title`).
 
 #### Dynamic view steps

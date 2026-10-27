@@ -85,6 +85,14 @@ const MODELS = {
   },
   modelA: { 'model.c4': MODEL_A },
   modelB: { 'model.c4': MODEL_B },
+  /** A view with a style rule, a `rank same` and a global predicate (lc4m-15.32.1 row 25) */
+  rules: {
+    'model.c4':
+      'specification {\n  element e\n}\nmodel {\n  cloud = e {\n    api = e\n    db = e\n  }\n}\n' +
+      'global {\n  predicateGroup pg {\n    include cloud\n  }\n  dynamicPredicateGroup dg {\n    include cloud\n  }\n}\n' +
+      "views {\n  view v of cloud {\n    include *, cloud.*\n    style cloud.api {\n      color red\n      notation 'API'\n    }\n" +
+      '    rank same { cloud.api, cloud.db }\n    global predicate pg\n  }\n}\n',
+  },
 } as const satisfies Record<string, string | Record<string, string>>;
 
 type Model = keyof typeof MODELS;
@@ -633,6 +641,18 @@ const CASES: Case[] = [
     call: (m) => m.replaceViewRule('platform', { index: 1 }, { kind: 'exclude', expression: 'portal.jobs' }),
   },
   {
+    model: 'rules',
+    args: ['update-view-rule', '--id', 'v', '--address', '{"index":1}', '--patch', '{"kind":"style","style":{"color":"amber","shape":"cylinder"}}'],
+    mutation: { op: 'updateViewRule', id: 'v', address: { index: 1 }, patch: { kind: 'style', style: { color: 'amber', shape: 'cylinder' } } },
+    call: (m) => m.updateViewRule('v', { index: 1 }, { kind: 'style', style: { color: 'amber', shape: 'cylinder' } }),
+  },
+  {
+    model: 'rules',
+    args: ['update-view-rule', '--id', 'v', '--address', '{"index":1}', '--patch', '{"kind":"style","notation":null}'],
+    mutation: { op: 'updateViewRule', id: 'v', address: { index: 1 }, patch: { kind: 'style', notation: null } },
+    call: (m) => m.updateViewRule('v', { index: 1 }, { kind: 'style', notation: null }),
+  },
+  {
     model: 'flows',
     args: ['remove-view-rule', '--id', 'platform', '--address', '{"index":1,"text":"exclude jobs"}'],
     mutation: { op: 'removeViewRule', id: 'platform', address: { index: 1, text: 'exclude jobs' } },
@@ -738,7 +758,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
       (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
-    expect(generated).toHaveLength(34);
+    expect(generated).toHaveLength(35);
 
     for (const c of CASES) expect(c.args[0], c.mutation.op).toBe(kebab(c.mutation.op));
   });
@@ -787,6 +807,25 @@ describe('lc4m-15.32.1 row 22: add-view-rule / replace-view-rule with rules of o
     const before = modelFiles('flows')['platform.c4']!;
     expect(before.split(crlf(from))).toHaveLength(2);
     expect(command.files['platform.c4']).toBe(before.replace(crlf(from), crlf(to)));
+  });
+});
+
+describe('lc4m-15.32.1 row 25: update-view-rule writes the literal text', SLOW, () => {
+  it.each([
+    [
+      'a merge patch',
+      '{"kind":"style","style":{"color":"amber","shape":"cylinder"}}',
+      "      color red\n      notation 'API'\n    }\n",
+      "      color amber\n      notation 'API'\n      shape cylinder\n    }\n",
+    ],
+    ['a null removal', '{"kind":"style","notation":null}', "      color red\n      notation 'API'\n    }\n", '      color red\n    }\n'],
+  ])('%s', async (_, patch, from, to) => {
+    const command = await runCommand('rules', ['update-view-rule', '--id', 'v', '--address', '{"index":1}', '--patch', patch]);
+    expect(command.stderr).toBe('');
+    expect(command.code).toBe(0);
+    const before = modelFiles('rules')['model.c4']!;
+    expect(before.split(from)).toHaveLength(2);
+    expect(command.files['model.c4']).toBe(before.replace(from, to));
   });
 });
 
@@ -956,6 +995,22 @@ const REJECTIONS: Rejection[] = [
     field: 'rule.kind',
     flag: 'rule.kind',
   },
+  ...(
+    [
+      ['an RS violation', 2, '{"kind":"rank","targets":"api, cloud.db"}', { kind: 'rank', targets: 'api, cloud.db' }, 'patch.targets'],
+      ['a GR violation', 3, '{"kind":"globalPredicate","name":"dg"}', { kind: 'globalPredicate', name: 'dg' }, 'patch.name'],
+      ['a predicate rule', 0, '{"kind":"style","notation":"x"}', { kind: 'style', notation: 'x' }, 'patch.kind'],
+      ['a bad color', 1, '{"kind":"style","style":{"color":"nocolor"}}', { kind: 'style', style: { color: 'nocolor' } }, 'patch.style.color'],
+    ] as const
+  ).map(
+    ([, index, json, patch, field]): Rejection => ({
+      model: 'rules',
+      args: ['update-view-rule', '--id', 'v', '--address', `{"index":${index}}`, '--patch', json],
+      mutation: { op: 'updateViewRule', id: 'v', address: { index }, patch },
+      field,
+      flag: field,
+    }),
+  ),
   {
     model: 'flows',
     args: ['replace-view-rule', '--id', 'platform', '--address', '{"index":9}', '--rule', '{"kind":"exclude","expression":"mailer"}'],

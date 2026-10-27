@@ -5,10 +5,13 @@ import type { ParsedDocument } from '../parser/types.js';
 import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry } from '../query/view-index.js';
 import type { TextEdit } from './text-edit.js';
 import type { GenerateViewOpts } from './codegen.js';
-import { escapeString, escapeTitle, formatLinkUrl, formatTag, generateView } from './codegen.js';
+import { elementStyleEntries, escapeString, escapeTitle, formatLinkUrl, formatTag, generateView, type ElementStyle } from './codegen.js';
+import { GrammarUtils, type CstNode as LangiumCstNode } from 'langium';
+import type { ViewRulePatch } from './rule-specs.js';
+import { buildMergeStyleEdits } from './style-ops.js';
 import { blockInsertEdit, type BlockPlacement } from './block-placement.js';
 import { BodyInsertions } from './body-layout.js';
-import { buildRemovalEdit, buildReplaceLinksEdit, buildReplaceTagsInPlaceEdit, type BodyOwnerNode } from './cst-helpers.js';
+import { buildRemovalEdit, buildReplaceLinksEdit, buildReplaceTagsInPlaceEdit, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import { InvalidWriteError } from './write-checks.js';
 
@@ -254,4 +257,131 @@ export function removeViewRuleEdit(doc: ParsedDocument, node: ViewAstNode): Text
   if (!cst) throw new Error('internal: rule without a CST node');
   const { offset, end, newText } = buildRemovalEdit(doc.fullText, cst.offset, cst.end);
   return { offset, end, newText };
+}
+
+/** The first non-hidden leaf of `node` whose text is `text`. */
+function leafToken(node: CstNodeLike | undefined, text: string): CstNodeLike | undefined {
+  if (!node) return undefined;
+  if (!node.content) return !node.hidden && node.text === text ? node : undefined;
+  for (const child of node.content) {
+    const found = leafToken(child, text);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** The CST node of the property `property` of `node`; undefined when none is written. */
+function propertyNode(node: ViewAstNode, property: string): CstNodeLike | undefined {
+  const cst = node.$cstNode as unknown as LangiumCstNode | undefined;
+  return cst ? (GrammarUtils.findNodeForProperty(cst, property) as unknown as CstNodeLike | undefined) : undefined;
+}
+
+/** The CST of the targets list of a `style` / `rank` rule (a `prev`-linked list: its outermost node spans every item). */
+function targetsNode(node: ViewAstNode): CstNodeLike | undefined {
+  return (node.targets as ViewAstNode | undefined)?.$cstNode as CstNodeLike | undefined;
+}
+
+/** The edit that removes `token` with the blanks before it on its line (`group 'T' {` → `group {`). */
+function removeToken(fullText: string, token: CstNodeLike): TextEdit {
+  let start = token.offset;
+  while (start > 0 && (fullText[start - 1] === ' ' || fullText[start - 1] === '\t')) start--;
+  return { offset: start, end: token.end, newText: '' };
+}
+
+/** The edits that remove every property of `props` named `key` with the lines they fill. */
+function removeFields(fullText: string, props: readonly ViewAstNode[], key: string): TextEdit[] {
+  return props
+    .filter((p) => p.key === key && p.$cstNode)
+    .map((p) => {
+      const { offset, end, newText } = buildRemovalEdit(fullText, p.$cstNode!.offset, p.$cstNode!.end);
+      return { offset, end, newText };
+    });
+}
+
+/**
+ * The edits of a patch of the rule `rule` (D187), checked before: a
+ * `style` rule's targets replaced, its fields merged per field (`null`
+ * removes every occurrence of a field; a field written more than once is
+ * rewritten everywhere), its notation replaced (`null` removes it); a
+ * `group`'s title and props replaced (`null` removes; new props go before
+ * its rules); a `rank`'s value replaced, added after `rank` or removed, its
+ * targets replaced; the `includeAncestors` value replaced; a global
+ * reference's name replaced.  Every other byte of the rule — comments,
+ * separators, field order, `sizing` — is kept.
+ */
+export function updateViewRuleEdits(doc: ParsedDocument, rule: ViewRuleEntry, patch: ViewRulePatch): TextEdit[] {
+  const { fullText } = doc;
+  const node = rule.node;
+  const cst = node.$cstNode as unknown as CstNodeLike;
+  const indent = getNodeIndent(node, fullText);
+  const props = (node.props ?? []) as ViewAstNode[];
+  const replace = (target: CstNodeLike | undefined, text: string): TextEdit[] => (target ? [{ offset: target.offset, end: target.end, newText: text }] : []);
+  switch (patch.kind) {
+    case 'style': {
+      const edits: TextEdit[] = [];
+      if (patch.targets !== undefined) edits.push(...replace(targetsNode(node), patch.targets));
+      const set: ElementStyle = {};
+      for (const [key, value] of Object.entries(patch.style ?? {})) {
+        if (value === null) edits.push(...removeFields(fullText, props, key));
+        else (set as Record<string, unknown>)[key] = value;
+      }
+      const entries = elementStyleEntries(set);
+      if (patch.notation === null) edits.push(...removeFields(fullText, props, 'notation'));
+      else if (patch.notation !== undefined) entries.push(['notation', `'${escapeString(patch.notation)}'`]);
+      if (entries.length > 0) edits.push(...buildMergeStyleEdits(fullText, { $cstNode: cst, props }, entries, `${indent}  `));
+      return edits;
+    }
+    case 'group': {
+      const edits: TextEdit[] = [];
+      if (patch.title !== undefined) {
+        const title = propertyNode(node, 'title');
+        if (patch.title === null) {
+          if (title) edits.push(removeToken(fullText, title));
+        } else if (title) {
+          edits.push(...replace(title, `'${escapeString(patch.title)}'`));
+        } else {
+          const keyword = leafToken(cst, 'group')!;
+          edits.push({ offset: keyword.end, end: keyword.end, newText: ` '${escapeString(patch.title)}'` });
+        }
+      }
+      const inserts = BodyInsertions.forRuleContainer(
+        node as Parameters<typeof BodyInsertions.forRuleContainer>[0],
+        rule.members.map((m) => m.node) as Parameters<typeof BodyInsertions.forRuleContainer>[1],
+        fullText,
+        indent,
+      );
+      for (const key of ['color', 'border', 'opacity'] as const) {
+        const value = patch[key];
+        if (value === undefined) continue;
+        const existing = props.filter((p) => p.key === key);
+        if (value === null) edits.push(...removeFields(fullText, props, key));
+        else if (existing.length > 0) edits.push(...buildMergeStyleEdits(fullText, { $cstNode: cst, props: existing }, [[key, value]], `${indent}  `));
+        else inserts.addProperty(`${inserts.innerIndent}${key} ${value}\n`);
+      }
+      return inserts.apply(edits);
+    }
+    case 'rank': {
+      const edits: TextEdit[] = [];
+      if (patch.value !== undefined) {
+        const value = propertyNode(node, 'value');
+        if (patch.value === null) {
+          if (value) edits.push(removeToken(fullText, value));
+        } else if (value) {
+          edits.push(...replace(value, patch.value));
+        } else {
+          const keyword = leafToken(cst, 'rank')!;
+          edits.push({ offset: keyword.end, end: keyword.end, newText: ` ${patch.value}` });
+        }
+      }
+      if (patch.targets !== undefined) edits.push(...replace(targetsNode(node), patch.targets));
+      return edits;
+    }
+    case 'includeAncestors':
+      return replace(propertyNode(node, 'value'), String(patch.value));
+    case 'globalPredicate':
+    case 'globalStyle': {
+      const ref = (patch.kind === 'globalPredicate' ? node.predicate : node.style) as { $refNode?: CstNodeLike } | undefined;
+      return replace(ref?.$refNode, patch.name);
+    }
+  }
 }

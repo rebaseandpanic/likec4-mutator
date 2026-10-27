@@ -37,7 +37,7 @@ import type { ViewAstNode } from '../query/view-index.js';
 import type { ViewBodyPlace, ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { isLinkUrl, viewIncludeExpression, type ElementStyle, type RelationshipStyle } from './codegen.js';
-import { containerAllows, sameWrittenParents, viewContainer, type RuleContainer, type ViewRuleSpec } from './rule-specs.js';
+import { containerAllows, sameWrittenParents, viewContainer, type RuleContainer, type ViewRulePatch, type ViewRuleSpec } from './rule-specs.js';
 
 /**
  * A write was rejected before anything changed because a value it would
@@ -952,4 +952,118 @@ function checkRuleTargets(
     }
   }
   return chains;
+}
+
+/** The patch fields of each rule kind a patch takes (D187). */
+const PATCH_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  style: ['kind', 'targets', 'style', 'notation'],
+  group: ['kind', 'title', 'color', 'border', 'opacity'],
+  rank: ['kind', 'value', 'targets'],
+  includeAncestors: ['kind', 'value'],
+  globalPredicate: ['kind', 'name'],
+  globalStyle: ['kind', 'name'],
+};
+
+/**
+ * The admissibility check of a patch of the rule `rule` (of kind `kind`,
+ * its targets as written `targets`, its rank value as written) at `place`
+ * (D187): the patch addresses a rule of its own kind — an `include` /
+ * `exclude` or `autoLayout` rule is not patched — names only the fields of
+ * that kind, and each patched value passes the check `checkRuleSpec` makes
+ * of it: targets (with RS on the patched rank value and targets), style
+ * values (`null` removes a field), single-line notation and title, group
+ * props, rank values, the `includeAncestors` boolean, global names by GR.
+ *
+ * @param field - The error field of the patch (`patch`); failures name `<field>.<property>`
+ * @throws {InvalidWriteError} naming the offending field
+ */
+export function checkRulePatch(
+  patch: ViewRulePatch,
+  rule: { kind: string; targets?: string; value?: string },
+  place: RuleSpecPlace,
+  resolver: ViewReferenceResolver,
+  workspace: WorkspaceIndex,
+  field: string,
+): void {
+  if (typeof patch !== 'object' || patch === null) throw new InvalidWriteError(field, `${quote(patch)} is not a rule patch`);
+  const fields = PATCH_FIELDS[rule.kind];
+  if (!fields) {
+    throw new InvalidWriteError(
+      `${field}.kind`,
+      `the rule is ${rule.kind === 'include' || rule.kind === 'exclude' || rule.kind === 'autoLayout' ? 'an' : 'a'} ${rule.kind} rule, which is not patched: ${
+        rule.kind === 'autoLayout' ? 'write it with updateView({ autoLayout })' : 'replace it with replaceViewRule'
+      }`,
+    );
+  }
+  if (patch.kind !== rule.kind) {
+    throw new InvalidWriteError(`${field}.kind`, `${quote(patch.kind)} does not match the rule at the address, a ${rule.kind} rule`);
+  }
+  for (const key of Object.keys(patch)) {
+    if (!fields.includes(key)) {
+      throw new InvalidWriteError(`${field}.${key}`, `unknown field for a patch of a ${rule.kind} rule; expected one of ${fields.join(', ')}`);
+    }
+  }
+  const p = patch as Record<string, unknown>;
+  const string = (key: string, nullable: boolean): string | null | undefined => {
+    const value = p[key];
+    if (value === undefined || (nullable && value === null)) return value as null | undefined;
+    if (typeof value !== 'string') throw new InvalidWriteError(`${field}.${key}`, `${quote(value)} is not a string${nullable ? ' or null' : ''}`);
+    return value;
+  };
+  const singleLine = (key: string): void => {
+    const value = string(key, true);
+    if (typeof value === 'string' && hasLineBreak(value)) throw new InvalidWriteError(`${field}.${key}`, `${quote(value)} holds a line break; expected one line`);
+  };
+  switch (rule.kind) {
+    case 'style': {
+      const targets = string('targets', false);
+      if (typeof targets === 'string') checkRuleTargets(targets, 'style', place, resolver, `${field}.targets`);
+      const style = p.style;
+      if (style !== undefined) {
+        if (typeof style !== 'object' || style === null || Array.isArray(style)) {
+          throw new InvalidWriteError(`${field}.style`, `${quote(style)} is not a style patch`);
+        }
+        const set = Object.fromEntries(Object.entries(style).filter(([, value]) => value !== null));
+        for (const key of Object.keys(style)) {
+          if (!STYLE_FIELDS.element.has(key)) {
+            throw new InvalidWriteError(`${field}.style.${key}`, `unknown element style field; expected one of ${[...STYLE_FIELDS.element].join(', ')}`);
+          }
+        }
+        checkStyle(set as ElementStyle, 'element', workspace, `${field}.style`);
+      }
+      singleLine('notation');
+      return;
+    }
+    case 'group': {
+      singleLine('title');
+      for (const key of ['color', 'border', 'opacity']) string(key, true);
+      const set: Record<string, unknown> = {};
+      for (const key of ['color', 'border', 'opacity'] as const) if (typeof p[key] === 'string') set[key] = p[key];
+      checkGroupProps(set, workspace, field);
+      return;
+    }
+    case 'rank': {
+      const value = p.value;
+      if (value !== undefined && value !== null && !RANK_VALUES.includes(value as string)) {
+        throw new InvalidWriteError(`${field}.value`, `${quote(value)} is not a rank value: expected one of ${RANK_VALUES.join(', ')} or null`);
+      }
+      const targets = string('targets', false) ?? rule.targets ?? '';
+      const chains = checkRuleTargets(targets, 'rank', place, resolver, `${field}.targets`);
+      const newValue = value === undefined ? rule.value : value;
+      if (newValue === 'same' && !sameWrittenParents(chains)) {
+        throw new InvalidWriteError(
+          p.targets !== undefined ? `${field}.targets` : `${field}.value`,
+          `the element targets of 'rank same' must share one written parent (LikeC4 reports: All targets must have the same parent rank same)`,
+        );
+      }
+      return;
+    }
+    case 'includeAncestors':
+      if (typeof p.value !== 'boolean') throw new InvalidWriteError(`${field}.value`, `${quote(p.value)} is not a boolean`);
+      return;
+    case 'globalPredicate':
+    case 'globalStyle':
+      checkRuleSpec({ kind: rule.kind, name: p.name as string }, place, resolver, workspace, field);
+      return;
+  }
 }

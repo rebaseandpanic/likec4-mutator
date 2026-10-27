@@ -14,7 +14,7 @@ import { checkEndpointForm, checkSelectorForm, type DeploymentRelationshipSelect
 import type { MetadataPatch } from './mutator/metadata-ops.js';
 import type { DeploymentEndpoint, ViewRuleAddress, ViewStepAddress } from './query/types.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
-import type { ViewRuleSpec } from './mutator/rule-specs.js';
+import type { ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
 import {
   InvalidWriteError,
   checkAutoLayout,
@@ -120,6 +120,13 @@ export interface ReplaceViewRuleMutation {
   id: string;
   address: ViewRuleAddress;
   rule: ViewRuleSpec;
+}
+
+export interface UpdateViewRuleMutation {
+  op: 'updateViewRule';
+  id: string;
+  address: ViewRuleAddress;
+  patch: ViewRulePatch;
 }
 
 export interface RemoveViewRuleMutation {
@@ -505,6 +512,7 @@ export type Mutation =
   | UpdateViewMutation
   | AddViewRuleMutation
   | ReplaceViewRuleMutation
+  | UpdateViewRuleMutation
   | RemoveViewRuleMutation
   | RemoveViewMutation
   | AddViewStepMutation
@@ -959,6 +967,72 @@ function checkRuleSpecObject(rule: unknown, at: string): void {
   }
 }
 
+/** The fields of a patch of each rule kind (D187). */
+const RULE_PATCH_FIELDS: Readonly<Record<ViewRulePatch['kind'], ReadonlyArray<string>>> = {
+  style: ['kind', 'targets', 'style', 'notation'],
+  group: ['kind', 'title', 'color', 'border', 'opacity'],
+  rank: ['kind', 'value', 'targets'],
+  includeAncestors: ['kind', 'value'],
+  globalPredicate: ['kind', 'name'],
+  globalStyle: ['kind', 'name'],
+};
+
+/**
+ * A rule patch (a {@link ViewRulePatch}) at `obj[key]` (required): a kind a
+ * patch takes, only the fields of that kind, each of its type (`null`
+ * where it removes).
+ */
+function requireRulePatch(obj: JsonObject, key: string, path: string): void {
+  const patch = objectAt(obj, key, path, 'a rule patch { kind, … }', true)!;
+  const at = `${path}.${key}`;
+  const kinds = Object.keys(RULE_PATCH_FIELDS);
+  if (typeof patch.kind !== 'string' || !kinds.includes(patch.kind)) {
+    throw new MutationsFileError(
+      `${at}.kind`,
+      patch.kind === undefined
+        ? 'required patch kind is missing'
+        : `expected one of ${kinds.map((k) => `'${k}'`).join(', ')}, got ${typeof patch.kind === 'string' ? `'${patch.kind}'` : describeValue(patch.kind)}`,
+    );
+  }
+  const kind = patch.kind as ViewRulePatch['kind'];
+  rejectUnknownFields(patch, RULE_PATCH_FIELDS[kind], at, `a patch of a ${kind} rule`);
+  switch (kind) {
+    case 'style': {
+      optionalString(patch, 'targets', at);
+      optionalNullableString(patch, 'notation', at);
+      const style = patch.style;
+      if (style === undefined) return;
+      const stylePath = `${at}.style`;
+      if (!isObject(style)) throw new MutationsFileError(stylePath, `expected an object, got ${describeValue(style)}`);
+      rejectUnknownFields(style, [...ELEMENT_STYLE_STRING_KEYS, 'multiple'], stylePath, 'an element style patch');
+      for (const field of ELEMENT_STYLE_STRING_KEYS) optionalNullableString(style, field, stylePath);
+      if (style.multiple !== undefined && style.multiple !== null && typeof style.multiple !== 'boolean') {
+        throw new MutationsFileError(`${stylePath}.multiple`, `expected a boolean or null, got ${describeValue(style.multiple)}`);
+      }
+      return;
+    }
+    case 'group':
+      for (const field of ['title', 'color', 'border', 'opacity']) optionalNullableString(patch, field, at);
+      return;
+    case 'rank':
+      optionalString(patch, 'targets', at);
+      if (patch.value !== null) optionalEnum(patch, 'value', at, RANK_VALUES);
+      return;
+    case 'includeAncestors':
+      if (typeof patch.value !== 'boolean') {
+        throw new MutationsFileError(
+          `${at}.value`,
+          patch.value === undefined ? 'required patch value is missing' : `expected a boolean, got ${describeValue(patch.value)}`,
+        );
+      }
+      return;
+    case 'globalPredicate':
+    case 'globalStyle':
+      requireString(patch, 'name', at);
+      return;
+  }
+}
+
 /** A rule address `{ index?, path?, text? }` at `obj[key]`: an index or a path (or both). */
 function ruleAddressAt(obj: JsonObject, key: string, path: string, required: boolean): void {
   const address = objectAt(obj, key, path, 'a rule address { index?, path?, text? }', required);
@@ -1342,6 +1416,7 @@ export const MUTATION_FIELDS = {
   },
   addViewRule: { id: reqStr, rule: reqJson, before: json, into: json },
   replaceViewRule: { id: reqStr, address: reqJson, rule: reqJson },
+  updateViewRule: { id: reqStr, address: reqJson, patch: reqJson },
   removeViewRule: { id: reqStr, address: reqJson },
   removeView: { id: reqStr, cascade: presence },
   addViewStep: { id: reqStr, step: reqJson, path: json },
@@ -1607,6 +1682,11 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'id', path);
       ruleAddressAt(m, 'address', path, true);
       requireRule(m, 'rule', path);
+      return;
+    case 'updateViewRule':
+      requireString(m, 'id', path);
+      ruleAddressAt(m, 'address', path, true);
+      requireRulePatch(m, 'patch', path);
       return;
     case 'removeViewRule':
       requireString(m, 'id', path);

@@ -159,6 +159,7 @@ import {
   addViewEdit,
   addGroupRuleEdits,
   addViewRuleEdits,
+  updateViewRuleEdits,
   removeViewRuleEdit,
   replaceViewRuleEdit,
   extendsParent,
@@ -226,9 +227,10 @@ import {
   checkViewId,
   checkViewRule,
   checkRuleSpec,
+  checkRulePatch,
   type ViewRuleText,
 } from './write-checks.js';
-import type { ViewRuleSpec } from './rule-specs.js';
+import type { ViewRulePatch, ViewRuleSpec } from './rule-specs.js';
 
 export type { AddElementOpts, UpdateElementPatch };
 export type { AddDeploymentNodeOpts, UpdateDeploymentNodePatch };
@@ -2447,6 +2449,51 @@ export class LikeC4Mutator {
     const file = this.viewFile(view);
     const edit = replaceViewRuleEdit(this.document(file), old.node, (indent) => generateRule(indent, rule));
     this.writeViewEdits(file, [edit], new Set([old.node]), ruleField(rule));
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Patch the rule at `address` of the named view `id`, in place (D187):
+   * - `style` — `targets` replaced, `style` merged per field (`null`
+   *   removes the field; removing the last one leaves `{ }`), `notation`
+   *   replaced (`null` removes it);
+   * - `group` — `title`, `color`, `border`, `opacity` replaced (`null`
+   *   removes; a new prop goes before the group's rules);
+   * - `rank` — `value` replaced (`null` removes it: LikeC4 then uses
+   *   `same`), `targets` replaced;
+   * - `includeAncestors` — `value`;
+   * - `globalPredicate` / `globalStyle` — `name`.
+   * `patch.kind` is the kind of the rule at the address.  Every other byte
+   * of the rule — comments, separators, field order, `sizing` — is kept.
+   * An `include` / `exclude` rule is replaced with {@link replaceViewRule},
+   * an `autoLayout` written with {@link updateView}.  Each patched value is
+   * checked as {@link addViewRule} checks it: targets and the `rank same`
+   * parent of the patched rank, style values, single-line notation and
+   * title, global names of the right type.
+   *
+   * @returns `{ changedFiles }`: the view's file
+   * @throws {InvalidWriteError} on `id`, `address.*` or `patch.*`
+   */
+  updateViewRule(id: string, address: ViewRuleAddress, patch: ViewRulePatch): ViewWriteResult {
+    const view = namedView(this.views, id);
+    const rule = ruleAt(view, address, 'address');
+    const targets = (rule.node.targets as { $cstNode?: { text?: string } } | undefined)?.$cstNode?.text;
+    const value = typeof rule.node.value === 'string' ? rule.node.value : undefined;
+    checkRulePatch(
+      patch,
+      { kind: rule.kind, ...(targets !== undefined && { targets }), ...(value !== undefined && { value }) },
+      { scope: 'view', view, group: rule.parent !== undefined },
+      this.viewResolver(),
+      this.workspace,
+      'patch',
+    );
+    const file = this.viewFile(view);
+    // The references a patch rewrites are replaced on purpose: the targets list, or the global reference itself.
+    const removed = new Set<object>();
+    if ('targets' in patch && patch.targets !== undefined && rule.node.targets) removed.add(rule.node.targets as object);
+    if (patch.kind === 'globalPredicate' || patch.kind === 'globalStyle') removed.add(rule.node);
+    const field = patch.kind === 'globalPredicate' || patch.kind === 'globalStyle' ? 'patch.name' : 'targets' in patch ? 'patch.targets' : 'patch';
+    this.writeViewEdits(file, updateViewRuleEdits(this.document(file), rule, patch), removed, field);
     return { changedFiles: [file] };
   }
 
