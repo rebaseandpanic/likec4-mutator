@@ -141,6 +141,39 @@ export class BodyInsertions {
     });
   }
 
+  /**
+   * Insertions into a container of rules: a `group` inside a view (its
+   * props come first, so properties go before its first rule), the shared
+   * styles of a `views` block, a predicate group, dynamic predicate group or
+   * style group.  Rules go before a member ({@link before}) or at the end
+   * ({@link append}).
+   *
+   * @param container - The `ViewRuleGroup`, `ModelViews` or global group node
+   * @param members   - Its rules (a group's rules, a block's styles and views, a global group's predicates or styles)
+   * @param indent    - Leading whitespace of the container's line
+   */
+  static forRuleContainer(
+    container: { $cstNode?: CstNodeLike },
+    members: ReadonlyArray<{ $cstNode?: CstNodeLike }>,
+    fullText: string,
+    indent: string,
+  ): BodyInsertions {
+    const cst = container.$cstNode;
+    const open = cst && firstToken(cst, '{');
+    if (!cst || open === undefined) throw new Error('internal: rule insertion into a container without a `{ ... }` body');
+    let firstChild: number | undefined;
+    for (const member of members) {
+      const offset = member.$cstNode?.offset;
+      if (offset !== undefined && (firstChild === undefined || offset < firstChild)) firstChild = offset;
+    }
+    return new BodyInsertions(fullText, {
+      open,
+      close: findClosingBraceOffset(cst),
+      indent,
+      ...(firstChild !== undefined && { firstChild }),
+    });
+  }
+
   /** Indentation of the block's own lines (owner's indentation + one level). */
   get innerIndent(): string {
     return this.block.indent + '  ';

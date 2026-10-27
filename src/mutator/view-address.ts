@@ -63,32 +63,174 @@ export function dynamicView(views: ViewIndex, id: string): ViewDeclaration {
 }
 
 /**
- * The rule at `address` in `view`: `index` within the view's rules in source
- * order, and — when given — `text` equal to the rule's source text as
- * `getView` reports it.
+ * The rule at `address` in `view` (D178): `index` within the view's
+ * top-level rules in source order, or `path` at any depth (`[i]`, `[i, j]`
+ * for rule `j` of the group at `i`, …); when both are given they must name
+ * the same rule (rejected on `<field>.path`, D199).  `text`, when given,
+ * must equal the rule's source text as `getView` reports it.
  *
- * @param field - The address option (`address`, `before`): failures name
- *                `<field>`, `<field>.index` or `<field>.text`
+ * @param field - The address option (`address`, `before`, `from`): failures
+ *                name `<field>`, `<field>.index`, `<field>.path` or `<field>.text`
  */
 export function ruleAt(view: ViewDeclaration, address: ViewRuleAddress, field: string): ViewRuleEntry {
   if (typeof address !== 'object' || address === null) {
-    throw new InvalidWriteError(field, `expected a rule address { index, text? }, got ${quote(address)}`);
+    throw new InvalidWriteError(field, `expected a rule address { index?, path?, text? }, got ${quote(address)}`);
   }
-  const { index, text } = address;
-  if (!Number.isInteger(index) || index < 0 || index >= view.rules.length) {
-    throw new InvalidWriteError(
-      `${field}.index`,
-      `${quote(index)} is not the index of a rule of view '${view.id}', which has ${view.rules.length} rule(s)`,
-    );
+  const { index, path, text } = address;
+  if (index === undefined && path === undefined) {
+    throw new InvalidWriteError(field, `expected a rule address with an index or a path, got ${quote(address)}`);
   }
-  const rule = view.rules[index]!;
+  let rule: ViewRuleEntry | undefined;
+  if (index !== undefined) {
+    if (!Number.isInteger(index) || index < 0 || index >= view.rules.length) {
+      throw new InvalidWriteError(
+        `${field}.index`,
+        `${quote(index)} is not the index of a rule of view '${view.id}', which has ${view.rules.length} rule(s)`,
+      );
+    }
+    rule = view.rules[index]!;
+  }
+  if (path !== undefined) {
+    const found = ruleAtPath(view, path, `${field}.path`);
+    if (rule && found !== rule) {
+      throw new InvalidWriteError(`${field}.path`, `${quote(path)} and index ${index} name different rules of view '${view.id}'`);
+    }
+    rule = found;
+  }
   if (text !== undefined) {
-    const actual = rule.node.$cstNode?.text ?? '';
+    const actual = rule!.node.$cstNode?.text ?? '';
     if (text !== actual) {
-      throw new InvalidWriteError(`${field}.text`, `${quote(text)} does not match rule ${index} of view '${view.id}', which reads ${quote(actual)}`);
+      throw new InvalidWriteError(
+        `${field}.text`,
+        `${quote(text)} does not match rule ${quote(rule!.path)} of view '${view.id}', which reads ${quote(actual)}`,
+      );
     }
   }
+  return rule!;
+}
+
+/** Whether `path` is a rule path: a non-empty list of non-negative integers. */
+function isRulePath(path: unknown): path is number[] {
+  return Array.isArray(path) && path.length > 0 && path.every((i) => Number.isInteger(i) && i >= 0);
+}
+
+/** The rules of the container at `parentPath`: the view's top level (`[]`), or the group at that path. */
+function containerRules(view: ViewDeclaration, parentPath: readonly number[], field: string, path: unknown): { group?: ViewRuleEntry; rules: ViewRuleEntry[] } {
+  let rules = view.rules;
+  let group: ViewRuleEntry | undefined;
+  parentPath.forEach((i, depth) => {
+    const rule = rules[i];
+    if (!rule) {
+      throw new InvalidWriteError(field, `${quote(path)}: ${quote(parentPath.slice(0, depth + 1))} is not a rule of view '${view.id}'`);
+    }
+    if (rule.kind !== 'group') {
+      throw new InvalidWriteError(field, `${quote(path)}: the rule at ${quote(rule.path)} is ${rule.kind === 'include' || rule.kind === 'exclude' ? 'an' : 'a'} ${rule.kind} rule, not a group; only groups hold rules`);
+    }
+    group = rule;
+    rules = rule.members;
+  });
+  return { ...(group && { group }), rules };
+}
+
+/** The rule at `path` in `view`. */
+function ruleAtPath(view: ViewDeclaration, path: unknown, field: string): ViewRuleEntry {
+  if (!isRulePath(path)) throw new InvalidWriteError(field, `${quote(path)} is not a rule path: expected [i], [i, j], … with non-negative integers`);
+  const { rules } = containerRules(view, path.slice(0, -1), field, path);
+  const rule = rules[path[path.length - 1]!];
+  if (!rule) throw new InvalidWriteError(field, `${quote(path)} is not a rule of view '${view.id}'`);
   return rule;
+}
+
+/** Where a new rule goes (D178): its container — the view's top level or a group — and the rule it goes before. */
+export interface RuleInsertion {
+  /** The group the rule goes into; undefined for the view's top level */
+  group?: ViewRuleEntry;
+  /** The rule it goes before; undefined at the end of the container */
+  before?: ViewRuleEntry;
+  /** The new rule's path after the write */
+  path: number[];
+}
+
+/**
+ * Where a rule added to `view` goes: before the rule at `at.before` (an
+ * address at any depth: the rule joins that rule's container), at the end
+ * of the group at `at.into` (a group address), or at the end of the view's
+ * top level when neither is given.
+ *
+ * @param fields - Error fields of the two options (`before`, `into`)
+ */
+export function ruleInsertion(
+  view: ViewDeclaration,
+  at: { before?: ViewRuleAddress; into?: ViewRuleAddress },
+  fields: { before: string; into: string } = { before: 'before', into: 'into' },
+): RuleInsertion {
+  if (at.before !== undefined && at.into !== undefined) {
+    throw new InvalidWriteError(fields.into, `give either ${fields.before} or ${fields.into}, not both`);
+  }
+  if (at.before !== undefined) {
+    const before = ruleAt(view, at.before, fields.before);
+    return { ...(before.parent && { group: before.parent }), before, path: before.path };
+  }
+  if (at.into !== undefined) {
+    const group = ruleAt(view, at.into, fields.into);
+    if (group.kind !== 'group') {
+      throw new InvalidWriteError(fields.into, `the rule at ${quote(group.path)} is ${group.kind === 'include' || group.kind === 'exclude' ? 'an' : 'a'} ${group.kind} rule, not a group`);
+    }
+    return { group, path: [...group.path, group.members.length] };
+  }
+  return { path: [view.rules.length] };
+}
+
+/** A move destination (P19): a boundary in a container, resolved against the pre-move rules. */
+export interface RuleBoundary {
+  /** The container's path: `[]` for the view's top level, else a group's path */
+  parentPath: number[];
+  /** The group of the container; undefined for the view's top level */
+  group?: ViewRuleEntry;
+  /** Position in the container: before the rule at that index, or its end when it equals the container's length */
+  terminal: number;
+  /** The rule the moved one goes before; undefined at the container's end */
+  before?: ViewRuleEntry;
+}
+
+/**
+ * The boundary `to` in `view` (P19, D178): parent path plus terminal index,
+ * in the pre-move state — before the rule at the terminal index of the
+ * container at the parent path (`[]` the view, else a group at any depth),
+ * or at its end when the index equals the container's length.
+ *
+ * @throws {InvalidWriteError} on `field` when `to` is not such a boundary
+ */
+export function ruleBoundary(view: ViewDeclaration, to: unknown, field: string): RuleBoundary {
+  if (!isRulePath(to)) throw new InvalidWriteError(field, `${quote(to)} is not a boundary: expected [i], [i, j], … with non-negative integers`);
+  const parentPath = to.slice(0, -1);
+  const terminal = to[to.length - 1]!;
+  const { group, rules } = containerRules(view, parentPath, field, to);
+  if (terminal > rules.length) {
+    throw new InvalidWriteError(field, `${quote(to)}: the container holds ${rules.length} rule(s); the last boundary is ${quote([...parentPath, rules.length])}`);
+  }
+  const before = rules[terminal];
+  return { parentPath, ...(group && { group }), terminal, ...(before && { before }) };
+}
+
+/**
+ * Whether moving the rule at `from` to the boundary `to` leaves it where it
+ * is (P19): the same container, right before or right after itself.
+ */
+export function isOwnRuleBoundary(from: readonly number[], to: readonly number[]): boolean {
+  const t = from[from.length - 1]!;
+  const terminal = to[to.length - 1]!;
+  return samePath(from.slice(0, -1), to.slice(0, -1)) && (terminal === t || terminal === t + 1);
+}
+
+/** Whether the boundary `to` lies inside the rule at `from` itself or one of its descendants (`from` is a prefix of `to`'s container path). */
+export function isInsideRule(from: readonly number[], to: readonly number[]): boolean {
+  const parent = to.slice(0, -1);
+  return from.length <= parent.length && from.every((i, depth) => parent[depth] === i);
+}
+
+function samePath(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((i, depth) => b[depth] === i);
 }
 
 /** A step statement found by {@link stepAt}. */

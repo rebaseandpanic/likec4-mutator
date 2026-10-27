@@ -1048,9 +1048,15 @@ export interface GlobalsInfo {
   styleGroups: GlobalStyleGroupInfo[];
 }
 
-/** Address of a rule: its index in the view's rule list, and optionally its source text, which must match. */
+/**
+ * Address of a rule (D178): `index` alone addresses a rule of the view's
+ * top level; `path` reaches any depth (`[i]`, `[i, j]` for rule `j` of the
+ * group at `i`, …).  When both are given they must name the same rule.
+ * `text`, when given, must equal the rule's source text.
+ */
 export interface ViewRuleAddress {
-  index: number;
+  index?: number;
+  path?: number[];
   text?: string;
 }
 
