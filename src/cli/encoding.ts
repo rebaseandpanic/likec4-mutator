@@ -12,6 +12,8 @@
  * - `presenceBoolean`: `--f`, which passes `true`; absent, the field is not given;
  * - `valueBoolean`: `--f <true|false>`; any other spelling is a rejection;
  * - `number`: `--f <number>`, a JSON number;
+ * - `nullableNumber`: the same, plus `--unset-f`, which passes `null`; both
+ *   together are a rejection;
  * - `tags`: a value that is, as a whole, a JSON array of strings is that
  *   array (`'[]'` the empty list); any other value is a comma-separated list,
  *   segments trimmed and empty segments dropped; the empty value means the
@@ -54,6 +56,11 @@ function unsetFlag(flag: string): string {
   return `unset-${flag}`;
 }
 
+/** Whether a field of `kind` has an `--unset-<flag>` flag passing `null`. */
+function hasUnsetFlag(kind: FieldKind): boolean {
+  return kind === 'nullableString' || kind === 'nullableNumber';
+}
+
 /**
  * The flags of an operation's fields, in the order of `fields`.  A field's
  * flag is its name in kebab-case, or `renames[field]` when given (a kept
@@ -74,7 +81,7 @@ export function fieldFlags(
   }));
   const taken = new Set<string>(SHARED_FLAGS);
   for (const { field, kind, flag } of flags) {
-    const names = kind === 'nullableString' ? [flag, unsetFlag(flag)] : [flag];
+    const names = hasUnsetFlag(kind) ? [flag, unsetFlag(flag)] : [flag];
     for (const name of names) {
       if (taken.has(name)) throw new Error(`The flag --${name} of field '${field}' collides with another flag`);
       if (name.startsWith('no-')) throw new Error(`The flag --${name} of field '${field}' would read as a negation`);
@@ -94,6 +101,7 @@ const PLACEHOLDERS: Readonly<Record<Exclude<FieldKind, 'presenceBoolean'>, strin
   nullableString: '<text>',
   valueBoolean: '<true|false>',
   number: '<number>',
+  nullableNumber: '<number>',
   tags: '<tags>',
   json: '<json>',
 };
@@ -105,6 +113,7 @@ const KIND_NOTES: Readonly<Record<FieldKind, string>> = {
   presenceBoolean: 'flag',
   valueBoolean: 'true or false',
   number: 'a number',
+  nullableNumber: 'a number',
   tags: "a JSON array of strings, or a comma-separated list; '' means not given",
   json: 'a JSON value',
 };
@@ -126,7 +135,7 @@ export function addFieldOptions(
     const syntax = flag.kind === 'presenceBoolean' ? `--${flag.flag}` : `--${flag.flag} ${PLACEHOLDERS[flag.kind]}`;
     if (requiredOptions.has(flag.flag)) command.requiredOption(syntax, description);
     else command.option(syntax, description);
-    if (flag.kind === 'nullableString') {
+    if (hasUnsetFlag(flag.kind)) {
       command.option(`--${unsetFlag(flag.flag)}`, `Remove: pass null for ${flag.field} (not together with --${flag.flag})`);
     }
   }
@@ -163,7 +172,7 @@ function decodeTags(text: string): string[] | undefined {
 function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>): unknown {
   const value = options[optionKey(flag.flag)];
   if (flag.kind === 'presenceBoolean') return value === true ? true : undefined;
-  if (flag.kind === 'nullableString' && options[optionKey(unsetFlag(flag.flag))] === true) {
+  if (hasUnsetFlag(flag.kind) && options[optionKey(unsetFlag(flag.flag))] === true) {
     if (value !== undefined) throw flagError(flag.flag, `cannot be given together with --${unsetFlag(flag.flag)}`);
     return null;
   }
@@ -178,6 +187,7 @@ function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>)
       if (text === 'false') return false;
       throw flagError(flag.flag, `expected true or false, got ${JSON.stringify(text)}`);
     case 'number':
+    case 'nullableNumber':
       if (!JSON_NUMBER.test(text)) throw flagError(flag.flag, `expected a number, got ${JSON.stringify(text)}`);
       return Number(text);
     case 'tags':

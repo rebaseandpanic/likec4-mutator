@@ -985,10 +985,11 @@ const VIEW_TYPES: ReadonlyArray<AddViewMutation['type']> = ['element', 'dynamic'
  * - `presenceBoolean`: a flag without a value, for a boolean that only matters when true;
  * - `valueBoolean`: `true` or `false`, for a boolean whose `false` differs from its absence;
  * - `number`: a number;
+ * - `nullableNumber`: as `number`, plus an `--unset-<field>` flag passing `null`;
  * - `tags`: the identifier list `tags` — a JSON array of strings, or a comma-separated list;
  * - `json`: a JSON value (every other list, every object).
  */
-export type FieldKind = 'string' | 'nullableString' | 'presenceBoolean' | 'valueBoolean' | 'number' | 'tags' | 'json';
+export type FieldKind = 'string' | 'nullableString' | 'presenceBoolean' | 'valueBoolean' | 'number' | 'nullableNumber' | 'tags' | 'json';
 
 /** A field of an operation: its value kind, and `required` when the operation cannot omit it. */
 export interface FieldSpec {
@@ -1014,7 +1015,9 @@ type KindsFor<K, T> = [T] extends [string]
         : 'presenceBoolean'
       : [T] extends [number]
         ? 'number'
-        : K extends 'tags'
+        : [T] extends [number | null]
+          ? 'nullableNumber'
+          : K extends 'tags'
           ? [T] extends [string[]]
             ? [string[]] extends [T]
               ? 'tags'
