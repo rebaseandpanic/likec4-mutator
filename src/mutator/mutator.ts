@@ -26,6 +26,7 @@ import {
   compareReferenceSnapshots,
   pairReferenceSnapshots,
   takeReferenceSnapshot,
+  type PairingOptions,
   type ReferenceRecord,
   type ReferenceSnapshot,
   type TextRange,
@@ -2750,7 +2751,7 @@ export class LikeC4Mutator {
    * afterwards rejects the write on `field`, with nothing changed, as does an
    * edit the file's parser refuses.
    */
-  private writeViewEdits(file: string, edits: TextEdit[], removed: ReadonlySet<object>, field: string): void {
+  private writeViewEdits(file: string, edits: TextEdit[], removed: ReadonlySet<object>, field: string, pairing?: PairingOptions): void {
     const doc = this.document(file);
     const before = this.referenceSnapshot(removed);
     const snapshot = this.snapshot();
@@ -2761,6 +2762,7 @@ export class LikeC4Mutator {
         new Map([[file, insertedRanges(doc.fullText, edits)]]),
         file,
         { field, action: `writing into '${file}'` },
+        pairing,
       );
     } catch (err) {
       this.restore(snapshot);
@@ -4383,8 +4385,9 @@ export class LikeC4Mutator {
     inserted: ReadonlyMap<string, readonly TextRange[]>,
     fqn: string,
     write: { field: string; action: string } = { field: 'name', action: 'declaring' },
+    pairing?: PairingOptions,
   ): void {
-    const [change] = compareReferenceSnapshots(before, this.referenceSnapshot(), inserted);
+    const [change] = compareReferenceSnapshots(before, this.referenceSnapshot(), inserted, pairing);
     if (!change) return;
     throw new InvalidWriteError(
       write.field,

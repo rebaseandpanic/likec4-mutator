@@ -1,10 +1,13 @@
 /**
  * Placement of a construct written at the top level of a `specification`,
- * `model`, `deployment` or `views` block (D4, D11, D27, D41, D62): the file it goes
- * to, and the block it is appended to or the new block that is created for
- * it.
+ * `model`, `deployment`, `views` or `global` block (D4, D11, D27, D41, D62;
+ * lc4m-15.32.1 US-9): the file it goes to, and the block it is appended to
+ * or the new block that is created for it.  A `views` block can also be
+ * chosen by its folder (D180).
  */
 import type { ParsedDocument } from '../parser/types.js';
+import { toSingleLine } from '../query/likec4-text.js';
+import { escapeString } from './codegen.js';
 import { mergeOrder } from '../query/workspace-index.js';
 import { getNodeIndent } from './indent.js';
 import { BodyInsertions } from './body-layout.js';
@@ -14,7 +17,7 @@ import { lineEndingOf, withLineEnding } from './text-edit.js';
 import { checkFile, InvalidWriteError } from './write-checks.js';
 
 /** Keyword of a top-level block a construct can be placed in. */
-export type BlockKeyword = 'specification' | 'model' | 'deployment' | 'views';
+export type BlockKeyword = 'specification' | 'model' | 'deployment' | 'views' | 'global';
 
 /** A top-level `model` / `deployment` / `views` block node with its CST. */
 export interface TopLevelBlockNode {
@@ -39,6 +42,7 @@ const BLOCKS_PROPERTY: Readonly<Record<BlockKeyword, string>> = {
   model: 'models',
   deployment: 'deployments',
   views: 'views',
+  global: 'globals',
 };
 
 /** What a write of each keyword places, for the error without any loaded file. */
@@ -47,6 +51,7 @@ const PLACED: Readonly<Record<BlockKeyword, string>> = {
   model: 'the model element or relationship',
   deployment: 'the deployment model',
   views: 'the view',
+  global: 'the global definition',
 };
 
 /**
@@ -86,6 +91,30 @@ export function chooseBlockPlacement<B extends TopLevelBlockNode>(
 }
 
 /**
+ * The folder of a `views` block as LikeC4 reads it (LS `parseViews`): none
+ * (`undefined`) when absent or blank, else on one line.  A folder value of a
+ * write is normalized the same way (`null` and `''` mean none).
+ */
+export function viewsFolder(folder: string | null | undefined): string | undefined {
+  return folder && folder.trim() !== '' ? toSingleLine(folder) : undefined;
+}
+
+/**
+ * The first `views` block of `doc` whose folder is `folder` as LikeC4 reads
+ * both (see {@link viewsFolder}: `null`, `''` or a blank folder mean none);
+ * undefined when there is none, in which case a new block with that folder
+ * goes at the end of the file (D180).
+ */
+export function viewsBlockByFolder<B extends TopLevelBlockNode & { folder?: string }>(
+  doc: ParsedDocument,
+  folder: string | null | undefined,
+): B | undefined {
+  const wanted = viewsFolder(folder);
+  const blocks = ((doc.ast as unknown as Record<string, B[] | undefined>).views ?? []);
+  return blocks.find((block) => block.$cstNode !== undefined && viewsFolder(block.folder) === wanted);
+}
+
+/**
  * The TextEdit that writes `snippet` at `placement` in `doc` (the document
  * the placement was chosen in): appended to the end of the chosen block, or wrapped
  * in a new `keyword { ... }` block appended at the end of the file, after a
@@ -93,12 +122,15 @@ export function chooseBlockPlacement<B extends TopLevelBlockNode>(
  *
  * @param snippet - Produces the construct's text (one or more lines, without
  *                  the final line break) for the given indentation
+ * @param header  - For a new `views` block: its folder (`views '<folder>' {`),
+ *                  written as a single-line string; none when undefined
  */
 export function blockInsertEdit(
   keyword: BlockKeyword,
   doc: ParsedDocument,
   placement: Pick<BlockPlacement, 'block'>,
   snippet: (indent: string) => string,
+  header?: { folder?: string },
 ): TextEdit {
   const { fullText } = doc;
   const eol = lineEndingOf(fullText);
@@ -111,7 +143,8 @@ export function blockInsertEdit(
     return withLineEnding([edit], eol)[0]!;
   }
   const separator = fullText === '' ? '' : /\r?\n$/.test(fullText) ? '\n' : '\n\n';
-  const newText = `${separator}${keyword} {\n${snippet('  ')}\n}\n`;
+  const folder = header?.folder !== undefined ? ` '${escapeString(header.folder)}'` : '';
+  const newText = `${separator}${keyword}${folder} {\n${snippet('  ')}\n}\n`;
   return withLineEnding([{ offset: fullText.length, end: fullText.length, newText }], eol)[0]!;
 }
 
