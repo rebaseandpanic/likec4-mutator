@@ -2,7 +2,7 @@
  * Text-edit operations and checks that target views.
  */
 import type { ParsedDocument } from '../parser/types.js';
-import type { ViewAstNode, ViewDeclaration, ViewIndex } from '../query/view-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry } from '../query/view-index.js';
 import type { TextEdit } from './text-edit.js';
 import type { GenerateViewOpts } from './codegen.js';
 import { escapeString, escapeTitle, formatLinkUrl, formatTag, generateView } from './codegen.js';
@@ -185,22 +185,24 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
 }
 
 /**
- * The edit that writes the rule line `text` (`<kind> <expression>`) into
- * the view `view`: before the body item starting at `before` when given;
- * otherwise after the last body item, or before it when that item is an
- * `autoLayout` rule (LikeC4 reads every rule wherever it stands; the layout
- * stays last).  A declaration without a body gets one.
+ * The edit that writes a rule into the view `view`: before the body item
+ * starting at `before` when given; otherwise after the last body item, or
+ * before it when that item is an `autoLayout` rule (LikeC4 reads every rule
+ * wherever it stands; the layout stays last).  A declaration without a body
+ * gets one.
+ *
+ * @param rule - The rule's lines for an indentation, without the final line break
  */
-export function addViewRuleEdits(doc: ParsedDocument, view: ViewDeclaration, text: string, before?: number): TextEdit[] {
+export function addViewRuleEdits(doc: ParsedDocument, view: ViewDeclaration, rule: (indent: string) => string, before?: number): TextEdit[] {
   const { fullText } = doc;
   const indent = getNodeIndent(view.node, fullText);
   if (!view.body) {
     const end = view.node.$cstNode?.end;
     if (end === undefined) throw new Error(`internal: view '${view.id}' has no CST node`);
-    return [{ offset: end, end, newText: ` {\n${indent}  ${text}\n${indent}}` }];
+    return [{ offset: end, end, newText: ` {\n${rule(`${indent}  `)}\n${indent}}` }];
   }
   const inserts = BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, indent);
-  const line = `${inserts.innerIndent}${text}\n`;
+  const line = `${rule(inserts.innerIndent)}\n`;
   let anchor = before;
   if (anchor === undefined) {
     const items = [...view.rules.map((r) => ({ node: r.node, layout: r.kind === 'autoLayout' })), ...view.steps.map((s) => ({ node: s.node, layout: false }))];
@@ -212,11 +214,38 @@ export function addViewRuleEdits(doc: ParsedDocument, view: ViewDeclaration, tex
   return inserts.apply([]);
 }
 
-/** The edit that replaces the rule `node` with the rule line `text`. */
-export function replaceViewRuleEdit(node: ViewAstNode, text: string): TextEdit {
+/**
+ * The edits that write a rule into the group `group` (after its props):
+ * before its rule starting at `before` when given, else at its end.
+ *
+ * @param rule - The rule's lines for an indentation, without the final line break
+ */
+export function addGroupRuleEdits(doc: ParsedDocument, group: ViewRuleEntry, rule: (indent: string) => string, before?: number): TextEdit[] {
+  const { fullText } = doc;
+  const inserts = BodyInsertions.forRuleContainer(
+    group.node as Parameters<typeof BodyInsertions.forRuleContainer>[0],
+    group.members.map((m) => m.node) as Parameters<typeof BodyInsertions.forRuleContainer>[1],
+    fullText,
+    getNodeIndent(group.node, fullText),
+  );
+  const line = `${rule(inserts.innerIndent)}\n`;
+  if (before === undefined) inserts.append(line);
+  else inserts.before(before, line);
+  return inserts.apply([]);
+}
+
+/**
+ * The edit that replaces the rule `node` with a rule written at its place:
+ * its first line where the old rule starts, the next ones at the
+ * indentation of the old rule's line.
+ *
+ * @param rule - The rule's lines for an indentation, without the final line break
+ */
+export function replaceViewRuleEdit(doc: ParsedDocument, node: ViewAstNode, rule: (indent: string) => string): TextEdit {
   const cst = node.$cstNode;
   if (!cst) throw new Error('internal: rule without a CST node');
-  return { offset: cst.offset, end: cst.end, newText: text };
+  const indent = getNodeIndent(node, doc.fullText);
+  return { offset: cst.offset, end: cst.end, newText: rule(indent).slice(indent.length) };
 }
 
 /** The edit that removes the rule `node` with the lines it fills (a trailing comma is part of the rule). */

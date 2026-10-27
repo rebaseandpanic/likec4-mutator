@@ -109,7 +109,12 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     }
     case 'addViewRule': {
       const m = mutation;
-      return done(mutator.addViewRule(m.id, m.rule, m.before !== undefined ? { before: m.before } : {}));
+      return done(
+        mutator.addViewRule(m.id, m.rule, {
+          ...(m.before !== undefined && { before: m.before }),
+          ...(m.into !== undefined && { into: m.into }),
+        }),
+      );
     }
     case 'replaceViewRule': {
       const m = mutation;

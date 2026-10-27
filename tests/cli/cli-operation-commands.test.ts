@@ -598,6 +598,36 @@ const CASES: Case[] = [
   },
   {
     model: 'flows',
+    args: ['add-view-rule', '--id', 'landing', '--rule', '{"kind":"style","targets":"portal.web","style":{"color":"red"},"notation":"Web"}'],
+    mutation: { op: 'addViewRule', id: 'landing', rule: { kind: 'style', targets: 'portal.web', style: { color: 'red' }, notation: 'Web' } },
+    call: (m) => m.addViewRule('landing', { kind: 'style', targets: 'portal.web', style: { color: 'red' }, notation: 'Web' }),
+  },
+  {
+    model: 'flows',
+    args: [
+      'replace-view-rule',
+      '--id',
+      'platform',
+      '--address',
+      '{"index":1,"text":"exclude jobs"}',
+      '--rule',
+      '{"kind":"group","title":"Jobs","rules":[{"kind":"group","rules":[{"kind":"include","expression":"jobs"}]}]}',
+    ],
+    mutation: {
+      op: 'replaceViewRule',
+      id: 'platform',
+      address: { index: 1, text: 'exclude jobs' },
+      rule: { kind: 'group', title: 'Jobs', rules: [{ kind: 'group', rules: [{ kind: 'include', expression: 'jobs' }] }] },
+    },
+    call: (m) =>
+      m.replaceViewRule(
+        'platform',
+        { index: 1, text: 'exclude jobs' },
+        { kind: 'group', title: 'Jobs', rules: [{ kind: 'group', rules: [{ kind: 'include', expression: 'jobs' }] }] },
+      ),
+  },
+  {
+    model: 'flows',
     args: ['replace-view-rule', '--id', 'platform', '--address', '{"index":1}', '--rule', '{"kind":"exclude","expression":"portal.jobs"}'],
     mutation: { op: 'replaceViewRule', id: 'platform', address: { index: 1 }, rule: { kind: 'exclude', expression: 'portal.jobs' } },
     call: (m) => m.replaceViewRule('platform', { index: 1 }, { kind: 'exclude', expression: 'portal.jobs' }),
@@ -677,7 +707,7 @@ function label(c: Case): string {
 
 const memo = new Map<string, Promise<Run & { files: Record<string, string> }>>();
 
-/** One run per case and kind, shared by the tests of rows 8 and 9. */
+/** One run per case and kind, shared by the tests of rows 8 and 9; a case is keyed by its whole arguments (two cases may share a label). */
 function once(key: string, start: () => Promise<Run & { files: Record<string, string> }>): Promise<Run & { files: Record<string, string> }> {
   let pending = memo.get(key);
   if (!pending) {
@@ -687,8 +717,8 @@ function once(key: string, start: () => Promise<Run & { files: Record<string, st
   return pending;
 }
 
-const applyOf = (c: Case) => once(`apply ${label(c)}`, () => runApply(c.model, c.mutation));
-const commandOf = (c: Case) => once(`command ${label(c)}`, () => runCommand(c.model, c.args));
+const applyOf = (c: Case) => once(`apply ${JSON.stringify(c.args)}`, () => runApply(c.model, c.mutation));
+const commandOf = (c: Case) => once(`command ${JSON.stringify(c.args)}`, () => runCommand(c.model, c.args));
 
 // ---------------------------------------------------------------------------
 // Row 8: success equals apply
@@ -723,6 +753,40 @@ describe('row 8: each generated command writes what apply writes for the same mu
     expect(command.files).not.toEqual(modelFiles(c.model));
     expect(command.files).toEqual(apply.files);
     await expectValidLikeC4(command.files);
+  });
+});
+
+describe('lc4m-15.32.1 row 22: add-view-rule / replace-view-rule with rules of other kinds write the literal text', SLOW, () => {
+  it.each([
+    [
+      'a style rule',
+      ['add-view-rule', '--id', 'landing', '--rule', '{"kind":"style","targets":"portal.web","style":{"color":"red"},"notation":"Web"}'],
+      "      navigateTo checkout\n    }\n",
+      "      navigateTo checkout\n    }\n    style portal.web {\n      color red\n      notation 'Web'\n    }\n",
+    ],
+    [
+      'a nested group',
+      [
+        'replace-view-rule',
+        '--id',
+        'platform',
+        '--address',
+        '{"index":1,"text":"exclude jobs"}',
+        '--rule',
+        '{"kind":"group","title":"Jobs","rules":[{"kind":"group","rules":[{"kind":"include","expression":"jobs"}]}]}',
+      ],
+      '    exclude jobs\n',
+      "    group 'Jobs' {\n      group {\n        include jobs\n      }\n    }\n",
+    ],
+  ])('%s', async (_, args, from, to) => {
+    const command = await runCommand('flows', args);
+    expect(command.stderr).toBe('');
+    expect(command.code).toBe(0);
+    // `platform.c4` is written with CRLF line endings, which the write keeps.
+    const crlf = (text: string): string => text.replace(/\n/g, '\r\n');
+    const before = modelFiles('flows')['platform.c4']!;
+    expect(before.split(crlf(from))).toHaveLength(2);
+    expect(command.files['platform.c4']).toBe(before.replace(crlf(from), crlf(to)));
   });
 });
 
@@ -884,6 +948,13 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'addViewRule', id: 'landing', rule: { kind: 'bogus', expression: 'x' } },
     field: 'rule',
     flag: 'rule',
+  },
+  {
+    model: 'flows',
+    args: ['add-view-rule', '--id', 'landing', '--rule', '{"kind":"includeAncestors","value":true}'],
+    mutation: { op: 'addViewRule', id: 'landing', rule: { kind: 'includeAncestors', value: true } },
+    field: 'rule.kind',
+    flag: 'rule.kind',
   },
   {
     model: 'flows',

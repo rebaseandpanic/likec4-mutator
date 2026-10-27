@@ -102,6 +102,7 @@ import {
   generateDeploymentNode,
   generateDeploymentRelationship,
   generateParallel,
+  generateRule,
   generateRelationship,
   generateStep,
   viewIncludeExpression,
@@ -156,6 +157,7 @@ import {
 } from './relationship-selector.js';
 import {
   addViewEdit,
+  addGroupRuleEdits,
   addViewRuleEdits,
   removeViewRuleEdit,
   replaceViewRuleEdit,
@@ -164,7 +166,7 @@ import {
   type GenerateViewOpts,
   type UpdateViewPatch,
 } from './view-ops.js';
-import { dynamicView, namedView, ruleAt, stepAt } from './view-address.js';
+import { dynamicView, namedView, ruleAt, ruleInsertion, stepAt } from './view-address.js';
 import {
   checkViewStep,
   indentedText,
@@ -223,8 +225,10 @@ import {
   checkLinks,
   checkViewId,
   checkViewRule,
+  checkRuleSpec,
   type ViewRuleText,
 } from './write-checks.js';
+import type { ViewRuleSpec } from './rule-specs.js';
 
 export type { AddElementOpts, UpdateElementPatch };
 export type { AddDeploymentNodeOpts, UpdateDeploymentNodePatch };
@@ -2381,63 +2385,78 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Add an `include` / `exclude` rule, given as its kind and the expression
-   * written after the keyword (D23), to the named view `id` (US-7).
+   * Add a rule of any kind but `autoLayout` (written with
+   * {@link updateView}) to the named view `id` (US-6, D177): an `include` /
+   * `exclude` by the expression written after the keyword; a `style` by its
+   * targets text, style fields and notation; a `group` by its title, props
+   * and nested rules; a `rank` by its value and targets text; an
+   * `includeAncestors` by its value; a `global predicate` / `global style`
+   * by the definition's name (see {@link ViewRuleSpec}).
    *
-   * Placed before the rule at `opts.before` (`{ index, text? }`, see
-   * {@link ViewRuleAddress}); by default after the last item of the body,
-   * or before it when that item is an `autoLayout` rule — in a dynamic view
-   * after the last step.  A declaration without a body gets one.
+   * Placed before the rule at `opts.before` (an address at any depth, see
+   * {@link ViewRuleAddress}: the rule joins that rule's container), at the
+   * end of the group at `opts.into` (after its props), or by default at the
+   * view's top level after the last item of the body — before it when that
+   * item is an `autoLayout` rule; in a dynamic view after the last step.  A
+   * declaration without a body gets one.  The rule is written one construct
+   * per line, nested rules one level deeper.
    *
-   * The rule must be one LikeC4 applies at that place: one rule of a kind
-   * the view type has (`exclude` is not a dynamic view rule; `with` is not
-   * applied in deployment views), references resolved in the view's scope
-   * (its `of` element, its `extends` parent's, its document; deployment
-   * views: nodes and instances, a logical element only inside a relation
-   * predicate of an `exclude`), declared kinds, tags and custom colors,
-   * typed `navigateTo` targets, and none of the items LikeC4 drops (see
-   * {@link LikeC4Mutator.addView}).
+   * The rule must be one LikeC4 applies at that place, as
+   * `checkRuleSpec` checks it (FR-002): a kind the container holds (no
+   * `group` or `rank` outside element views, no `includeAncestors` outside
+   * deployment views, no global reference in deployment views, no `exclude`
+   * in dynamic views, only predicates, global predicates and groups inside a
+   * group); predicates as before (references in the view's scope, declared
+   * kinds and tags, nothing LikeC4 drops); targets that are exactly one list
+   * of element expressions resolving in the view (nodes and instances in a
+   * deployment view, where `element.kind` / `element.tag` are rejected);
+   * valid style values; `rank same` targets with one written parent; global
+   * references to a definition of the right type; single-line notation and
+   * title.
    *
    * @returns `{ changedFiles }`: the view's file
-   * @throws {InvalidWriteError} on `id`, `before.index` / `before.text`,
-   *   `rule.kind` or `rule.expression`
+   * @throws {InvalidWriteError} on `id`, `before.*`, `into.*` or `rule.*`
+   *   (the rule's field, `rule.rules[i].*` for a group's rules)
    */
-  addViewRule(id: string, rule: ViewRuleText, opts: { before?: ViewRuleAddress } = {}): ViewWriteResult {
+  addViewRule(id: string, rule: ViewRuleSpec, opts: { before?: ViewRuleAddress; into?: ViewRuleAddress } = {}): ViewWriteResult {
     const view = namedView(this.views, id);
-    const before = opts.before === undefined ? undefined : ruleAt(view, opts.before, 'before');
-    this.checkRule(view, rule);
+    const at = ruleInsertion(view, opts);
+    this.checkRule(view, rule, at.group !== undefined);
     const file = this.viewFile(view);
-    const edits = addViewRuleEdits(this.document(file), view, `${rule.kind} ${rule.expression}`, before?.node.$cstNode?.offset);
-    this.writeViewEdits(file, edits, new Set(), 'rule.expression');
+    const doc = this.document(file);
+    const lines = (indent: string): string => generateRule(indent, rule);
+    const anchor = at.before?.node.$cstNode?.offset;
+    const edits = at.group ? addGroupRuleEdits(doc, at.group, lines, anchor) : addViewRuleEdits(doc, view, lines, anchor);
+    this.writeViewEdits(file, edits, new Set(), ruleField(rule));
     return { changedFiles: [file] };
   }
 
   /**
-   * Replace the rule at `address` (`{ index, text? }`) of the named view
-   * `id` — of any kind, `autoLayout` and stage-6 rules included — with an
-   * `include` / `exclude` rule, checked as {@link LikeC4Mutator.addViewRule}
-   * checks it.
+   * Replace the rule at `address` of the named view `id` — of any kind,
+   * `autoLayout` included, at any depth — with a rule of any kind
+   * {@link addViewRule} takes, checked as it checks it for the container of
+   * the replaced rule.  A group goes with its nested rules.
    *
    * @returns `{ changedFiles }`: the view's file
-   * @throws {InvalidWriteError} on `id`, `address.index` / `address.text`,
-   *   `rule.kind` or `rule.expression`
+   * @throws {InvalidWriteError} on `id`, `address.*` or `rule.*`
    */
-  replaceViewRule(id: string, address: ViewRuleAddress, rule: ViewRuleText): ViewWriteResult {
+  replaceViewRule(id: string, address: ViewRuleAddress, rule: ViewRuleSpec): ViewWriteResult {
     const view = namedView(this.views, id);
     const old = ruleAt(view, address, 'address');
-    this.checkRule(view, rule);
+    this.checkRule(view, rule, old.parent !== undefined);
     const file = this.viewFile(view);
-    this.writeViewEdits(file, [replaceViewRuleEdit(old.node, `${rule.kind} ${rule.expression}`)], new Set([old.node]), 'rule.expression');
+    const edit = replaceViewRuleEdit(this.document(file), old.node, (indent) => generateRule(indent, rule));
+    this.writeViewEdits(file, [edit], new Set([old.node]), ruleField(rule));
     return { changedFiles: [file] };
   }
 
   /**
-   * Remove the rule at `address` (`{ index, text? }`) of the named view
-   * `id`: any kind of rule, `autoLayout` and the stage-6 rules included
-   * (D30), with the lines it fills; a trailing comma goes with it.
+   * Remove the rule at `address` of the named view `id`: any kind of rule,
+   * `autoLayout` included, at any depth (a group with its nested rules),
+   * with the lines it fills; a trailing comma goes with it.
    *
    * @returns `{ changedFiles }`: the view's file
-   * @throws {InvalidWriteError} on `id`, `address.index` / `address.text`
+   * @throws {InvalidWriteError} on `id`, `address.index` / `address.path` / `address.text`
    */
   removeViewRule(id: string, address: ViewRuleAddress): ViewWriteResult {
     const view = namedView(this.views, id);
@@ -2731,11 +2750,8 @@ export class LikeC4Mutator {
   }
 
   /** `checkViewRule` of `rule` in the body of `view`, with the rule writers' fields. */
-  private checkRule(view: ViewDeclaration, rule: ViewRuleText): void {
-    if (typeof rule !== 'object' || rule === null) {
-      throw new InvalidWriteError('rule', `expected a rule { kind, expression }, got ${JSON.stringify(rule)}`);
-    }
-    checkViewRule(rule, view, this.viewResolver(), this.workspace, { kind: 'rule.kind', expression: 'rule.expression' });
+  private checkRule(view: ViewDeclaration, rule: ViewRuleSpec, inGroup: boolean): void {
+    checkRuleSpec(rule, { scope: 'view', view, group: inGroup }, this.viewResolver(), this.workspace, 'rule');
   }
 
   /** The file the declaration `view` is written in. */
@@ -4867,4 +4883,21 @@ function insertedRanges(source: string, edits: readonly TextEdit[]): TextRange[]
       shift += newText.length - (end - offset);
       return range;
     });
+}
+
+/** The field a rule write reports a refused edit or a changed reference on: the part of the rule that holds its references. */
+function ruleField(rule: ViewRuleSpec): string {
+  switch (rule.kind) {
+    case 'include':
+    case 'exclude':
+      return 'rule.expression';
+    case 'style':
+    case 'rank':
+      return 'rule.targets';
+    case 'globalPredicate':
+    case 'globalStyle':
+      return 'rule.name';
+    default:
+      return 'rule';
+  }
 }

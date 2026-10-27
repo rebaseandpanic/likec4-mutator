@@ -209,7 +209,10 @@ describe('strict validation of the mutations file (row 90)', SLOW, () => {
     ['(b) address as null', { op: 'removeViewRule', id: 'landscape', address: null }, 'mutations[0].address'],
     ['(b) before as a string', { op: 'addViewRule', id: 'landscape', rule: RULE, before: '0' }, 'mutations[0].before'],
     // (c) wrong scalar types inside objects
-    ['(c) rule.kind not include / exclude', { op: 'addViewRule', id: 'landscape', rule: { kind: 'style', expression: '*' } }, 'mutations[0].rule.kind'],
+    // lc4m-15.32.1 row 21: every rule kind is an input now; an unknown kind, autoLayout and a field of another kind are not.
+    ['(c) rule.kind unknown', { op: 'addViewRule', id: 'landscape', rule: { kind: 'bogus', expression: '*' } }, 'mutations[0].rule.kind'],
+    ['(c) rule.kind autoLayout', { op: 'addViewRule', id: 'landscape', rule: { kind: 'autoLayout', expression: 'TopBottom' } }, 'mutations[0].rule.kind'],
+    ['(c) a field of another rule kind', { op: 'addViewRule', id: 'landscape', rule: { kind: 'style', targets: '*', expression: '*' } }, 'mutations[0].rule.expression'],
     ['(c) rule.kind not a string', { op: 'addViewRule', id: 'landscape', rule: { kind: 1, expression: '*' } }, 'mutations[0].rule.kind'],
     ['(c) rule.expression not a string', { op: 'addViewRule', id: 'landscape', rule: { kind: 'include', expression: 1 } }, 'mutations[0].rule.expression'],
     ['(c) address.index negative', { op: 'removeViewRule', id: 'landscape', address: { index: -1 } }, 'mutations[0].address.index'],

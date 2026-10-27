@@ -14,6 +14,7 @@ import { checkEndpointForm, checkSelectorForm, type DeploymentRelationshipSelect
 import type { MetadataPatch } from './mutator/metadata-ops.js';
 import type { DeploymentEndpoint, ViewRuleAddress, ViewStepAddress } from './query/types.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
+import type { ViewRuleSpec } from './mutator/rule-specs.js';
 import {
   InvalidWriteError,
   checkAutoLayout,
@@ -109,15 +110,16 @@ export interface UpdateViewMutation {
 export interface AddViewRuleMutation {
   op: 'addViewRule';
   id: string;
-  rule: ViewRuleText;
+  rule: ViewRuleSpec;
   before?: ViewRuleAddress;
+  into?: ViewRuleAddress;
 }
 
 export interface ReplaceViewRuleMutation {
   op: 'replaceViewRule';
   id: string;
   address: ViewRuleAddress;
-  rule: ViewRuleText;
+  rule: ViewRuleSpec;
 }
 
 export interface RemoveViewRuleMutation {
@@ -845,8 +847,22 @@ function objectAt(obj: JsonObject, key: string, path: string, shape: string, req
   return value;
 }
 
-const RULE_FIELDS = ['kind', 'expression'] as const satisfies ReadonlyArray<keyof ViewRuleText>;
-const RULE_ADDRESS_FIELDS = ['index', 'text'] as const satisfies ReadonlyArray<keyof ViewRuleAddress>;
+const PREDICATE_RULE_FIELDS = ['kind', 'expression'] as const satisfies ReadonlyArray<keyof ViewRuleText>;
+const RULE_ADDRESS_FIELDS = ['index', 'path', 'text'] as const satisfies ReadonlyArray<keyof ViewRuleAddress>;
+
+/** The fields of a rule of each kind a write takes (D177; `autoLayout` is written with `updateView`). */
+const RULE_SPEC_FIELDS: Readonly<Record<ViewRuleSpec['kind'], ReadonlyArray<string>>> = {
+  include: PREDICATE_RULE_FIELDS,
+  exclude: PREDICATE_RULE_FIELDS,
+  style: ['kind', 'targets', 'style', 'notation'],
+  group: ['kind', 'title', 'color', 'border', 'opacity', 'rules'],
+  rank: ['kind', 'value', 'targets'],
+  includeAncestors: ['kind', 'value'],
+  globalPredicate: ['kind', 'name'],
+  globalStyle: ['kind', 'name'],
+};
+
+const RANK_VALUES = ['same', 'min', 'max', 'source', 'sink'] as const;
 const STEP_ADDRESS_FIELDS = ['path', 'segment', 'text'] as const satisfies ReadonlyArray<keyof ViewStepAddress>;
 const STEP_STRING_FIELDS = [
   'title',
@@ -871,37 +887,94 @@ const STEP_FIELDS = [
 const DIRECTIONS = ['forward', 'backward'] as const;
 const KIND_FORMS = ['bracket', 'dot'] as const;
 
-/** A rule `{ kind, expression }` at `obj[key]` (required). */
+/** A rule (a {@link ViewRuleSpec}) at `obj[key]` (required). */
 function requireRule(obj: JsonObject, key: string, path: string): void {
-  const rule = objectAt(obj, key, path, 'a rule { kind, expression }', true)!;
-  const at = `${path}.${key}`;
-  rejectUnknownFields(rule, RULE_FIELDS, at, 'a rule');
-  if (rule.kind !== 'include' && rule.kind !== 'exclude') {
+  objectAt(obj, key, path, 'a rule { kind, … }', true);
+  checkRuleSpecObject(obj[key], `${path}.${key}`);
+}
+
+/**
+ * The form of a rule (a {@link ViewRuleSpec}) at `at`: a kind a write takes,
+ * only the fields of that kind, each of its type; a group's rules
+ * recursively.  What the rule means at its place is the library's check.
+ */
+function checkRuleSpecObject(rule: unknown, at: string): void {
+  if (!isObject(rule)) throw new MutationsFileError(at, `expected a rule { kind, … }, got ${describeValue(rule)}`);
+  const kinds = Object.keys(RULE_SPEC_FIELDS);
+  if (rule.kind === 'autoLayout') {
+    throw new MutationsFileError(`${at}.kind`, "'autoLayout' is written with updateView (its autoLayout field), not as a rule");
+  }
+  if (typeof rule.kind !== 'string' || !kinds.includes(rule.kind)) {
     throw new MutationsFileError(
       `${at}.kind`,
-      rule.kind === undefined ? 'required rule kind is missing' : `expected 'include' or 'exclude', got ${typeof rule.kind === 'string' ? `'${rule.kind}'` : describeValue(rule.kind)}`,
+      rule.kind === undefined
+        ? 'required rule kind is missing'
+        : `expected one of ${kinds.map((k) => `'${k}'`).join(', ')}, got ${typeof rule.kind === 'string' ? `'${rule.kind}'` : describeValue(rule.kind)}`,
     );
   }
-  if (typeof rule.expression !== 'string') {
-    throw new MutationsFileError(
-      `${at}.expression`,
-      rule.expression === undefined ? 'required rule expression is missing' : `expected a string, got ${describeValue(rule.expression)}`,
-    );
+  const kind = rule.kind as ViewRuleSpec['kind'];
+  rejectUnknownFields(rule, RULE_SPEC_FIELDS[kind], at, `a ${kind} rule`);
+  const requiredText = (field: string): void => {
+    if (typeof rule[field] !== 'string') {
+      throw new MutationsFileError(
+        `${at}.${field}`,
+        rule[field] === undefined ? `required rule ${field} is missing` : `expected a string, got ${describeValue(rule[field])}`,
+      );
+    }
+  };
+  switch (kind) {
+    case 'include':
+    case 'exclude':
+      requiredText('expression');
+      return;
+    case 'style':
+      requiredText('targets');
+      optionalStyle(rule, at, 'element');
+      optionalString(rule, 'notation', at);
+      return;
+    case 'group': {
+      for (const field of ['title', 'color', 'border', 'opacity']) optionalString(rule, field, at);
+      const rules = rule.rules;
+      if (rules === undefined) return;
+      if (!Array.isArray(rules)) throw new MutationsFileError(`${at}.rules`, `expected an array of rules, got ${describeValue(rules)}`);
+      rules.forEach((nested, i) => checkRuleSpecObject(nested, `${at}.rules[${i}]`));
+      return;
+    }
+    case 'rank':
+      requiredText('targets');
+      optionalEnum(rule, 'value', at, RANK_VALUES);
+      return;
+    case 'includeAncestors':
+      if (typeof rule.value !== 'boolean') {
+        throw new MutationsFileError(
+          `${at}.value`,
+          rule.value === undefined ? 'required rule value is missing' : `expected a boolean, got ${describeValue(rule.value)}`,
+        );
+      }
+      return;
+    case 'globalPredicate':
+    case 'globalStyle':
+      requireString(rule, 'name', at);
+      return;
   }
 }
 
-/** A rule address `{ index, text? }` at `obj[key]`. */
+/** A rule address `{ index?, path?, text? }` at `obj[key]`: an index or a path (or both). */
 function ruleAddressAt(obj: JsonObject, key: string, path: string, required: boolean): void {
-  const address = objectAt(obj, key, path, 'a rule address { index, text? }', required);
+  const address = objectAt(obj, key, path, 'a rule address { index?, path?, text? }', required);
   if (!address) return;
   const at = `${path}.${key}`;
   rejectUnknownFields(address, RULE_ADDRESS_FIELDS, at, 'a rule address');
-  if (!isIndex(address.index)) {
+  if (address.index === undefined && address.path === undefined) {
+    throw new MutationsFileError(`${at}.index`, 'required rule index or path is missing');
+  }
+  if (address.index !== undefined && !isIndex(address.index)) {
     throw new MutationsFileError(
       `${at}.index`,
-      address.index === undefined ? 'required rule index is missing' : `expected a non-negative integer, got ${typeof address.index === 'number' ? address.index : describeValue(address.index)}`,
+      `expected a non-negative integer, got ${typeof address.index === 'number' ? address.index : describeValue(address.index)}`,
     );
   }
+  pathAt(address, 'path', at, false);
   optionalString(address, 'text', at);
 }
 
@@ -1267,7 +1340,7 @@ export const MUTATION_FIELDS = {
     links: json,
     autoLayout: nullStr,
   },
-  addViewRule: { id: reqStr, rule: reqJson, before: json },
+  addViewRule: { id: reqStr, rule: reqJson, before: json, into: json },
   replaceViewRule: { id: reqStr, address: reqJson, rule: reqJson },
   removeViewRule: { id: reqStr, address: reqJson },
   removeView: { id: reqStr, cascade: presence },
@@ -1528,6 +1601,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'id', path);
       requireRule(m, 'rule', path);
       ruleAddressAt(m, 'before', path, false);
+      ruleAddressAt(m, 'into', path, false);
       return;
     case 'replaceViewRule':
       requireString(m, 'id', path);

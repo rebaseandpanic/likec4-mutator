@@ -678,8 +678,8 @@ Every view write of the library is an op with the same fields as its arguments �
 | op | fields besides `op` and `id` |
 | --- | --- |
 | `updateView` | `title`, `description`, `autoLayout` (a string, or `null` to remove), `tags`, `links` |
-| `addViewRule` | `rule` `{ kind, expression }`, `before` `{ index, text? }` |
-| `replaceViewRule` | `address` `{ index, text? }`, `rule` |
+| `addViewRule` | `rule` (a rule of any kind but `autoLayout`, see [Writing rules](#writing-rules): only the fields of its kind), `before` or `into` `{ index?, path?, text? }` |
+| `replaceViewRule` | `address` `{ index?, path?, text? }`, `rule` |
 | `removeViewRule` | `address` |
 | `removeView` | `cascade` (boolean) |
 | `addViewStep` | `step` `{ source, target, direction?, kind?, kindForm?, title?, description?, technology?, notes?, notation?, navigateTo?, color?, line?, head?, tail? }`, `path` |
@@ -1873,7 +1873,16 @@ Properties go where the grammar puts them: tags first in the body, then the othe
 
 #### Writing rules
 
-`addViewRule(id, rule, opts?)`, `replaceViewRule(id, address, rule)` and `removeViewRule(id, address)` write the rules of the named view `id` and return `{ changedFiles }`. A rule is given as its kind and the expression written after the keyword — `{ kind: 'include', expression: 'app.api, app.db' }` — and is written on a line of its own as given. A rule is addressed by `{ index, text? }` as `getView` reports it: `index` in the view's rule list, and `text`, when given, must equal the rule's text.
+`addViewRule(id, rule, opts?)`, `replaceViewRule(id, address, rule)` and `removeViewRule(id, address)` write the rules of the named view `id` and return `{ changedFiles }`. A rule is given by its kind (every kind but `autoLayout`, which is written with `updateView`):
+
+- `{ kind: 'include' | 'exclude', expression }` — the predicates written after the keyword, as given (`'app.api, app.db'`, `'* where tag is #next'`);
+- `{ kind: 'style', targets, style?, notation? }` — `targets` one comma-separated list of element expressions (`'*'`, `'app.api'`, `'app.*'`, `'app.**'`, `'app._'`, `'element.kind = service'`, `'element.tag != #legacy'`), the style fields (`color`, `shape`, `border`, `opacity`, `icon`, `iconColor`, `iconSize`, `iconPosition`, `multiple`, `size`, `padding`, `textSize`) and a single-line notation;
+- `{ kind: 'group', title?, color?, border?, opacity?, rules? }` — a single-line title, the props and the group's rules, which may be predicates, global predicates and groups;
+- `{ kind: 'rank', value?, targets }` — `same`, `min`, `max`, `source` or `sink` (none written: LikeC4 uses `same`) and the targets as for `style`;
+- `{ kind: 'includeAncestors', value }` — a boolean;
+- `{ kind: 'globalPredicate' | 'globalStyle', name }` — the name of a global definition.
+
+A rule is written one construct per line — a `style` with one field per line, then its notation; a group with its props first, then its rules one level deeper. A rule is addressed by `{ index?, path?, text? }` as `getView` reports it: `index` in the view's top-level rule list, `path` at any depth (`[i, j]` is rule `j` of the group at `i`); given both, they must name the same rule; `text`, when given, must equal the rule's text.
 
 ```typescript
 // appView's rules: include *, autoLayout TopBottom
@@ -1881,16 +1890,26 @@ mutator.addViewRule('appView', { kind: 'exclude', expression: 'app.db' });
 // include *, exclude app.db, autoLayout TopBottom
 mutator.addViewRule('appView', { kind: 'include', expression: 'app.api with { navigateTo checkout }' }, { before: { index: 0 } });
 // include app.api with { navigateTo checkout }, include *, exclude app.db, autoLayout TopBottom
-mutator.replaceViewRule('appView', { index: 2, text: 'exclude app.db' }, { kind: 'include', expression: 'app.db' });
-mutator.removeViewRule('appView', { index: 0 });
-// include *, include app.db, autoLayout TopBottom
+mutator.replaceViewRule('appView', { index: 2, text: 'exclude app.db' }, { kind: 'group', title: 'Data', color: 'amber', rules: [{ kind: 'include', expression: 'app.db' }] });
+mutator.addViewRule('appView', { kind: 'style', targets: 'app.db', style: { shape: 'cylinder' } }, { into: { path: [2] } });
+// ✗ rejected on rule.kind: a group holds predicates, global predicates and groups only
+mutator.addViewRule('appView', { kind: 'include', expression: 'app.api' }, { into: { path: [2] } });
+// … group 'Data' { color amber, include app.db, include app.api } …
+mutator.removeViewRule('appView', { path: [2, 0] });
 ```
 
-- **Position.** `addViewRule` writes the rule before the rule at `opts.before`; by default after the last item of the body, or before it when that item is an `autoLayout` rule — so in a dynamic view after the last step. A view declared without a body gets one.
-- **Checks** of `addViewRule` and `replaceViewRule`, at the place the rule is written: one rule of a kind the view type has (element and deployment views: `include`, `exclude`; dynamic views: `include`), and everything [Adding views](#adding-views) checks for `includes` — references resolved in the view's scope (its `of` element or its `extends` parent's, its document), declared kinds, tags and custom colors, typed `navigateTo`, no item LikeC4 drops; also no `with` in an `exclude`, and in a deployment view a logical element only inside a relation predicate of an `exclude` (`exclude app.api -> app.db`). An expression ending with a comma is rejected: it would join the next line of the body to the rule; so is one whose text reaches past the rule — closing the view and opening a block-level `style` or a `global` block.
-- **`element.kind` and `element.tag` in a deployment view.** LikeC4 1.60.0 leaves a deployment view out of its computed views, without an error, when an `include` or `exclude` rule or a style target of it uses an `element.kind` or `element.tag` expression. The library accepts, reads, renames and removes such expressions as written; LikeC4 still does not show the view.
-- **Replace and remove** take any rule — `autoLayout` and the rules read by kind only (`style`, `group`, `rank`, `global predicate`, `global style`, `includeAncestors`) included; a removed rule's lines go, its trailing comma with it.
-- **Rejected**, with nothing changed: an `id` that names no view, an unnamed view or a view declared more than once (`id`); an index out of range or a `text` that does not match (`address.index`, `address.text`, `before.index`, `before.text`); a kind the view does not have (`rule.kind`); an expression as above (`rule.expression`).
+- **Position.** `addViewRule` writes the rule before the rule at `opts.before` (any depth: the rule joins that rule's group), at the end of the group at `opts.into` (after its props), or by default at the top level after the last item of the body, or before it when that item is an `autoLayout` rule — so in a dynamic view after the last step. A view declared without a body gets one; a group written on one line is laid out over several.
+- **Checks** of `addViewRule` and `replaceViewRule`, at the place the rule is written — what LikeC4 1.60.0 reports or drops silently is rejected:
+  - the kind: element views take `include`, `exclude`, `globalPredicate`, `group`, `style`, `globalStyle`, `rank`; dynamic views `include`, `globalPredicate`, `style`, `globalStyle`; deployment views `include`, `exclude`, `style`, `includeAncestors`; a group `include`, `exclude`, `globalPredicate`, `group`;
+  - predicates as [Adding views](#adding-views) checks `includes` — references resolved in the view's scope (its `of` element or its `extends` parent's, its document), declared kinds, tags and custom colors, typed `navigateTo`, no item LikeC4 drops; also no `with` in an `exclude`, and in a deployment view a logical element only inside a relation predicate of an `exclude` (`exclude app.api -> app.db`). An expression ending with a comma is rejected: it would join the next line of the body to the rule; so is one whose text reaches past the rule;
+  - targets: exactly one list of element expressions (no `where`, `with`, relation, trailing comma or further text), each reference resolving in the view (a deployment view's targets are its nodes and instances; `element.kind` / `element.tag` there are rejected — LikeC4 drops the whole view), declared kinds and tags;
+  - style and group prop values: theme colors or declared custom colors, library icons, no `file://` icon, an opacity between 0% and 100%, the keywords of each field;
+  - `rank same`: its element targets must share one written parent — `rank same { api, cloud.db }` is rejected even when `api` is `cloud.api` (LikeC4: `All targets must have the same parent rank same`); a rank without a value is not checked;
+  - a global reference: a definition of the type the view takes (a predicate group for an element view's `global predicate`, a dynamic predicate group for a dynamic view's, a global style or style group for `global style`);
+  - a notation or a title with a line break.
+- **`element.kind` and `element.tag` in a deployment view.** LikeC4 1.60.0 leaves a deployment view out of its computed views, without an error, when an `include` or `exclude` rule or a style target of it uses an `element.kind` or `element.tag` expression. The library accepts, reads, renames and removes such expressions in rules as written, and rejects them as new style targets; LikeC4 still does not show the view.
+- **Replace and remove** take any rule at any depth — `autoLayout` included; a group goes with its rules; a removed rule's lines go, its trailing comma with it.
+- **Rejected**, with nothing changed: an `id` that names no view, an unnamed view or a view declared more than once (`id`); an address out of range, through a rule that is not a group, with `index` and `path` naming different rules, or with a `text` that does not match (`address.index`, `address.path`, `address.text`, likewise `before.*`, `into.*`); a kind the place does not take, `autoLayout` included (`rule.kind`, `rule.rules[i].kind` inside a group); the rule's values (`rule.expression`, `rule.targets`, `rule.style.<field>`, `rule.color` / `rule.border` / `rule.opacity`, `rule.value`, `rule.name`, `rule.notation`, `rule.title`).
 
 #### Dynamic view steps
 
