@@ -12,7 +12,8 @@
 import type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
 import { checkEndpointForm, checkSelectorForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import type { MetadataPatch } from './mutator/metadata-ops.js';
-import type { DeploymentEndpoint, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
+import type { DeploymentEndpoint, GlobalType, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
+import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
 import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
 import {
@@ -209,6 +210,36 @@ export interface AddGlobalStyleGroupMutation {
   /** `style` rules */
   styles: StyleRuleSpec[];
   file?: string;
+}
+
+export interface UpdateGlobalStyleMutation {
+  op: 'updateGlobalStyle';
+  name: string;
+  patch: GlobalStylePatch;
+}
+
+export interface AddGlobalRuleMutation {
+  op: 'addGlobalRule';
+  type: GlobalType;
+  name: string;
+  rule: ViewRuleSpec;
+  before?: GlobalRuleAddress;
+}
+
+/** `LikeC4Mutator.updateGlobalRule`: a whole predicate in a predicate group, a `style` patch in a style group. */
+export interface UpdateGlobalRuleMutation {
+  op: 'updateGlobalRule';
+  type: GlobalType;
+  name: string;
+  address: GlobalRuleAddress;
+  rule: ViewRuleText | ViewRulePatch;
+}
+
+export interface RemoveGlobalRuleMutation {
+  op: 'removeGlobalRule';
+  type: GlobalType;
+  name: string;
+  address: GlobalRuleAddress;
 }
 
 export interface RemoveViewMutation {
@@ -599,6 +630,10 @@ export type Mutation =
   | AddGlobalDynamicPredicateGroupMutation
   | AddGlobalStyleMutation
   | AddGlobalStyleGroupMutation
+  | UpdateGlobalStyleMutation
+  | AddGlobalRuleMutation
+  | UpdateGlobalRuleMutation
+  | RemoveGlobalRuleMutation
   | RemoveViewMutation
   | AddViewStepMutation
   | UpdateViewStepMutation
@@ -944,6 +979,8 @@ const PREDICATE_RULE_FIELDS = ['kind', 'expression'] as const satisfies Readonly
 const RULE_ADDRESS_FIELDS = ['index', 'path', 'text'] as const satisfies ReadonlyArray<keyof ViewRuleAddress>;
 const BLOCK_ADDRESS_FIELDS = ['file', 'index'] as const satisfies ReadonlyArray<keyof ViewsBlockAddress>;
 const BLOCK_STYLE_ADDRESS_FIELDS = ['index', 'text'] as const satisfies ReadonlyArray<keyof ViewsBlockStyleAddress>;
+const GLOBAL_STYLE_PATCH_FIELDS = ['targets', 'style', 'notation'] as const satisfies ReadonlyArray<keyof GlobalStylePatch>;
+const GLOBAL_TYPES = ['predicateGroup', 'dynamicPredicateGroup', 'style', 'styleGroup'] as const satisfies readonly GlobalType[];
 
 /** The fields of a rule of each kind a write takes (D177; `autoLayout` is written with `updateView`). */
 const RULE_SPEC_FIELDS: Readonly<Record<ViewRuleSpec['kind'], ReadonlyArray<string>>> = {
@@ -1164,17 +1201,17 @@ function requireBlockAddress(obj: JsonObject, key: string, path: string): void {
   }
 }
 
-/** A shared style address `{ index, text? }` at `obj[key]`. */
-function blockStyleAddressAt(obj: JsonObject, key: string, path: string, required: boolean): void {
-  const address = objectAt(obj, key, path, 'a shared style address { index, text? }', required);
+/** An address `{ index, text? }` at `obj[key]` — of a shared style, or of a rule of a global group (`what`). */
+function blockStyleAddressAt(obj: JsonObject, key: string, path: string, required: boolean, what = 'a shared style address'): void {
+  const address = objectAt(obj, key, path, `${what} { index, text? }`, required);
   if (!address) return;
   const at = `${path}.${key}`;
-  rejectUnknownFields(address, BLOCK_STYLE_ADDRESS_FIELDS, at, 'a shared style address');
+  rejectUnknownFields(address, BLOCK_STYLE_ADDRESS_FIELDS, at, what);
   if (!isIndex(address.index)) {
     throw new MutationsFileError(
       `${at}.index`,
       address.index === undefined
-        ? 'required shared style index is missing'
+        ? 'required index is missing'
         : `expected a non-negative integer, got ${typeof address.index === 'number' ? address.index : describeValue(address.index)}`,
     );
   }
@@ -1561,6 +1598,10 @@ export const MUTATION_FIELDS = {
   addGlobalDynamicPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
   addGlobalStyle: { name: reqStr, targets: reqStr, style: json, notation: str, file: str },
   addGlobalStyleGroup: { name: reqStr, styles: reqJson, file: str },
+  updateGlobalStyle: { name: reqStr, patch: reqJson },
+  addGlobalRule: { type: reqStr, name: reqStr, rule: reqJson, before: json },
+  updateGlobalRule: { type: reqStr, name: reqStr, address: reqJson, rule: reqJson },
+  removeGlobalRule: { type: reqStr, name: reqStr, address: reqJson },
   removeView: { id: reqStr, cascade: presence },
   addViewStep: { id: reqStr, step: reqJson, path: json },
   updateViewStep: { id: reqStr, address: reqJson, patch: reqJson },
@@ -1877,6 +1918,35 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalString(m, 'file', path);
       return;
     }
+    case 'updateGlobalStyle': {
+      requireString(m, 'name', path);
+      const patch = objectAt(m, 'patch', path, 'a global style patch { targets?, style?, notation? }', true)!;
+      rejectUnknownFields(patch, GLOBAL_STYLE_PATCH_FIELDS, `${path}.patch`, 'a global style patch');
+      // The fields of a global style patch are those of a `style` rule patch.
+      requireRulePatch({ patch: { kind: 'style', ...patch } }, 'patch', path);
+      return;
+    }
+    case 'addGlobalRule':
+      requireString(m, 'type', path);
+      optionalEnum(m, 'type', path, GLOBAL_TYPES);
+      requireString(m, 'name', path);
+      requireRule(m, 'rule', path);
+      blockStyleAddressAt(m, 'before', path, false, 'a rule address');
+      return;
+    case 'updateGlobalRule':
+      requireString(m, 'type', path);
+      optionalEnum(m, 'type', path, GLOBAL_TYPES);
+      requireString(m, 'name', path);
+      blockStyleAddressAt(m, 'address', path, true, 'a rule address');
+      if (isObject(m.rule) && m.rule.kind === 'style') requireRulePatch(m, 'rule', path);
+      else requireRule(m, 'rule', path);
+      return;
+    case 'removeGlobalRule':
+      requireString(m, 'type', path);
+      optionalEnum(m, 'type', path, GLOBAL_TYPES);
+      requireString(m, 'name', path);
+      blockStyleAddressAt(m, 'address', path, true, 'a rule address');
+      return;
     case 'addGlobalStyle':
       requireString(m, 'name', path);
       requireString(m, 'targets', path);

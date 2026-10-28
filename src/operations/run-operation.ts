@@ -171,6 +171,22 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(mutator.addGlobalStyleGroup(m.name, m.styles, { ...(m.file !== undefined && { file: m.file }) }));
     }
+    case 'updateGlobalStyle': {
+      const m = mutation;
+      return done(mutator.updateGlobalStyle(m.name, m.patch));
+    }
+    case 'addGlobalRule': {
+      const m = mutation;
+      return done(mutator.addGlobalRule(m.type, m.name, m.rule, { ...(m.before !== undefined && { before: m.before }) }));
+    }
+    case 'updateGlobalRule': {
+      const m = mutation;
+      return done(mutator.updateGlobalRule(m.type, m.name, m.address, m.rule));
+    }
+    case 'removeGlobalRule': {
+      const m = mutation;
+      return done(mutator.removeGlobalRule(m.type, m.name, m.address));
+    }
     case 'removeView': {
       const m = mutation;
       const result = mutator.removeView(m.id, { cascade: m.cascade === true });

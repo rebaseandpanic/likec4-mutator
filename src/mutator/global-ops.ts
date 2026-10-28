@@ -5,14 +5,19 @@
  * type) — and its text.
  */
 import type { GlobalType } from '../query/types.js';
-import { GLOBAL_NAMESPACE, isNonEmptyGlobal, type GlobalsIndex } from '../query/globals-index.js';
-import type { ViewAstNode } from '../query/view-index.js';
+import { GLOBAL_NAMESPACE, isNonEmptyGlobal, type GlobalDefinition, type GlobalsIndex } from '../query/globals-index.js';
+import type { ViewAstNode, ViewRuleEntry } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { isLikeC4Id } from '../parser/grammar.js';
 import { generateRule, type ElementStyle } from './codegen.js';
-import type { StyleRuleSpec } from './rule-specs.js';
+import type { StylePatch, StyleRuleSpec } from './rule-specs.js';
 import { checkRuleSpec, InvalidWriteError, type ViewRuleText } from './write-checks.js';
+import type { ParsedDocument } from '../parser/types.js';
+import { BodyInsertions } from './body-layout.js';
+import type { CstNodeLike } from './cst-helpers.js';
+import { getNodeIndent } from './indent.js';
+import type { TextEdit } from './text-edit.js';
 
 const quote = (value: unknown): string => JSON.stringify(value);
 
@@ -21,6 +26,13 @@ export interface GlobalStyleSpec {
   targets: string;
   style?: ElementStyle;
   notation?: string;
+}
+
+/** A patch of a global style (D187): `targets` REPLACE, `style` fields MERGE (`null` removes one), `notation` REPLACE (`null` removes it). */
+export interface GlobalStylePatch {
+  targets?: string;
+  style?: StylePatch;
+  notation?: string | null;
 }
 
 /** A new global definition (P10): the rules of a group, or the fields of a global style. */
@@ -143,4 +155,81 @@ export function generateGlobalDefinition(indent: string, spec: GlobalDefinitionS
       return `${indent}style ${spec.name} ${rule.slice(`${indent}style `.length)}`;
     }
   }
+}
+
+/** Address of a rule inside a global group (P10): its 0-based position among the group's rules; `text`, when given, must equal its source text. */
+export interface GlobalRuleAddress {
+  index: number;
+  text?: string;
+}
+
+/**
+ * The one definition of `type` named `name` (INV-3): `type` one of the
+ * four definition types, `name` defined exactly once in its namespace —
+ * a name defined twice (LikeC4 `Duplicate …`) is ambiguous.
+ *
+ * @throws {InvalidWriteError} on `type` or `name`
+ */
+export function globalDefinitionAt(globals: GlobalsIndex, type: unknown, name: unknown): GlobalDefinition {
+  if (typeof type !== 'string' || !Object.hasOwn(GLOBAL_NAMESPACE, type)) {
+    throw new InvalidWriteError('type', `${quote(type)} is not a global definition type: expected one of ${Object.keys(GLOBAL_NAMESPACE).join(', ')}`);
+  }
+  const t = type as GlobalType;
+  const all = typeof name === 'string' ? globals.definitionsOf(GLOBAL_NAMESPACE[t], name) : [];
+  const found = all.filter((d) => d.type === t);
+  if (found.length === 0) throw new InvalidWriteError('name', `no ${GLOBAL_TYPE_NAMES[t]} ${quote(name)} is defined in a loaded file`);
+  if (all.length > 1) {
+    throw new InvalidWriteError(
+      'name',
+      `${quote(name)} is defined ${all.length} times (${all.map((d) => `a ${GLOBAL_TYPE_NAMES[d.type]} in '${d.file}'`).join(', ')}; LikeC4 reports Duplicate …): the address is ambiguous`,
+    );
+  }
+  return found[0]!;
+}
+
+/** The group definition `definition` for a rule write: a global style has no rules. */
+export function globalGroup(definition: GlobalDefinition): GlobalDefinition & { type: 'predicateGroup' | 'dynamicPredicateGroup' | 'styleGroup' } {
+  if (definition.type === 'style') {
+    throw new InvalidWriteError('type', `'${definition.name}' is a global style, which has no rules: write it with updateGlobalStyle`);
+  }
+  return definition as GlobalDefinition & { type: 'predicateGroup' | 'dynamicPredicateGroup' | 'styleGroup' };
+}
+
+/**
+ * The rule at `address` of the group `group` (P10).
+ *
+ * @throws {InvalidWriteError} on `<field>`, `<field>.index` or `<field>.text`
+ */
+export function globalRuleAt(group: GlobalDefinition, address: GlobalRuleAddress, field: string): ViewRuleEntry {
+  if (typeof address !== 'object' || address === null) {
+    throw new InvalidWriteError(field, `expected a rule address { index, text? }, got ${quote(address)}`);
+  }
+  const { index, text } = address;
+  const where = `the ${GLOBAL_TYPE_NAMES[group.type]} '${group.name}'`;
+  if (!Number.isInteger(index) || index < 0 || index >= group.rules.length) {
+    throw new InvalidWriteError(`${field}.index`, `${quote(index)} is not the index of a rule of ${where}, which has ${group.rules.length}`);
+  }
+  const rule = group.rules[index]!;
+  if (text !== undefined) {
+    const actual = rule.node.$cstNode?.text ?? '';
+    if (text !== actual) throw new InvalidWriteError(`${field}.text`, `${quote(text)} does not match rule ${index} of ${where}, which reads ${quote(actual)}`);
+  }
+  return rule;
+}
+
+/**
+ * The edits that write a rule into the group `group`: before its rule
+ * starting at `before` when given, else at the end of the group.
+ *
+ * @param rule - The rule's lines for an indentation, without the final line break
+ */
+export function addGlobalRuleEdits(doc: ParsedDocument, group: GlobalDefinition, rule: (indent: string) => string, before?: number): TextEdit[] {
+  const { fullText } = doc;
+  const cst = group.node.$cstNode as CstNodeLike | undefined;
+  if (!cst) throw new Error(`internal: the ${GLOBAL_TYPE_NAMES[group.type]} '${group.name}' has no CST node`);
+  const inserts = BodyInsertions.forBlock(cst, fullText, getNodeIndent(group.node, fullText));
+  const line = `${rule(inserts.innerIndent)}\n`;
+  if (before === undefined) inserts.append(line);
+  else inserts.before(before, line);
+  return inserts.apply([]);
 }

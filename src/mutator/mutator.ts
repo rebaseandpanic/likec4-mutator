@@ -9,8 +9,8 @@
 import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
-import { GlobalsIndex } from '../query/globals-index.js';
-import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
+import { GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
+import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
 import { buildGlobalsInfo } from '../query/globals-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
@@ -80,6 +80,7 @@ import type {
   ViewsBlockAddress,
   ViewsBlockStyleAddress,
   GlobalWriteResult,
+  GlobalType,
   ViewStepAddress,
   ViewStepWriteResult,
   ViewType,
@@ -206,10 +207,16 @@ import {
 } from './step-ops.js';
 import { blockInsertEdit, chooseBlockPlacement, viewsBlockByFolder, viewsFolder, type BlockPlacement } from './block-placement.js';
 import {
+  addGlobalRuleEdits,
   checkGlobalDefinition,
   checkGlobalName,
   generateGlobalDefinition,
+  globalDefinitionAt,
+  globalGroup,
+  globalRuleAt,
   type GlobalDefinitionSpec,
+  type GlobalRuleAddress,
+  type GlobalStylePatch,
   type GlobalStyleSpec,
 } from './global-ops.js';
 import {
@@ -2833,6 +2840,115 @@ export class LikeC4Mutator {
    */
   addGlobalStyleGroup(name: string, styles: StyleRuleSpec[], opts: { file?: string } = {}): GlobalWriteResult {
     return this.addGlobalDefinition({ type: 'styleGroup', name, styles }, opts.file);
+  }
+
+  /**
+   * Patch the global style `name` in place (US-9), as {@link updateViewRule}
+   * patches a view `style` rule (D187): `targets` REPLACE (at least one,
+   * NE), `style` fields MERGE (`null` removes a field), `notation` REPLACE
+   * (`null` removes it).  Every other byte is kept.  Values are checked in
+   * the global scope.
+   *
+   * @returns `{ changedFiles }`: the definition's file
+   * @throws {InvalidWriteError} on `name` (no such global style, or the name
+   *   is defined more than once in its namespace), `patch` / `patch.<field>`
+   */
+  updateGlobalStyle(name: string, patch: GlobalStylePatch): GlobalWriteResult {
+    const definition = globalDefinitionAt(this.globals, 'style', name);
+    if (typeof patch !== 'object' || patch === null) throw new InvalidWriteError('patch', `${JSON.stringify(patch)} is not a global style patch`);
+    for (const key of Object.keys(patch)) {
+      if (!['targets', 'style', 'notation'].includes(key)) {
+        throw new InvalidWriteError(`patch.${key}`, 'unknown field for a patch of a global style; expected one of targets, style, notation');
+      }
+    }
+    const rulePatch = { kind: 'style', ...patch } as ViewRulePatch;
+    const targets = (definition.node.targets as { $cstNode?: { text?: string } } | undefined)?.$cstNode?.text;
+    const place = { scope: 'global', container: 'styleGroup', node: definition.block.node } as const;
+    checkRulePatch(rulePatch, { kind: 'style', ...(targets !== undefined && { targets }) }, place, this.viewResolver(), this.workspace, 'patch');
+    const file = definition.file!;
+    const rule = { index: 0, path: [0], kind: 'style', node: definition.node, items: [], members: [] } as unknown as ViewRuleEntry;
+    const removed = new Set<object>();
+    if (patch.targets !== undefined && definition.node.targets) removed.add(definition.node.targets as object);
+    this.writeViewEdits(file, updateViewRuleEdits(this.document(file), rule, rulePatch), removed, patch.targets !== undefined ? 'patch.targets' : 'patch');
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Add a rule to the group `name` of `type` — a predicate group, a dynamic
+   * predicate group or a style group (US-9) — before the rule at
+   * `opts.before`, else at the end of the group.  The rule is checked as a
+   * rule of that group type in the global scope: `include` / `exclude` in a
+   * predicate group, `include` in a dynamic one, `style` in a style group.
+   *
+   * @returns `{ changedFiles }`: the definition's file
+   * @throws {InvalidWriteError} on `type` (not a group type), `name`,
+   *   `before.*` or `rule.*`
+   */
+  addGlobalRule(type: GlobalType, name: string, rule: ViewRuleSpec, opts: { before?: GlobalRuleAddress } = {}): GlobalWriteResult {
+    const group = globalGroup(globalDefinitionAt(this.globals, type, name));
+    checkRuleSpec(rule, { scope: 'global', container: group.type, node: group.block.node }, this.viewResolver(), this.workspace, 'rule');
+    const before = opts.before !== undefined ? globalRuleAt(group, opts.before, 'before') : undefined;
+    const file = group.file!;
+    const edits = addGlobalRuleEdits(this.document(file), group, (indent) => generateRule(indent, rule), before?.node.$cstNode?.offset);
+    this.writeViewEdits(file, edits, new Set(), ruleField(rule));
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Update the rule at `address` of the group `name` of `type` (US-9,
+   * D195).  In a predicate group or a dynamic predicate group the rule is
+   * replaced whole by `rule`, a predicate `{ kind, expression }` checked as
+   * {@link addGlobalRule} checks it (`include` ↔ `exclude` in a predicate
+   * group; `include` only in a dynamic one) — so the group's last predicate
+   * can be changed without emptying it.  In a style group `rule` is a
+   * `style` patch applied as {@link updateViewRule} applies it.  An invalid
+   * rule changes nothing, the group keeping its rule.
+   *
+   * @returns `{ changedFiles }`: the definition's file
+   * @throws {InvalidWriteError} on `type`, `name`, `address.*` or `rule.*`
+   */
+  updateGlobalRule(type: GlobalType, name: string, address: GlobalRuleAddress, rule: ViewRuleText | ViewRulePatch): GlobalWriteResult {
+    const group = globalGroup(globalDefinitionAt(this.globals, type, name));
+    const old = globalRuleAt(group, address, 'address');
+    const place = { scope: 'global', container: group.type, node: group.block.node } as const;
+    const file = group.file!;
+    if (group.type === 'styleGroup') {
+      const patch = rule as ViewRulePatch;
+      const targets = (old.node.targets as { $cstNode?: { text?: string } } | undefined)?.$cstNode?.text;
+      checkRulePatch(patch, { kind: old.kind, ...(targets !== undefined && { targets }) }, place, this.viewResolver(), this.workspace, 'rule');
+      const removed = new Set<object>();
+      if ('targets' in patch && patch.targets !== undefined && old.node.targets) removed.add(old.node.targets as object);
+      this.writeViewEdits(file, updateViewRuleEdits(this.document(file), old, patch), removed, 'targets' in patch && patch.targets !== undefined ? 'rule.targets' : 'rule');
+      return { changedFiles: [file] };
+    }
+    const predicate = rule as ViewRuleSpec;
+    checkRuleSpec(predicate, place, this.viewResolver(), this.workspace, 'rule');
+    const edit = replaceViewRuleEdit(this.document(file), old.node, (indent) => generateRule(indent, predicate));
+    this.writeViewEdits(file, [edit], new Set([old.node]), ruleField(predicate));
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Remove the rule at `address` of the group `name` of `type`, with the
+   * lines it fills.  The group's last rule is not removed (NE, INV-10:
+   * LikeC4 drops an empty group silently and ignores the references to it);
+   * change it with {@link updateGlobalRule} instead.
+   *
+   * @returns `{ changedFiles }`: the definition's file
+   * @throws {InvalidWriteError} on `type`, `name` or `address.*` (the last rule of the group included)
+   */
+  removeGlobalRule(type: GlobalType, name: string, address: GlobalRuleAddress): GlobalWriteResult {
+    const group = globalGroup(globalDefinitionAt(this.globals, type, name));
+    const old = globalRuleAt(group, address, 'address');
+    if (!isNonEmptyGlobal(group.type, { rules: group.rules.length - 1, targets: 0 })) {
+      throw new InvalidWriteError(
+        'address',
+        `the rule is the last of the ${group.type === 'styleGroup' ? 'style group' : 'group'} '${name}', which LikeC4 would drop once empty (and ignore the references to it); update the rule instead`,
+      );
+    }
+    const file = group.file!;
+    this.writeViewEdits(file, [removeViewRuleEdit(this.document(file), old.node)], new Set([old.node]), 'address');
+    return { changedFiles: [file] };
   }
 
   /** Check and write the new definition `spec` into the `global` block chosen for `file` (P10). */

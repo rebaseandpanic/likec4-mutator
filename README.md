@@ -219,6 +219,10 @@ The command of an operation is the operation name in kebab-case, except the five
 | `addGlobalDynamicPredicateGroup` | `add-global-dynamic-predicate-group` |
 | `addGlobalStyle` | `add-global-style` |
 | `addGlobalStyleGroup` | `add-global-style-group` |
+| `updateGlobalStyle` | `update-global-style` |
+| `addGlobalRule` | `add-global-rule` |
+| `updateGlobalRule` | `update-global-rule` |
+| `removeGlobalRule` | `remove-global-rule` |
 | `addViewStep` | `add-view-step` |
 | `updateViewStep` | `update-view-step` |
 | `moveViewStep` | `move-view-step` |
@@ -717,6 +721,10 @@ The global ops name a definition by `name` (see [Global block](#global-block)); 
 | `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup` | `name`, `predicates` (`include` / `exclude` rules), `file` |
 | `addGlobalStyle` | `name`, `targets`, `style`, `notation`, `file` |
 | `addGlobalStyleGroup` | `name`, `styles` (`style` rules), `file` |
+| `updateGlobalStyle` | `name`, `patch` `{ targets?, style?, notation? }` |
+| `addGlobalRule` | `type`, `name`, `rule`, `before` `{ index, text? }` |
+| `updateGlobalRule` | `type`, `name`, `address` `{ index, text? }`, `rule` (a whole predicate, or a `style` patch in a style group) |
+| `removeGlobalRule` | `type`, `name`, `address` |
 
 ```json
 { "op": "addViewStep", "id": "checkout", "step": { "source": "web", "target": "api", "title": "Pays" }, "path": [2, 0] }
@@ -2003,6 +2011,20 @@ mutator.addGlobalStyle('accent', { targets: 'app.api', style: { color: 'amber' }
 - **Placement.** With `opts.file`: the first `global` block of that file, else a new block at its end. Without it: the first `global` block of the first file in LikeC4's document order that has one; else a new block at the end of the first file with a `model` block; else of the first file. A file with several `global` blocks (LikeC4 warns) gets the definition in its first one.
 - **References inside** resolve as LikeC4 scopes `global { }`: an element, then a deployment node, then an instance, from any file; kinds, tags and custom colors must be declared. A style target that links to a deployment node or instance is rejected, as LikeC4 drops it from the style.
 - **Names** are one identifier, case-sensitive, and free in their namespace: predicate groups and dynamic predicate groups share one, global styles and style groups another (LikeC4 reports `Duplicate …` within a namespace), so `predicateGroup g` and `style g` coexist.
+Existing definitions are addressed by their `type` — `predicateGroup`, `dynamicPredicateGroup`, `style` or `styleGroup` — and `name`; a name defined more than once in its namespace (LikeC4's `Duplicate …`) is ambiguous and rejected (`name`). A rule of a group is addressed `{ index, text? }`, as `getGlobals` lists it:
+
+- `updateGlobalStyle(name, patch)` patches a global style in place as `updateViewRule` patches a view `style` rule: `targets` replaced, `style` fields merged (`null` removes one), `notation` replaced (`null` removes it); comments and the other bytes are kept.
+- `addGlobalRule(type, name, rule, opts?)` adds a rule to a group, at its end or before the rule at `opts.before`: `include` / `exclude` in a predicate group, `include` in a dynamic predicate group, `style` in a style group (`rule.kind` otherwise).
+- `updateGlobalRule(type, name, address, rule)` replaces a predicate whole — the new `{ kind, expression }`, `include` ↔ `exclude` in a predicate group — so the group's last predicate can be changed without emptying it; in a style group `rule` is a `style` patch.
+- `removeGlobalRule(type, name, address)` removes a rule; the last rule of a group is not removed (`address`): LikeC4 drops an empty group silently.
+
+A rule is checked as `addGlobalPredicateGroup` checks the rules of a new group; an invalid one changes nothing, the group keeping its rule. Rules inside a group are not moved: a rule's place is set by `addGlobalRule`.
+
+```typescript
+mutator.updateGlobalRule('predicateGroup', 'services', { index: 1 }, { kind: 'include', expression: 'app.db' });
+mutator.updateGlobalStyle('accent', { style: { color: 'red', opacity: null } });
+```
+
 - **Rejected**, with nothing changed: a name that is not one identifier or is already used in its namespace (`name`); an empty definition — a group without rules or a style without targets, which LikeC4 drops silently and whose references it ignores (`predicates`, `styles`, `targets`); a rule kind the group does not take — `exclude` in a dynamic predicate group, anything but `style` in a style group (`predicates[i].kind`, `styles[i].kind`); the values of a rule (`predicates[i].expression`, `styles[i].targets`, `styles[i].style.<field>`, …) or of a global style (`targets`, `style.<field>`, `notation`); a `file` that is not loaded (`file`).
 
 #### Dynamic view steps

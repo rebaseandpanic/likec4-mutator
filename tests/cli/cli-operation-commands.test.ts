@@ -105,6 +105,13 @@ const MODELS = {
       'specification {\n  element e\n}\nmodel {\n  app = e {\n    api = e\n  }\n}\nglobal {\n  style hot app {\n    color red\n  }\n}\n' +
       'views {\n  style app {\n    color green\n  }\n  global style hot\n  view v {\n    include *\n  }\n}\n',
   },
+  /** A predicate group, a style group and a global style, referenced by a view (lc4m-15.32.1 row 40) */
+  groups: {
+    'model.c4':
+      'specification {\n  element e\n}\nmodel {\n  app = e {\n    api = e\n    db = e\n  }\n}\n' +
+      'global {\n  predicateGroup pg {\n    include app.api\n    include app.db\n  }\n  styleGroup sg {\n    style app {\n      color red\n    }\n  }\n  style hot app.api {\n    color amber\n  }\n}\n' +
+      'views {\n  view v {\n    global predicate pg\n    global style sg\n    global style hot\n  }\n}\n',
+  },
 } as const satisfies Record<string, string | Record<string, string>>;
 
 type Model = keyof typeof MODELS;
@@ -745,6 +752,30 @@ const CASES: Case[] = [
     call: (m) => m.addGlobalStyleGroup('sg', [{ kind: 'style', targets: 'app', style: { opacity: '50%' } }]),
   },
   {
+    model: 'groups',
+    args: ['update-global-style', '--name', 'hot', '--patch', '{"style":{"color":"red","shape":"cylinder"},"notation":"Hot"}'],
+    mutation: { op: 'updateGlobalStyle', name: 'hot', patch: { style: { color: 'red', shape: 'cylinder' }, notation: 'Hot' } },
+    call: (m) => m.updateGlobalStyle('hot', { style: { color: 'red', shape: 'cylinder' }, notation: 'Hot' }),
+  },
+  {
+    model: 'groups',
+    args: ['add-global-rule', '--type', 'styleGroup', '--name', 'sg', '--rule', '{"kind":"style","targets":"app.db","style":{"color":"green"}}'],
+    mutation: { op: 'addGlobalRule', type: 'styleGroup', name: 'sg', rule: { kind: 'style', targets: 'app.db', style: { color: 'green' } } },
+    call: (m) => m.addGlobalRule('styleGroup', 'sg', { kind: 'style', targets: 'app.db', style: { color: 'green' } }),
+  },
+  {
+    model: 'groups',
+    args: ['update-global-rule', '--type', 'predicateGroup', '--name', 'pg', '--address', '{"index":1}', '--rule', '{"kind":"exclude","expression":"app.db"}'],
+    mutation: { op: 'updateGlobalRule', type: 'predicateGroup', name: 'pg', address: { index: 1 }, rule: { kind: 'exclude', expression: 'app.db' } },
+    call: (m) => m.updateGlobalRule('predicateGroup', 'pg', { index: 1 }, { kind: 'exclude', expression: 'app.db' }),
+  },
+  {
+    model: 'groups',
+    args: ['remove-global-rule', '--type', 'predicateGroup', '--name', 'pg', '--address', '{"index":0,"text":"include app.api"}'],
+    mutation: { op: 'removeGlobalRule', type: 'predicateGroup', name: 'pg', address: { index: 0, text: 'include app.api' } },
+    call: (m) => m.removeGlobalRule('predicateGroup', 'pg', { index: 0, text: 'include app.api' }),
+  },
+  {
     model: 'flows',
     args: ['remove-view', '--id', 'delivery', '--cascade'],
     mutation: { op: 'removeView', id: 'delivery', cascade: true },
@@ -844,7 +875,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
       (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
-    expect(generated).toHaveLength(44);
+    expect(generated).toHaveLength(48);
 
     for (const c of CASES) expect(c.args[0], c.mutation.op).toBe(kebab(c.mutation.op));
   });
@@ -943,6 +974,29 @@ describe('lc4m-15.32.1 row 34: update-view --folder and add-view --folder', SLOW
     ['add-view', ['add-view', '--id', 'fresh', '--type', 'element', '--folder', 'A\nB'], { op: 'addView', id: 'fresh', type: 'element', folder: 'A\nB' }],
   ] as const)('%s rejects a folder with a line break as apply does, naming the flag', async (_, args, mutation) => {
     const { apply } = await expectSameAsApply('folders', args, mutation, { field: 'folder', flag: 'folder' });
+    expect(apply.code).toBe(1);
+  });
+});
+
+describe('lc4m-15.32.1 row 40: update-global-rule — a kind change, an expression change, a rejected replacement', SLOW, () => {
+  const BEFORE = MODELS.groups['model.c4'];
+  const args = (index: number, rule: string): string[] => ['update-global-rule', '--type', 'predicateGroup', '--name', 'pg', '--address', `{"index":${index}}`, '--rule', rule];
+
+  it.each([
+    ['a kind change', 1, '{"kind":"exclude","expression":"app.db"}', { kind: 'exclude', expression: 'app.db' }, '    include app.api\n    exclude app.db\n'],
+    ['an expression change', 0, '{"kind":"include","expression":"app"}', { kind: 'include', expression: 'app' }, '    include app\n    include app.db\n'],
+  ] as const)('%s equals apply and writes the literal text', async (_, index, json, rule, lines) => {
+    const { command } = await expectSameAsApply('groups', args(index, json), { op: 'updateGlobalRule', type: 'predicateGroup', name: 'pg', address: { index }, rule });
+    expect(command.files['model.c4']).toBe(BEFORE.replace('    include app.api\n    include app.db\n', lines));
+  });
+
+  it('a rejected replacement equals apply, naming the flag, nothing written', async () => {
+    const { apply } = await expectSameAsApply(
+      'groups',
+      args(0, '{"kind":"include","expression":"nope"}'),
+      { op: 'updateGlobalRule', type: 'predicateGroup', name: 'pg', address: { index: 0 }, rule: { kind: 'include', expression: 'nope' } },
+      { field: 'rule.expression', flag: 'rule.expression' },
+    );
     expect(apply.code).toBe(1);
   });
 });
@@ -1244,6 +1298,34 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'addGlobalStyleGroup', name: 'a.b', styles: [{ kind: 'style', targets: 'app' }] },
     field: 'name',
     flag: 'name',
+  },
+  {
+    model: 'groups',
+    args: ['update-global-style', '--name', 'nope', '--patch', '{"notation":"x"}'],
+    mutation: { op: 'updateGlobalStyle', name: 'nope', patch: { notation: 'x' } },
+    field: 'name',
+    flag: 'name',
+  },
+  {
+    model: 'groups',
+    args: ['add-global-rule', '--type', 'styleGroup', '--name', 'sg', '--rule', '{"kind":"include","expression":"app"}'],
+    mutation: { op: 'addGlobalRule', type: 'styleGroup', name: 'sg', rule: { kind: 'include', expression: 'app' } },
+    field: 'rule.kind',
+    flag: 'rule.kind',
+  },
+  {
+    model: 'groups',
+    args: ['update-global-rule', '--type', 'bogus', '--name', 'pg', '--address', '{"index":0}', '--rule', '{"kind":"include","expression":"app"}'],
+    mutation: { op: 'updateGlobalRule', type: 'bogus', name: 'pg', address: { index: 0 }, rule: { kind: 'include', expression: 'app' } },
+    field: 'type',
+    flag: 'type',
+  },
+  {
+    model: 'groups',
+    args: ['remove-global-rule', '--type', 'styleGroup', '--name', 'sg', '--address', '{"index":0}'],
+    mutation: { op: 'removeGlobalRule', type: 'styleGroup', name: 'sg', address: { index: 0 } },
+    field: 'address',
+    flag: 'address',
   },
   { model: 'flows', args: ['remove-view', '--id', 'nope'], mutation: { op: 'removeView', id: 'nope' }, field: 'id', flag: 'id' },
   {
