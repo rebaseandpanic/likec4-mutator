@@ -156,3 +156,25 @@ describe('an invalid order: the literal written and LikeC4\'s applicability (row
     expect(applied).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, 1, 1, undefined]);
   });
 });
+
+describe('every order of one document reads its own literal (review F02)', () => {
+  it('after comments holding numbers, a long comment and at the end of the file', () => {
+    const long = `/* ${'7 '.repeat(2000)}*/`;
+    const files = withViews(
+      [
+        '  view v1 {\n    order 3\n    include *\n  }\n',
+        '  view v2 {\n    order /* 9 */ -2\n    include *\n  }\n',
+        `  view v3 {\n    // 8\n    order ${long}\n    1.5\n    include *\n  }\n`,
+        '  view v4 {\n    order 12 }\n',
+      ].join(''),
+    );
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(['v1', 'v2', 'v3', 'v4'].map((id) => mutator.getView(id)!.order?.value)).toEqual([3, -2, 1.5, 12]);
+    expect(mutator.listViews().map((v) => [v.id, v.order?.value])).toEqual([
+      ['v1', 3],
+      ['v2', -2],
+      ['v3', 1.5],
+      ['v4', 12],
+    ]);
+  });
+});

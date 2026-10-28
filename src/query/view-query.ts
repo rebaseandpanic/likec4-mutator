@@ -13,6 +13,7 @@
  * their written form (D18), and block-level styles are not rules of the
  * view.
  */
+import type { LexerResult } from 'langium';
 import { getServices } from '../parser/services.js';
 import type { LinkedTarget } from './deployment-resolver.js';
 import { resolveFqnRef } from './fqn.js';
@@ -270,7 +271,7 @@ export interface ViewOrderRead {
 export function readViewOrder(prop: ViewAstNode): ViewOrderRead {
   const cst = prop.$cstNode as (ViewAstNode['$cstNode'] & { root?: { fullText?: string } }) | undefined;
   const keywordEnd = (cst?.offset ?? 0) + 'order'.length;
-  const literal = cst?.root?.fullText !== undefined ? recoverOrderLiteral(cst.root.fullText, keywordEnd) : undefined;
+  const literal = cst?.root?.fullText !== undefined ? recoverOrderLiteral(cst.root as { fullText: string }, keywordEnd) : undefined;
   const value = literal?.value ?? (typeof prop.value === 'number' ? prop.value : undefined);
   return {
     order: { ...(value !== undefined && { value }), inModel: orderInModel(prop) },
@@ -278,27 +279,58 @@ export function readViewOrder(prop: ViewAstNode): ViewOrderRead {
   };
 }
 
+/** The lexer's tokens and errors of a whole document text. */
+interface DocumentTokens extends Pick<LexerResult, 'tokens' | 'errors'> {
+  text: string;
+}
+
+/** Tokens by CST root: one lexing per document per parse, however many `order` properties it holds. */
+const documentTokens = new WeakMap<object, DocumentTokens>();
+
+function tokensOf(root: { fullText: string }): DocumentTokens {
+  const cached = documentTokens.get(root);
+  if (cached?.text === root.fullText) return cached;
+  const { tokens, errors } = getServices().likec4.parser.Lexer.tokenize(root.fullText);
+  const entry = { text: root.fullText, tokens, errors };
+  documentTokens.set(root, entry);
+  return entry;
+}
+
+/** The index of the first item whose offset is at least `from`, or `items.length`. */
+function firstAtOrAfter<T>(items: readonly T[], from: number, offset: (item: T) => number): number {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (offset(items[mid]!) < from) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 /**
- * The numeric literal written after `from` in `text` (the end of an
- * `order` keyword): hidden tokens (whitespace, line breaks, comments) are
- * skipped, then exactly the literal is taken — an optional `-` (which the
- * lexer reports as an error), the digits, an optional `.` and digits — and
- * nothing after it, whatever follows (`;`, `}`, another construct on the
- * same line).  Undefined when the first token after the keyword is not a
- * number.
+ * The numeric literal written after `from` in the document of `root` (the
+ * end of an `order` keyword): hidden tokens (whitespace, line breaks,
+ * comments) are skipped, then exactly the literal is taken — an optional
+ * `-` (which the lexer reports as an error), the digits, an optional `.`
+ * and digits — and nothing after it, whatever follows (`;`, `}`, another
+ * construct on the same line).  Undefined when the first token after the
+ * keyword is not a number.  The document is lexed once and the tokens are
+ * looked up, so reading every `order` of a document stays linear in its size.
  */
-export function recoverOrderLiteral(text: string, from: number): { value: number; offset: number; end: number } | undefined {
-  const { tokens, errors } = getServices().likec4.parser.Lexer.tokenize(text.slice(from));
-  const number = tokens[0];
+export function recoverOrderLiteral(root: { fullText: string }, from: number): { value: number; offset: number; end: number } | undefined {
+  const { text, tokens, errors } = tokensOf(root);
+  const number = tokens[firstAtOrAfter(tokens, from, (t) => t.startOffset)];
   if (!number || (number.tokenType.name !== 'Number' && number.tokenType.name !== 'Float')) return undefined;
-  const before = errors.filter((e) => e.offset < number.startOffset);
-  const minus = before.length === 1 && before[0]!.length === 1 && text[from + before[0]!.offset] === '-' ? before[0]! : undefined;
+  const before: LexerResult['errors'] = [];
+  for (let i = firstAtOrAfter(errors, from, (e) => e.offset); i < errors.length && errors[i]!.offset < number.startOffset; i++) before.push(errors[i]!);
+  const minus = before.length === 1 && before[0]!.length === 1 && text[before[0]!.offset] === '-' ? before[0]! : undefined;
   if (before.length > 0 && !minus) return undefined;
   const magnitude = Number(number.image);
   return {
     value: minus ? -magnitude : magnitude,
-    offset: from + (minus ? minus.offset : number.startOffset),
-    end: from + number.startOffset + number.image.length,
+    offset: minus ? minus.offset : number.startOffset,
+    end: number.startOffset + number.image.length,
   };
 }
 
