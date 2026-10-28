@@ -100,6 +100,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
           ...(m.description !== undefined && { description: m.description }),
           ...(m.extends !== undefined && { extends: m.extends }),
           ...(m.file !== undefined && { file: m.file }),
+          ...(m.folder !== undefined && { folder: m.folder }),
         }),
       );
     }

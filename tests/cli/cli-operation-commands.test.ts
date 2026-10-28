@@ -93,6 +93,12 @@ const MODELS = {
       "views {\n  view v of cloud {\n    order 1\n    include *, cloud.*\n    style cloud.api {\n      color red\n      notation 'API'\n    }\n" +
       '    rank same { cloud.api, cloud.db }\n    global predicate pg\n  }\n}\n',
   },
+  /** A view in the `Ops` block, a block without folder and a `Team` block (lc4m-15.32.1 row 34) */
+  folders: {
+    'model.c4':
+      'specification {\n  element e\n}\nmodel {\n  app = e\n}\n' +
+      "views {\n  view base {\n    include *\n  }\n}\nviews 'Ops' {\n  view moved {\n    include app\n  }\n}\nviews 'Team' {\n}\n",
+  },
 } as const satisfies Record<string, string | Record<string, string>>;
 
 type Model = keyof typeof MODELS;
@@ -855,6 +861,33 @@ describe('lc4m-15.32.1 row 31: update-view --order / --unset-order', SLOW, () =>
     expect(command.stdout).toBe('');
     expect(command.stderr.startsWith('Error: --order: ')).toBe(true);
     expect(command.files).toEqual(modelFiles('rules'));
+  });
+});
+
+describe('lc4m-15.32.1 row 34: update-view --folder and add-view --folder', SLOW, () => {
+  const BEFORE = MODELS.folders['model.c4'];
+  const MOVED = '  view moved {\n    include app\n  }\n';
+
+  it.each([
+    ['update-view --folder Team', ['update-view', '--id', 'moved', '--folder', 'Team'], { op: 'updateView', id: 'moved', folder: 'Team' },
+      BEFORE.replace(MOVED, '').replace("views 'Team' {\n}\n", `views 'Team' {\n${MOVED}}\n`)],
+    ['update-view --unset-folder', ['update-view', '--id', 'moved', '--unset-folder'], { op: 'updateView', id: 'moved', folder: null },
+      BEFORE.replace(MOVED, '').replace('    include *\n  }\n}\n', `    include *\n  }\n${MOVED}}\n`)],
+    ['add-view --folder New', ['add-view', '--id', 'fresh', '--type', 'element', '--folder', 'New'], { op: 'addView', id: 'fresh', type: 'element', folder: 'New' },
+      `${BEFORE}\nviews 'New' {\n  view fresh {\n    include *\n    autoLayout TopBottom\n  }\n}\n`],
+    ['add-view --folder Team', ['add-view', '--id', 'fresh', '--type', 'element', '--folder', 'Team'], { op: 'addView', id: 'fresh', type: 'element', folder: 'Team' },
+      BEFORE.replace("views 'Team' {\n}\n", "views 'Team' {\n  view fresh {\n    include *\n    autoLayout TopBottom\n  }\n}\n")],
+  ] as const)('%s equals apply and writes the literal text', async (_, args, mutation, text) => {
+    const { command } = await expectSameAsApply('folders', args, mutation);
+    expect(command.files['model.c4']).toBe(text);
+  });
+
+  it.each([
+    ['update-view', ['update-view', '--id', 'moved', '--folder', 'A\nB'], { op: 'updateView', id: 'moved', folder: 'A\nB' }],
+    ['add-view', ['add-view', '--id', 'fresh', '--type', 'element', '--folder', 'A\nB'], { op: 'addView', id: 'fresh', type: 'element', folder: 'A\nB' }],
+  ] as const)('%s rejects a folder with a line break as apply does, naming the flag', async (_, args, mutation) => {
+    const { apply } = await expectSameAsApply('folders', args, mutation, { field: 'folder', flag: 'folder' });
+    expect(apply.code).toBe(1);
   });
 });
 

@@ -250,6 +250,20 @@ export function checkAutoLayout(value: string | null | undefined, field = 'autoL
 }
 
 /**
+ * The folder of a `views` block (D180, FR-002): a string or `null` (none),
+ * on one line — LikeC4 would join the lines of a multi-line folder.
+ */
+export function checkViewsFolder(value: unknown, field = 'folder'): void {
+  if (value === undefined || value === null) return;
+  if (typeof value !== 'string') {
+    throw new InvalidWriteError(field, `${quote(value)} is not a folder: expected a string (null or '' for none)`);
+  }
+  if (/[\r\n]/.test(value)) {
+    throw new InvalidWriteError(field, `${quote(value)} is not a folder: a folder is written on one line`);
+  }
+}
+
+/**
  * `includes` items of a new view: each must form exactly one `include` rule of
  * the view's type (see {@link viewIncludeExpression}); a deployment view's
  * item must not customize with `with { ... }` — LikeC4 documents that `with`

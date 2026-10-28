@@ -2,7 +2,7 @@
  * Text-edit operations and checks that target views.
  */
 import type { ParsedDocument } from '../parser/types.js';
-import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry } from '../query/view-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry, ViewsBlockNode } from '../query/view-index.js';
 import type { TextEdit } from './text-edit.js';
 import type { GenerateViewOpts } from './codegen.js';
 import { elementStyleEntries, escapeString, escapeTitle, formatLinkUrl, formatTag, generateView, type ElementStyle } from './codegen.js';
@@ -13,6 +13,7 @@ import { blockInsertEdit, type BlockPlacement } from './block-placement.js';
 import { BodyInsertions } from './body-layout.js';
 import { buildRemovalEdit, buildReplaceLinksEdit, buildReplaceTagsInPlaceEdit, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
+import { declarationText, indented } from './rename-ops.js';
 import { readViewOrder } from '../query/view-query.js';
 import { InvalidWriteError } from './write-checks.js';
 
@@ -26,14 +27,16 @@ export type { GenerateViewOpts };
  * @param doc       - Parsed document of `placement.file`
  * @param placement - Where the view goes
  * @param opts      - Options for the new view
+ * @param header    - For a new `views` block: its folder (see `blockInsertEdit`)
  * @returns TextEdit to insert the view
  */
 export function addViewEdit(
   doc: ParsedDocument,
   placement: BlockPlacement,
   opts: Omit<GenerateViewOpts, 'indent'>,
+  header?: { folder?: string },
 ): TextEdit {
-  return blockInsertEdit('views', doc, placement, (indent) => generateView({ indent, ...opts }));
+  return blockInsertEdit('views', doc, placement, (indent) => generateView({ indent, ...opts }), header);
 }
 
 /** The view id written after `extends` in `view`; undefined when none. */
@@ -105,6 +108,12 @@ export interface UpdateViewPatch {
   routing?: 'spline' | 'ortho' | null;
   /** A dynamic view's display variant; `null` removes it */
   variant?: 'diagram' | 'sequence' | null;
+  /**
+   * The view's folder (D180): the declaration moves into the first `views`
+   * block of its file with that folder, or a new one at the end of the
+   * file; `null`, `''` or a blank folder mean a block without folder
+   */
+  folder?: string | null;
 }
 
 /** The own view properties written by keyword and value (D181). */
@@ -485,4 +494,42 @@ export function moveViewRuleEdits(
   else inserts.before(anchor, lines);
   const { offset, end, newText } = buildRemovalEdit(fullText, cst.offset, cst.end);
   return inserts.apply([{ offset, end, newText }]);
+}
+
+/** The edits of a view moved to another `views` block of its file (D180, P12). */
+export interface ViewFolderMove {
+  edits: TextEdit[];
+  /** The range of the pre-move text the declaration leaves: its leading comments and the declaration */
+  moved: { offset: number; end: number };
+}
+
+/**
+ * The edits that move the declaration of `view` into the `views` block
+ * `destination` of the same file (D180, P12) — a block of `doc`, or none for
+ * a new `views` block appended at the end of the file, with `folder` in its
+ * header when one is given.  The declaration's text, with the comments
+ * directly above it, leaves its place and is appended at the end of the
+ * destination block, re-indented; the block it leaves stays.
+ */
+export function moveViewToBlockEdits(
+  doc: ParsedDocument,
+  view: ViewDeclaration,
+  destination: ViewsBlockNode | undefined,
+  folder: string | undefined,
+): ViewFolderMove {
+  const { fullText } = doc;
+  const cst = view.node.$cstNode;
+  if (!cst) throw new Error(`internal: the view '${view.id}' to move has no CST node`);
+  const carried = declarationText(fullText, cst.offset, cst.end);
+  const cut = buildRemovalEdit(fullText, carried.offset, carried.end);
+  const cutEdit: TextEdit = { offset: cut.offset, end: cut.end, newText: cut.newText };
+  const moved = { offset: carried.offset, end: carried.end };
+  const blockCst = destination?.$cstNode as CstNodeLike | undefined;
+  if (!blockCst) {
+    const insert = blockInsertEdit('views', doc, {}, (indent) => indented(carried.text, indent, carried.verbatim), folder !== undefined ? { folder } : undefined);
+    return { edits: [cutEdit, insert], moved };
+  }
+  const inserts = BodyInsertions.forBlock(blockCst, fullText, getNodeIndent(destination, fullText));
+  inserts.append(indented(carried.text, inserts.innerIndent, carried.verbatim) + '\n');
+  return { edits: inserts.apply([cutEdit]), moved };
 }

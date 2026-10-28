@@ -18,6 +18,7 @@ import type { ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
 import {
   InvalidWriteError,
   checkAutoLayout,
+  checkViewsFolder,
   checkLinks,
   type ViewRuleText,
   checkElementName,
@@ -94,6 +95,8 @@ export interface AddViewMutation {
   extends?: string;
   /** The loaded file the view is written to */
   file?: string;
+  /** The folder of the `views` block the view goes into; `null` or `''`: a block without folder */
+  folder?: string | null;
 }
 
 /** `LikeC4Mutator.updateView`: `null` removes `title`, `description`, `autoLayout`. */
@@ -108,6 +111,8 @@ export interface UpdateViewMutation {
   order?: number | null;
   routing?: 'spline' | 'ortho' | null;
   variant?: 'diagram' | 'sequence' | null;
+  /** The folder whose `views` block the declaration moves into; `null` or `''`: a block without folder */
+  folder?: string | null;
 }
 
 export interface AddViewRuleMutation {
@@ -1335,6 +1340,7 @@ export const MUTATION_FIELDS = {
     description: str,
     extends: str,
     file: str,
+    folder: nullStr,
   },
   addDeploymentNode: {
     parent: str,
@@ -1427,6 +1433,7 @@ export const MUTATION_FIELDS = {
     order: { kind: 'nullableNumber' },
     routing: nullStr,
     variant: nullStr,
+    folder: nullStr,
   },
   addViewRule: { id: reqStr, rule: reqJson, before: json, into: json },
   replaceViewRule: { id: reqStr, address: reqJson, rule: reqJson },
@@ -1664,6 +1671,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStringArray(m, 'includes', path);
       optionalNullableString(m, 'autoLayout', path);
       for (const key of ['description', 'extends', 'file']) optionalString(m, key, path);
+      optionalNullableString(m, 'folder', path);
       formChecks('addView', path, () => {
         checkViewId(m.id as string);
         if (m.type === 'element' && typeof m.target === 'string' && m.target !== '') {
@@ -1672,6 +1680,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         if (typeof m.extends === 'string' && m.extends !== '') checkViewId(m.extends, 'extends');
         checkViewIncludes(m.includes as string[] | undefined, m.type as AddViewMutation['type']);
         checkAutoLayout(m.autoLayout as string | null | undefined);
+        checkViewsFolder(m.folder);
       });
       return;
     case 'updateView':
@@ -1686,10 +1695,12 @@ export function validateMutation(m: JsonObject, path: string): void {
       }
       if (m.routing !== null) optionalEnum(m, 'routing', path, ['spline', 'ortho']);
       if (m.variant !== null) optionalEnum(m, 'variant', path, ['diagram', 'sequence']);
+      optionalNullableString(m, 'folder', path);
       formChecks('updateView', path, () => {
         checkTags(m.tags as string[] | undefined, undefined);
         checkLinks(m.links as LinkSpec[] | undefined);
         if (typeof m.autoLayout === 'string' && m.autoLayout !== '') checkAutoLayout(m.autoLayout);
+        checkViewsFolder(m.folder);
       });
       return;
     case 'addViewRule':

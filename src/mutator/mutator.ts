@@ -10,7 +10,7 @@ import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
 import { GlobalsIndex } from '../query/globals-index.js';
-import { ViewIndex, type ViewDeclaration, type ViewStepStatementEntry } from '../query/view-index.js';
+import { ViewIndex, type ViewDeclaration, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
 import { buildGlobalsInfo } from '../query/globals-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
@@ -25,6 +25,7 @@ import { DeploymentResolver } from '../query/deployment-resolver.js';
 import {
   compareReferenceSnapshots,
   pairReferenceSnapshots,
+  referencePrefix,
   takeReferenceSnapshot,
   type PairingOptions,
   type ReferenceRecord,
@@ -165,6 +166,7 @@ import {
   replaceViewRuleEdit,
   extendsParent,
   updateViewEdits,
+  moveViewToBlockEdits,
   type GenerateViewOpts,
   type UpdateViewPatch,
 } from './view-ops.js';
@@ -186,7 +188,7 @@ import {
   type ViewStepPatch,
   type ViewStepSpec,
 } from './step-ops.js';
-import { blockInsertEdit, chooseBlockPlacement } from './block-placement.js';
+import { blockInsertEdit, chooseBlockPlacement, viewsBlockByFolder, viewsFolder, type BlockPlacement } from './block-placement.js';
 import {
   generateKind,
   generateTag,
@@ -218,6 +220,7 @@ import {
   type RelatedConstruct,
   type RemovalReference,
   checkAutoLayout,
+  checkViewsFolder,
   checkElementName,
   checkFile,
   checkKind,
@@ -257,7 +260,15 @@ export interface RemoveRelationshipResult {
  * `title`, `description`, `includes`, `autoLayout`) and the `file` to write
  * the view to (a loaded file; see {@link LikeC4Mutator.addView}).
  */
-export type AddViewOpts = Omit<GenerateViewOpts, 'indent'> & { file?: string };
+export type AddViewOpts = Omit<GenerateViewOpts, 'indent'> & {
+  file?: string;
+  /**
+   * The folder of the block the view goes into (D180): the first `views`
+   * block of the chosen file with that folder, else a new one at its end;
+   * `null`, `''` or a blank folder mean a block without folder
+   */
+  folder?: string | null;
+};
 export type { UpdateViewPatch };
 export type { ViewStepPatch, ViewStepSpec };
 
@@ -2164,7 +2175,11 @@ export class LikeC4Mutator {
    * appended to that file's first `views` block, or to a new `views` block at
    * its end.  Without it: the first `views` block of the first file, in
    * LikeC4's document order, that has one; else a new block at the end of
-   * the first file with a `model` block; else of the first file.
+   * the first file with a `model` block; else of the first file.  With
+   * `opts.folder` the view goes, in the file so chosen, into the first
+   * `views` block whose folder is `folder` as LikeC4 reads both (`null`,
+   * `''` or a blank folder: a block without folder), else into a new block
+   * with that folder at the end of the file (D180).
    *
    * **Header.**  An element view is `view <id> of <target>`, `view <id>
    * extends <parent>` or `view <id>`; the body holds the title, the
@@ -2189,7 +2204,8 @@ export class LikeC4Mutator {
    *    resolved in the chosen file with the `of` element's, or the
    *    `extends` parent's, scope; declared kinds, tags and colors; no
    *    construct LikeC4 drops) — `includes[i]`;
-   *  - `autoLayout` is not a layout directive — `autoLayout`.
+   *  - `autoLayout` is not a layout directive — `autoLayout`;
+   *  - `folder` is not a string or null, or has a line break — `folder`.
    *
    * A view reference that did not resolve before (a `navigateTo` or
    * `extends` naming `id`) resolving afterwards is not a change.
@@ -2217,9 +2233,17 @@ export class LikeC4Mutator {
       checkViewId(parentId, 'extends');
     }
     checkAutoLayout(opts.autoLayout);
-    const placement = chooseBlockPlacement('views', this.documents, opts.file);
-    const filename = placement.file;
+    checkViewsFolder(opts.folder);
+    const chosen = chooseBlockPlacement('views', this.documents, opts.file);
+    const filename = chosen.file;
     const doc = this.document(filename);
+    let placement: BlockPlacement = chosen;
+    let header: { folder?: string } | undefined;
+    if (opts.folder !== undefined) {
+      const block = viewsBlockByFolder<ViewsBlockNode>(doc, opts.folder);
+      placement = block ? { file: filename, block } : { file: filename };
+      if (!block && viewsFolder(opts.folder) !== undefined) header = { folder: opts.folder as string };
+    }
     const frame = target !== undefined ? this.resolveWritten(doc, filename, target, 'target', 'views') : undefined;
     const parent = parentId !== undefined ? extendsParent(this.views, opts.id, parentId) : undefined;
 
@@ -2238,12 +2262,17 @@ export class LikeC4Mutator {
       checkViewRule({ kind: 'include', expression }, place, resolver, this.workspace, { kind: field, expression: field });
     });
 
-    const { file: _file, ...view } = opts;
-    const edit = addViewEdit(doc, placement, {
-      ...view,
-      ...(target === undefined && { target: undefined }),
-      ...(parentId === undefined && { extends: undefined }),
-    });
+    const { file: _file, folder: _folder, ...view } = opts;
+    const edit = addViewEdit(
+      doc,
+      placement,
+      {
+        ...view,
+        ...(target === undefined && { target: undefined }),
+        ...(parentId === undefined && { extends: undefined }),
+      },
+      header,
+    );
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
@@ -2267,7 +2296,17 @@ export class LikeC4Mutator {
    *  - `tags`, `links`: REPLACE the whole list (`[]` removes them);
    *  - `autoLayout`: replaces the last `autoLayout` rule in place (the one
    *    LikeC4 uses), or is appended as the last rule; `null` removes every
-   *    `autoLayout` rule.
+   *    `autoLayout` rule;
+   *  - `order`, `routing`, `variant`: REPLACE (D181); `null` removes them;
+   *  - `folder` (D180): the declaration — its text as written, with the
+   *    comments directly above it — moves into the first `views` block of
+   *    its file whose folder is `folder` as LikeC4 reads both (`null`, `''`
+   *    or a blank folder: a block without folder), or into a new block with
+   *    that folder at the end of the file, re-indented; the block it leaves
+   *    stays.  Nothing moves when its own block has that folder.  The move
+   *    is checked like other view writes: a reference that would link to
+   *    something else rejects it (INV-8).  The view then gets the shared
+   *    styles of its new block.
    *
    * Properties are written where the grammar puts them — tags open the body,
    * the other properties follow the tags and precede the first rule or step
@@ -2280,7 +2319,10 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `id` (not exactly one named view),
    *   `title` / `description` (not a string or null), `tags` / `tags[i]`
    *   (not an array, an undeclared tag), `links` / `links[i].url`
-   *   (not an array, an invalid URL), `autoLayout` (not a layout directive)
+   *   (not an array, an invalid URL), `autoLayout` (not a layout directive),
+   *   `order`, `routing`, `variant` (not a value of the property),
+   *   `folder` (not a string or null, a line break, or a move that would
+   *   change what a reference links to)
    */
   updateView(id: string, patch: UpdateViewPatch): ViewWriteResult {
     const view = namedView(this.views, id);
@@ -2321,12 +2363,53 @@ export class LikeC4Mutator {
       }
       checkAutoLayout(patch.autoLayout);
     }
+    checkViewsFolder(patch.folder);
     const file = view.file;
     if (file === undefined) throw new Error(`Internal error: view '${id}' has no file`);
     const before = this.document(file).fullText;
     const edits = updateViewEdits(this.document(file), view, patch);
-    if (edits.length > 0) refusedOn('id', () => this.applyEditsToFile(file, edits));
+    const snapshot = this.snapshot();
+    try {
+      if (edits.length > 0) refusedOn('id', () => this.applyEditsToFile(file, edits));
+      if (patch.folder !== undefined) this.moveViewToFolder(id, file, patch.folder);
+    } catch (err) {
+      this.restore(snapshot);
+      throw err;
+    }
     return { changedFiles: this.sources.get(file) === before ? [] : [file] };
+  }
+
+  /**
+   * Move the declaration of the named view `id` into the first `views` block
+   * of `file` whose folder is `folder` as LikeC4 reads both, or into a new
+   * block with that folder at the end of the file (D180, P12); nothing when
+   * its own block has that folder.  The references the declaration carries
+   * are paired under their new frames — the destination block's ordinal,
+   * the view's ordinal in it (P20) — and keep their targets (INV-8); a new
+   * block goes after every other, so no other frame changes.
+   */
+  private moveViewToFolder(id: string, file: string, folder: string | null): void {
+    const view = namedView(this.views, id);
+    const wanted = viewsFolder(folder);
+    if (viewsFolder(view.block.folder) === wanted) return;
+    const doc = this.document(file);
+    const destination = viewsBlockByFolder<ViewsBlockNode>(doc, folder);
+    const blocks = (doc.ast as unknown as { views?: ViewsBlockNode[] }).views ?? [];
+    const ordinal = destination ? blocks.indexOf(destination) : blocks.length;
+    const sameName = destination ? (destination.views ?? []).filter((other) => other['name'] === id).length : 0;
+    const { edits, moved } = moveViewToBlockEdits(doc, view, destination, wanted === undefined ? undefined : (folder as string));
+    const relocated = (frames: readonly string[]): string[] => [
+      `views#${ordinal}`,
+      ...(frames.length > 1 ? [`view:${id}#${sameName}`, ...frames.slice(2)] : []),
+    ];
+    const carried = (record: ReferenceRecord): boolean =>
+      record.file === file && record.offset !== undefined && record.offset >= moved.offset && record.offset < moved.end;
+    this.writeViewEdits(file, edits, new Set(), 'folder', {
+      expectedPrefix: (record) =>
+        carried(record)
+          ? referencePrefix(record.file, relocated(record.frames), record.role, record.text)
+          : record.key.slice(0, record.key.lastIndexOf('#')),
+    });
   }
 
   /**
