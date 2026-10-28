@@ -190,7 +190,8 @@ export function buildRuleInfo(
   const cst = node.$cstNode;
   const info: ViewRuleInfo = {
     index: rule.index,
-    path: rule.path,
+    // A copy: the index keeps its own path, which writes address rules by.
+    path: [...rule.path],
     kind: rule.kind,
     text: cst?.text ?? '',
     sourceRange: toSourceRange(cst),

@@ -154,6 +154,28 @@ function expectRejected(mutator: LikeC4Mutator, field: string, write: () => unkn
   expect([mutator.serialize(), mutator.listViews(), mutator.listViewsBlocks(), mutator.getGlobals()]).toEqual(before);
 }
 
+describe('a read path changed by the caller (review F01)', () => {
+  const files = {
+    'm.c4': 'specification {\n  element e\n}\nmodel {\n  a = e\n  b = e\n  c = e\n}\nviews {\n  view v {\n    include a\n    include b\n    include c\n  }\n}\n',
+  };
+
+  it('leaves the addresses of later reads and writes as written', async () => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const to = mutator.getView('v')!.rules[0]!.path;
+    to[0] = 2;
+    expect(mutator.getView('v')!.rules.map((r) => r.path)).toEqual([[0], [1], [2]]);
+    expect(mutator.listViews().find((v) => v.id === 'v')!.rules.map((r) => r.path)).toEqual([[0], [1], [2]]);
+    expect(mutator.moveViewRule('v', { index: 0 }, to)).toEqual({ changedFiles: ['m.c4'] });
+    expect(mutator.serialize()['m.c4']).toBe(
+      'specification {\n  element e\n}\nmodel {\n  a = e\n  b = e\n  c = e\n}\nviews {\n  view v {\n    include b\n    include a\n    include c\n  }\n}\n',
+    );
+    const computed = (await computedViews(mutator.serialize())).v!;
+    expect(Object.keys(computed.nodeDetails).sort()).toEqual(['a', 'b', 'c']);
+    expect(['a', 'b', 'c'].map((n) => computed.nodeDetails[n]!.parent)).toEqual([null, null, null]);
+    await expectValidViewWrite(mutator, files);
+  });
+});
+
 describe('rejected moves (row 27)', () => {
   it.each([
     ['a group into itself', { index: 0 }, [0, 0]],
