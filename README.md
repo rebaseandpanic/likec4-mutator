@@ -211,6 +211,10 @@ The command of an operation is the operation name in kebab-case, except the five
 | `moveViewRule` | `move-view-rule` |
 | `replaceViewRule` | `replace-view-rule` |
 | `removeViewRule` | `remove-view-rule` |
+| `updateViewsBlock` | `update-views-block` |
+| `addViewsBlockStyle` | `add-views-block-style` |
+| `updateViewsBlockStyle` | `update-views-block-style` |
+| `removeViewsBlockStyle` | `remove-views-block-style` |
 | `addViewStep` | `add-view-step` |
 | `updateViewStep` | `update-view-step` |
 | `moveViewStep` | `move-view-step` |
@@ -692,6 +696,15 @@ Every view write of the library is an op with the same fields as its arguments �
 | `moveViewStep` | `from` (a step address), `to` (a path) |
 | `removeViewStep` | `address` |
 | `addViewParallel` | `path`, `statements` (top-level paths), `steps`; at least one of the last two |
+
+The `views` block ops address a block instead of a view: `block` `{ file, index }` in place of `id` (see [View folders and views blocks](#view-folders-and-views-blocks)):
+
+| op | fields besides `op` and `block` |
+| --- | --- |
+| `updateViewsBlock` | `folder` (a string, or `null` to remove) |
+| `addViewsBlockStyle` | `rule` (a `style` or `globalStyle` rule), `before` `{ index, text? }` |
+| `updateViewsBlockStyle` | `address` `{ index, text? }`, `patch` (a `style` or `globalStyle` patch) |
+| `removeViewsBlockStyle` | `address` |
 
 ```json
 { "op": "addViewStep", "id": "checkout", "step": { "source": "web", "target": "api", "title": "Pays" }, "path": [2, 0] }
@@ -1897,6 +1910,20 @@ mutator.addView({ id: 'flow', type: 'dynamic', folder: 'Ops' });
 - References inside the moved declaration keep what they link to — it stays in the same document — and the move is checked like the other view writes (rejected on `folder` otherwise).
 - The view gets the shared styles of its new block (`views { style … }`) and loses those of the old one; LikeC4 applies them before its own rules.
 - `addView({ folder })` writes the new view into the first block of the chosen file with that folder, or a new block at its end; without `folder`, into the first `views` block of the file, whatever its folder.
+
+A block itself is written by its address `{ file, index }` — `index` its position among the `views` blocks of that file, as `listViewsBlocks` reports it. Each write returns `{ changedFiles }`:
+
+- `updateViewsBlock(block, { folder })` sets the block's folder, replacing the written string or writing it after the keyword (`views 'Ops' {`); `null`, `''` or a blank folder remove it (`views {`). Every view of the block then reads that folder; a folder equal to the block's changes nothing.
+- `addViewsBlockStyle(block, rule, opts?)` adds a shared style: a `style` or `globalStyle` rule as for [Writing rules](#writing-rules), written right after the block's last shared style (before its first view when it has none), or before the shared style at `opts.before` `{ index, text? }`.
+- `updateViewsBlockStyle(block, address, patch)` patches the shared style at `address` `{ index, text? }` in place, as `updateViewRule` patches a view rule; `removeViewsBlockStyle(block, address)` removes it with its lines.
+
+```typescript
+mutator.addViewsBlockStyle({ file: 'views.c4', index: 0 }, { kind: 'style', targets: 'app.db', style: { shape: 'cylinder' } });
+mutator.updateViewsBlockStyle({ file: 'views.c4', index: 0 }, { index: 0 }, { kind: 'style', style: { color: 'amber' } });
+mutator.updateViewsBlock({ file: 'views.c4', index: 1 }, { folder: null });
+```
+
+Shared styles are checked as view rules are — target lists, references, declared kinds, tags and colors, style values, single-line notation, a `global style` naming a global style or style group — with two differences: a block takes `style` and `globalStyle` only, and its references resolve as LikeC4 scopes a `views` block (an element, then a deployment node, then an instance); a target that links to a deployment node or instance is rejected, as LikeC4 drops it from the style. LikeC4 applies the shared styles before the own rules of each element and dynamic view of the block, and not to its deployment views. There is no move of a shared style: its place is set by `addViewsBlockStyle`. Rejected, with nothing changed: a file that is not loaded (`block.file`), an index out of range (`block.index`), a folder with a line break (`folder`), a kind other than `style` and `globalStyle` (`rule.kind`), the rule's values (`rule.*`, `patch.*`), an address out of range or a `text` that does not match (`address.index`, `address.text`, `before.*`).
 
 #### Writing rules
 

@@ -12,7 +12,7 @@
 import type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
 import { checkEndpointForm, checkSelectorForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import type { MetadataPatch } from './mutator/metadata-ops.js';
-import type { DeploymentEndpoint, ViewRuleAddress, ViewStepAddress } from './query/types.js';
+import type { DeploymentEndpoint, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
 import type { ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
 import {
@@ -148,6 +148,34 @@ export interface RemoveViewRuleMutation {
   op: 'removeViewRule';
   id: string;
   address: ViewRuleAddress;
+}
+
+/** `LikeC4Mutator.updateViewsBlock`: `null` or `''` removes the folder. */
+export interface UpdateViewsBlockMutation {
+  op: 'updateViewsBlock';
+  block: ViewsBlockAddress;
+  folder?: string | null;
+}
+
+export interface AddViewsBlockStyleMutation {
+  op: 'addViewsBlockStyle';
+  block: ViewsBlockAddress;
+  /** A `style` or `globalStyle` rule */
+  rule: ViewRuleSpec;
+  before?: ViewsBlockStyleAddress;
+}
+
+export interface UpdateViewsBlockStyleMutation {
+  op: 'updateViewsBlockStyle';
+  block: ViewsBlockAddress;
+  address: ViewsBlockStyleAddress;
+  patch: ViewRulePatch;
+}
+
+export interface RemoveViewsBlockStyleMutation {
+  op: 'removeViewsBlockStyle';
+  block: ViewsBlockAddress;
+  address: ViewsBlockStyleAddress;
 }
 
 export interface RemoveViewMutation {
@@ -530,6 +558,10 @@ export type Mutation =
   | UpdateViewRuleMutation
   | MoveViewRuleMutation
   | RemoveViewRuleMutation
+  | UpdateViewsBlockMutation
+  | AddViewsBlockStyleMutation
+  | UpdateViewsBlockStyleMutation
+  | RemoveViewsBlockStyleMutation
   | RemoveViewMutation
   | AddViewStepMutation
   | UpdateViewStepMutation
@@ -873,6 +905,8 @@ function objectAt(obj: JsonObject, key: string, path: string, shape: string, req
 
 const PREDICATE_RULE_FIELDS = ['kind', 'expression'] as const satisfies ReadonlyArray<keyof ViewRuleText>;
 const RULE_ADDRESS_FIELDS = ['index', 'path', 'text'] as const satisfies ReadonlyArray<keyof ViewRuleAddress>;
+const BLOCK_ADDRESS_FIELDS = ['file', 'index'] as const satisfies ReadonlyArray<keyof ViewsBlockAddress>;
+const BLOCK_STYLE_ADDRESS_FIELDS = ['index', 'text'] as const satisfies ReadonlyArray<keyof ViewsBlockStyleAddress>;
 
 /** The fields of a rule of each kind a write takes (D177; `autoLayout` is written with `updateView`). */
 const RULE_SPEC_FIELDS: Readonly<Record<ViewRuleSpec['kind'], ReadonlyArray<string>>> = {
@@ -1065,6 +1099,39 @@ function ruleAddressAt(obj: JsonObject, key: string, path: string, required: boo
     );
   }
   pathAt(address, 'path', at, false);
+  optionalString(address, 'text', at);
+}
+
+/** A `views` block address `{ file, index }` at `obj[key]` (required). */
+function requireBlockAddress(obj: JsonObject, key: string, path: string): void {
+  const address = objectAt(obj, key, path, 'a views block address { file, index }', true)!;
+  const at = `${path}.${key}`;
+  rejectUnknownFields(address, BLOCK_ADDRESS_FIELDS, at, 'a views block address');
+  requireString(address, 'file', at);
+  if (!isIndex(address.index)) {
+    throw new MutationsFileError(
+      `${at}.index`,
+      address.index === undefined
+        ? 'required views block index is missing'
+        : `expected a non-negative integer, got ${typeof address.index === 'number' ? address.index : describeValue(address.index)}`,
+    );
+  }
+}
+
+/** A shared style address `{ index, text? }` at `obj[key]`. */
+function blockStyleAddressAt(obj: JsonObject, key: string, path: string, required: boolean): void {
+  const address = objectAt(obj, key, path, 'a shared style address { index, text? }', required);
+  if (!address) return;
+  const at = `${path}.${key}`;
+  rejectUnknownFields(address, BLOCK_STYLE_ADDRESS_FIELDS, at, 'a shared style address');
+  if (!isIndex(address.index)) {
+    throw new MutationsFileError(
+      `${at}.index`,
+      address.index === undefined
+        ? 'required shared style index is missing'
+        : `expected a non-negative integer, got ${typeof address.index === 'number' ? address.index : describeValue(address.index)}`,
+    );
+  }
   optionalString(address, 'text', at);
 }
 
@@ -1440,6 +1507,10 @@ export const MUTATION_FIELDS = {
   updateViewRule: { id: reqStr, address: reqJson, patch: reqJson },
   moveViewRule: { id: reqStr, from: reqJson, to: reqJson },
   removeViewRule: { id: reqStr, address: reqJson },
+  updateViewsBlock: { block: reqJson, folder: nullStr },
+  addViewsBlockStyle: { block: reqJson, rule: reqJson, before: json },
+  updateViewsBlockStyle: { block: reqJson, address: reqJson, patch: reqJson },
+  removeViewsBlockStyle: { block: reqJson, address: reqJson },
   removeView: { id: reqStr, cascade: presence },
   addViewStep: { id: reqStr, step: reqJson, path: json },
   updateViewStep: { id: reqStr, address: reqJson, patch: reqJson },
@@ -1727,6 +1798,25 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'removeViewRule':
       requireString(m, 'id', path);
       ruleAddressAt(m, 'address', path, true);
+      return;
+    case 'updateViewsBlock':
+      requireBlockAddress(m, 'block', path);
+      optionalNullableString(m, 'folder', path);
+      formChecks('updateViewsBlock', path, () => checkViewsFolder(m.folder));
+      return;
+    case 'addViewsBlockStyle':
+      requireBlockAddress(m, 'block', path);
+      requireRule(m, 'rule', path);
+      blockStyleAddressAt(m, 'before', path, false);
+      return;
+    case 'updateViewsBlockStyle':
+      requireBlockAddress(m, 'block', path);
+      blockStyleAddressAt(m, 'address', path, true);
+      requireRulePatch(m, 'patch', path);
+      return;
+    case 'removeViewsBlockStyle':
+      requireBlockAddress(m, 'block', path);
+      blockStyleAddressAt(m, 'address', path, true);
       return;
     case 'removeView':
       requireString(m, 'id', path);

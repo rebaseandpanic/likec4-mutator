@@ -77,6 +77,8 @@ import type {
   ViewsBlockInfo,
   GlobalsInfo,
   ViewRuleAddress,
+  ViewsBlockAddress,
+  ViewsBlockStyleAddress,
   ViewStepAddress,
   ViewStepWriteResult,
   ViewType,
@@ -167,10 +169,23 @@ import {
   extendsParent,
   updateViewEdits,
   moveViewToBlockEdits,
+  viewsBlockFolderEdit,
+  addViewsBlockStyleEdits,
   type GenerateViewOpts,
   type UpdateViewPatch,
 } from './view-ops.js';
-import { dynamicView, isInsideRule, isOwnRuleBoundary, namedView, ruleAt, ruleBoundary, ruleInsertion, stepAt } from './view-address.js';
+import {
+  dynamicView,
+  isInsideRule,
+  isOwnRuleBoundary,
+  namedView,
+  ruleAt,
+  ruleBoundary,
+  ruleInsertion,
+  stepAt,
+  viewsBlockAt,
+  viewsBlockStyleAt,
+} from './view-address.js';
 import { containerAllows, viewContainer } from './rule-specs.js';
 import {
   checkViewStep,
@@ -2649,6 +2664,103 @@ export class LikeC4Mutator {
     const old = ruleAt(view, address, 'address');
     const file = this.viewFile(view);
     this.writeViewEdits(file, [removeViewRuleEdit(this.document(file), old.node)], new Set([old.node]), 'address');
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Set or remove the folder of the `views` block at `block` (US-8, D179):
+   * `{ file, index }`, the block's position among the `views` blocks of a
+   * loaded file.  `patch.folder` replaces the written folder string, or is
+   * written after the keyword (`views '<folder>' {`); `null`, `''` or a
+   * blank folder remove it (`views {`).  Every view of the block then reads
+   * that folder.  A folder equal to the block's, as LikeC4 reads both,
+   * changes nothing.
+   *
+   * @returns `{ changedFiles }`: the block's file, or none when nothing changed
+   * @throws {InvalidWriteError} on `block`, `block.file`, `block.index`,
+   *   `patch` (not an object) or `folder` (not a string or null, a line break)
+   */
+  updateViewsBlock(block: ViewsBlockAddress, patch: { folder?: string | null }): ViewWriteResult {
+    const entry = viewsBlockAt(this.views, this.sources.keys(), block);
+    if (typeof patch !== 'object' || patch === null) {
+      throw new InvalidWriteError('patch', `expected an object of views block properties, got ${JSON.stringify(patch)}`);
+    }
+    checkViewsFolder(patch.folder);
+    if (patch.folder === undefined || viewsFolder(entry.folder) === viewsFolder(patch.folder)) return { changedFiles: [] };
+    const file = entry.file!;
+    const folder = viewsFolder(patch.folder) === undefined ? undefined : patch.folder!;
+    this.writeViewEdits(file, [viewsBlockFolderEdit(this.document(file), entry, folder)], new Set(), 'folder');
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Add a shared style to the `views` block at `block` (US-8, D179): a
+   * `style` or `globalStyle` rule (the `views` row of the kind table),
+   * checked as {@link addViewRule} checks it, with its references resolved
+   * as LikeC4 scopes a `views` block — an element, then a deployment node,
+   * then an instance; a target that links to a deployment node or instance
+   * is rejected, as LikeC4 drops it from the style.  LikeC4 applies the
+   * shared styles before the own rules of each element and dynamic view of
+   * the block, not to its deployment views.  It is written before the shared
+   * style at `opts.before`, or after the block's last shared style (before
+   * its first view when it has none).
+   *
+   * @returns `{ changedFiles }`: the block's file
+   * @throws {InvalidWriteError} on `block.*`, `before.*` or `rule.*`
+   */
+  addViewsBlockStyle(block: ViewsBlockAddress, rule: ViewRuleSpec, opts: { before?: ViewsBlockStyleAddress } = {}): ViewWriteResult {
+    const entry = viewsBlockAt(this.views, this.sources.keys(), block);
+    checkRuleSpec(rule, { scope: 'global', container: 'viewsBlock', node: entry.node }, this.viewResolver(), this.workspace, 'rule');
+    const before = opts.before !== undefined ? viewsBlockStyleAt(entry, opts.before, 'before') : undefined;
+    const file = entry.file!;
+    const edits = addViewsBlockStyleEdits(this.document(file), entry, (indent) => generateRule(indent, rule), before?.node.$cstNode?.offset);
+    this.writeViewEdits(file, edits, new Set(), ruleField(rule));
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Patch the shared style at `address` of the `views` block at `block`, in
+   * place, as {@link updateViewRule} patches a view rule (D187): a `style`'s
+   * targets replaced, fields merged, notation replaced; a `globalStyle`'s
+   * name.  Patched values are checked in the scope of the block.
+   *
+   * @returns `{ changedFiles }`: the block's file
+   * @throws {InvalidWriteError} on `block.*`, `address.*` or `patch.*`
+   */
+  updateViewsBlockStyle(block: ViewsBlockAddress, address: ViewsBlockStyleAddress, patch: ViewRulePatch): ViewWriteResult {
+    const entry = viewsBlockAt(this.views, this.sources.keys(), block);
+    const rule = viewsBlockStyleAt(entry, address, 'address');
+    const targets = (rule.node.targets as { $cstNode?: { text?: string } } | undefined)?.$cstNode?.text;
+    checkRulePatch(
+      patch,
+      { kind: rule.kind, ...(targets !== undefined && { targets }) },
+      { scope: 'global', container: 'viewsBlock', node: entry.node },
+      this.viewResolver(),
+      this.workspace,
+      'patch',
+    );
+    const file = entry.file!;
+    // The references a patch rewrites are replaced on purpose: the targets list, or the global reference itself.
+    const removed = new Set<object>();
+    if ('targets' in patch && patch.targets !== undefined && rule.node.targets) removed.add(rule.node.targets as object);
+    if (patch.kind === 'globalStyle') removed.add(rule.node);
+    const field = patch.kind === 'globalStyle' ? 'patch.name' : 'targets' in patch ? 'patch.targets' : 'patch';
+    this.writeViewEdits(file, updateViewRuleEdits(this.document(file), rule, patch), removed, field);
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Remove the shared style at `address` of the `views` block at `block`,
+   * with the lines it fills.
+   *
+   * @returns `{ changedFiles }`: the block's file
+   * @throws {InvalidWriteError} on `block.*` or `address.*`
+   */
+  removeViewsBlockStyle(block: ViewsBlockAddress, address: ViewsBlockStyleAddress): ViewWriteResult {
+    const entry = viewsBlockAt(this.views, this.sources.keys(), block);
+    const rule = viewsBlockStyleAt(entry, address, 'address');
+    const file = entry.file!;
+    this.writeViewEdits(file, [removeViewRuleEdit(this.document(file), rule.node)], new Set([rule.node]), 'address');
     return { changedFiles: [file] };
   }
 

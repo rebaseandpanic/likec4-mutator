@@ -51,6 +51,8 @@ export type {
   ViewRelationKind,
   ViewRouting,
   ViewRuleAddress,
+  ViewsBlockAddress,
+  ViewsBlockStyleAddress,
   ViewRuleInfo,
   ViewRuleKind,
   ViewRuleTarget,

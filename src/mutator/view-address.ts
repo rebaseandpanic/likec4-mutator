@@ -4,16 +4,17 @@
  * step statement by path, chain segment and text guard (D24).  Every
  * failure is an {@link InvalidWriteError} naming the field.
  */
-import type { ViewRuleAddress, ViewStepAddress } from '../query/types.js';
+import type { ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from '../query/types.js';
 import type {
   ViewDeclaration,
   ViewIndex,
   ViewRuleEntry,
+  ViewsBlockEntry,
   ViewStepSegment,
   ViewStepStatementEntry,
 } from '../query/view-index.js';
 import { stepSegmentText } from '../query/view-query.js';
-import { InvalidWriteError } from './write-checks.js';
+import { checkFile, InvalidWriteError } from './write-checks.js';
 
 const quote = (value: unknown): string => JSON.stringify(value);
 
@@ -306,4 +307,48 @@ export function stepAt(view: ViewDeclaration, address: ViewStepAddress, field: s
     }
   }
   return { statement, ...(parent && { parent }), ...(addressed && { segment: addressed }) };
+}
+
+/**
+ * The `views` block at `address` (D179, P11): `file`, a loaded file, and
+ * `index`, the 0-based position among the `views` blocks of that file.
+ *
+ * @param files - The loaded file names
+ * @throws {InvalidWriteError} on `<field>`, `<field>.file` or `<field>.index`
+ */
+export function viewsBlockAt(views: ViewIndex, files: Iterable<string>, address: ViewsBlockAddress, field = 'block'): ViewsBlockEntry {
+  if (typeof address !== 'object' || address === null) {
+    throw new InvalidWriteError(field, `expected a views block address { file, index }, got ${quote(address)}`);
+  }
+  const { file, index } = address;
+  checkFile(file, files, `${field}.file`);
+  const blocks = views.blocks().filter((block) => block.file === file);
+  if (!Number.isInteger(index) || index < 0 || index >= blocks.length) {
+    throw new InvalidWriteError(`${field}.index`, `${quote(index)} is not the index of a views block of '${file}', which has ${blocks.length}`);
+  }
+  return blocks[index]!;
+}
+
+/**
+ * The shared style at `address` of the `views` block `block` (P11):
+ * `index` among its shared styles in source order; `text`, when given,
+ * must equal the style's source text.
+ *
+ * @throws {InvalidWriteError} on `<field>`, `<field>.index` or `<field>.text`
+ */
+export function viewsBlockStyleAt(block: ViewsBlockEntry, address: ViewsBlockStyleAddress, field: string): ViewRuleEntry {
+  if (typeof address !== 'object' || address === null) {
+    throw new InvalidWriteError(field, `expected a shared style address { index, text? }, got ${quote(address)}`);
+  }
+  const { index, text } = address;
+  const where = `the views block ${block.ordinal} of '${block.file}'`;
+  if (!Number.isInteger(index) || index < 0 || index >= block.styles.length) {
+    throw new InvalidWriteError(`${field}.index`, `${quote(index)} is not the index of a shared style of ${where}, which has ${block.styles.length}`);
+  }
+  const style = block.styles[index]!;
+  if (text !== undefined) {
+    const actual = style.node.$cstNode?.text ?? '';
+    if (text !== actual) throw new InvalidWriteError(`${field}.text`, `${quote(text)} does not match shared style ${index} of ${where}, which reads ${quote(actual)}`);
+  }
+  return style;
 }

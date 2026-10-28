@@ -2,7 +2,7 @@
  * Text-edit operations and checks that target views.
  */
 import type { ParsedDocument } from '../parser/types.js';
-import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry, ViewsBlockNode } from '../query/view-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry, ViewsBlockEntry, ViewsBlockNode } from '../query/view-index.js';
 import type { TextEdit } from './text-edit.js';
 import type { GenerateViewOpts } from './codegen.js';
 import { elementStyleEntries, escapeString, escapeTitle, formatLinkUrl, formatTag, generateView, type ElementStyle } from './codegen.js';
@@ -532,4 +532,58 @@ export function moveViewToBlockEdits(
   const inserts = BodyInsertions.forBlock(blockCst, fullText, getNodeIndent(destination, fullText));
   inserts.append(indented(carried.text, inserts.innerIndent, carried.verbatim) + '\n');
   return { edits: inserts.apply([cutEdit]), moved };
+}
+
+/**
+ * The edit that sets the folder of the `views` block `block` (D179):
+ * `folder` replaces the written folder string, or is written after the
+ * `views` keyword; undefined removes the written folder with the space
+ * before it (`views {`).
+ */
+export function viewsBlockFolderEdit(doc: ParsedDocument, block: ViewsBlockEntry, folder: string | undefined): TextEdit {
+  const cst = block.node.$cstNode as unknown as LangiumCstNode | undefined;
+  const keyword = cst ? GrammarUtils.findNodeForKeyword(cst, 'views') : undefined;
+  if (!keyword) throw new Error(`internal: the views block ${block.ordinal} of '${block.file}' has no keyword`);
+  const written = block.folderNode;
+  const text = folder === undefined ? '' : ` '${escapeString(folder)}'`;
+  if (written) return { offset: keyword.end, end: written.end, newText: text };
+  return { offset: keyword.end, end: keyword.end, newText: text };
+}
+
+/**
+ * The edits that write a shared style into the `views` block `block`
+ * (D179): before the shared style starting at `before` when given; else
+ * right after the block's last shared style — on the next line, at its
+ * indentation, when it ends its line — or, when the block has none, before
+ * its first view, or at its end.
+ *
+ * @param rule - The rule's lines for an indentation, without the final line break
+ */
+export function addViewsBlockStyleEdits(doc: ParsedDocument, block: ViewsBlockEntry, rule: (indent: string) => string, before?: number): TextEdit[] {
+  const { fullText } = doc;
+  const cst = block.node.$cstNode as CstNodeLike | undefined;
+  if (!cst) throw new Error(`internal: the views block ${block.ordinal} of '${block.file}' has no CST node`);
+  const offset = (node: ViewAstNode): number => node.$cstNode?.offset ?? 0;
+  const last = before === undefined ? block.styles.at(-1) : undefined;
+  const lastEnd = last?.node.$cstNode?.end;
+  if (last && lastEnd !== undefined) {
+    const lineStart = fullText.lastIndexOf('\n', offset(last.node) - 1) + 1;
+    const newline = fullText.indexOf('\n', lastEnd);
+    if (newline !== -1 && /^[ \t]*$/.test(fullText.slice(lineStart, offset(last.node))) && /^[ \t]*\r?$/.test(fullText.slice(lastEnd, newline))) {
+      return [{ offset: newline + 1, end: newline + 1, newText: `${rule(getNodeIndent(last.node, fullText))}\n` }];
+    }
+  }
+  const inserts = BodyInsertions.forBlock(cst, fullText, getNodeIndent(block.node, fullText));
+  const line = `${rule(inserts.innerIndent)}\n`;
+  let anchor = before;
+  if (anchor === undefined) {
+    const members = [...block.styles.map((s) => ({ node: s.node, style: true })), ...block.declarations.map((d) => ({ node: d.node, style: false }))].sort(
+      (a, b) => offset(a.node) - offset(b.node),
+    );
+    const next = members[members.map((m) => m.style).lastIndexOf(true) + 1];
+    if (next) anchor = offset(next.node);
+  }
+  if (anchor === undefined) inserts.append(line);
+  else inserts.before(anchor, line);
+  return inserts.apply([]);
 }

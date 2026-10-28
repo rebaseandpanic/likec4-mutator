@@ -133,6 +133,22 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(mutator.removeViewRule(m.id, m.address));
     }
+    case 'updateViewsBlock': {
+      const m = mutation;
+      return done(mutator.updateViewsBlock(m.block, { ...(m.folder !== undefined && { folder: m.folder }) }));
+    }
+    case 'addViewsBlockStyle': {
+      const m = mutation;
+      return done(mutator.addViewsBlockStyle(m.block, m.rule, { ...(m.before !== undefined && { before: m.before }) }));
+    }
+    case 'updateViewsBlockStyle': {
+      const m = mutation;
+      return done(mutator.updateViewsBlockStyle(m.block, m.address, m.patch));
+    }
+    case 'removeViewsBlockStyle': {
+      const m = mutation;
+      return done(mutator.removeViewsBlockStyle(m.block, m.address));
+    }
     case 'removeView': {
       const m = mutation;
       const result = mutator.removeView(m.id, { cascade: m.cascade === true });

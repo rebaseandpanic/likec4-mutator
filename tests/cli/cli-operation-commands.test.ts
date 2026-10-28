@@ -99,6 +99,12 @@ const MODELS = {
       'specification {\n  element e\n}\nmodel {\n  app = e\n}\n' +
       "views {\n  view base {\n    include *\n  }\n}\nviews 'Ops' {\n  view moved {\n    include app\n  }\n}\nviews 'Team' {\n}\n",
   },
+  /** A views block with a shared style and a global style (lc4m-15.32.1 row 36) */
+  blocks: {
+    'model.c4':
+      'specification {\n  element e\n}\nmodel {\n  app = e {\n    api = e\n  }\n}\nglobal {\n  style hot app {\n    color red\n  }\n}\n' +
+      'views {\n  style app {\n    color green\n  }\n  global style hot\n  view v {\n    include *\n  }\n}\n',
+  },
 } as const satisfies Record<string, string | Record<string, string>>;
 
 type Model = keyof typeof MODELS;
@@ -261,6 +267,8 @@ const VM1 = { id: 'prod.eu.vm1' };
 const VM2 = { id: 'prod.eu.vm2' };
 const RS = { file: 'model.c4', line: 25, column: 3 };
 const RS_JSON = '{"file":"model.c4","line":25,"column":3}';
+const BLOCK = { file: 'model.c4', index: 0 };
+const BLOCK_JSON = '{"file":"model.c4","index":0}';
 
 const CASES: Case[] = [
   {
@@ -689,6 +697,30 @@ const CASES: Case[] = [
     call: (m) => m.removeViewRule('platform', { index: 1, text: 'exclude jobs' }),
   },
   {
+    model: 'blocks',
+    args: ['update-views-block', '--block', BLOCK_JSON, '--folder', 'Main'],
+    mutation: { op: 'updateViewsBlock', block: BLOCK, folder: 'Main' },
+    call: (m) => m.updateViewsBlock(BLOCK, { folder: 'Main' }),
+  },
+  {
+    model: 'blocks',
+    args: ['add-views-block-style', '--block', BLOCK_JSON, '--rule', '{"kind":"style","targets":"app.api","style":{"color":"amber"}}'],
+    mutation: { op: 'addViewsBlockStyle', block: BLOCK, rule: { kind: 'style', targets: 'app.api', style: { color: 'amber' } } },
+    call: (m) => m.addViewsBlockStyle(BLOCK, { kind: 'style', targets: 'app.api', style: { color: 'amber' } }),
+  },
+  {
+    model: 'blocks',
+    args: ['update-views-block-style', '--block', BLOCK_JSON, '--address', '{"index":0}', '--patch', '{"kind":"style","style":{"color":"red"}}'],
+    mutation: { op: 'updateViewsBlockStyle', block: BLOCK, address: { index: 0 }, patch: { kind: 'style', style: { color: 'red' } } },
+    call: (m) => m.updateViewsBlockStyle(BLOCK, { index: 0 }, { kind: 'style', style: { color: 'red' } }),
+  },
+  {
+    model: 'blocks',
+    args: ['remove-views-block-style', '--block', BLOCK_JSON, '--address', '{"index":1,"text":"global style hot"}'],
+    mutation: { op: 'removeViewsBlockStyle', block: BLOCK, address: { index: 1, text: 'global style hot' } },
+    call: (m) => m.removeViewsBlockStyle(BLOCK, { index: 1, text: 'global style hot' }),
+  },
+  {
     model: 'flows',
     args: ['remove-view', '--id', 'delivery', '--cascade'],
     mutation: { op: 'removeView', id: 'delivery', cascade: true },
@@ -788,7 +820,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
       (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
-    expect(generated).toHaveLength(36);
+    expect(generated).toHaveLength(40);
 
     for (const c of CASES) expect(c.args[0], c.mutation.op).toBe(kebab(c.mutation.op));
   });
@@ -1130,6 +1162,34 @@ const REJECTIONS: Rejection[] = [
     model: 'flows',
     args: ['remove-view-rule', '--id', 'platform', '--address', '{"index":-1}'],
     mutation: { op: 'removeViewRule', id: 'platform', address: { index: -1 } },
+    field: 'address',
+    flag: 'address',
+  },
+  {
+    model: 'blocks',
+    args: ['update-views-block', '--block', '{"file":"nope.c4","index":0}', '--folder', 'Main'],
+    mutation: { op: 'updateViewsBlock', block: { file: 'nope.c4', index: 0 }, folder: 'Main' },
+    field: 'block',
+    flag: 'block',
+  },
+  {
+    model: 'blocks',
+    args: ['add-views-block-style', '--block', BLOCK_JSON, '--rule', '{"kind":"include","expression":"app"}'],
+    mutation: { op: 'addViewsBlockStyle', block: BLOCK, rule: { kind: 'include', expression: 'app' } },
+    field: 'rule.kind',
+    flag: 'rule.kind',
+  },
+  {
+    model: 'blocks',
+    args: ['update-views-block-style', '--block', BLOCK_JSON, '--address', '{"index":0}', '--patch', '{"kind":"style","style":{"color":"nocolor"}}'],
+    mutation: { op: 'updateViewsBlockStyle', block: BLOCK, address: { index: 0 }, patch: { kind: 'style', style: { color: 'nocolor' } } },
+    field: 'patch.style.color',
+    flag: 'patch.style.color',
+  },
+  {
+    model: 'blocks',
+    args: ['remove-views-block-style', '--block', BLOCK_JSON, '--address', '{"index":9}'],
+    mutation: { op: 'removeViewsBlockStyle', block: BLOCK, address: { index: 9 } },
     field: 'address',
     flag: 'address',
   },

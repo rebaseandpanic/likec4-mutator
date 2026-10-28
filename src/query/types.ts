@@ -1060,6 +1060,22 @@ export interface ViewRuleAddress {
   text?: string;
 }
 
+/** Address of a `views` block (D179, P11): its file and its 0-based position among the `views` blocks of that file. */
+export interface ViewsBlockAddress {
+  file: string;
+  index: number;
+}
+
+/**
+ * Address of a shared style of a `views` block (P11): its 0-based position
+ * among the block's shared styles; `text`, when given, must equal its
+ * source text.
+ */
+export interface ViewsBlockStyleAddress {
+  index: number;
+  text?: string;
+}
+
 /**
  * Address of a step statement: its path, a segment number inside a chain,
  * and optionally the source text of the statement (or segment), which must
