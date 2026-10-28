@@ -610,7 +610,7 @@ class StepReader {
    */
   statement(entry: ViewStepStatementEntry, number: Numbering, parallel?: number): ViewStepStatementInfo {
     const cst = entry.node.$cstNode;
-    const base = { path: entry.path ?? [], text: cst?.text ?? '', sourceRange: toSourceRange(cst) };
+    const base = { path: entry.path ? [...entry.path] : [], text: cst?.text ?? '', sourceRange: toSourceRange(cst) };
     const inModel = contributesSteps(entry, this.view, this.resolver);
     switch (entry.form) {
       case 'step':

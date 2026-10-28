@@ -119,6 +119,20 @@ describe('D37 move examples (row 82)', SLOW, () => {
   });
 });
 
+describe('a read path changed by the caller (lc4m-51)', SLOW, () => {
+  const ABC = files(A + B + C);
+
+  it('leaves the addresses of later reads and moves as written', async () => {
+    const m = LikeC4Mutator.fromFiles(ABC);
+    const to = m.getView('v')!.steps![0]!.path;
+    to[0] = 2;
+    expect(m.getView('v')!.steps!.map((x) => x.path)).toEqual([[0], [1], [2]]);
+    expect(m.listViews().find((v) => v.id === 'v')!.steps!.map((x) => x.path)).toEqual([[0], [1], [2]]);
+    expect(m.moveViewStep('v', { path: [0] }, to)).toEqual({ changedFiles: ['m.c4'], removedParallelBlocks: [] });
+    await expectAccepted(m, ABC, files(B + A + C), [one(s('b', 'c', 'B')), one(s('a', 'b', 'A')), one(s('c', 'd', 'C'))]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Row 83: moves in and out of par blocks
 // ---------------------------------------------------------------------------

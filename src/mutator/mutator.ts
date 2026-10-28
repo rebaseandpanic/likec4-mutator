@@ -2736,7 +2736,7 @@ export class LikeC4Mutator {
     if (source.parent && insertion.parallel !== source.parent) {
       if (leaveParallel(view, source.parent, source.statement, this.viewResolver(), 'from') === 'remove') {
         removedNode = source.parent.node;
-        removedParallelBlocks.push(source.parent.path!);
+        removedParallelBlocks.push([...source.parent.path!]);
         if (target.before === source.parent) {
           const next = view.steps[view.steps.indexOf(source.parent) + 1];
           target = next ? { before: next } : {};
@@ -2768,7 +2768,7 @@ export class LikeC4Mutator {
     let node = target.statement.node;
     if (target.parent && leaveParallel(view, target.parent, target.statement, this.viewResolver(), 'address') === 'remove') {
       node = target.parent.node;
-      removedParallelBlocks.push(target.parent.path!);
+      removedParallelBlocks.push([...target.parent.path!]);
     }
     const file = this.viewFile(view);
     this.writeViewEdits(file, [removeStatementEdit(this.document(file), node)], new Set([node]), 'address');
