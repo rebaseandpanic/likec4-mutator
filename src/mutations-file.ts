@@ -242,6 +242,14 @@ export interface RemoveGlobalRuleMutation {
   address: GlobalRuleAddress;
 }
 
+/** `LikeC4Mutator.renameGlobal`: the definition and every reference resolving to it. */
+export interface RenameGlobalMutation {
+  op: 'renameGlobal';
+  type: GlobalType;
+  name: string;
+  newName: string;
+}
+
 export interface RemoveViewMutation {
   op: 'removeView';
   id: string;
@@ -634,6 +642,7 @@ export type Mutation =
   | AddGlobalRuleMutation
   | UpdateGlobalRuleMutation
   | RemoveGlobalRuleMutation
+  | RenameGlobalMutation
   | RemoveViewMutation
   | AddViewStepMutation
   | UpdateViewStepMutation
@@ -1602,6 +1611,7 @@ export const MUTATION_FIELDS = {
   addGlobalRule: { type: reqStr, name: reqStr, rule: reqJson, before: json },
   updateGlobalRule: { type: reqStr, name: reqStr, address: reqJson, rule: reqJson },
   removeGlobalRule: { type: reqStr, name: reqStr, address: reqJson },
+  renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
   removeView: { id: reqStr, cascade: presence },
   addViewStep: { id: reqStr, step: reqJson, path: json },
   updateViewStep: { id: reqStr, address: reqJson, patch: reqJson },
@@ -1940,6 +1950,12 @@ export function validateMutation(m: JsonObject, path: string): void {
       blockStyleAddressAt(m, 'address', path, true, 'a rule address');
       if (isObject(m.rule) && m.rule.kind === 'style') requireRulePatch(m, 'rule', path);
       else requireRule(m, 'rule', path);
+      return;
+    case 'renameGlobal':
+      requireString(m, 'type', path);
+      optionalEnum(m, 'type', path, GLOBAL_TYPES);
+      requireString(m, 'name', path);
+      requireString(m, 'newName', path);
       return;
     case 'removeGlobalRule':
       requireString(m, 'type', path);

@@ -776,6 +776,12 @@ const CASES: Case[] = [
     call: (m) => m.removeGlobalRule('predicateGroup', 'pg', { index: 0, text: 'include app.api' }),
   },
   {
+    model: 'groups',
+    args: ['rename-global', '--type', 'predicateGroup', '--name', 'pg', '--new-name', 'main'],
+    mutation: { op: 'renameGlobal', type: 'predicateGroup', name: 'pg', newName: 'main' },
+    call: (m) => m.renameGlobal('predicateGroup', 'pg', 'main'),
+  },
+  {
     model: 'flows',
     args: ['remove-view', '--id', 'delivery', '--cascade'],
     mutation: { op: 'removeView', id: 'delivery', cascade: true },
@@ -875,7 +881,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
       (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
-    expect(generated).toHaveLength(48);
+    expect(generated).toHaveLength(49);
 
     for (const c of CASES) expect(c.args[0], c.mutation.op).toBe(kebab(c.mutation.op));
   });
@@ -1326,6 +1332,13 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'removeGlobalRule', type: 'styleGroup', name: 'sg', address: { index: 0 } },
     field: 'address',
     flag: 'address',
+  },
+  {
+    model: 'groups',
+    args: ['rename-global', '--type', 'styleGroup', '--name', 'sg', '--new-name', 'hot'],
+    mutation: { op: 'renameGlobal', type: 'styleGroup', name: 'sg', newName: 'hot' },
+    field: 'newName',
+    flag: 'new-name',
   },
   { model: 'flows', args: ['remove-view', '--id', 'nope'], mutation: { op: 'removeView', id: 'nope' }, field: 'id', flag: 'id' },
   {

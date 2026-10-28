@@ -9,7 +9,7 @@
 import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
-import { GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
+import { GLOBAL_NAMESPACE, GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
 import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
 import { buildGlobalsInfo } from '../query/globals-query.js';
@@ -212,6 +212,7 @@ import {
   checkGlobalName,
   generateGlobalDefinition,
   globalDefinitionAt,
+  globalNameNode,
   globalGroup,
   globalRuleAt,
   type GlobalDefinitionSpec,
@@ -2949,6 +2950,68 @@ export class LikeC4Mutator {
     const file = group.file!;
     this.writeViewEdits(file, [removeViewRuleEdit(this.document(file), old.node)], new Set([old.node]), 'address');
     return { changedFiles: [file] };
+  }
+
+  /**
+   * Rename the global definition `name` of `type` to `newName` (US-9, D183):
+   * its name and every `global predicate` / `global style` reference that
+   * resolves to it — in view rules at any depth and in the shared styles of
+   * `views` blocks, in every loaded file — are rewritten in one write.  A
+   * reference with the same text that resolves elsewhere (a definition of
+   * the other namespace, or none) is not touched.  The write is atomic: when
+   * any file would not parse after its edit, or a surviving reference would
+   * link to something else, no file changes (FR-003, INV-8).  Every
+   * reference is paired across the write (P15): the rewritten ones under
+   * their new text and target, the ones inside the definition under its new
+   * frame, the others as they are.
+   *
+   * @returns `{ changedFiles }`, in load order
+   * @throws {InvalidWriteError} on `type`, `name` (no such definition, or
+   *   defined more than once in its namespace) or `newName` (not one
+   *   identifier, used in its namespace — the old name included —, or an
+   *   edit a file would not parse)
+   */
+  renameGlobal(type: GlobalType, name: string, newName: string): GlobalWriteResult {
+    const definition = globalDefinitionAt(this.globals, type, name);
+    checkGlobalName(definition.type, newName, this.globals, 'newName');
+    const namespace = GLOBAL_NAMESPACE[definition.type];
+    const edits = new Map<string, TextEdit[]>();
+    const rewrite = (file: string, offset: number, end: number): void => {
+      edits.set(file, [...(edits.get(file) ?? []), { offset, end, newText: newName }]);
+    };
+    const own = globalNameNode(definition);
+    rewrite(definition.file!, own.offset, own.end);
+    for (const entry of this.referenceCatalogue().toGlobal(namespace, name)) {
+      if (entry.offset === undefined) throw new Error(`Internal error: the reference to '${name}' in '${entry.file}' has no position`);
+      rewrite(entry.file, entry.offset, entry.offset + entry.text.length);
+    }
+    const inserted = new Map([...edits].map(([file, fileEdits]) => [file, insertedRanges(this.document(file).fullText, fileEdits)]));
+    const oldTarget = `global:${namespace}:${name}`;
+    const oldFrame = `global:${definition.type}:${name}#`;
+    const pairing: PairingOptions = {
+      // (a) a rewritten reference has the new text; (b) a reference inside the definition has its new frame.
+      expectedPrefix: (record) =>
+        referencePrefix(
+          record.file,
+          record.frames.map((frame) => (frame.startsWith(oldFrame) ? `global:${definition.type}:${newName}#${frame.slice(oldFrame.length)}` : frame)),
+          record.role,
+          record.target?.key === oldTarget ? newName : record.text,
+        ),
+      expectedTarget: (record) => (record.target!.key === oldTarget ? `global:${namespace}:${newName}` : record.target!.key),
+    };
+    const before = this.referenceSnapshot();
+    const snapshot = this.snapshot();
+    try {
+      let changedFiles: string[] = [];
+      refusedOn('newName', () => {
+        changedFiles = this.applyEditGroups(edits);
+      });
+      this.rejectChangedReferences(before, inserted, name, { field: 'newName', action: `renaming '${name}' to '${newName}'` }, pairing);
+      return { changedFiles };
+    } catch (err) {
+      this.restore(snapshot);
+      throw err;
+    }
   }
 
   /** Check and write the new definition `spec` into the `global` block chosen for `file` (P10). */

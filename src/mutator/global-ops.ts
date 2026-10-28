@@ -18,6 +18,7 @@ import { BodyInsertions } from './body-layout.js';
 import type { CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import type { TextEdit } from './text-edit.js';
+import { GrammarUtils, type CstNode as LangiumCstNode } from 'langium';
 
 const quote = (value: unknown): string => JSON.stringify(value);
 
@@ -232,4 +233,15 @@ export function addGlobalRuleEdits(doc: ParsedDocument, group: GlobalDefinition,
   if (before === undefined) inserts.append(line);
   else inserts.before(before, line);
   return inserts.apply([]);
+}
+
+/** The written name of the definition `definition`: the `name` of a group, the `id` of a global style or style group. */
+export function globalNameNode(definition: GlobalDefinition): { offset: number; end: number } {
+  const node = definition.node;
+  const cst =
+    definition.type === 'style' || definition.type === 'styleGroup'
+      ? ((node.id as ViewAstNode | undefined)?.$cstNode as { offset: number; end: number } | undefined)
+      : (GrammarUtils.findNodeForProperty(node.$cstNode as unknown as LangiumCstNode, 'name') ?? undefined);
+  if (!cst) throw new Error(`internal: the ${GLOBAL_TYPE_NAMES[definition.type]} '${definition.name}' has no written name`);
+  return { offset: cst.offset, end: cst.end };
 }
