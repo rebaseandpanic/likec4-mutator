@@ -149,6 +149,28 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(mutator.removeViewsBlockStyle(m.block, m.address));
     }
+    case 'addGlobalPredicateGroup': {
+      const m = mutation;
+      return done(mutator.addGlobalPredicateGroup(m.name, m.predicates, { ...(m.file !== undefined && { file: m.file }) }));
+    }
+    case 'addGlobalDynamicPredicateGroup': {
+      const m = mutation;
+      return done(mutator.addGlobalDynamicPredicateGroup(m.name, m.predicates, { ...(m.file !== undefined && { file: m.file }) }));
+    }
+    case 'addGlobalStyle': {
+      const m = mutation;
+      return done(
+        mutator.addGlobalStyle(
+          m.name,
+          { targets: m.targets, ...(m.style !== undefined && { style: m.style }), ...(m.notation !== undefined && { notation: m.notation }) },
+          { ...(m.file !== undefined && { file: m.file }) },
+        ),
+      );
+    }
+    case 'addGlobalStyleGroup': {
+      const m = mutation;
+      return done(mutator.addGlobalStyleGroup(m.name, m.styles, { ...(m.file !== undefined && { file: m.file }) }));
+    }
     case 'removeView': {
       const m = mutation;
       const result = mutator.removeView(m.id, { cascade: m.cascade === true });

@@ -70,6 +70,7 @@ export type {
   ViewWithProperties,
   ViewsBlockInfo,
   ViewWriteResult,
+  GlobalWriteResult,
 } from './query/types.js';
 export type { DeploymentTarget, LinkedTarget } from './query/deployment-resolver.js';
 export type {

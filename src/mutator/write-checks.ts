@@ -779,7 +779,8 @@ function hasLineBreak(value: string): boolean {
  *  7. notation and group title — single-line strings;
  *  8. a group's rules — each checked as a rule of a group, recursively.
  *
- * @param field - The error field of the rule (`rule`, `mutations[i].rule`, `rules[2]`); failures name `<field>.<property>`
+ * @param field - The error field of the rule (`rule`, `mutations[i].rule`, `rules[2]`); failures name `<field>.<property>`,
+ *                or `<property>` when `field` is `''` (a global style, whose fields are the operation's)
  * @throws {InvalidWriteError} naming the offending field
  */
 export function checkRuleSpec(
@@ -789,26 +790,28 @@ export function checkRuleSpec(
   workspace: WorkspaceIndex,
   field: string,
 ): void {
+  // A failure names `<field>.<property>`, or the property alone when `field` is ''.
+  const at = (property: string): string => (field === '' ? property : `${field}.${property}`);
   if (typeof spec !== 'object' || spec === null) throw new InvalidWriteError(field, `${quote(spec)} is not a rule`);
   const kind: unknown = spec.kind;
   if (kind === 'autoLayout') {
-    throw new InvalidWriteError(`${field}.kind`, "'autoLayout' is written with updateView({ autoLayout }), not as a rule");
+    throw new InvalidWriteError(at('kind'), "'autoLayout' is written with updateView({ autoLayout }), not as a rule");
   }
   if (typeof kind !== 'string' || !SPEC_KINDS.includes(kind)) {
-    throw new InvalidWriteError(`${field}.kind`, `${quote(kind)} is not a rule kind: expected one of ${SPEC_KINDS.join(', ')}`);
+    throw new InvalidWriteError(at('kind'), `${quote(kind)} is not a rule kind: expected one of ${SPEC_KINDS.join(', ')}`);
   }
   const container: RuleContainer =
     place.scope === 'global' ? place.container : place.group ? 'group' : viewContainer(place.view.type);
   if (!containerAllows(container, spec.kind)) {
-    throw new InvalidWriteError(`${field}.kind`, `${quote(kind)} is not a rule kind of ${CONTAINER_NAMES[container]}`);
+    throw new InvalidWriteError(at('kind'), `${quote(kind)} is not a rule kind of ${CONTAINER_NAMES[container]}`);
   }
   const string = (key: string, value: unknown): string => {
-    if (typeof value !== 'string') throw new InvalidWriteError(`${field}.${key}`, `${quote(value)} is not a string`);
+    if (typeof value !== 'string') throw new InvalidWriteError(at(key), `${quote(value)} is not a string`);
     return value;
   };
   const singleLine = (key: string, value: unknown): void => {
     if (value === undefined) return;
-    if (hasLineBreak(string(key, value))) throw new InvalidWriteError(`${field}.${key}`, `${quote(value)} holds a line break; expected one line`);
+    if (hasLineBreak(string(key, value))) throw new InvalidWriteError(at(key), `${quote(value)} holds a line break; expected one line`);
   };
 
   switch (spec.kind) {
@@ -818,37 +821,37 @@ export function checkRuleSpec(
         place.scope === 'view'
           ? place.view
           : { type: place.container === 'dynamicPredicateGroup' ? 'dynamic' : 'element', scope: place.node };
-      checkViewRule(spec, body, resolver, workspace, { kind: `${field}.kind`, expression: `${field}.expression` });
+      checkViewRule(spec, body, resolver, workspace, { kind: at('kind'), expression: at('expression') });
       return;
     }
     case 'style':
-      checkRuleTargets(string('targets', spec.targets), 'style', place, resolver, `${field}.targets`);
+      checkRuleTargets(string('targets', spec.targets), 'style', place, resolver, at('targets'));
       if (spec.style !== undefined && (typeof spec.style !== 'object' || spec.style === null)) {
-        throw new InvalidWriteError(`${field}.style`, `${quote(spec.style)} is not a style`);
+        throw new InvalidWriteError(at('style'), `${quote(spec.style)} is not a style`);
       }
-      checkStyle(spec.style, 'element', workspace, `${field}.style`);
+      checkStyle(spec.style, 'element', workspace, at('style'));
       singleLine('notation', spec.notation);
       return;
     case 'group': {
       singleLine('title', spec.title);
       checkGroupProps(spec, workspace, field);
       if (spec.rules !== undefined && !Array.isArray(spec.rules)) {
-        throw new InvalidWriteError(`${field}.rules`, `${quote(spec.rules)} is not a list of rules`);
+        throw new InvalidWriteError(at('rules'), `${quote(spec.rules)} is not a list of rules`);
       }
       if (place.scope !== 'view') return;
       (spec.rules ?? []).forEach((rule, i) =>
-        checkRuleSpec(rule, { scope: 'view', view: place.view, group: true }, resolver, workspace, `${field}.rules[${i}]`),
+        checkRuleSpec(rule, { scope: 'view', view: place.view, group: true }, resolver, workspace, at(`rules[${i}]`)),
       );
       return;
     }
     case 'rank': {
       if (spec.value !== undefined && !RANK_VALUES.includes(spec.value as string)) {
-        throw new InvalidWriteError(`${field}.value`, `${quote(spec.value)} is not a rank value: expected one of ${RANK_VALUES.join(', ')}`);
+        throw new InvalidWriteError(at('value'), `${quote(spec.value)} is not a rank value: expected one of ${RANK_VALUES.join(', ')}`);
       }
-      const chains = checkRuleTargets(string('targets', spec.targets), 'rank', place, resolver, `${field}.targets`);
+      const chains = checkRuleTargets(string('targets', spec.targets), 'rank', place, resolver, at('targets'));
       if (spec.value === 'same' && !sameWrittenParents(chains)) {
         throw new InvalidWriteError(
-          `${field}.targets`,
+          at('targets'),
           `${quote(spec.targets)}: the element targets of 'rank same' must share one written parent (LikeC4 reports: All targets must have the same parent rank same)`,
         );
       }
@@ -856,18 +859,18 @@ export function checkRuleSpec(
     }
     case 'includeAncestors': {
       const value: unknown = spec.value;
-      if (typeof value !== 'boolean') throw new InvalidWriteError(`${field}.value`, `${quote(value)} is not a boolean`);
+      if (typeof value !== 'boolean') throw new InvalidWriteError(at('value'), `${quote(value)} is not a boolean`);
       return;
     }
     case 'globalPredicate':
     case 'globalStyle': {
       const name = string('name', spec.name);
-      if (!isLikeC4Id(name)) throw new InvalidWriteError(`${field}.name`, `${quote(name)} is not a name of a global definition (one identifier)`);
-      const at = place.scope === 'global' ? 'viewsBlock' : place.view.type;
-      if (!resolver.resolveGlobalName(spec.kind, at, name)) {
+      if (!isLikeC4Id(name)) throw new InvalidWriteError(at('name'), `${quote(name)} is not a name of a global definition (one identifier)`);
+      const where = place.scope === 'global' ? 'viewsBlock' : place.view.type;
+      if (!resolver.resolveGlobalName(spec.kind, where, name)) {
         const expected =
-          spec.kind === 'globalStyle' ? 'a global style or style group' : at === 'dynamic' ? 'a dynamic predicate group' : 'a predicate group';
-        throw new InvalidWriteError(`${field}.name`, `${quote(name)} is not ${expected}: LikeC4 could not resolve the reference`);
+          spec.kind === 'globalStyle' ? 'a global style or style group' : where === 'dynamic' ? 'a dynamic predicate group' : 'a predicate group';
+        throw new InvalidWriteError(at('name'), `${quote(name)} is not ${expected}: LikeC4 could not resolve the reference`);
       }
       return;
     }

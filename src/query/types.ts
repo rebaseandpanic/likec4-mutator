@@ -1093,6 +1093,12 @@ export interface ViewWriteResult {
   changedFiles: string[];
 }
 
+/** Result of a write of a global definition or of a rule inside one. */
+export interface GlobalWriteResult {
+  /** Files whose text changed, without duplicates.  Describes the in-memory state: nothing is written to disk. */
+  changedFiles: string[];
+}
+
 /** Result of a step move or removal. */
 export interface ViewStepWriteResult extends ViewWriteResult {
   /** Pre-write paths of the `par` blocks removed because the write left them empty */

@@ -721,6 +721,30 @@ const CASES: Case[] = [
     call: (m) => m.removeViewsBlockStyle(BLOCK, { index: 1, text: 'global style hot' }),
   },
   {
+    model: 'blocks',
+    args: ['add-global-predicate-group', '--name', 'pg', '--predicates', '[{"kind":"include","expression":"app"},{"kind":"exclude","expression":"app.api"}]'],
+    mutation: { op: 'addGlobalPredicateGroup', name: 'pg', predicates: [{ kind: 'include', expression: 'app' }, { kind: 'exclude', expression: 'app.api' }] },
+    call: (m) => m.addGlobalPredicateGroup('pg', [{ kind: 'include', expression: 'app' }, { kind: 'exclude', expression: 'app.api' }]),
+  },
+  {
+    model: 'blocks',
+    args: ['add-global-dynamic-predicate-group', '--name', 'dg', '--predicates', '[{"kind":"include","expression":"app"}]', '--file', 'model.c4'],
+    mutation: { op: 'addGlobalDynamicPredicateGroup', name: 'dg', predicates: [{ kind: 'include', expression: 'app' }], file: 'model.c4' },
+    call: (m) => m.addGlobalDynamicPredicateGroup('dg', [{ kind: 'include', expression: 'app' }], { file: 'model.c4' }),
+  },
+  {
+    model: 'blocks',
+    args: ['add-global-style', '--name', 'accent', '--targets', 'app.api', '--style', '{"color":"amber"}', '--notation', 'Accent'],
+    mutation: { op: 'addGlobalStyle', name: 'accent', targets: 'app.api', style: { color: 'amber' }, notation: 'Accent' },
+    call: (m) => m.addGlobalStyle('accent', { targets: 'app.api', style: { color: 'amber' }, notation: 'Accent' }),
+  },
+  {
+    model: 'blocks',
+    args: ['add-global-style-group', '--name', 'sg', '--styles', '[{"kind":"style","targets":"app","style":{"opacity":"50%"}}]'],
+    mutation: { op: 'addGlobalStyleGroup', name: 'sg', styles: [{ kind: 'style', targets: 'app', style: { opacity: '50%' } }] },
+    call: (m) => m.addGlobalStyleGroup('sg', [{ kind: 'style', targets: 'app', style: { opacity: '50%' } }]),
+  },
+  {
     model: 'flows',
     args: ['remove-view', '--id', 'delivery', '--cascade'],
     mutation: { op: 'removeView', id: 'delivery', cascade: true },
@@ -820,7 +844,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
       (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
-    expect(generated).toHaveLength(40);
+    expect(generated).toHaveLength(44);
 
     for (const c of CASES) expect(c.args[0], c.mutation.op).toBe(kebab(c.mutation.op));
   });
@@ -1192,6 +1216,34 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'removeViewsBlockStyle', block: BLOCK, address: { index: 9 } },
     field: 'address',
     flag: 'address',
+  },
+  {
+    model: 'blocks',
+    args: ['add-global-predicate-group', '--name', 'pg', '--predicates', '[]'],
+    mutation: { op: 'addGlobalPredicateGroup', name: 'pg', predicates: [] },
+    field: 'predicates',
+    flag: 'predicates',
+  },
+  {
+    model: 'blocks',
+    args: ['add-global-dynamic-predicate-group', '--name', 'dg', '--predicates', '[{"kind":"exclude","expression":"app"}]'],
+    mutation: { op: 'addGlobalDynamicPredicateGroup', name: 'dg', predicates: [{ kind: 'exclude', expression: 'app' }] },
+    field: 'predicates',
+    flag: 'predicates',
+  },
+  {
+    model: 'blocks',
+    args: ['add-global-style', '--name', 'hot', '--targets', 'app'],
+    mutation: { op: 'addGlobalStyle', name: 'hot', targets: 'app' },
+    field: 'name',
+    flag: 'name',
+  },
+  {
+    model: 'blocks',
+    args: ['add-global-style-group', '--name', 'a.b', '--styles', '[{"kind":"style","targets":"app"}]'],
+    mutation: { op: 'addGlobalStyleGroup', name: 'a.b', styles: [{ kind: 'style', targets: 'app' }] },
+    field: 'name',
+    flag: 'name',
   },
   { model: 'flows', args: ['remove-view', '--id', 'nope'], mutation: { op: 'removeView', id: 'nope' }, field: 'id', flag: 'id' },
   {

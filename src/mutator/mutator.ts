@@ -10,7 +10,7 @@ import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
 import { GlobalsIndex } from '../query/globals-index.js';
-import { ViewIndex, type ViewDeclaration, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
+import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
 import { buildGlobalsInfo } from '../query/globals-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
@@ -79,6 +79,7 @@ import type {
   ViewRuleAddress,
   ViewsBlockAddress,
   ViewsBlockStyleAddress,
+  GlobalWriteResult,
   ViewStepAddress,
   ViewStepWriteResult,
   ViewType,
@@ -205,6 +206,13 @@ import {
 } from './step-ops.js';
 import { blockInsertEdit, chooseBlockPlacement, viewsBlockByFolder, viewsFolder, type BlockPlacement } from './block-placement.js';
 import {
+  checkGlobalDefinition,
+  checkGlobalName,
+  generateGlobalDefinition,
+  type GlobalDefinitionSpec,
+  type GlobalStyleSpec,
+} from './global-ops.js';
+import {
   generateKind,
   generateTag,
   specificationDeclarations,
@@ -250,7 +258,7 @@ import {
   checkRulePatch,
   type ViewRuleText,
 } from './write-checks.js';
-import type { ViewRulePatch, ViewRuleSpec } from './rule-specs.js';
+import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './rule-specs.js';
 
 export type { AddElementOpts, UpdateElementPatch };
 export type { AddDeploymentNodeOpts, UpdateDeploymentNodePatch };
@@ -2762,6 +2770,80 @@ export class LikeC4Mutator {
     const file = entry.file!;
     this.writeViewEdits(file, [removeViewRuleEdit(this.document(file), rule.node)], new Set([rule.node]), 'address');
     return { changedFiles: [file] };
+  }
+
+  /**
+   * Add a predicate group `name` to the `global` block (US-9, D182, P10):
+   * its `include` / `exclude` predicates, each checked as a rule of an
+   * element view written in the global scope (references resolve as LikeC4
+   * scopes `global { }`: an element, then a deployment node, then an
+   * instance).  A view's `global predicate <name>` then includes what they
+   * include.
+   *
+   * **Placement.**  The first `global` block of `opts.file`; without it,
+   * of the first file in LikeC4's document order that has one; else a new
+   * block at the end of the first file with a `model` block; else of the
+   * first file.  A file with several `global` blocks gets the definition in
+   * its first one.
+   *
+   * @returns `{ changedFiles }`: the file written
+   * @throws {InvalidWriteError} on `name` (not one identifier, or used by a
+   *   predicate group or dynamic predicate group), `predicates` (none: LikeC4
+   *   drops an empty group), `predicates[i].*`, `file`
+   */
+  addGlobalPredicateGroup(name: string, predicates: ViewRuleText[], opts: { file?: string } = {}): GlobalWriteResult {
+    return this.addGlobalDefinition({ type: 'predicateGroup', name, predicates }, opts.file);
+  }
+
+  /**
+   * Add a dynamic predicate group `name` to the `global` block, as
+   * {@link addGlobalPredicateGroup} adds a predicate group: its predicates
+   * are `include` rules of a dynamic view (LikeC4's grammar has no
+   * `exclude` there), referenced by a dynamic view's `global predicate`.
+   *
+   * @throws {InvalidWriteError} on `name`, `predicates`, `predicates[i].*` (an `exclude` on `predicates[i].kind`), `file`
+   */
+  addGlobalDynamicPredicateGroup(name: string, predicates: ViewRuleText[], opts: { file?: string } = {}): GlobalWriteResult {
+    return this.addGlobalDefinition({ type: 'dynamicPredicateGroup', name, predicates }, opts.file);
+  }
+
+  /**
+   * Add a global style `name` to the `global` block (placement as
+   * {@link addGlobalPredicateGroup}): `style <name> <targets> { … }` with
+   * its targets, style fields and notation, checked as a view `style` rule
+   * written in the global scope.  A view's or a `views` block's
+   * `global style <name>` then applies it.
+   *
+   * @throws {InvalidWriteError} on `name` (not one identifier, or used by a
+   *   global style or style group), `targets` (none, or not one list of
+   *   element expressions resolving in the global scope), `style.<field>`,
+   *   `notation`, `file`
+   */
+  addGlobalStyle(name: string, style: GlobalStyleSpec, opts: { file?: string } = {}): GlobalWriteResult {
+    if (typeof style !== 'object' || style === null) throw new InvalidWriteError('targets', `${JSON.stringify(style)} is not a global style`);
+    return this.addGlobalDefinition({ type: 'style', name, targets: style.targets, ...(style.style !== undefined && { style: style.style }), ...(style.notation !== undefined && { notation: style.notation }) }, opts.file);
+  }
+
+  /**
+   * Add a style group `name` to the `global` block (placement as
+   * {@link addGlobalPredicateGroup}): its `style` rules, each checked as a
+   * view `style` rule written in the global scope.
+   *
+   * @throws {InvalidWriteError} on `name`, `styles` (none: LikeC4 drops an empty group), `styles[i].*`, `file`
+   */
+  addGlobalStyleGroup(name: string, styles: StyleRuleSpec[], opts: { file?: string } = {}): GlobalWriteResult {
+    return this.addGlobalDefinition({ type: 'styleGroup', name, styles }, opts.file);
+  }
+
+  /** Check and write the new definition `spec` into the `global` block chosen for `file` (P10). */
+  private addGlobalDefinition(spec: GlobalDefinitionSpec, file: string | undefined): GlobalWriteResult {
+    checkGlobalName(spec.type, spec.name, this.globals);
+    const placement = chooseBlockPlacement('global', this.documents, file);
+    const doc = this.document(placement.file);
+    checkGlobalDefinition(spec, (placement.block ?? doc.ast) as ViewAstNode, this.globals, this.viewResolver(), this.workspace);
+    const edit = blockInsertEdit('global', doc, placement, (indent) => generateGlobalDefinition(indent, spec));
+    this.writeViewEdits(placement.file, [edit], new Set(), 'name');
+    return { changedFiles: [placement.file] };
   }
 
   /**

@@ -14,7 +14,7 @@ import { checkEndpointForm, checkSelectorForm, type DeploymentRelationshipSelect
 import type { MetadataPatch } from './mutator/metadata-ops.js';
 import type { DeploymentEndpoint, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
-import type { ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
+import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
 import {
   InvalidWriteError,
   checkAutoLayout,
@@ -176,6 +176,39 @@ export interface RemoveViewsBlockStyleMutation {
   op: 'removeViewsBlockStyle';
   block: ViewsBlockAddress;
   address: ViewsBlockStyleAddress;
+}
+
+export interface AddGlobalPredicateGroupMutation {
+  op: 'addGlobalPredicateGroup';
+  name: string;
+  /** `include` / `exclude` rules */
+  predicates: ViewRuleText[];
+  file?: string;
+}
+
+export interface AddGlobalDynamicPredicateGroupMutation {
+  op: 'addGlobalDynamicPredicateGroup';
+  name: string;
+  /** `include` rules */
+  predicates: ViewRuleText[];
+  file?: string;
+}
+
+export interface AddGlobalStyleMutation {
+  op: 'addGlobalStyle';
+  name: string;
+  targets: string;
+  style?: ElementStyle;
+  notation?: string;
+  file?: string;
+}
+
+export interface AddGlobalStyleGroupMutation {
+  op: 'addGlobalStyleGroup';
+  name: string;
+  /** `style` rules */
+  styles: StyleRuleSpec[];
+  file?: string;
 }
 
 export interface RemoveViewMutation {
@@ -562,6 +595,10 @@ export type Mutation =
   | AddViewsBlockStyleMutation
   | UpdateViewsBlockStyleMutation
   | RemoveViewsBlockStyleMutation
+  | AddGlobalPredicateGroupMutation
+  | AddGlobalDynamicPredicateGroupMutation
+  | AddGlobalStyleMutation
+  | AddGlobalStyleGroupMutation
   | RemoveViewMutation
   | AddViewStepMutation
   | UpdateViewStepMutation
@@ -949,6 +986,15 @@ const KIND_FORMS = ['bracket', 'dot'] as const;
 function requireRule(obj: JsonObject, key: string, path: string): void {
   objectAt(obj, key, path, 'a rule { kind, … }', true);
   checkRuleSpecObject(obj[key], `${path}.${key}`);
+}
+
+/** A list of rules at `obj[key]` (required), each of the form {@link checkRuleSpecObject} checks. */
+function requireRuleList(obj: JsonObject, key: string, path: string): void {
+  const rules = obj[key];
+  if (!Array.isArray(rules)) {
+    throw new MutationsFileError(`${path}.${key}`, rules === undefined ? `required ${key} is missing` : `expected an array of rules, got ${describeValue(rules)}`);
+  }
+  rules.forEach((rule, i) => checkRuleSpecObject(rule, `${path}.${key}[${i}]`));
 }
 
 /**
@@ -1511,6 +1557,10 @@ export const MUTATION_FIELDS = {
   addViewsBlockStyle: { block: reqJson, rule: reqJson, before: json },
   updateViewsBlockStyle: { block: reqJson, address: reqJson, patch: reqJson },
   removeViewsBlockStyle: { block: reqJson, address: reqJson },
+  addGlobalPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
+  addGlobalDynamicPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
+  addGlobalStyle: { name: reqStr, targets: reqStr, style: json, notation: str, file: str },
+  addGlobalStyleGroup: { name: reqStr, styles: reqJson, file: str },
   removeView: { id: reqStr, cascade: presence },
   addViewStep: { id: reqStr, step: reqJson, path: json },
   updateViewStep: { id: reqStr, address: reqJson, patch: reqJson },
@@ -1817,6 +1867,23 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'removeViewsBlockStyle':
       requireBlockAddress(m, 'block', path);
       blockStyleAddressAt(m, 'address', path, true);
+      return;
+    case 'addGlobalPredicateGroup':
+    case 'addGlobalDynamicPredicateGroup':
+    case 'addGlobalStyleGroup': {
+      requireString(m, 'name', path);
+      const key = m.op === 'addGlobalStyleGroup' ? 'styles' : 'predicates';
+      requireRuleList(m, key, path);
+      optionalString(m, 'file', path);
+      return;
+    }
+    case 'addGlobalStyle':
+      requireString(m, 'name', path);
+      requireString(m, 'targets', path);
+      optionalStyle(m, path, 'element');
+      optionalString(m, 'notation', path);
+      optionalString(m, 'file', path);
+      formChecks('addGlobalStyle', path, () => checkStyle(m.style as ElementStyle | undefined, 'element', undefined));
       return;
     case 'removeView':
       requireString(m, 'id', path);
