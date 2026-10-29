@@ -1,9 +1,9 @@
 /**
- * Writes of global definitions (lc4m-15.32.1 US-9, D182, P10): the checks
+ * Writes of global definitions (lc4m-15.32.1 US-9, D182): the checks
  * of a new definition — its name one `Id` token free in its namespace, at
  * least one rule or target (LikeC4 drops an empty definition silently),
- * its rules checked in the global scope (P5: an element, then a deployment
- * node, then an instance) against the kinds its group type takes — and its
+ * its rules checked in the global scope (a reference resolves as LikeC4
+ * scopes `global { }`: an element, then a deployment node, then an instance) against the kinds its group type takes — and its
  * text.
  */
 import type { GlobalType } from '../query/types.js';
@@ -38,7 +38,7 @@ export interface GlobalStylePatch {
   notation?: string | null;
 }
 
-/** A new global definition (P10): the rules of a group, or the fields of a global style. */
+/** A new global definition: the rules of a group, or the fields of a global style. */
 export type GlobalDefinitionSpec =
   | { type: 'predicateGroup' | 'dynamicPredicateGroup'; name: string; predicates: ViewRuleText[] }
   | ({ type: 'style'; name: string } & GlobalStyleSpec)
@@ -53,7 +53,7 @@ export const GLOBAL_TYPE_NAMES: Readonly<Record<GlobalType, string>> = {
 };
 
 /**
- * The name of a new definition of `type` (P10): one `Id` token, not used by
+ * The name of a new definition of `type`: one `Id` token, not used by
  * a definition of its namespace in any loaded file — predicate groups of
  * both kinds share one, global styles and style groups another (LikeC4:
  * `Duplicate …`).
@@ -78,7 +78,7 @@ export function checkGlobalName(type: GlobalType, name: unknown, globals: Global
 /**
  * The checks of a new definition `spec` written in the global scope from
  * `scope` (the `global` block it goes into, or the document root): its name
- * ({@link checkGlobalName}); NE (INV-10) — a group has a rule, a global
+ * ({@link checkGlobalName}); not empty (INV-10) — a group has a rule, a global
  * style a target (LikeC4 drops an empty definition silently); each rule of
  * a group checked as a rule of that group type (`include` / `exclude` in a
  * predicate group, `include` in a dynamic one, `style` in a style group),
@@ -119,7 +119,7 @@ export function checkGlobalDefinition(
   }
 }
 
-/** The rules of a new group: a non-empty list (NE), each checked as a rule of the group type. */
+/** The rules of a new group: a non-empty list (INV-10), each checked as a rule of the group type. */
 function checkRuleList(
   type: 'predicateGroup' | 'dynamicPredicateGroup' | 'styleGroup',
   field: 'predicates' | 'styles',
@@ -136,7 +136,7 @@ function checkRuleList(
 }
 
 /**
- * The text of the definition `spec` (P18): `predicateGroup <name> {`,
+ * The text of the definition `spec`: `predicateGroup <name> {`,
  * `dynamicPredicateGroup <name> {` or `styleGroup <name> {` with one rule
  * per line one level deeper, or `style <name> <targets> {` with one style
  * field per line, then its notation.
@@ -160,7 +160,7 @@ export function generateGlobalDefinition(indent: string, spec: GlobalDefinitionS
   }
 }
 
-/** Address of a rule inside a global group (P10): its 0-based position among the group's rules; `text`, when given, must equal its source text. */
+/** Address of a rule inside a global group: its 0-based position among the group's rules; `text`, when given, must equal its source text. */
 export interface GlobalRuleAddress {
   index: number;
   text?: string;
@@ -199,7 +199,7 @@ export function globalGroup(definition: GlobalDefinition): GlobalDefinition & { 
 }
 
 /**
- * The rule at `address` of the group `group` (P10).
+ * The rule at `address` of the group `group`.
  *
  * @throws {InvalidWriteError} on `<field>`, `<field>.index` or `<field>.text`
  */
