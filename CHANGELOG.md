@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.13.0] - Unreleased
+
+View styling and the `global` block (lc4m-15.32.1): every view rule kind read structurally and written at any depth, the view properties `order`, `routing` and `variant`, view folders and the shared styles of `views` blocks, and the definitions of `global { }` read, written, renamed and removed, with the references inside them modelled. See [Views](README.md#views), [View folders and views blocks](README.md#view-folders-and-views-blocks), [Global block](README.md#global-block) and [Reference policy](README.md#reference-policy) in the README.
+
+### Changed
+Existing reads and writes keep their behaviour except for the following.
+- **Rules of the former opaque kinds gain fields and paths.** `style`, `group`, `rank`, `includeAncestors`, `global predicate` and `global style` rules were reported by kind, text and address only. They now report their fields — style targets and fields, `notation`, group title, props and nested `rules`, rank `value` and `targets`, the `includeAncestors` value, the global reference's name and the definition it resolves to — and every rule reports its `path` (`[i]`, `[i, j]` inside a group, …). Additive: the existing fields are unchanged.
+- **`addViewRule` and `replaceViewRule` take every rule kind but `autoLayout`.** They took `include` / `exclude` only. Rules are given by kind (`{ kind: 'style', targets, style?, notation? }`, `{ kind: 'group', … }`, …); `before` and `into` address any depth by `path`. Additive for the existing calls.
+- **References inside `global { }` are modelled.** They were not resolved, so a reference into a global blocked every rename, move or removal of what it names, and its kind and tag uses were listed as `global-or-import`. Now each operation applies its own policy to them, as to the references of views, without new modes:
+  - `renameElement`, `moveElement`, `renameKind`, `renameTag` rewrite them;
+  - `removeElement`, `removeDeploymentNode`, `removeDeploymentInstance` and `removeView` reject them by default, listing each as `predicate-item`, `style-target` or `navigate-to` with its definition (`global: { type, name }`), and remove the item, target or `navigateTo` with `cascade: true`;
+  - `removeDeploymentExtend`, `removeKind` and `removeTag` reject while they are used, as before, and name the modelled place;
+  - a cascade that would leave a global definition empty — its last predicate, the last target of a global style, the last `style` rule of a style group — is rejected in both modes.
+  `global-or-import` remains for imports.
+- **Additions with a name written inside `global { }`.** `addElement`, `addDeploymentNode`, `addDeploymentInstance` and `addView` were rejected when a global named the new name as a bare identifier or the leading segment of a dotted name. They are accepted unless the new name would change what a resolved reference links to, as for references in views.
+- **A `global predicate` to a non-empty group is a view's content.** A cascade that removes a view's last `include` while the view keeps a `global predicate` naming a non-empty predicate group (or, in a dynamic view, a dynamic predicate group) is accepted: LikeC4 still computes the view from the group. Before, it was rejected as removing the view's last content. A `global predicate` to an empty or absent group still does not count.
+
+### Added
+- **Reads.**
+  - `listViewsBlocks(opts?)`: the `views` blocks of every file with their file, `index`, folder, shared styles and view ids (`ViewsBlockInfo`); command `list-views-blocks`.
+  - `getGlobals()`: the predicate groups, dynamic predicate groups, global styles and style groups of every `global { }` block, in LikeC4 document order (`GlobalsInfo`); command `get-globals`.
+  - Views report `order` (`{ value, inModel }`: the written literal and whether LikeC4 applies it), `routing` and a dynamic view's `variant`; an `autoLayout` rule reports its `routing`.
+- **16 write operations**, each with an `apply` operation and a generated command:
+  - view rules: `updateViewRule` (patch in place: style fields merge, targets and notation replace), `moveViewRule` (to a boundary at any depth);
+  - `views` blocks: `updateViewsBlock` (folder), `addViewsBlockStyle`, `updateViewsBlockStyle`, `removeViewsBlockStyle`;
+  - globals: `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup`, `addGlobalStyle`, `addGlobalStyleGroup`, `updateGlobalStyle`, `addGlobalRule`, `updateGlobalRule` (a predicate replaced whole), `removeGlobalRule`, `renameGlobal` (with every reference resolving to it), `removeGlobal` (rejecting or cascading its references).
+- **New fields.** `updateView` takes `order`, `routing`, `variant` and `folder` (the view's declaration moves into the block of that folder in its file); `addView` takes `folder`. A rule address takes `path`. A listed removal reference may carry `viewsBlock` (a shared style of a `views` block) or `global` (a reference inside a definition).
+- **Field kind `nullableNumber`** for the commands: `--order <n>` and `--unset-order`.
+- Every new write is checked before writing as LikeC4 1.60.0 would report or silently drop it: the rule kinds each place takes, targets that resolve where they are written, declared kinds, tags and colors, style values, `rank same` parents, global references of the right type, unique global names per namespace, non-empty definitions, single-line folders, notations and titles.
+
+### Fixed
+- **Paths returned by reads are copies.** The `path` of a step statement (and of a rule) returned by `getView` / `listViews` was the library's own array: changing it changed the addresses later reads and writes used. Callers may now change a returned path freely.
+- **Reading `order` stays linear in the size of a file.** The literal after each `order` keyword was recovered by lexing the rest of the file every time; each file is now lexed once per parse.
+
 ## [0.12.0] - 2026-10-24
 
 CLI parity with `apply`, semantic validation like `likec4 validate`, and `.likec4` / `.like-c4` files in the CLI (lc4m-15.31, lc4m-28). See [CLI](README.md#cli) and [Semantic validation](README.md#semantic-validation) in the README.
