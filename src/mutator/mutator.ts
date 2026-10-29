@@ -265,6 +265,8 @@ import {
   checkViewRule,
   checkRuleSpec,
   checkRulePatch,
+  dropsConsumingViews,
+  isInRelationExpression,
   type ViewRuleText,
 } from './write-checks.js';
 import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './rule-specs.js';
@@ -2794,9 +2796,9 @@ export class LikeC4Mutator {
    * its `include` / `exclude` predicates, each checked as a rule of an
    * element view written in the global scope (references resolve as LikeC4
    * scopes `global { }`: an element, then a deployment node, then an
-   * instance).  A predicate whose reference links to a deployment node or
-   * instance is rejected: LikeC4 1.60.0 stops computing every view that
-   * uses the group (D208).  A view's `global predicate <name>` then includes what they
+   * instance).  A predicate whose reference links to a deployment node, an
+   * instance or an element through an instance is rejected: LikeC4 1.60.0
+   * stops computing every view that uses the group (D208).  A view's `global predicate <name>` then includes what they
    * include.
    *
    * **Placement.**  The first `global` block of `opts.file`; without it,
@@ -3373,10 +3375,10 @@ export class LikeC4Mutator {
 
   /**
    * Reject a `global predicate` of `rule` (or of the rules of a group, at
-   * any depth) that names a group holding a predicate whose reference links
-   * to a deployment node or instance (FR-002, D208): LikeC4 1.60.0 then
-   * stops computing the view, silently (INV-9).  Such a group can be read,
-   * renamed and removed; it is not written by the library.
+   * any depth) that names a group holding a predicate whose reference
+   * LikeC4 1.60.0 cannot compute (`dropsConsumingViews`, FR-002, D208): it
+   * then stops computing the view, silently (INV-9).  Such a group can be
+   * read, renamed and removed; it is not written by the library.
    *
    * @throws {InvalidWriteError} on `<field>.name` (`<field>.rules[i].name` inside a group)
    */
@@ -3388,13 +3390,20 @@ export class LikeC4Mutator {
     if (rule.kind !== 'globalPredicate') return;
     const group = this.globals.resolve('globalPredicate', view.type, rule.name);
     if (!group) return;
-    const target = this.referenceCatalogue()
+    const groupType = group.type === 'dynamicPredicateGroup' ? 'dynamic' : 'element';
+    const reference = this.referenceCatalogue()
       .entries()
-      .find((entry) => isInsideAny(entry.node, new Set([group.node])) && entry.target !== undefined && 'deployment' in entry.target && entry.target.element === undefined);
-    if (target) {
+      .find(
+        (entry) =>
+          isInsideAny(entry.node, new Set([group.node])) &&
+          entry.target !== undefined &&
+          'deployment' in entry.target &&
+          dropsConsumingViews(groupType, entry.target, isInRelationExpression(entry.node, group.node)),
+      );
+    if (reference) {
       throw new InvalidWriteError(
         `${field}.name`,
-        `the ${group.type === 'dynamicPredicateGroup' ? 'dynamic predicate group' : 'predicate group'} '${rule.name}' includes the deployment node or instance '${target.text}' (${target.file}:${target.line}): LikeC4 would stop computing view '${view.id}'`,
+        `the ${group.type === 'dynamicPredicateGroup' ? 'dynamic predicate group' : 'predicate group'} '${rule.name}' holds '${reference.text}' (${reference.file}:${reference.line}), which links into the deployment model: LikeC4 would stop computing view '${view.id}'`,
       );
     }
   }

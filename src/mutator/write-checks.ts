@@ -33,6 +33,7 @@ import {
 import { resolveFqnRef } from '../query/fqn.js';
 import type { GlobalType } from '../query/types.js';
 import type { CatalogueRole } from '../query/reference-catalogue.js';
+import type { LinkedTarget } from '../query/deployment-resolver.js';
 import type { KindPlaceRole } from '../query/kind-places.js';
 import type { ViewAstNode } from '../query/view-index.js';
 import type { ViewBodyPlace, ViewReferenceResolver } from '../query/view-resolver.js';
@@ -481,6 +482,26 @@ const RELATION_EXPRESSIONS: ReadonlySet<string> = new Set([
   'InOutRelationExpr',
 ]);
 
+/**
+ * Whether LikeC4 1.60.0 stops computing every view that uses a global
+ * predicate group of `groupType` when a predicate of the group holds a
+ * reference linking to `target` (D208, verified against 1.60.0): every
+ * target in the deployment model — a deployment node, an instance, or an
+ * element reached through an instance — except at an end of a relation
+ * predicate of a dynamic predicate group, which LikeC4 computes.
+ */
+export function dropsConsumingViews(groupType: 'element' | 'dynamic', target: LinkedTarget, inRelation: boolean): boolean {
+  return 'deployment' in target && !(groupType === 'dynamic' && inRelation);
+}
+
+/** Whether `node` is written inside a relation predicate (`a -> b` and its forms) below `top`. */
+export function isInRelationExpression(node: { $container?: unknown }, top: object): boolean {
+  for (let up = node.$container as { $type?: string; $container?: unknown } | undefined; up && up !== top; up = up.$container as typeof up) {
+    if (RELATION_EXPRESSIONS.has(up.$type ?? '')) return true;
+  }
+  return false;
+}
+
 /** What a cross-reference of a predicate links to, by `<container type>:<property>` (LikeC4 `getReferenceType`). */
 type ReferenceRole =
   | 'relationshipKind'
@@ -603,9 +624,10 @@ export function checkViewRule(
       const target = resolver.resolveGlobalScopeText(text, place.scope);
       if (target === undefined) {
         fail(`'${text}' does not resolve to an element, deployment node or instance (unknown, or not unique where it is written)`);
-      } else if ('deployment' in target && target.element === undefined) {
-        // LikeC4 1.60.0 computes no view whose `global predicate` names a group with such a predicate (D208).
-        fail(`'${text}' is a deployment node or instance: LikeC4 stops computing every view that uses a global predicate group with it`);
+      } else if (dropsConsumingViews(place.type, target, inRelation)) {
+        fail(
+          `'${text}' links into the deployment model (a deployment node, an instance, or an element through an instance): LikeC4 stops computing every view that uses a global predicate group with it`,
+        );
       }
     } else if (place.type === 'deployment') {
       const target = resolver.resolveDeploymentText(place, text);
