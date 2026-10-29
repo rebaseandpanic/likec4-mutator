@@ -2988,7 +2988,9 @@ export class LikeC4Mutator {
     const namespace = GLOBAL_NAMESPACE[definition.type];
     const edits = new Map<string, TextEdit[]>();
     const rewrite = (file: string, offset: number, end: number): void => {
-      edits.set(file, [...(edits.get(file) ?? []), { offset, end, newText: newName }]);
+      const list = edits.get(file);
+      if (list) list.push({ offset, end, newText: newName });
+      else edits.set(file, [{ offset, end, newText: newName }]);
     };
     const own = globalNameNode(definition);
     rewrite(definition.file!, own.offset, own.end);
