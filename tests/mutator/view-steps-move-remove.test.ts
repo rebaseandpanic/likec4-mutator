@@ -119,7 +119,7 @@ describe('D37 move examples (row 82)', SLOW, () => {
   });
 });
 
-describe('a read path changed by the caller (lc4m-51)', SLOW, () => {
+describe('a read path changed by the caller', SLOW, () => {
   const ABC = files(A + B + C);
 
   it('leaves the addresses of later reads and moves as written', async () => {

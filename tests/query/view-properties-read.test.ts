@@ -157,7 +157,7 @@ describe('an invalid order: the literal written and LikeC4\'s applicability (row
   });
 });
 
-describe('every order of one document reads its own literal (review F02)', () => {
+describe('every order of one document reads its own literal', () => {
   it('after comments holding numbers, a long comment and at the end of the file', () => {
     const long = `/* ${'7 '.repeat(2000)}*/`;
     const files = withViews(

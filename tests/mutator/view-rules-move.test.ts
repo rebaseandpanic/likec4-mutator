@@ -154,7 +154,7 @@ function expectRejected(mutator: LikeC4Mutator, field: string, write: () => unkn
   expect([mutator.serialize(), mutator.listViews(), mutator.listViewsBlocks(), mutator.getGlobals()]).toEqual(before);
 }
 
-describe('a read path changed by the caller (review F01)', () => {
+describe('a read path changed by the caller', () => {
   const files = {
     'm.c4': 'specification {\n  element e\n}\nmodel {\n  a = e\n  b = e\n  c = e\n}\nviews {\n  view v {\n    include a\n    include b\n    include c\n  }\n}\n',
   };

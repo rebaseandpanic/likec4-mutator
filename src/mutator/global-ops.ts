@@ -1,8 +1,10 @@
 /**
  * Writes of global definitions (lc4m-15.32.1 US-9, D182, P10): the checks
- * of a new definition — its name one `Id` token free in its namespace, NE,
- * its rules checked in the global scope (P5, the kind table of its group
- * type) — and its text.
+ * of a new definition — its name one `Id` token free in its namespace, at
+ * least one rule or target (LikeC4 drops an empty definition silently),
+ * its rules checked in the global scope (P5: an element, then a deployment
+ * node, then an instance) against the kinds its group type takes — and its
+ * text.
  */
 import type { GlobalType } from '../query/types.js';
 import { GLOBAL_NAMESPACE, isNonEmptyGlobal, type GlobalDefinition, type GlobalsIndex } from '../query/globals-index.js';
