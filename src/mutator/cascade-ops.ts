@@ -17,12 +17,14 @@
  *  - **Content check** (D77, D108).  A view that had a content-producing
  *    statement — an `include` rule of an element or deployment view (top
  *    level or in a `group`), a step statement or a dynamic `include` of a
- *    dynamic view — and would have none left is reported.  Content from
- *    `extends` or `global` predicates does not count.
+ *    dynamic view, or a `global predicate` to a non-empty group (CP, P9,
+ *    D183) — and would have none left is reported.  Content from `extends`
+ *    does not count.
  */
 import type { CatalogueEntry } from '../query/reference-catalogue.js';
 import type { ViewAstNode, ViewDeclaration, ViewStepStatementEntry } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
+import { isNonEmptyDefinition } from '../query/globals-index.js';
 import { leaveParallel } from './step-ops.js';
 import { InvalidWriteError } from './write-checks.js';
 import type { TextEdit } from './text-edit.js';
@@ -129,7 +131,7 @@ export function planCascade(
     }),
   );
 
-  const emptied = views.filter((view) => contentCount(view, new Set()) > 0 && contentCount(view, removed) === 0);
+  const emptied = views.filter((view) => contentCount(view, new Set(), resolver) > 0 && contentCount(view, removed, resolver) === 0);
   return { ...removalEdits(removed, fileOf), removed, emptied, stranded };
 }
 
@@ -240,27 +242,44 @@ function parallelBlocks(statements: readonly ViewStepStatementEntry[]): ViewStep
   return statements.flatMap((s) => (s.form === 'parallel' ? [s, ...parallelBlocks(s.statements)] : []));
 }
 
+/** The rule types of a `global predicate` reference: in an element view (top level or a group), in a dynamic view. */
+const GLOBAL_PREDICATE_RULES: ReadonlySet<string> = new Set(['ViewRuleGlobalPredicateRef', 'DynamicViewGlobalPredicateRef']);
+
+/**
+ * CP (P9, D183), the content predicate of every cascade: whether the rule
+ * `rule` of `view` produces content — an `include` rule of an element or
+ * deployment view, a dynamic `include` of a dynamic view (D77), or a
+ * `global predicate` that resolves (GR) to a non-empty group (NE): LikeC4
+ * ignores a reference to an empty or absent group.
+ */
+export function producesContent(rule: ViewAstNode, view: ViewDeclaration, resolver: ViewReferenceResolver): boolean {
+  const type = rule.$type ?? '';
+  if (GLOBAL_PREDICATE_RULES.has(type)) {
+    const name = (rule['predicate'] as { $refText?: unknown } | undefined)?.$refText;
+    const group = typeof name === 'string' ? resolver.resolveGlobalName('globalPredicate', view.type, name) : undefined;
+    return group !== undefined && isNonEmptyDefinition(group);
+  }
+  if (view.type === 'dynamic') return type === 'DynamicViewIncludePredicate';
+  return INCLUDE_RULES.has(type) && rule['isInclude'] === true;
+}
+
 /**
  * How many content-producing statements of `view` (FR-003) stay when the
- * nodes `removed` go: `include` rules of element and deployment views, top
- * level or in a `group`; step statements and dynamic `include` rules of
- * dynamic views.
+ * nodes `removed` go: the rules CP counts ({@link producesContent}), top
+ * level or in a `group`, and the step statements of dynamic views.
  */
-function contentCount(view: ViewDeclaration, removed: ReadonlySet<object>): number {
+function contentCount(view: ViewDeclaration, removed: ReadonlySet<object>, resolver: ViewReferenceResolver): number {
   const body = view.body;
   if (!body) return 0;
   const rules = (body['rules'] as ViewAstNode[] | undefined) ?? [];
-  if (view.type === 'dynamic') {
-    const steps = view.steps.filter((s) => s.form !== 'opaque' && !removed.has(s.node)).length;
-    return steps + rules.filter((rule) => rule.$type === 'DynamicViewIncludePredicate' && !removed.has(rule)).length;
-  }
   const count = (list: readonly ViewAstNode[]): number =>
     list.reduce((n, rule) => {
       if (removed.has(rule)) return n;
       if (rule.$type === 'ViewRuleGroup') return n + count((rule['groupRules'] as ViewAstNode[] | undefined) ?? []);
-      return n + (INCLUDE_RULES.has(rule.$type ?? '') && rule['isInclude'] === true ? 1 : 0);
+      return n + (producesContent(rule, view, resolver) ? 1 : 0);
     }, 0);
-  return count(rules);
+  const steps = view.type === 'dynamic' ? view.steps.filter((s) => s.form !== 'opaque' && !removed.has(s.node)).length : 0;
+  return steps + count(rules);
 }
 
 function distinct<T>(values: readonly T[]): T[] {

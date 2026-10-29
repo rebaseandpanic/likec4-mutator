@@ -183,6 +183,11 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(mutator.updateGlobalRule(m.type, m.name, m.address, m.rule));
     }
+    case 'removeGlobal': {
+      const m = mutation;
+      const result = mutator.removeGlobal(m.type, m.name, { cascade: m.cascade === true });
+      return done(result, [`  removeGlobal: removed the ${m.type} '${m.name}'`], cascadedLines(m.op, result.cascaded));
+    }
     case 'renameGlobal': {
       const m = mutation;
       return done(mutator.renameGlobal(m.type, m.name, m.newName));

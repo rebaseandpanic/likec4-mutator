@@ -94,6 +94,8 @@ export interface RemovalReference {
   cascadable: boolean;
   /** The id of the view the reference is written in, when it lies in a named view */
   view?: string;
+  /** The `views` block whose shared styles hold a reference to a global definition (D183) */
+  viewsBlock?: { file: string; index: number };
 }
 
 /**

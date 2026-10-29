@@ -250,6 +250,14 @@ export interface RenameGlobalMutation {
   newName: string;
 }
 
+export interface RemoveGlobalMutation {
+  op: 'removeGlobal';
+  type: GlobalType;
+  name: string;
+  /** Remove the referring rules and shared styles instead of rejecting (D183) */
+  cascade?: boolean;
+}
+
 export interface RemoveViewMutation {
   op: 'removeView';
   id: string;
@@ -643,6 +651,7 @@ export type Mutation =
   | UpdateGlobalRuleMutation
   | RemoveGlobalRuleMutation
   | RenameGlobalMutation
+  | RemoveGlobalMutation
   | RemoveViewMutation
   | AddViewStepMutation
   | UpdateViewStepMutation
@@ -1612,6 +1621,7 @@ export const MUTATION_FIELDS = {
   updateGlobalRule: { type: reqStr, name: reqStr, address: reqJson, rule: reqJson },
   removeGlobalRule: { type: reqStr, name: reqStr, address: reqJson },
   renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
+  removeGlobal: { type: reqStr, name: reqStr, cascade: presence },
   removeView: { id: reqStr, cascade: presence },
   addViewStep: { id: reqStr, step: reqJson, path: json },
   updateViewStep: { id: reqStr, address: reqJson, patch: reqJson },
@@ -1950,6 +1960,12 @@ export function validateMutation(m: JsonObject, path: string): void {
       blockStyleAddressAt(m, 'address', path, true, 'a rule address');
       if (isObject(m.rule) && m.rule.kind === 'style') requireRulePatch(m, 'rule', path);
       else requireRule(m, 'rule', path);
+      return;
+    case 'removeGlobal':
+      requireString(m, 'type', path);
+      optionalEnum(m, 'type', path, GLOBAL_TYPES);
+      requireString(m, 'name', path);
+      optionalBoolean(m, 'cascade', path);
       return;
     case 'renameGlobal':
       requireString(m, 'type', path);

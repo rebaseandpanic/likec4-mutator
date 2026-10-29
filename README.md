@@ -224,6 +224,7 @@ The command of an operation is the operation name in kebab-case, except the five
 | `updateGlobalRule` | `update-global-rule` |
 | `removeGlobalRule` | `remove-global-rule` |
 | `renameGlobal` | `rename-global` |
+| `removeGlobal` | `remove-global` |
 | `addViewStep` | `add-view-step` |
 | `updateViewStep` | `update-view-step` |
 | `moveViewStep` | `move-view-step` |
@@ -727,6 +728,7 @@ The global ops name a definition by `name` (see [Global block](#global-block)); 
 | `updateGlobalRule` | `type`, `name`, `address` `{ index, text? }`, `rule` (a whole predicate, or a `style` patch in a style group) |
 | `removeGlobalRule` | `type`, `name`, `address` |
 | `renameGlobal` | `type`, `name`, `newName` |
+| `removeGlobal` | `type`, `name`, `cascade` (boolean) |
 
 ```json
 { "op": "addViewStep", "id": "checkout", "step": { "source": "web", "target": "api", "title": "Pays" }, "path": [2, 0] }
@@ -2148,7 +2150,7 @@ The library writes only the files it was given. A `file` option must equal a loa
 
 `where` conditions are not references: they name kinds, tags and metadata only.
 
-**A view's last content.** A cascade that would remove a view's last content-producing statement is rejected, naming the view: the last `include` of an element or deployment view, or the last step or `include` of a dynamic view. Without it LikeC4 would show other content. Content the view takes from `extends` or from `global` predicates does not count, so such a cascade is rejected on purpose, also when the view would still inherit content.
+**A view's last content.** A cascade that would remove a view's last content-producing statement is rejected, naming the view: the last `include` of an element or deployment view, or the last step or `include` of a dynamic view; a `global predicate` that names a non-empty predicate group (or, in a dynamic view, a non-empty dynamic predicate group) counts as content too. Without it LikeC4 would show other content. Content the view takes from `extends` does not count, nor does a `global predicate` to an empty or absent group, so such a cascade is rejected on purpose, also when the view would still inherit content.
 
 **Errors.** A rejection is a `ReferencedRemovalError`, an `InvalidWriteError` on the removed target's field (`fqn` or `id`). Its `references` lists every reference with its position, its role, whether `cascade` removes it, and the view it is written in. With `cascade: true` the result lists every reference the cascade removed in `cascaded`. The shapes are under [Removing referenced elements](#removing-referenced-elements).
 
@@ -2157,6 +2159,8 @@ The library writes only the files it was given. A `file` option must equal a loa
 A `global predicate <name>` or `global style <name>` reference — in a view rule at any depth, or in the shared styles of a `views` block — follows the same policy as other references:
 
 - **Rename.** `renameGlobal(type, name, newName)` rewrites the definition's name and every reference that resolves to it, in every loaded file, in one write; a reference with the same text that resolves elsewhere — a definition of the other namespace, or none — is left as it is. The new name is one identifier free in its namespace (`newName`); an unknown definition or a name defined twice in its namespace is rejected (`name`). The write is atomic: when a file would not parse after its edit, or any surviving reference would link elsewhere, no file changes (`newName`).
+
+- **Remove.** `removeGlobal(type, name, { cascade? })` removes a definition. While a reference resolves to it, the removal is rejected with a `ReferencedRemovalError` on `name` listing every reference — `role: 'global-reference'`, `cascadable: true`, and the `view` it is written in, or `viewsBlock: { file, index }` for a shared style of a `views` block (with views, without views, or with only deployment views). With `cascade: true` every referring rule and shared style is removed, and a `group` it empties goes with it; the result lists them in `cascaded`. A view that would lose its last content is protected in both modes (see [A view's last content](#reference-policy)). The removal is atomic over every file.
 
 ```typescript
 mutator.renameGlobal('predicateGroup', 'services', 'backends');

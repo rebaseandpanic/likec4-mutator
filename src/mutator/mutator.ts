@@ -215,6 +215,7 @@ import {
   globalNameNode,
   globalGroup,
   globalRuleAt,
+  GLOBAL_TYPE_NAMES,
   type GlobalDefinitionSpec,
   type GlobalRuleAddress,
   type GlobalStylePatch,
@@ -3014,6 +3015,50 @@ export class LikeC4Mutator {
     }
   }
 
+  /**
+   * Remove the global definition `name` of `type` (US-9, D183).  The
+   * `global predicate` / `global style` references that resolve to it — in
+   * view rules at any depth and in the shared styles of `views` blocks,
+   * whether the block declares views or not — reject the removal by
+   * default, listed in a {@link ReferencedRemovalError} on `name` (each with
+   * its view, or its `viewsBlock` for a shared style).  With
+   * `cascade: true` every referring rule and shared style is removed, and a
+   * `group` it empties goes with it.  A removal that would leave a view
+   * without its last content-producing statement is rejected in both modes:
+   * a `global predicate` to a non-empty group counts as content (CP).  The
+   * write is atomic over every file.
+   *
+   * @returns `{ changedFiles }` and, with `cascade`, the references removed
+   * @throws {InvalidWriteError} on `type` or `name` (no such definition, or defined more than once in its namespace)
+   * @throws {ReferencedRemovalError} on `name` for a removal the references reject
+   */
+  removeGlobal(type: GlobalType, name: string, options: RemoveOptions = {}): GlobalWriteResult & { cascaded?: CascadedReference[] } {
+    const definition = globalDefinitionAt(this.globals, type, name);
+    const cascade = options.cascade === true;
+    const listed = new Map<CatalogueEntry, boolean>();
+    for (const entry of this.referenceCatalogue().toGlobal(GLOBAL_NAMESPACE[definition.type], name)) {
+      listed.set(entry, !entry.unmodelled && entry.statementClass === 'rule' && entry.containers.length > 0);
+    }
+    // Global names are not in the inventory of unmodelled names: only the catalogued references are listed.
+    const { plan, cascaded } = this.settleRemoval(listed, new Set(), {
+      field: 'name',
+      subject: `the ${GLOBAL_TYPE_NAMES[definition.type]} '${name}'`,
+      cascade,
+      instanceIds: new Map(),
+    });
+    const before = this.referenceSnapshot(new Set([definition.node, ...(plan?.removed ?? [])]));
+    const snapshot = this.snapshot();
+    try {
+      refusedOn('name', () => this.applyRemovalGroups([{ file: definition.file, node: definition.node }], plan));
+      this.rejectChangedReferences(before, new Map(), name, { field: 'name', action: `removing the ${GLOBAL_TYPE_NAMES[definition.type]}` });
+    } catch (err) {
+      this.restore(snapshot);
+      throw err;
+    }
+    const changedFiles = [...this.sources.keys()].filter((file) => this.sources.get(file) !== snapshot.sources.get(file));
+    return cascade ? { changedFiles, cascaded } : { changedFiles };
+  }
+
   /** Check and write the new definition `spec` into the `global` block chosen for `file` (P10). */
   private addGlobalDefinition(spec: GlobalDefinitionSpec, file: string | undefined): GlobalWriteResult {
     checkGlobalName(spec.type, spec.name, this.globals);
@@ -4626,12 +4671,24 @@ export class LikeC4Mutator {
 
   /** The {@link RemovalReference} of catalogue entry `entry`. */
   private removalReference(entry: CatalogueEntry, cascadable: boolean): RemovalReference {
+    const block = entry.role === 'global-reference' && entry.view === undefined ? this.viewsBlockAt(entry.file, entry.offset) : undefined;
     return {
       ...this.position(entry.file, entry.offset),
       role: entry.role,
       cascadable,
       ...(entry.view?.id !== undefined && { view: entry.view.id }),
+      ...(block && { viewsBlock: block }),
     };
+  }
+
+  /** The address `{ file, index }` of the `views` block of `file` whose text holds `offset`; undefined outside one. */
+  private viewsBlockAt(file: string, offset: number): { file: string; index: number } | undefined {
+    const blocks = this.views.blocks().filter((block) => block.file === file);
+    const index = blocks.findIndex((block) => {
+      const cst = block.node.$cstNode;
+      return cst !== undefined && cst.offset <= offset && offset < cst.end;
+    });
+    return index === -1 ? undefined : { file, index };
   }
 
   /**
@@ -5313,7 +5370,7 @@ function addEditGroup(editsByFile: Map<string, TextEdit[]>, file: string, edits:
 }
 
 /** Roles a cascade edits: a rule item or a step statement at a modelled place (FR-001, FR-003). */
-const CASCADED_ROLES: ReadonlySet<CatalogueRole> = new Set(['predicate-item', 'step-endpoint', 'style-target', 'rank-target']);
+const CASCADED_ROLES: ReadonlySet<CatalogueRole> = new Set(['predicate-item', 'step-endpoint', 'style-target', 'rank-target', 'global-reference']);
 
 /**
  * The reference catalogue and snapshot of a planning generation of the
