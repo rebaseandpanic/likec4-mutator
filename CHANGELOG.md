@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.13.0] - Unreleased
+## [0.13.0] - 2026-10-29
 
 View styling and the `global` block (lc4m-15.32.1): every view rule kind read structurally and written at any depth, the view properties `order`, `routing` and `variant`, view folders and the shared styles of `views` blocks, and the definitions of `global { }` read, written, renamed and removed, with the references inside them modelled. See [Views](README.md#views), [View folders and views blocks](README.md#view-folders-and-views-blocks), [Global block](README.md#global-block) and [Reference policy](README.md#reference-policy) in the README.
 
