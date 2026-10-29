@@ -263,3 +263,28 @@ describe('views block writes on an input with an unrelated LikeC4 error (row 68)
     await expectViewWriteOnInvalidInput(mutator, INVALID);
   });
 });
+
+describe('comments next to the folder of a views block are kept (INV-5)', () => {
+  const MODEL = 'specification {\n  element e\n}\nmodel {\n  app = e\n}\n';
+  const VIEW = "  view a {\n    include *\n  }\n}\n";
+  const crlf = (text: string): string => text.replace(/\n/g, '\r\n');
+  const BLOCK = { file: 'm.c4', index: 0 };
+
+  it.each([
+    ['a block comment, folder replaced', "views /* lead */ 'Ops' {\n", 'Team', "views /* lead */ 'Team' {\n"],
+    ['a block comment, folder removed', "views /* lead */ 'Ops' {\n", null, 'views /* lead */ {\n'],
+    ['a line comment, folder replaced', "views // lead\n  'Ops' {\n", 'Team', "views // lead\n  'Team' {\n"],
+    ['a line comment, folder removed', "views // lead\n  'Ops' {\n", null, 'views // lead\n  {\n'],
+    ['a comment after the folder, folder removed', "views 'Ops' /* tail */ {\n", null, 'views /* tail */ {\n'],
+  ] as const)('%s', async (_, head, folder, expected) => {
+    for (const eol of [(t: string) => t, crlf]) {
+      const files = { 'm.c4': eol(`${MODEL}${head}${VIEW}`) };
+      await expectValidLikeC4(files);
+      const mutator = LikeC4Mutator.fromFiles(files);
+      expect(mutator.updateViewsBlock(BLOCK, { folder })).toEqual({ changedFiles: ['m.c4'] });
+      expect(mutator.serialize()['m.c4']).toBe(eol(`${MODEL}${expected}${VIEW}`));
+      expect(mutator.listViewsBlocks()[0]!.folder).toBe(folder ?? undefined);
+      await expectValidViewWrite(mutator, files);
+    }
+  });
+});

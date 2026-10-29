@@ -536,18 +536,30 @@ export function moveViewToBlockEdits(
 
 /**
  * The edit that sets the folder of the `views` block `block` (D179):
- * `folder` replaces the written folder string, or is written after the
- * `views` keyword; undefined removes the written folder with the space
- * before it (`views {`).
+ * `folder` replaces the written folder string — the string token only — or
+ * is written right after the `views` keyword; undefined removes the written
+ * string with the blanks on one side of it on its line (`views {`).  Text
+ * between the keyword and the string, comments and line breaks included,
+ * is kept (INV-5).
  */
 export function viewsBlockFolderEdit(doc: ParsedDocument, block: ViewsBlockEntry, folder: string | undefined): TextEdit {
+  const { fullText } = doc;
   const cst = block.node.$cstNode as unknown as LangiumCstNode | undefined;
   const keyword = cst ? GrammarUtils.findNodeForKeyword(cst, 'views') : undefined;
   if (!keyword) throw new Error(`internal: the views block ${block.ordinal} of '${block.file}' has no keyword`);
   const written = block.folderNode;
-  const text = folder === undefined ? '' : ` '${escapeString(folder)}'`;
-  if (written) return { offset: keyword.end, end: written.end, newText: text };
-  return { offset: keyword.end, end: keyword.end, newText: text };
+  if (!written) return folder === undefined ? { offset: keyword.end, end: keyword.end, newText: '' } : { offset: keyword.end, end: keyword.end, newText: ` '${escapeString(folder)}'` };
+  if (folder !== undefined) return { offset: written.offset, end: written.end, newText: `'${escapeString(folder)}'` };
+  const lineStart = fullText.lastIndexOf('\n', written.offset - 1) + 1;
+  if (/^[ \t]*$/.test(fullText.slice(lineStart, written.offset))) {
+    // The string opens its line: the blanks after it go, the indentation stays.
+    let end = written.end;
+    while (fullText[end] === ' ' || fullText[end] === '\t') end++;
+    return { offset: written.offset, end, newText: '' };
+  }
+  let offset = written.offset;
+  while (fullText[offset - 1] === ' ' || fullText[offset - 1] === '\t') offset--;
+  return { offset, end: written.end, newText: '' };
 }
 
 /**
