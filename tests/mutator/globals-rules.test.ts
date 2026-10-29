@@ -315,3 +315,110 @@ describe('global writes on an input with an unrelated LikeC4 error (row 72)', SL
     await expectViewWriteOnInvalidInput(mutator, INVALID);
   });
 });
+
+describe('deployment targets in global predicates (row 73, FR-002, INV-9)', SLOW, () => {
+  const SPEC = 'specification {\n  element e\n  deploymentNode node\n}\n';
+  const MODEL = 'model {\n  app = e {\n    api = e\n  }\n  other = e\n  other -> app\n}\ndeployment {\n  node prod {\n    node vm {\n      i = instanceOf app.api\n    }\n  }\n}\n';
+  const VIEWS =
+    'views {\n  view ev {\n    include other\n    global predicate g\n  }\n  view gv {\n    include other\n    group {\n      global predicate g\n    }\n  }\n' +
+    '  dynamic view dv {\n    other -> app\n    global predicate d\n  }\n}\n';
+  /** The workspace with the global block `global` (its definitions, as written). */
+  const files = (global: string, views = VIEWS): Files => ({ 'm.c4': `${SPEC}${MODEL}global {\n${global}}\n${views}` });
+  const GROUPS = '  predicateGroup g {\n    include app\n  }\n  dynamicPredicateGroup d {\n    include app\n  }\n';
+  const FILES = files(GROUPS);
+  const ALL = ['dv', 'ev', 'gv'];
+  const computedIds = async (f: Files): Promise<string[]> => Object.keys(await computedViews(f)).filter((id) => ALL.includes(id)).sort();
+
+  it('the input is valid and every view is computed', async () => {
+    await expectValidLikeC4(FILES);
+    expect(await computedIds(FILES)).toEqual(ALL);
+  });
+
+  // Each rejected write, the field, and the hand-written text it would produce, with the view LikeC4 would lose.
+  const REJECTED: Array<[string, (m: LikeC4Mutator) => unknown, string, Files, string]> = [
+    [
+      'updateGlobalRule to a node',
+      (m) => m.updateGlobalRule('predicateGroup', 'g', { index: 0 }, { kind: 'include', expression: 'prod' }),
+      'rule.expression',
+      files(GROUPS.replace('    include app\n  }\n  dynamic', '    include prod\n  }\n  dynamic')),
+      'ev',
+    ],
+    [
+      'updateGlobalRule to a node by a later segment',
+      (m) => m.updateGlobalRule('predicateGroup', 'g', { index: 0 }, { kind: 'include', expression: 'prod.vm' }),
+      'rule.expression',
+      files(GROUPS.replace('    include app\n  }\n  dynamic', '    include prod.vm\n  }\n  dynamic')),
+      'gv',
+    ],
+    [
+      'addGlobalRule of an instance to a predicate group',
+      (m) => m.addGlobalRule('predicateGroup', 'g', { kind: 'exclude', expression: 'prod.vm.i' }),
+      'rule.expression',
+      files(GROUPS.replace('    include app\n  }\n  dynamic', '    include app\n    exclude prod.vm.i\n  }\n  dynamic')),
+      'ev',
+    ],
+    [
+      'addGlobalRule of a node to a dynamic predicate group',
+      (m) => m.addGlobalRule('dynamicPredicateGroup', 'd', { kind: 'include', expression: 'prod.vm' }),
+      'rule.expression',
+      files(`${GROUPS.replace(/    include app\n  }\n$/, '    include app\n    include prod.vm\n  }\n')}`),
+      'dv',
+    ],
+    [
+      'addGlobalPredicateGroup with a node',
+      (m) => m.addGlobalPredicateGroup('h', [{ kind: 'include', expression: 'prod' }]),
+      'predicates[0].expression',
+      files(`${GROUPS}  predicateGroup h {\n    include prod\n  }\n`, VIEWS.replace('    global predicate g\n  }\n  view gv', '    global predicate h\n  }\n  view gv')),
+      'ev',
+    ],
+    [
+      'addGlobalDynamicPredicateGroup with a node',
+      (m) => m.addGlobalDynamicPredicateGroup('h', [{ kind: 'include', expression: 'prod' }]),
+      'predicates[0].expression',
+      files(`${GROUPS}  dynamicPredicateGroup h {\n    include prod\n  }\n`, VIEWS.replace('    global predicate d\n', '    global predicate h\n')),
+      'dv',
+    ],
+  ];
+
+  it.each(REJECTED)('%s is rejected; LikeC4 would stop computing the view', async (_, write, field, handWritten, lost) => {
+    // P: LikeC4 1.60.0 computes no such view from the hand-written text.
+    expect(await computedIds(handWritten)).not.toContain(lost);
+    const m = LikeC4Mutator.fromFiles(FILES);
+    expectRejected(m, field, () => write(m));
+    expect(await computedIds(m.serialize())).toEqual(ALL);
+  });
+
+  it.each([
+    ['updateGlobalRule to an element', (m: LikeC4Mutator) => m.updateGlobalRule('predicateGroup', 'g', { index: 0 }, { kind: 'include', expression: 'other' }), files(GROUPS.replace('    include app\n  }\n  dynamic', '    include other\n  }\n  dynamic'))],
+    ['addGlobalRule of an element to a dynamic predicate group', (m: LikeC4Mutator) => m.addGlobalRule('dynamicPredicateGroup', 'd', { kind: 'include', expression: 'other' }), files(GROUPS.replace(/    include app\n  }\n$/, '    include app\n    include other\n  }\n'))],
+  ] as const)('control: %s is accepted, and every view is computed', async (_, write, expected) => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    write(m);
+    expect(m.serialize()).toEqual(expected);
+    expect(await computedIds(m.serialize())).toEqual(ALL);
+    await expectValidViewWrite(m, FILES);
+  });
+
+  const WITH_HP = files(`${GROUPS}  predicateGroup hp {\n    include prod\n  }\n  predicateGroup hm {\n    include other\n  }\n`);
+
+  it.each([
+    ['a view', 'ev', {}, 'rule.name'],
+    ['a group of a view', 'gv', { into: { path: [1] } }, 'rule.name'],
+  ] as const)('a global predicate to a hand-written group with a node is rejected in %s', async (_, id, opts, field) => {
+    // P: LikeC4 1.60.0 stops computing the view when the reference is written by hand.
+    const handWritten = { 'm.c4': WITH_HP['m.c4']!.replace(id === 'ev' ? '    global predicate g\n  }\n  view gv' : '      global predicate g\n', id === 'ev' ? '    global predicate g\n    global predicate hp\n  }\n  view gv' : '      global predicate g\n      global predicate hp\n') };
+    expect(await computedIds(handWritten)).not.toContain(id);
+    const m = LikeC4Mutator.fromFiles(WITH_HP);
+    expectRejected(m, field, () => m.addViewRule(id, { kind: 'globalPredicate', name: 'hp' }, opts));
+    expectRejected(m, 'rule.name', () => m.replaceViewRule(id, id === 'ev' ? { index: 1 } : { path: [1, 0] }, { kind: 'globalPredicate', name: 'hp' }));
+    expectRejected(m, 'patch.name', () => m.updateViewRule(id, id === 'ev' ? { index: 1 } : { path: [1, 0] }, { kind: 'globalPredicate', name: 'hp' }));
+  });
+
+  it('control: a global predicate to a model-only group is accepted', async () => {
+    const m = LikeC4Mutator.fromFiles(WITH_HP);
+    m.addViewRule('ev', { kind: 'globalPredicate', name: 'hm' });
+    expect(m.serialize()['m.c4']).toBe(WITH_HP['m.c4']!.replace('    global predicate g\n  }\n  view gv', '    global predicate g\n    global predicate hm\n  }\n  view gv'));
+    expect(await computedIds(m.serialize())).toEqual(ALL);
+    await expectValidViewWrite(m, WITH_HP);
+  });
+});

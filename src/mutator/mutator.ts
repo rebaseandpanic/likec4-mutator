@@ -2623,6 +2623,9 @@ export class LikeC4Mutator {
       this.workspace,
       'patch',
     );
+    if (patch.kind === 'globalPredicate' && typeof patch.name === 'string') {
+      this.rejectDroppingGlobalPredicates(view, { kind: 'globalPredicate', name: patch.name }, 'patch');
+    }
     const file = this.viewFile(view);
     // The references a patch rewrites are replaced on purpose: the targets list, or the global reference itself.
     const removed = new Set<object>();
@@ -2791,7 +2794,9 @@ export class LikeC4Mutator {
    * its `include` / `exclude` predicates, each checked as a rule of an
    * element view written in the global scope (references resolve as LikeC4
    * scopes `global { }`: an element, then a deployment node, then an
-   * instance).  A view's `global predicate <name>` then includes what they
+   * instance).  A predicate whose reference links to a deployment node or
+   * instance is rejected: LikeC4 1.60.0 stops computing every view that
+   * uses the group (D208).  A view's `global predicate <name>` then includes what they
    * include.
    *
    * **Placement.**  The first `global` block of `opts.file`; without it,
@@ -3361,6 +3366,35 @@ export class LikeC4Mutator {
   /** `checkViewRule` of `rule` in the body of `view`, with the rule writers' fields. */
   private checkRule(view: ViewDeclaration, rule: ViewRuleSpec, inGroup: boolean): void {
     checkRuleSpec(rule, { scope: 'view', view, group: inGroup }, this.viewResolver(), this.workspace, 'rule');
+    this.rejectDroppingGlobalPredicates(view, rule, 'rule');
+  }
+
+  /**
+   * Reject a `global predicate` of `rule` (or of the rules of a group, at
+   * any depth) that names a group holding a predicate whose reference links
+   * to a deployment node or instance (FR-002, D208): LikeC4 1.60.0 then
+   * stops computing the view, silently (INV-9).  Such a group can be read,
+   * renamed and removed; it is not written by the library.
+   *
+   * @throws {InvalidWriteError} on `<field>.name` (`<field>.rules[i].name` inside a group)
+   */
+  private rejectDroppingGlobalPredicates(view: ViewDeclaration, rule: ViewRuleSpec, field: string): void {
+    if (rule.kind === 'group') {
+      (rule.rules ?? []).forEach((member, i) => this.rejectDroppingGlobalPredicates(view, member, `${field}.rules[${i}]`));
+      return;
+    }
+    if (rule.kind !== 'globalPredicate') return;
+    const group = this.globals.resolve('globalPredicate', view.type, rule.name);
+    if (!group) return;
+    const target = this.referenceCatalogue()
+      .entries()
+      .find((entry) => isInsideAny(entry.node, new Set([group.node])) && entry.target !== undefined && 'deployment' in entry.target && entry.target.element === undefined);
+    if (target) {
+      throw new InvalidWriteError(
+        `${field}.name`,
+        `the ${group.type === 'dynamicPredicateGroup' ? 'dynamic predicate group' : 'predicate group'} '${rule.name}' includes the deployment node or instance '${target.text}' (${target.file}:${target.line}): LikeC4 would stop computing view '${view.id}'`,
+      );
+    }
   }
 
   /** The file the declaration `view` is written in. */

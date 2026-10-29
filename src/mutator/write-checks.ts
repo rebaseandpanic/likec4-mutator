@@ -600,8 +600,12 @@ export function checkViewRule(
   // (3) References
   for (const { text, inRelation } of contents.refs) {
     if ('scope' in place) {
-      if (resolver.resolveGlobalScopeText(text, place.scope) === undefined) {
+      const target = resolver.resolveGlobalScopeText(text, place.scope);
+      if (target === undefined) {
         fail(`'${text}' does not resolve to an element, deployment node or instance (unknown, or not unique where it is written)`);
+      } else if ('deployment' in target && target.element === undefined) {
+        // LikeC4 1.60.0 computes no view whose `global predicate` names a group with such a predicate (D208).
+        fail(`'${text}' is a deployment node or instance: LikeC4 stops computing every view that uses a global predicate group with it`);
       }
     } else if (place.type === 'deployment') {
       const target = resolver.resolveDeploymentText(place, text);
