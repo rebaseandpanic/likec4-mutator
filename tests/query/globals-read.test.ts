@@ -24,6 +24,27 @@ function readWorkspace(name: string): Record<string, string> {
 
 const FIXTURES = ['styles-catalog', 'styles-flows'] as const;
 
+/**
+ * The oracle's references written inside the `global { }` blocks of `files`
+ * (the references to global definitions excluded), by position: LikeC4
+ * classifies them by their places since lc4m-15.32.1 (D184, INV-7).
+ */
+async function referencesInGlobals(files: Record<string, string>) {
+  const blocks = new Map<string, Array<{ offset: number; end: number }>>();
+  for (const [file, text] of Object.entries(files)) {
+    for (const match of text.matchAll(/^global\s*\{/gm)) {
+      const close = text.indexOf('\n}', match.index);
+      blocks.set(file, [...(blocks.get(file) ?? []), { offset: match.index, end: close === -1 ? text.length : close }]);
+    }
+  }
+  const linked = (await linkedCatalogueReferences(files)).filter(
+    (r) => r.role !== 'global-reference' && (blocks.get(r.file) ?? []).some((b) => b.offset <= r.offset && r.offset < b.end),
+  );
+  // P: the selection is not empty, so the comparison below checks something.
+  expect(linked.length, 'references inside global blocks').toBeGreaterThan(0);
+  return linked;
+}
+
 /** Every definition of `globals`, with its type. */
 function definitions(globals: GlobalsInfo) {
   return [
@@ -74,7 +95,7 @@ describe('getGlobals on the styles fixtures (row 10)', () => {
   it.each(FIXTURES)('%s: references inside the definitions resolve as LikeC4 links them', async (fixture) => {
     const files = readWorkspace(fixture);
     const globals = LikeC4Mutator.fromFiles(files).getGlobals();
-    const linked = (await linkedCatalogueReferences(files)).filter((r) => r.role === 'global-or-import');
+    const linked = await referencesInGlobals(files);
     for (const file of Object.keys(files)) {
       const reported = definitions(globals)
         .filter((d) => d.file === file)
@@ -159,7 +180,7 @@ describe('duplicate, cross-namespace and empty definitions (row 10)', () => {
   it('resolves a name that is both an element and a deployment node to the element', async () => {
     const files = { 'm.c4': `${SPEC}global {\n  predicateGroup g {\n    include shared\n  }\n}\n` };
     await expectValidLikeC4(files);
-    const linked = (await linkedCatalogueReferences(files)).filter((r) => r.role === 'global-or-import');
+    const linked = await referencesInGlobals(files);
     expect(linked.map((r) => [r.text, r.target])).toEqual([['shared', { model: 'shared' }]]);
     const item = LikeC4Mutator.fromFiles(files).getGlobals().predicateGroups[0]!.predicates[0]!.items![0]!;
     expect(item.expression).toEqual({ type: 'element', ref: { text: 'shared', target: { model: 'shared' } } });

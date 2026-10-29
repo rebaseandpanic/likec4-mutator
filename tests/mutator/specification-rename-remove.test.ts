@@ -29,6 +29,7 @@ import {
   expectAgreesWithLikeC4,
   expectDeploymentNodesAgreeWithLikeC4,
   expectRelationshipsAgreeWithLikeC4,
+  expectValidLikeC4,
   linkedKindReferences,
 } from '../helpers/likec4-model.js';
 
@@ -548,7 +549,6 @@ describe('a kind or tag at an unmodelled place blocks the rename and the removal
 
   it.each([
     ['a relationship kind in an opaque step connector', 'relationship', OPAQUE, { file: 'model.c4', line: 10, column: 11, role: 'opaque-flow', cascadable: false, view: 'd' }],
-    ['a tag in a global predicate', 'tag', GLOBAL, { file: 'model.c4', line: 6, column: 28, role: 'global-or-import', cascadable: false }],
   ] as const)('%s', async (_label, type, files, reference) => {
     // P: LikeC4 links the name there to the declaration.
     const linked = (await linkedKindReferences(files)).filter((r) => r.target === 'old');
@@ -561,6 +561,25 @@ describe('a kind or tag at an unmodelled place blocks the rename and the removal
     // The same on a mutator that has not run the rename before.
     const fresh = LikeC4Mutator.fromFiles(files);
     expect(expectReferencedRemoval(fresh, () => remove(fresh, type, 'old'), 'name').references).toEqual([reference]);
+  });
+
+  // Inside `global { }` the places are modelled (lc4m-15.32.1 D184, US-10).
+  it('a tag in a global predicate is renamed, and its removal lists the modelled place with its definition', async () => {
+    // P: LikeC4 links the name there to the declaration, at a modelled place.
+    const linked = (await linkedKindReferences(GLOBAL)).filter((r) => r.target === 'old');
+    expect(linked.map((r) => [r.unmodelled, r.line, column(GLOBAL[r.file]!, r.offset)])).toEqual([[false, 6, 28]]);
+    const removing = LikeC4Mutator.fromFiles(GLOBAL);
+    expect(expectReferencedRemoval(removing, () => remove(removing, 'tag', 'old'), 'name').references).toEqual([
+      { file: 'model.c4', line: 6, column: 28, role: 'where-tag:predicate', cascadable: false, global: { type: 'predicateGroup', name: 'tagged' } },
+    ]);
+    const m = LikeC4Mutator.fromFiles(GLOBAL);
+    m.renameTag('old', 'fresh');
+    const after = m.serialize();
+    expect(after).toEqual({
+      'spec.c4': GLOBAL['spec.c4']!.replace('  tag old\n', '  tag fresh\n'),
+      'model.c4': GLOBAL['model.c4']!.replace('where tag is #old', 'where tag is #fresh'),
+    });
+    await expectAcceptedWrite(GLOBAL, after);
   });
 });
 
@@ -781,34 +800,59 @@ describe('the D78 matrix without a condition on the shared name (row 123)', SLOW
     await expectAcceptedWrite(before, after);
   });
 
-  it('accepts the rename when a global condition names the new name, which no other type declares', () => {
-    const before = sharedVm('vm', 'vm', undefined, () => '');
-    const files: Files = { ...before, 'global.c4': 'global {\n  predicateGroup g {\n    include * where kind is other\n  }\n}\n' };
+  /** The outcome of `write` on `files`: the rejected field, or the files written. */
+  const outcome = (files: Files, write: (m: LikeC4Mutator) => unknown): { field: string } | { files: Files } => {
     const m = LikeC4Mutator.fromFiles(files);
-    m.renameKind('element', 'vm', 'other');
-    expect(m.serialize()['global.c4']).toBe(files['global.c4']);
-    expect(m.serialize()['spec.c4']).toContain('  element other\n');
+    try {
+      write(m);
+    } catch (err) {
+      expect(err).toBeInstanceOf(InvalidWriteError);
+      return { field: (err as InvalidWriteError).field };
+    }
+    return { files: m.serialize() };
+  };
+
+  it('a global condition naming the new name has the outcome of the same condition in an element view (lc4m-15.32.1 D184)', () => {
+    const rename = (m: LikeC4Mutator): unknown => m.renameKind('element', 'vm', 'other');
+    // The paired control: the condition in the element view `ev`.
+    const inView = outcome(sharedVm('vm', 'vm', 'ev', () => 'include * where kind is other'), rename);
+    const inGlobal = outcome({ ...sharedVm('vm', 'vm', undefined, () => ''), 'global.c4': 'global {\n  predicateGroup g {\n    include * where kind is other\n  }\n}\n' }, rename);
+    // Both reject the rename on name: after it, `where kind is other` would select the element kind other and the deployment node kind vm by their names alike (D78).
+    expect(inView).toEqual({ field: 'name' });
+    expect(inGlobal).toEqual(inView);
   });
 
-  it('rejects the rename on newName when a global condition names the new name of the other type', () => {
+  it('rejects the rename on newName when a global condition names the new name of the other type, relating the condition', () => {
     const files: Files = {
       ...sharedVm('app', 'vm', undefined, () => ''),
       'global.c4': 'global {\n  predicateGroup g {\n    include * where kind is vm\n  }\n}\n',
     };
     const m = LikeC4Mutator.fromFiles(files);
-    expectRejected(m, () => m.renameKind('element', 'app', 'vm'), 'newName');
+    const error = expectRejected(m, () => m.renameKind('element', 'app', 'vm'), 'newName');
+    expect(error.related).toEqual([{ file: 'global.c4', line: 3, column: 21, construct: 'where-condition' }]);
   });
 });
 
-describe('kind names where the library does not resolve references (row 122)', SLOW, () => {
+describe('kind names in globals and in unrecovered text (row 122; lc4m-15.32.1 row 54, D184)', SLOW, () => {
   const SPEC = 'specification {\n  element sys\n  element old\n  deploymentNode vm\n  tag hot\n}\n';
-  const CASES: Array<[string, 'element' | 'deploymentNode' | 'tag', string, Files, Array<[string, string, string, RemovalReference['role']]>]> = [
+
+  it('a deployment node kind in unrecovered text rejects the rename on name and lists the use on removal', () => {
+    const files: Files = { 'spec.c4': SPEC, 'model.c4': "model {\n  a = sys 'A'\n  a -> -> vm\n}\n" };
+    const m = LikeC4Mutator.fromFiles(files);
+    expectRejected(m, () => rename(m, 'deploymentNode', 'vm', 'fresh'), 'name');
+    const error = expectReferencedRemoval(m, () => remove(m, 'deploymentNode', 'vm'), 'name');
+    expect(error.references).toEqual([{ ...place(files, 'model.c4', 'a -> -> vm', 'vm'), role: 'unrecovered', cascadable: false }]);
+  });
+
+  // Inside `global { }` the places are modelled: the rename rewrites them, the removal lists them with their definition.
+  const CASES: Array<[string, 'element' | 'deploymentNode' | 'tag', string, Files, Array<[string, string, string, RemovalReference['role'], string]>, Array<[string, string]>]> = [
     [
       'an element kind in a global where kind condition',
       'element',
       'old',
       { 'spec.c4': SPEC, 'model.c4': "model {\n  a = sys 'A'\n}\nglobal {\n  predicateGroup g {\n    include * where kind is old\n  }\n}\n" },
-      [['model.c4', 'where kind is old', 'old', 'global-or-import']],
+      [['model.c4', 'where kind is old', 'old', 'where-kind:predicate', 'g']],
+      [['where kind is old', 'where kind is fresh']],
     ],
     [
       'an element kind in a global element.kind and where kind condition',
@@ -819,23 +863,18 @@ describe('kind names where the library does not resolve references (row 122)', S
         'model.c4': "model {\n  a = unused 'A'\n}\nglobal {\n  predicateGroup g1 {\n    include element.kind = sys\n  }\n  predicateGroup g2 {\n    include * where kind is sys\n  }\n}\n",
       },
       [
-        ['model.c4', 'element.kind = sys', 'sys', 'global-or-import'],
-        ['model.c4', 'where kind is sys', 'sys', 'global-or-import'],
+        ['model.c4', 'element.kind = sys', 'sys', 'element.kind:predicate', 'g1'],
+        ['model.c4', 'where kind is sys', 'sys', 'where-kind:predicate', 'g2'],
       ],
+      [['element.kind = sys', 'element.kind = fresh'], ['where kind is sys', 'where kind is fresh']],
     ],
     [
       'a deployment node kind in a global where kind condition',
       'deploymentNode',
       'vm',
       { 'spec.c4': SPEC, 'model.c4': "model {\n  a = sys 'A'\n}\nglobal {\n  predicateGroup g {\n    include * where kind is vm\n  }\n}\n" },
-      [['model.c4', 'where kind is vm', 'vm', 'global-or-import']],
-    ],
-    [
-      'a deployment node kind in unrecovered text',
-      'deploymentNode',
-      'vm',
-      { 'spec.c4': SPEC, 'model.c4': "model {\n  a = sys 'A'\n  a -> -> vm\n}\n" },
-      [['model.c4', 'a -> -> vm', 'vm', 'unrecovered']],
+      [['model.c4', 'where kind is vm', 'vm', 'where-kind:predicate', 'g']],
+      [['where kind is vm', 'where kind is fresh']],
     ],
     [
       'a tag at two places in global predicates',
@@ -846,17 +885,32 @@ describe('kind names where the library does not resolve references (row 122)', S
         'model.c4': "model {\n  a = sys 'A'\n}\nglobal {\n  predicateGroup g1 {\n    include * where tag is #hot\n  }\n  predicateGroup g2 {\n    include * where tag is not #hot\n  }\n}\n",
       },
       [
-        ['model.c4', 'where tag is #hot', '#hot', 'global-or-import'],
-        ['model.c4', 'where tag is not #hot', '#hot', 'global-or-import'],
+        ['model.c4', 'where tag is #hot', '#hot', 'where-tag:predicate', 'g1'],
+        ['model.c4', 'where tag is not #hot', '#hot', 'where-tag:predicate', 'g2'],
       ],
+      [['where tag is #hot', 'where tag is #fresh'], ['where tag is not #hot', 'where tag is not #fresh']],
     ],
   ];
 
-  it.each(CASES)('%s rejects the rename on name and lists every use on removal', (_, type, name, files, uses) => {
+  it.each(CASES)('%s: the removal lists every use with its definition', (_, type, name, files, uses) => {
     const m = LikeC4Mutator.fromFiles(files);
-    expectRejected(m, () => rename(m, type, name, 'fresh'), 'name');
     const error = expectReferencedRemoval(m, () => remove(m, type, name), 'name');
-    expect(error.references).toEqual(uses.map(([file, line, needle, role]) => ({ ...place(files, file, line, needle), role, cascadable: false })));
+    expect(error.references).toEqual(
+      uses.map(([file, line, needle, role, definition]) => ({ ...place(files, file, line, needle), role, cascadable: false, global: { type: 'predicateGroup', name: definition } })),
+    );
+  });
+
+  it.each(CASES)('%s: the rename rewrites every use', async (_, type, name, files, _uses, rewrites) => {
+    await expectValidLikeC4(files);
+    const m = LikeC4Mutator.fromFiles(files);
+    rename(m, type, name, 'fresh');
+    const after = m.serialize();
+    const declaration = type === 'tag' ? `  tag ${name}\n` : type === 'element' ? `  element ${name}\n` : `  deploymentNode ${name}\n`;
+    expect(after).toEqual({
+      'spec.c4': files['spec.c4']!.replace(declaration, declaration.replace(name, 'fresh')),
+      'model.c4': rewrites.reduce((text, [from, to]) => text.replace(from, to), files['model.c4']!),
+    });
+    await expectAcceptedWrite(files, after);
   });
 });
 
@@ -871,7 +925,7 @@ describe('the order of the uses a removal lists (row 120)', SLOW, () => {
     const m = LikeC4Mutator.fromFiles(files);
     const error = expectReferencedRemoval(m, () => m.removeKind('element', 'old'), 'name');
     expect(error.references).toEqual([
-      { file: 'views2.c4', line: 3, column: 28, role: 'global-or-import', cascadable: false },
+      { file: 'views2.c4', line: 3, column: 28, role: 'element.kind:predicate', cascadable: false, global: { type: 'predicateGroup', name: 'g' } },
       { file: 'views2.c4', line: 8, column: 28, role: 'element.kind:predicate', cascadable: false, view: 'b' },
       { file: 'views10.c4', line: 3, column: 28, role: 'element.kind:predicate', cascadable: false, view: 'a' },
     ]);

@@ -1057,7 +1057,7 @@ mutator.removeTag('legacy');
 
 Each place has a type: an element kind, a deployment node kind, a relationship kind or a tag. `where … kind is` and participant kind conditions name element kinds and deployment node kinds at once (LikeC4 matches them by name against both). A rename rewrites the places of the kind's own type and, for an element or deployment node kind, these shared conditions; they never name a relationship kind. A same-spelled name of another type (a tag `x` beside a kind `x`, an element kind `vm` beside a deployment node kind `vm`) is untouched, and so is text inside string and markdown values. A tag keeps its color block; each changed file is written once.
 
-**Element and deployment node kinds with one name.** When the old or the new name is also a kind of the other of these two types, LikeC4 would match a shared condition against both. Neither rewriting it nor keeping it preserves what it selects, so the rename is rejected while such a condition names the old or the new name. `related` lists the conditions (`construct: 'where-condition'`). The field is `name` when the old name is the other type's, else `newName`. A kind condition written where the library does not resolve references — a `global` block, an import, a dynamic view's flow block other than `par`, unparsed text — that names the new name while the new name is the other type's rejects the rename on `newName` the same way, without `related`. Without such a condition the rename is accepted.
+**Element and deployment node kinds with one name.** When the old or the new name is also a kind of the other of these two types, LikeC4 would match a shared condition against both. Neither rewriting it nor keeping it preserves what it selects, so the rename is rejected while such a condition names the old or the new name. `related` lists the conditions (`construct: 'where-condition'`). The field is `name` when the old name is the other type's, else `newName`. A kind condition written where the library does not resolve references — an import, a dynamic view's flow block other than `par`, unparsed text — that names the new name while the new name is the other type's rejects the rename on `newName` the same way, without `related`. Without such a condition the rename is accepted.
 
 **Removal.** Only a kind or tag that no place names is removed. The emptied `specification { }` block stays. A used one is rejected with a `ReferencedRemovalError` on `name` whose `references` list every use, all with `cascadable: false`. The `role` of a use is its place name, `<construct>:<context>`:
 
@@ -1068,7 +1068,7 @@ Each place has a type: an element kind, a deployment node kind, a relationship k
 | `tags` | `element`, `relationship`, `deploymentNode`, `instance`, `deployment-relationship`, `view`, `extend`, `kind-default` |
 | `element.kind`, `element.tag`, `where-kind`, `where-tag`, `relation-where-kind`, `relation-where-tag`, `participant-kind`, `participant-tag` | `predicate`, `style-target`, `rank-target` |
 
-For example, `connector:step` or `where-tag:predicate`. A name written where the library does not resolve references — a `global` block, an import, a dynamic view's flow block other than `par`, unparsed text — is a use with role `opaque-flow`, `global-or-import` or `unrecovered`. A use inside a named view carries its `view` id. The type `KindPlaceRole` is exported.
+For example, `connector:step` or `where-tag:predicate`. A name written where the library does not resolve references — an import, a dynamic view's flow block other than `par`, unparsed text — is a use with role `opaque-flow`, `global-or-import` or `unrecovered`. A use inside a named view carries its `view` id; one inside `global { }` is a modelled place (`where-tag:predicate`, `element.kind:style-target`, …) and carries its definition, `global: { type, name }`. The type `KindPlaceRole` is exported.
 
 **Rejected** (`InvalidWriteError`, nothing changed):
 - on `type`: not one of the three kind types;
@@ -1591,7 +1591,7 @@ Rejected, with nothing changed (field `id`):
 
 - an `id` no node has, that is an instance or that is declared more than once;
 - without `cascade`, a rule of a deployment view (`include`, `exclude`, a relationship predicate, `style`) refers to the node or anything in its subtree — a `ReferencedRemovalError` lists the references; with `cascade` the item or target is removed (an emptied rule too), unless that removes a deployment view's last `include`;
-- in both modes, a reference to the subtree in a `global` block, or an id of the subtree written there or in text the parser could not recover (a whole identifier or any dotted segment);
+- in both modes, an id of the subtree written in text the parser could not recover (a whole identifier or any dotted segment);
 - the removal would change what a surviving reference links to. A name can become unique: with `vm n` at the root and `prod { a { n } b { n } c { -> n } }`, `-> n` links to the root `n` while `n` is ambiguous below `prod`; removing `prod.b` would make it link to `prod.a.n`.
 
 #### Adding instances
@@ -1662,7 +1662,7 @@ Rejected, with nothing changed (field `id`):
 
 - an `id` no instance has, that is a node or that is declared more than once — two unnamed instances of one element in one node share an id, and the error names both;
 - without `cascade`, a rule of a deployment view refers to the instance or to an element through it (`style prod.eu.vm1.api.handler`) — a `ReferencedRemovalError` lists the references; with `cascade` the item or target is removed (an emptied rule too), unless that removes a deployment view's last `include`;
-- in both modes, a reference to the instance in a `global` block, or its id written there or in text the parser could not recover (a whole identifier or any dotted segment);
+- in both modes, the instance's id written in text the parser could not recover (a whole identifier or any dotted segment);
 - the removal would change what a surviving reference links to. With `outer { n = instanceOf app.db  prod { a { n = ... }  b { n = ... }  c { -> n } } }`, `-> n` links to `outer.n` while `n` is ambiguous below `prod`; removing `outer.prod.b.n` would make it link to `outer.prod.a.n`. A removal that only makes an ambiguous reference resolve — one that did not resolve before — is accepted.
 
 #### Adding deployment relationships
@@ -2088,7 +2088,7 @@ mutator.addViewParallel('checkout', { statements: [[0], [2]], steps: [{ source: 
 References to the view from outside its declaration follow the reference policy:
 - a `navigateTo` in an element predicate's `with` (any view), or in a relation predicate's `with`, a dynamic step, the body of a relationship or a deployment relationship (a dynamic view) rejects the removal by default; with `cascade: true` the `navigateTo` property is removed, and a predicate's `with { … }` it leaves empty goes with it (a step or relationship body keeps its braces);
 - `extends` of an element view rejects the removal in both modes, listing every view of the `extends` chain;
-- a `navigateTo` in an opaque flow block (`opt`, `alt`, …) or a `global` block, and the view id written there or in text the parser could not recover, reject it in both modes.
+- a `navigateTo` in an opaque flow block (`opt`, `alt`, …), and the view id written there or in text the parser could not recover, reject it in both modes.
 
 A rejection is a `ReferencedRemovalError` on `id` listing each reference with its file, line, column, role, whether `cascade` removes it, and the view it is written in. References inside the removed declaration itself (a view that navigates to itself) go with it and do not block. A view declared more than once, or not at all, is a plain `InvalidWriteError` on `id`.
 
@@ -2146,13 +2146,29 @@ The library writes only the files it was given. A `file` option must equal a loa
 | dynamic step endpoint: a single step, a chain segment, a step in `par` / `parallel` | rejected | the step statement is removed; an emptied `par` / `parallel` too |
 | style rule target, in a view or in the `views` block; `rank` target | rejected | the target is removed; the rule when it was its last target |
 | a reference in an opaque flow block (`opt`, `loop`, `alt` with `if` / `when` / `else`, `try` / `catch` / `finally`, `break`) | rejected | rejected |
-| a reference in a `global` block (predicates and styles) or a project import | rejected | rejected |
+| a reference in a project import | rejected | rejected |
 
 `where` conditions are not references: they name kinds, tags and metadata only.
 
 **A view's last content.** A cascade that would remove a view's last content-producing statement is rejected, naming the view: the last `include` of an element or deployment view, or the last step or `include` of a dynamic view; a `global predicate` that names a non-empty predicate group (or, in a dynamic view, a non-empty dynamic predicate group) counts as content too. Without it LikeC4 would show other content. Content the view takes from `extends` does not count, nor does a `global predicate` to an empty or absent group, so such a cascade is rejected on purpose, also when the view would still inherit content.
 
 **Errors.** A rejection is a `ReferencedRemovalError`, an `InvalidWriteError` on the removed target's field (`fqn` or `id`). Its `references` lists every reference with its position, its role, whether `cascade` removes it, and the view it is written in. With `cascade: true` the result lists every reference the cascade removed in `cascaded`. The shapes are under [Removing referenced elements](#removing-referenced-elements).
+
+### References inside `global { }`
+
+Every reference class the library models in views is modelled inside `global { }` too — LikeC4 resolves a name there as an element, then a deployment node, then an instance. Each operation keeps its own policy and modes; the references inside globals join what it already handles:
+
+| Reference inside `global { }` | Operation | Default | `cascade: true` |
+| --- | --- | --- | --- |
+| element (predicate items, style targets, `where` / `with` subjects) | `renameElement`, `moveElement` | rewritten like references in views | — |
+| element | `removeElement` | rejected, listing them | the predicate item or style target is removed; an emptied rule goes with it |
+| deployment node or instance | `removeDeploymentNode`, `removeDeploymentInstance` | rejected, listing them | the item or target is removed |
+| deployment node or instance declared in the removed `extend` block | `removeDeploymentExtend` | rejected (no cascade mode) | — |
+| `navigateTo` in a `with { }` of a global predicate | `removeView` | rejected, listing it | the `navigateTo` is removed; a `with { }` it empties goes with it |
+| kind and tag (`element.kind`, `element.tag`, `where kind is …`, `where tag is …`, negated and participant forms) | `renameKind`, `renameTag` | rewritten, with the protections of views | — |
+| kind and tag | `removeKind`, `removeTag` | rejected while used, the use named as a modelled place | — |
+
+A listed reference inside a definition carries `global: { type, name }` instead of a `view`. A cascade that would leave a global definition empty — its last predicate, the last target of a global style, the last `style` rule of a style group — is rejected in both modes: LikeC4 drops an empty definition silently. An addition (`addElement`, `addDeploymentNode`, `addDeploymentInstance`, `addView`) whose name is written inside `global { }` is not rejected for that: like a reference in a view, it is accepted unless it would change what a reference links to.
 
 ### References to global definitions
 
@@ -2169,9 +2185,9 @@ mutator.renameGlobal('predicateGroup', 'services', 'backends');
 
 ### Where the library does not resolve references
 
-The library resolves the references of the model, the deployment model and the views. It does not resolve:
+The library resolves the references of the model, the deployment model, the views and `global` blocks. It does not resolve:
 
-- `global` blocks (predicates and styles) and imports;
+- imports;
 - the flow blocks of a dynamic view other than `par` / `parallel`: `opt`, `loop`, `alt`, `try` / `catch` / `finally`, `break`;
 - text the parser could not recover.
 
@@ -2216,7 +2232,7 @@ Rejected, with nothing changed (`InvalidWriteError`):
 
 | Field | When |
 | --- | --- |
-| `fqn` | no element `fqn` is declared; a construct the library does not resolve — a `global` block, an import, an opaque flow block of a dynamic view (`opt`, `loop`, `alt`, `try` / `catch` / `finally`, `break`), text the parser could not recover — writes the old name as an identifier or any dotted segment, or holds a reference into the renamed subtree |
+| `fqn` | no element `fqn` is declared; a construct the library does not resolve — an import, an opaque flow block of a dynamic view (`opt`, `loop`, `alt`, `try` / `catch` / `finally`, `break`), text the parser could not recover — writes the old name as an identifier or any dotted segment, or holds a reference into the renamed subtree |
 | `newName` | not a valid element name (see [Rejected writes](#rejected-writes)); an element with the new FQN is already declared; such a construct writes the new name as a bare identifier or the leading segment of a dotted name (`opt { gateway -> other }` blocks renaming to `gateway`); an instance declared without a name would get the id of another node or instance of its node, `extend` blocks of the node in any file included (LikeC4: `Duplicate node name` / `Duplicate instance name`); a reference cannot be written so that it links to its new target; another reference would link to something else |
 
 ## Moving elements
@@ -2235,7 +2251,7 @@ Rejected, with nothing changed (`InvalidWriteError`):
 
 | Field | When |
 | --- | --- |
-| `fqn` | no element `fqn` is declared; a construct the library does not resolve — a `global` block, an import, an opaque flow block of a dynamic view, text the parser could not recover — writes the name of the element or of anything below it as an identifier or any dotted segment, or holds a reference into the subtree. The rule is on the safe side: `opt { other.api -> x }` blocks moving `app.api` even though it names another element. |
+| `fqn` | no element `fqn` is declared; a construct the library does not resolve — an import, an opaque flow block of a dynamic view, text the parser could not recover — writes the name of the element or of anything below it as an identifier or any dotted segment, or holds a reference into the subtree. The rule is on the safe side: `opt { other.api -> x }` blocks moving `app.api` even though it names another element. |
 | `parent` | no element `parent` is declared; `parent` is the element or lies below it; the move changes neither the parent nor the file; an element with the new FQN exists; a relationship or a dynamic step would join an element and its ancestor (LikeC4: `Invalid parent-child relationship`); a deployment path through an instance (`prod.vm.app.api`) would name an element outside the instance's element — the error's `related` lists those paths (`{ file, line, column, construct: 'deployment-path' }`); a reference cannot be written so that it links to its target; another reference would link to something else; the moved text, going to another file, holds an `icon` or a `link` starting with `./` or `../` (LikeC4 resolves those against the file they are written in) |
 | `file` | given with a parent; not a loaded file; the element's own file for an element already at the top level; and, for a move to the top level with `file`, every reason listed under `parent` after the first two |
 

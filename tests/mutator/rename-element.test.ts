@@ -628,12 +628,45 @@ ${place === 'opaque' ? `    opt {\n      ${text} -> ext\n    }\n` : ''}  }
   it.each([
     ['a whole identifier in an opaque block', FILES('opaque', 'api', false)],
     ['a later dotted segment in an opaque block', FILES('opaque', 'other.api', true)],
-    ['a whole identifier in a global predicate', FILES('global', 'api', false)],
-    ['a later dotted segment in a global predicate', FILES('global', 'other.api', true)],
   ] as const)('rejects renaming app.api while the old name is %s', async (_, files) => {
     await expectValidLikeC4(files);
     const mutator = LikeC4Mutator.fromFiles(files);
     expectRejected(mutator, () => mutator.renameElement('app.api', 'gateway'), 'fqn');
+  });
+
+  // Inside `global { }` the references are modelled (lc4m-15.32.1 D184): rewritten like references in views.
+  it('rewrites a whole identifier in a global predicate', SLOW, async () => {
+    const before = FILES('global', 'api', false);
+    await expectValidLikeC4(before);
+    const mutator = LikeC4Mutator.fromFiles(before);
+    mutator.renameElement('app.api', 'gateway');
+    const after = mutator.serialize();
+    expect(after['m.c4']).toBe(
+      replaced(before['m.c4']!, [
+        ["    api = service 'API'", "    gateway = service 'API'"],
+        ['    include api\n', '    include gateway\n'],
+        ['    app.api -> other', '    app.gateway -> other'],
+      ]),
+    );
+    await expectSigmaImage(before, after, { 'app.api': 'app.gateway' });
+    await expectAcceptedWrite(before, after);
+  });
+
+  it('keeps a later dotted segment naming another element in a global predicate byte-identical', SLOW, async () => {
+    const before = FILES('global', 'other.api', true);
+    await expectValidLikeC4(before);
+    const mutator = LikeC4Mutator.fromFiles(before);
+    mutator.renameElement('app.api', 'gateway');
+    const after = mutator.serialize();
+    expect(after['m.c4']).toBe(
+      replaced(before['m.c4']!, [
+        ["    api = service 'API'", "    gateway = service 'API'"],
+        ['    app.api -> other', '    app.gateway -> other'],
+      ]),
+    );
+    expect(after['m.c4']).toContain('    include other.api\n');
+    await expectSigmaImage(before, after, { 'app.api': 'app.gateway' });
+    await expectAcceptedWrite(before, after);
   });
 });
 
@@ -889,18 +922,32 @@ describe('short forms in nested scopes (row 79)', () => {
 });
 
 describe('a reference into the subtree without the renamed segment (row 90)', () => {
-  it.each([
-    ['a global predicate', "global {\n  predicateGroup g {\n    include handler\n  }\n}\n", '', 'global-or-import'],
-    ['an opaque block', '', '    opt {\n      handler -> ext\n    }\n', 'opaque-flow'],
-  ] as const)('rejects the rename while %s names an element below it by its own name', async (_, global, opaque, role) => {
-    const files: Files = {
-      'm.c4': `${SPEC}model {\n  app = system 'App' {\n    api = service 'API' {\n      handler = service 'Handler'\n    }\n  }\n  ext = system 'Ext'\n}\n${global}views {\n  dynamic view d {\n    ext -> app\n${opaque}  }\n}\n`,
-    };
-    await expectValidLikeC4(files);
+  const files = (global: string, opaque: string): Files => ({
+    'm.c4': `${SPEC}model {\n  app = system 'App' {\n    api = service 'API' {\n      handler = service 'Handler'\n    }\n  }\n  ext = system 'Ext'\n}\n${global}views {\n  dynamic view d {\n    ext -> app\n${opaque}  }\n}\n`,
+  });
+
+  it('rejects the rename while an opaque block names an element below it by its own name', async () => {
+    const before = files('', '    opt {\n      handler -> ext\n    }\n');
+    await expectValidLikeC4(before);
     // P: LikeC4 links `handler` there into the renamed subtree.
-    expect((await linkedCatalogueReferences(files)).filter((r) => r.text === 'handler').map((r) => [r.role, r.target])).toEqual([[role, { model: 'app.api.handler' }]]);
-    const mutator = LikeC4Mutator.fromFiles(files);
+    expect((await linkedCatalogueReferences(before)).filter((r) => r.text === 'handler').map((r) => [r.role, r.target])).toEqual([['opaque-flow', { model: 'app.api.handler' }]]);
+    const mutator = LikeC4Mutator.fromFiles(before);
     expectRejected(mutator, () => mutator.renameElement('app.api', 'gateway'), 'fqn');
+  });
+
+  it('keeps a global predicate naming an element below it by its own name, mapped by σ (lc4m-15.32.1 D184)', SLOW, async () => {
+    const before = files("global {\n  predicateGroup g {\n    include handler\n  }\n}\n", '');
+    await expectValidLikeC4(before);
+    // P: LikeC4 links `handler` there into the renamed subtree, as a modelled predicate item.
+    expect((await linkedCatalogueReferences(before)).filter((r) => r.text === 'handler').map((r) => [r.role, r.target])).toEqual([
+      ['predicate-item', { model: 'app.api.handler' }],
+    ]);
+    const mutator = LikeC4Mutator.fromFiles(before);
+    mutator.renameElement('app.api', 'gateway');
+    const after = mutator.serialize();
+    expect(after['m.c4']).toBe(replaced(before['m.c4']!, [["    api = service 'API' {", "    gateway = service 'API' {"]]));
+    await expectSigmaImage(before, after, { 'app.api': 'app.gateway', 'app.api.handler': 'app.gateway.handler' });
+    await expectAcceptedWrite(before, after);
   });
 });
 

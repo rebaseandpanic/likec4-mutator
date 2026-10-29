@@ -140,6 +140,7 @@ const EXPRESSION_CONTEXTS: Readonly<Record<string, KindExpressionContext>> = {
   ViewRulePredicate: 'predicate',
   DynamicViewIncludePredicate: 'predicate',
   DeploymentViewRulePredicate: 'predicate',
+  GlobalStyle: 'style-target',
 };
 
 /**

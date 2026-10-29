@@ -187,7 +187,7 @@ describe('catalogue equals the linker (row 3)', () => {
     const copy = await oracle(UNRESOLVED[0]!);
     expect(copy.find((r) => r.file === 'model10.c4' && r.role === 'extend-element-target' && r.text === 'shop.api')?.target).toBeNull();
 
-    // P: `par` / `parallel` are modelled; `opt`, `alt`, `try`, a stray `when`, `global` and an import are not.
+    // P: `par` / `parallel` and `global` are modelled (lc4m-15.32.1 D184); `opt`, `alt`, `try`, a stray `when` and an import are not.
     const flows = await oracle(FLOWS);
     const views = FLOWS.files['views2.c4']!;
     for (const marker of ['par {', "parallel 'Fan-out' {"]) {
@@ -197,7 +197,9 @@ describe('catalogue equals the linker (row 3)', () => {
       expect(referencesIn(flows, 'views2.c4', blockLines(views, marker)).map((r) => r.unmodelled), marker).not.toContain(false);
     }
     const global = referencesIn(flows, 'specification.c4', blockLines(FLOWS.files['specification.c4']!, 'global {'));
-    expect(global.map((r) => r.unmodelled)).not.toContain(false);
+    expect(global.length).toBeGreaterThan(0);
+    expect(global.map((r) => r.unmodelled)).not.toContain(true);
+    expect(global.map((r) => r.role)).not.toContain('global-or-import');
     const stray = { name: 'refs-flows, stray when', files: edited(FLOWS.files, 'views2.c4', "    break 'Stop' {", "    when 'stray' {\n      client -> platform.api\n    }\n    break 'Stop' {") };
     expect(await validateLikeC4(stray.files)).not.toEqual([]);
     const strayWhen = referencesIn(await oracle(stray), 'views2.c4', blockLines(stray.files['views2.c4']!, "when 'stray' {"));
@@ -207,9 +209,20 @@ describe('catalogue equals the linker (row 3)', () => {
     expect(imports.map((r) => r.unmodelled)).not.toContain(false);
 
     // P: on the roles they share, the oracle agrees with the legacy helpers; by design a step or
-    // `navigateTo` in an opaque block is `opaque-flow`, and a `navigateTo` in a `global` block `global-or-import`.
+    // `navigateTo` in an opaque block is `opaque-flow`, and a `navigateTo` in a `global` block `navigate-to`.
     for (const workspace of [CATALOG, FLOWS]) {
-      const references = await oracle(workspace);
+      // The legacy helpers read rule items in views and the deployment model only, but a `navigateTo`
+      // everywhere: the other modelled references inside `global { }` (lc4m-15.32.1 D184) are outside
+      // them and are left out of this comparison.
+      const globalLines = (file: string): Set<number> => {
+        const lines = new Set<number>();
+        const source = workspace.files[file]!;
+        source.split(/\r?\n/).forEach((line, i) => {
+          if (/^\s*global\s*\{/.test(line)) for (const n of blockLines(source.split(/\r?\n/).slice(i).join('\n'), line.trim())) lines.add(n + i);
+        });
+        return lines;
+      };
+      const references = (await oracle(workspace)).filter((r) => r.role === 'navigate-to' || !globalLines(r.file).has(r.line));
       const legacy = (await linkedReferences(workspace.files)).map((r) => ({ ...r, group: r.role as string }));
       expect(
         unmatched(legacy, references, { instanceOf: ['instance-of'], extend: ['extend-node-target'], deploymentView: ['predicate-item', 'style-target'] }, [
@@ -218,7 +231,7 @@ describe('catalogue equals the linker (row 3)', () => {
         ]),
         `${workspace.name}: linkedReferences`,
       ).toEqual({ legacyOnly: [], oracleOnly: [] });
-      const navigate = ['navigate-to', 'opaque-flow', 'global-or-import'];
+      const navigate = ['navigate-to', 'opaque-flow'];
       const viewLegacy = (await linkedViewReferences(workspace.files)).map((r) => ({ ...r, group: r.role as string }));
       expect(
         unmatched(
@@ -325,18 +338,23 @@ views {
       'shared-name.c4': 'global {\n  predicateGroup named {\n    include shop\n  }\n}\nviews {\n  style shop {\n    color red\n  }\n}\n',
     },
   };
-  /** Workspace, file, role, written text and the target LikeC4 links every such reference to. */
+  /**
+   * Workspace, file, role, written text and the target LikeC4 links every such reference to.  Inside
+   * `global { }` the items of a predicate group are `predicate-item`, the targets of a global style
+   * `style-target` (lc4m-15.32.1 D184).
+   */
   const EXPECTED: Array<[Workspace, string, string, string, unknown]> = [
-    [DEPLOYED, 'deployment.c4', 'global-or-import', 'prod', { deployment: 'prod' }],
-    [DEPLOYED, 'deployment.c4', 'global-or-import', 'primary', { deployment: 'prod.primary' }],
-    [DEPLOYED, 'deployment.c4', 'global-or-import', 'api1', { deployment: 'prod.primary.api1' }],
-    [DEPLOYED, 'deployment.c4', 'global-or-import', 'prod.primary.api1.handler', { deployment: 'prod.primary.api1', element: 'shop.api.handler' }],
+    [DEPLOYED, 'deployment.c4', 'predicate-item', 'prod', { deployment: 'prod' }],
+    [DEPLOYED, 'deployment.c4', 'predicate-item', 'primary', { deployment: 'prod.primary' }],
+    [DEPLOYED, 'deployment.c4', 'predicate-item', 'api1', { deployment: 'prod.primary.api1' }],
+    [DEPLOYED, 'deployment.c4', 'predicate-item', 'prod.primary.api1.handler', { deployment: 'prod.primary.api1', element: 'shop.api.handler' }],
+    [DEPLOYED, 'deployment.c4', 'style-target', 'primary', { deployment: 'prod.primary' }],
     [DEPLOYED, 'deployment.c4', 'style-target', 'secondary', { deployment: 'prod.secondary' }],
     [DEPLOYED, 'deployment.c4', 'style-target', 'api1', { deployment: 'prod.primary.api1' }],
     [DEPLOYED, 'deployment.c4', 'style-target', 'prod.primary.api1.handler', { deployment: 'prod.primary.api1', element: 'shop.api.handler' }],
     [DEPLOYED, 'deployment.c4', 'style-target', 'shop. api', { model: 'shop.api' }],
     [DEPLOYED, 'deployment.c4', 'style-target', 'shop./* note */db', { model: 'shop.db' }],
-    [SAME_NAME, 'shared-name.c4', 'global-or-import', 'shop', { model: 'shop' }],
+    [SAME_NAME, 'shared-name.c4', 'predicate-item', 'shop', { model: 'shop' }],
     [SAME_NAME, 'shared-name.c4', 'style-target', 'shop', { model: 'shop' }],
   ];
 

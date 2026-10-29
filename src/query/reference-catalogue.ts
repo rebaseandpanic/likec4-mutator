@@ -16,7 +16,11 @@
  *    (see {@link CatalogueRole}), decided from the AST containers.  A
  *    reference at an unmodelled place is `opaque-flow` (a flow block of a
  *    dynamic view other than `par` / `parallel`) or `global-or-import`
- *    (a `global` block, an `import`), whatever its local container.
+ *    (an `import`), whatever its local container.  References inside
+ *    `global { }` are modelled (D184): items of predicate groups take
+ *    `predicate-item`, targets of global styles and style-group rules
+ *    `style-target`, a `navigateTo` `navigate-to`, and their containers end
+ *    with the global definition.
  *  - **Target.**  What LikeC4 links the reference to, as this library's
  *    resolvers reproduce it: model relationships, `extend` targets and
  *    endpoints and view `of` through `resolveDocumentReferences`; the
@@ -60,14 +64,16 @@ import { DocumentReferenceResolver, resolveDocumentReferences, type WorkspaceInd
  * - `extend-node-target`: the target of `extend <node>`;
  * - `instance-of`, `view-of`, `view-extends`;
  * - `predicate-item`: an include / exclude item of an element, dynamic or
- *   deployment view, at top level or in a `group`, or a dynamic `include`;
+ *   deployment view, at top level or in a `group`, a dynamic `include`, or
+ *   a predicate of a global predicate group;
  * - `navigate-to`: `navigateTo` in an element `with`, a relation `with`, a
  *   step, a model or a deployment relationship body;
  * - `step-endpoint`: an endpoint of a dynamic step or chain segment;
- * - `style-target`: a target of a view or `views`-block style rule;
+ * - `style-target`: a target of a view or `views`-block style rule, of a
+ *   global style or of a style group's rule;
  * - `rank-target`: a target of a `rank` rule;
  * - `opaque-flow`: any reference at an unmodelled flow place;
- * - `global-or-import`: any reference in a `global` block or an `import`;
+ * - `global-or-import`: any reference in an `import`;
  * - `global-reference`: a `global predicate` / `global style` reference to
  *   a global definition (a view rule at any depth, a `views`-block style).
  */
@@ -163,7 +169,6 @@ const UNMODELLED_TYPES: ReadonlySet<string> = new Set([
   'TryBlock',
   'CatchBlock',
   'FinallyBlock',
-  'Globals',
   'ImportsFromPoject',
 ]);
 
@@ -175,7 +180,11 @@ const RULE_ROLES: Readonly<Record<string, CatalogueRole>> = {
   ViewRuleStyle: 'style-target',
   DeploymentViewRuleStyle: 'style-target',
   ViewRuleRank: 'rank-target',
+  GlobalStyle: 'style-target',
 };
+
+/** The global definitions: the last containers of a reference written inside one (NE, D184). */
+const GLOBAL_DEFINITIONS: ReadonlySet<string> = new Set(['GlobalPredicateGroup', 'GlobalDynamicPredicateGroup', 'GlobalStyle', 'GlobalStyleGroup']);
 
 /** The `prev`-linked item lists of rules: their `value` is a rule item. */
 const ITEM_LISTS: ReadonlySet<string> = new Set(['Expressions', 'FqnExpressions']);
@@ -537,13 +546,14 @@ function contextOf(node: ViewAstNode, declarations: ReadonlyMap<object, ViewDecl
     const type = up.$type ?? '';
     if (isUnmodelledPlace(up)) {
       context.unmodelled = true;
-      if (type === 'Globals' || type === 'ImportsFromPoject') context.global = true;
+      if (type === 'ImportsFromPoject') context.global = true;
     }
     if (ITEM_LISTS.has(type) && up['value'] === child) context.containers.push(child);
     if (Object.hasOwn(RULE_ROLES, type) || type === 'ViewRuleGroup') {
       context.containers.push(up);
       inRule = true;
     }
+    if (GLOBAL_DEFINITIONS.has(type) && type !== 'GlobalStyle') context.containers.push(up);
     if (
       ((type === 'Step' || type === 'StepSeries') && up.$container?.$type !== 'StepSeries') ||
       (type === 'SubflowStep' && MODELLED_FLOWS.has(String(up['kind'])))

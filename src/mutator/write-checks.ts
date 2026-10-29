@@ -31,6 +31,7 @@ import {
   type ViewRuleKeyword,
 } from '../parser/grammar.js';
 import { resolveFqnRef } from '../query/fqn.js';
+import type { GlobalType } from '../query/types.js';
 import type { CatalogueRole } from '../query/reference-catalogue.js';
 import type { KindPlaceRole } from '../query/kind-places.js';
 import type { ViewAstNode } from '../query/view-index.js';
@@ -96,6 +97,8 @@ export interface RemovalReference {
   view?: string;
   /** The `views` block whose shared styles hold a reference to a global definition (D183) */
   viewsBlock?: { file: string; index: number };
+  /** The global definition the reference is written in (D184) */
+  global?: { type: GlobalType; name: string };
 }
 
 /**

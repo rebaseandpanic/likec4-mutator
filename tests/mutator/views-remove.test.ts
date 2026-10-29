@@ -347,29 +347,34 @@ describe('extends of the removed view, a two-level chain (row 67)', () => {
 });
 
 describe('navigateTo at unmodelled places (row 68)', () => {
-  it.each([
-    {
-      name: 'inside an opt step',
-      id: 'flow',
-      text: `${MODEL}views {\n${TARGET_VIEWS}  dynamic view d {\n    a -> b\n    opt {\n      a -> b {\n        navigateTo flow\n      }\n    }\n  }\n}\n`,
-      needle: 'flow\n      }',
-      role: 'opaque-flow' as const,
-      view: 'd',
-    },
-    {
-      name: "in a global predicate's with",
-      id: 'v',
-      text: `${MODEL}global {\n  predicateGroup g {\n    include a with {\n      navigateTo v\n    }\n  }\n}\nviews {\n${TARGET_VIEWS}}\n`,
-      needle: 'v\n    }',
-      role: 'global-or-import' as const,
-      view: undefined,
-    },
-  ])('$name is RRE under cascade', async ({ id, text, needle, role, view }) => {
-    const files: Files = { 'm.c4': text };
+  it('inside an opt step is RRE under cascade', async () => {
+    const files: Files = { 'm.c4': `${MODEL}views {\n${TARGET_VIEWS}  dynamic view d {\n    a -> b\n    opt {\n      a -> b {\n        navigateTo flow\n      }\n    }\n  }\n}\n` };
     await expectValidLikeC4(files);
-    expect(expectRRE(files, id, true).references).toEqual([
-      { ...at(files, 'm.c4', needle), role, cascadable: false, ...(view !== undefined && { view }) },
+    expect(expectRRE(files, 'flow', true).references).toEqual([{ ...at(files, 'm.c4', 'flow\n      }'), role: 'opaque-flow', cascadable: false, view: 'd' }]);
+  });
+});
+
+describe("navigateTo in a global predicate's with (row 68; lc4m-15.32.1 row 53, D184)", () => {
+  const files: Files = {
+    'm.c4': `${MODEL}global {\n  predicateGroup g {\n    include a with {\n      navigateTo v\n    }\n  }\n}\nviews {\n${TARGET_VIEWS}}\n`,
+  };
+
+  it('is RRE by default, listed with its definition and cascadable', async () => {
+    await expectValidLikeC4(files);
+    expect(expectRRE(files, 'v', false).references).toEqual([
+      { ...at(files, 'm.c4', 'v\n    }'), role: 'navigate-to', cascadable: true, global: { type: 'predicateGroup', name: 'g' } },
     ]);
+  });
+
+  it('cascade removes the navigateTo and the with { } it empties, and the view', SLOW, async () => {
+    const m = LikeC4Mutator.fromFiles(files);
+    const result = m.removeView('v', { cascade: true });
+    expect(result.cascaded).toEqual([{ ...at(files, 'm.c4', 'v\n    }'), role: 'navigate-to' }]);
+    expect(m.serialize()).toEqual({
+      'm.c4': `${MODEL}global {\n  predicateGroup g {\n    include a\n  }\n}\nviews {\n  dynamic view flow {\n    a -> b\n  }\n}\n`,
+    });
+    expect(m.getView('v')).toBeNull();
+    await expectAcceptedWrite(files, m.serialize(), { removedViewId: 'v' });
   });
 });
 

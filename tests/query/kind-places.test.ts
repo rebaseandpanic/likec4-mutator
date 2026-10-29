@@ -38,6 +38,9 @@ describe('FR-002 place catalogue (row 117)', () => {
     // P: FX has unmodelled kind or tag places, which the comparison leaves out.
     const unmodelled = (await Promise.all(FX.map(({ files }) => linkedKindReferences(files)))).flat().filter((r) => r.unmodelled);
     expect(unmodelled.length).toBeGreaterThan(0);
+    // P: kind and tag places inside `global { }` are modelled (lc4m-15.32.1 D184), so the equality covers them.
+    const global = (await Promise.all(FX.map(({ files }) => linkedKindReferences(files)))).flat().filter((r) => !r.unmodelled && r.viewType === 'global');
+    expect(global.length).toBeGreaterThan(0);
     for (const { name, files } of FX) {
       const linked = await linkedKindReferences(files);
       const modelled = linked.filter((reference) => !reference.unmodelled);

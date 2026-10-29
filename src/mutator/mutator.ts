@@ -9,7 +9,7 @@
 import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
-import { GLOBAL_NAMESPACE, GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
+import { GLOBAL_AST_TYPES, GLOBAL_NAMESPACE, GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
 import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
 import { buildGlobalsInfo } from '../query/globals-query.js';
@@ -827,8 +827,8 @@ export class LikeC4Mutator {
    * The write is rejected with an `InvalidWriteError` on `name`, with no
    * file changed, when the new element would change what an existing
    * reference links to, or when a construct the library does not resolve
-   * (a `global` block, an import, an opaque flow block of a dynamic view,
-   * text the parser could not recover) names the new name as a bare
+   * (an import, an opaque flow block of a dynamic view, text the parser
+   * could not recover) names the new name as a bare
    * identifier or as the leading segment of a dotted name (FR-004, D107).
    *
    * @param parentFqn - FQN of the parent element, or '' / null for model level
@@ -985,8 +985,8 @@ export class LikeC4Mutator {
    *
    * **Rejected in both modes**: a view `of` in the subtree (D56; the views
    * that extend such a view are listed with it), a reference at a place the
-   * library does not model — an opaque flow block of a dynamic view, a
-   * `global` block, an import (D61) — and a name of the subtree written
+   * library does not model — an opaque flow block of a dynamic view, an
+   * import (D61) — and a name of the subtree written
    * there or in text the parser could not recover, as a whole identifier or
    * any dotted segment (FR-004, D92).  With `cascade`, a view that would
    * lose its last content-producing statement (D77; content from `extends`
@@ -1096,9 +1096,8 @@ export class LikeC4Mutator {
    *
    * Rejected before anything changes, with an {@link InvalidWriteError}:
    *  - on `fqn`: no element `fqn` is declared; a construct the library does
-   *    not model (a `global` block, an import, a dynamic-view flow block
-   *    other than `par` / `parallel`, text the parser could not recover)
-   *    names the old name as an identifier or a dotted segment, or holds a
+   *    not model (an import, a dynamic-view flow block other than `par` /
+   *    `parallel`, text the parser could not recover) names the old name as an identifier or a dotted segment, or holds a
    *    reference into the element's subtree (FR-004, D92);
    *  - on `newName`: it is not a valid element name; an element of that
    *    FQN is already declared; a construct the library does not model
@@ -1178,9 +1177,8 @@ export class LikeC4Mutator {
    *
    * Rejected before anything changes, with an {@link InvalidWriteError}:
    *  - on `fqn`: no element `fqn` is declared; a construct the library does
-   *    not model (a `global` block, an import, a dynamic-view flow block
-   *    other than `par` / `parallel`, text the parser could not recover)
-   *    writes the name of the element or of anything below it as an
+   *    not model (an import, a dynamic-view flow block other than `par` /
+   *    `parallel`, text the parser could not recover) writes the name of the element or of anything below it as an
    *    identifier or a dotted segment — whatever it links to (D92, D110) —
    *    or holds a reference into the subtree (FR-004);
    *  - on `parent`: no element `parent` is declared; it is the element or
@@ -1441,8 +1439,8 @@ export class LikeC4Mutator {
    * Rejected, with nothing changed (`InvalidWriteError`):
    *  - on `type`: not one of the three kind types;
    *  - on `name`: no such kind is declared, or it is declared more than
-   *    once (D94); a construct the library does not resolve (a `global`
-   *    block, an import, an opaque flow block, unparsed text) names it
+   *    once (D94); a construct the library does not resolve (an import, an
+   *    opaque flow block, unparsed text) names it
    *    (FR-004, D92); a shared place names it or `newName` while `name` is
    *    also a kind of the other of the element and deployment node types
    *    (D78; `related` lists the conditions, `construct: 'where-condition'`);
@@ -1590,7 +1588,13 @@ export class LikeC4Mutator {
     const references = [
       ...uses.map((place) => ({
         offset: place.offset,
-        reference: { ...this.position(place.file, place.offset), role: place.role, cascadable: false, ...this.viewAt(place.file, place.offset) } as RemovalReference,
+        reference: {
+          ...this.position(place.file, place.offset),
+          role: place.role,
+          cascadable: false,
+          ...this.viewAt(place.file, place.offset),
+          ...this.globalAt(place.file, place.offset),
+        } as RemovalReference,
       })),
       ...unique.map((hit) => {
         // A tag use is positioned at its `#`, as at a modelled place; the inventory holds the name after it.
@@ -2221,8 +2225,8 @@ export class LikeC4Mutator {
    *
    * The write is rejected, with no file changed, when:
    *  - `id` is not one identifier, is reserved, or is already declared in a
-   *    loaded file, or a construct the library does not resolve (a `global`
-   *    block, an opaque flow block, text the parser could not recover)
+   *    loaded file, or a construct the library does not resolve (an opaque
+   *    flow block, text the parser could not recover)
    *    names it as a bare view reference (FR-004, D107) — field `id`;
    *  - `target` is not an element reference, or does not resolve in the
    *    chosen file — `target`;
@@ -2454,14 +2458,15 @@ export class LikeC4Mutator {
    * — are removed with it and do not block (D43).  Outside it:
    *  - `extends` of an element view rejects the removal in both modes (D56),
    *    naming every view of the `extends` chain;
-   *  - a `navigateTo` in an element predicate's `with` (any view), or in a
-   *    relation predicate's `with`, a dynamic step, a relationship or
-   *    deployment relationship body (a dynamic view) rejects the removal by
+   *  - a `navigateTo` in an element predicate's `with` (any view, or a
+   *    global predicate group, D184), or in a relation predicate's `with`, a
+   *    dynamic step, a relationship or deployment relationship body (a
+   *    dynamic view) rejects the removal by
    *    default; with `cascade: true` the `navigateTo` property is removed,
    *    and a predicate's `with { … }` it empties goes with it;
    *  - a `navigateTo` at a place the library does not model (an opaque flow
-   *    block, a `global` block), and the view id written there or in
-   *    unparsed text, reject the removal in both modes (D61, D92).
+   *    block), and the view id written there or in unparsed text, reject
+   *    the removal in both modes (D61, D92).
    * Rejections are a {@link ReferencedRemovalError} on `id` listing every
    * reference.  The operation is atomic.
    *
@@ -3419,8 +3424,8 @@ export class LikeC4Mutator {
    *  - `file` is given for a child node, or is not a loaded file — `file`;
    *  - the new node would change what an existing reference links to (a
    *    deployment relationship endpoint, a deployment view rule, ...), or a
-   *    construct the library does not resolve (a `global` block, an import,
-   *    an opaque flow block, text the parser could not recover) names its
+   *    construct the library does not resolve (an import, an opaque flow
+   *    block, text the parser could not recover) names its
    *    name as a bare identifier or the leading segment of a dotted name
    *    (FR-004, D107) — `name`.
    *
@@ -3564,7 +3569,7 @@ export class LikeC4Mutator {
    * `cascade: true` it is removed as for {@link removeElement} (an emptied
    * rule goes too), and the removed references are listed in `cascaded`.
    * Rejected in both modes: a reference at a place the library does not
-   * model (an opaque flow block, a `global` block), an id of the subtree
+   * model (an opaque flow block), an id of the subtree
    * written there or in unparsed text as a whole identifier or any dotted
    * segment, and — with `cascade` — a deployment view that would lose its
    * last `include` (D77).  The removal is rejected as well when it would
@@ -3649,8 +3654,8 @@ export class LikeC4Mutator {
    *    (children declared in `extend` blocks included) — `name`;
    *  - the new instance would change what an existing reference links to (a
    *    deployment relationship endpoint, a deployment view rule, ...), or a
-   *    construct the library does not resolve (a `global` block, an import,
-   *    an opaque flow block, text the parser could not recover) names its
+   *    construct the library does not resolve (an import, an opaque flow
+   *    block, text the parser could not recover) names its
    *    id's last segment — the given name or the one taken from `element` —
    *    as a bare identifier or the leading segment of a dotted name (FR-004,
    *    D107) — `name`.
@@ -4070,7 +4075,7 @@ export class LikeC4Mutator {
       field: 'node',
       subject: `extend ${node}`,
       viewMessage: (references) =>
-        `the 'extend ${node}' block in '${file}' cannot be removed while deployment views refer to what is declared ` +
+        `the 'extend ${node}' block in '${file}' cannot be removed while deployment views or global definitions refer to what is declared ` +
         `in it: ${references.join(', ')}`,
     });
   }
@@ -4635,6 +4640,14 @@ export class LikeC4Mutator {
         references,
       );
     }
+    if (plan.emptiedDefinitions.length > 0) {
+      const definitions = plan.emptiedDefinitions.map((node) => `'${globalDefinitionName(node)}'`).join(', ');
+      throw new ReferencedRemovalError(
+        field,
+        `${subject} cannot be removed with cascade: global definitions ${definitions} would be left empty, which LikeC4 drops silently (and ignores the references to them): ${describeAll(references)}`,
+        references,
+      );
+    }
     if (plan.stranded.length > 0) {
       throw new ReferencedRemovalError(
         field,
@@ -4672,13 +4685,24 @@ export class LikeC4Mutator {
   /** The {@link RemovalReference} of catalogue entry `entry`. */
   private removalReference(entry: CatalogueEntry, cascadable: boolean): RemovalReference {
     const block = entry.role === 'global-reference' && entry.view === undefined ? this.viewsBlockAt(entry.file, entry.offset) : undefined;
+    const definition = enclosingGlobal(entry.node);
     return {
       ...this.position(entry.file, entry.offset),
       role: entry.role,
       cascadable,
       ...(entry.view?.id !== undefined && { view: entry.view.id }),
       ...(block && { viewsBlock: block }),
+      ...(definition && { global: definition }),
     };
+  }
+
+  /** `{ global }` with the definition whose text in `file` holds `offset` (D184); empty outside `global { }`. */
+  private globalAt(file: string, offset: number): { global?: { type: GlobalType; name: string } } {
+    const definition = this.globals.definitions().find((d) => {
+      const cst = d.node.$cstNode;
+      return d.file === file && cst !== undefined && cst.offset <= offset && offset < cst.end;
+    });
+    return definition ? { global: { type: definition.type, name: definition.name } } : {};
   }
 
   /** The address `{ file, index }` of the `views` block of `file` whose text holds `offset`; undefined outside one. */
@@ -5155,6 +5179,13 @@ export class LikeC4Mutator {
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
     if (part.viewMessage) {
       const viewReferences = roots.flatMap((root) => viewReferencesIntoSubtree(this.deployments, resolver, root));
+      // References inside `global { }` that resolve into what the part declares (D184, D194: the same rejection).
+      for (const entry of this.referenceCatalogue().entries()) {
+        const definition = enclosingGlobal(entry.node);
+        const target = entry.target;
+        if (!definition || target === undefined || !('deployment' in target) || !roots.some((root) => isInSubtree(target.deployment, root))) continue;
+        viewReferences.push(`'${entry.text}' in global ${GLOBAL_TYPE_NAMES[definition.type]} '${definition.name}' ('${entry.file}')`);
+      }
       if (viewReferences.length > 0) throw new InvalidWriteError(part.field, part.viewMessage(viewReferences));
     }
 
@@ -5367,6 +5398,21 @@ interface MutatorSnapshot {
 function addEditGroup(editsByFile: Map<string, TextEdit[]>, file: string, edits: TextEdit[]): void {
   if (edits.length === 0) return;
   editsByFile.set(file, [...(editsByFile.get(file) ?? []), ...edits]);
+}
+
+/** The global definition `node` is written in, by type and name; undefined outside `global { }`. */
+function enclosingGlobal(node: { $container?: unknown }): { type: GlobalType; name: string } | undefined {
+  for (let up = node.$container as { $type?: string; $container?: unknown; [k: string]: unknown } | undefined; up; up = up.$container as typeof up) {
+    const type = GLOBAL_AST_TYPES[up.$type ?? ''];
+    if (type) return { type, name: globalDefinitionName(up) };
+  }
+  return undefined;
+}
+
+/** The name of the global definition `node`: the `name` of a group, the `id` of a global style or style group. */
+function globalDefinitionName(node: { $type?: string; [k: string]: unknown }): string {
+  const id = node.$type === 'GlobalStyle' || node.$type === 'GlobalStyleGroup' ? (node['id'] as { name?: unknown } | undefined)?.name : node['name'];
+  return typeof id === 'string' ? id : '';
 }
 
 /** Roles a cascade edits: a rule item or a step statement at a modelled place (FR-001, FR-003). */

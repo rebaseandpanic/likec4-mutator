@@ -10,7 +10,10 @@
  *  - **Normalization** (D55).  A construct the cascade empties goes with it,
  *    repeatedly: a rule whose last item goes, a `group` whose last rule goes,
  *    a `par` / `parallel` block whose last statement goes.  An emptied view
- *    is never removed.
+ *    is never removed, nor is an emptied global definition: a cascade that
+ *    would leave a definition empty — its last predicate, the last target
+ *    of a global style, the last `style` rule of a style group — is
+ *    reported (NE, INV-10) and rejected.
  *  - **Edits.**  Items of a list that keeps other items are cut out with
  *    one separating comma; every other removed construct is given as its
  *    range, for the removal to delete together with its own constructs.
@@ -57,6 +60,8 @@ export interface CascadePlan {
    * only statements LikeC4 discards (D40), in entry order
    */
   stranded: ViewDeclaration[];
+  /** The global definitions the cascade would leave empty (NE, INV-10), in entry order */
+  emptiedDefinitions: ViewAstNode[];
 }
 
 /** The `prev`-linked item list of each rule type that holds rule items. */
@@ -67,6 +72,14 @@ const RULE_LISTS: Readonly<Record<string, string>> = {
   ViewRuleStyle: 'targets',
   DeploymentViewRuleStyle: 'targets',
   ViewRuleRank: 'targets',
+  GlobalStyle: 'targets',
+};
+
+/** The global definitions, which a cascade never removes; and the property of each holding its rules. */
+const GLOBAL_DEFINITION_RULES: Readonly<Record<string, string>> = {
+  GlobalPredicateGroup: 'predicates',
+  GlobalDynamicPredicateGroup: 'predicates',
+  GlobalStyleGroup: 'styles',
 };
 
 /** Rules that produce content in element and deployment views (when they include). */
@@ -100,14 +113,20 @@ export function planCascade(
   }
 
   // Normalize: a container whose every member goes, goes too (to a fixpoint,
-  // as members of one container may come from different entries).
+  // as members of one container may come from different entries) — but a
+  // global definition stays, and is reported when it would be emptied.
+  const emptiedDefinitions: ViewAstNode[] = [];
   for (let changed = true; changed; ) {
     changed = false;
     for (const chain of chains) {
       for (let i = 1; i < chain.length; i++) {
         const container = chain[i]!;
-        if (removed.has(container)) continue;
+        if (removed.has(container) || emptiedDefinitions.includes(container)) continue;
         if (!membersOf(container).every((member) => removed.has(member))) break;
+        if (isGlobalDefinition(container)) {
+          emptiedDefinitions.push(container);
+          break;
+        }
         removed.add(container);
         changed = true;
       }
@@ -132,7 +151,14 @@ export function planCascade(
   );
 
   const emptied = views.filter((view) => contentCount(view, new Set(), resolver) > 0 && contentCount(view, removed, resolver) === 0);
-  return { ...removalEdits(removed, fileOf), removed, emptied, stranded };
+  // A plan that would empty a global definition is rejected (NE): it has no edits — a definition's last item has no list to be cut from.
+  const edits = emptiedDefinitions.length > 0 ? { ranges: new Map<string, Range[]>(), partial: new Map<string, TextEdit[]>() } : removalEdits(removed, fileOf);
+  return { ...edits, removed, emptied, stranded, emptiedDefinitions };
+}
+
+/** Whether `node` is a global definition (a predicate group of either kind, a global style or a style group). */
+function isGlobalDefinition(node: ViewAstNode): boolean {
+  return node.$type === 'GlobalStyle' || Object.hasOwn(GLOBAL_DEFINITION_RULES, node.$type ?? '');
 }
 
 /**
@@ -145,6 +171,8 @@ function membersOf(container: ViewAstNode): ViewAstNode[] {
   if (list) return listItems(container[list] as ViewAstNode | undefined);
   if (type === 'ViewRuleGroup') return (container['groupRules'] as ViewAstNode[] | undefined) ?? [];
   if (type === 'SubflowStep') return (container['steps'] as ViewAstNode[] | undefined) ?? [];
+  const rules = GLOBAL_DEFINITION_RULES[type];
+  if (rules) return (container[rules] as ViewAstNode[] | undefined) ?? [];
   throw new Error(`Internal error: no members of a ${type}`);
 }
 
@@ -332,5 +360,5 @@ export function planNavigateToCascade(entries: readonly CatalogueEntry[]): Casca
       removed.add(property);
     }
   }
-  return { ranges, partial, removed, emptied: [], stranded: [] };
+  return { ranges, partial, removed, emptied: [], stranded: [], emptiedDefinitions: [] };
 }

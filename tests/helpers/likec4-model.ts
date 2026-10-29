@@ -1334,12 +1334,12 @@ export type CatalogueReferenceRole =
   /** `navigateTo` in any of its five containers */
   | 'navigate-to'
   | 'step-endpoint'
-  /** target of a view style rule or a `views`-block style rule */
+  /** target of a view style rule, a `views`-block style rule, a global style or a style group's rule */
   | 'style-target'
   | 'rank-target'
   /** any reference at an unmodelled flow place */
   | 'opaque-flow'
-  /** any reference in a `global` block or an `import` */
+  /** any reference in an `import` (references inside `global { }` take the roles of the same places in views) */
   | 'global-or-import'
   /**
    * `global predicate` / `global style` reference to a global definition
@@ -1379,8 +1379,9 @@ const MODELLED_SUBFLOWS: ReadonlySet<string> = new Set(['par', 'parallel']);
  * The container that makes `node` unmodelled, if any — the unmodelled
  * boundary of lc4m-15.30: a `SubflowStep` whose kind is not `par` or
  * `parallel` (`opt`, `loop`, `break`, `when`, `if`, `else`), an `AltSteps`,
- * a `TryBlock`, `CatchBlock` or `FinallyBlock`, a `Globals` block or an
- * `ImportsFromPoject`.  Decided from AST container types only.
+ * a `TryBlock`, `CatchBlock` or `FinallyBlock`, or an `ImportsFromPoject`.
+ * A `Globals` block is modelled (lc4m-15.32.1 D184).  Decided from AST
+ * container types only.
  */
 function unmodelledContainer(node: AstNode): AstNode | undefined {
   for (let up = node.$container; up; up = up.$container) {
@@ -1392,7 +1393,6 @@ function unmodelledContainer(node: AstNode): AstNode | undefined {
       case 'TryBlock':
       case 'CatchBlock':
       case 'FinallyBlock':
-      case 'Globals':
       case 'ImportsFromPoject':
         return up;
     }
@@ -1426,6 +1426,7 @@ function fqnRefRole(node: AstNode): CatalogueReferenceRole {
         switch (up.$type) {
           case 'ViewRuleStyle':
           case 'DeploymentViewRuleStyle':
+          case 'GlobalStyle':
             return 'style-target';
           case 'ViewRuleRank':
             return 'rank-target';
@@ -1456,7 +1457,9 @@ function fqnRefRole(node: AstNode): CatalogueReferenceRole {
  * as in {@link linkedReferences}; a view is `{ view: <name> }`; `null` when
  * unresolved.  The role is classified from AST container types only, and a
  * reference at an unmodelled place is `opaque-flow` (flow blocks) or
- * `global-or-import` (`global`, `import`) whatever its local container.
+ * `global-or-import` (`import`) whatever its local container; references
+ * inside `global { }` are modelled: `predicate-item`, `style-target`,
+ * `navigate-to`.
  * An `FqnRef` at a modelled place the classification does not know throws,
  * so a grammar change cannot go unreported.  Text the parser could not
  * recover has no AST node and is not reported.  References are listed per
@@ -1519,7 +1522,7 @@ function catalogueEntries(
       const boundary = unmodelledContainer(node);
       const role: CatalogueReferenceRole = !boundary
         ? modelledRole()
-        : boundary.$type === 'Globals' || boundary.$type === 'ImportsFromPoject'
+        : boundary.$type === 'ImportsFromPoject'
           ? 'global-or-import'
           : 'opaque-flow';
       found.push({

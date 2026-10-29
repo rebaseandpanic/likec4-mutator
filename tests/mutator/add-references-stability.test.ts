@@ -4,7 +4,9 @@
  * are rejected when they would re-target a reference of any FR-001 kind, or
  * when a construct the library does not resolve names the new name as a
  * bare identifier or the leading segment of a dotted name (new mode, D101,
- * D107); additions that do neither are accepted.  Rows 8 and 10–20.
+ * D107); additions that do neither are accepted.  Rows 8 and 10–20.  Since
+ * lc4m-15.32.1 (D184, INV-7) a name inside `global { }` is a modelled
+ * reference: guarded by the stability check, not by the new mode (row 48).
  *
  * Expected values come from LikeC4: the targets its linker binds
  * (`linkedCatalogueReferences`) before the write and in the text the write
@@ -25,6 +27,7 @@ import {
   validateLikeC4,
   type LinkedCatalogueReference,
 } from '../helpers/likec4-model.js';
+import { errorMultiset } from '../helpers/view-writes.js';
 
 const SPEC = 'specification {\n  element service\n  deploymentNode vm\n}\n';
 
@@ -196,16 +199,23 @@ describe('non-colliding additions on FX (row 11)', () => {
 
 describe('new mode, element class (row 12)', () => {
   const MODEL = `${SPEC}model {\n  app = service {\n  }\n  other = service\n}\n`;
-  const PLACES: Array<[string, string, string]> = [
-    ['an opt block', 'opaque-flow', `${MODEL}views {\n  dynamic view d {\n    app -> other\n    opt {\n      ghost -> other\n    }\n  }\n}\n`],
-    ['a global predicate', 'global-or-import', `${MODEL}global {\n  predicateGroup g {\n    include ghost\n  }\n}\n`],
-  ];
 
-  it.each(PLACES)('rejects addElement named as a bare reference in %s', async (_, role, source) => {
-    const files = { 'm.c4': source };
+  it('rejects addElement named as a bare reference in an opt block', async () => {
+    const files = { 'm.c4': `${MODEL}views {\n  dynamic view d {\n    app -> other\n    opt {\n      ghost -> other\n    }\n  }\n}\n` };
     // P: the reference does not resolve before the write, so no stability check covers it (D93).
-    expect((await linked(files, role, 'ghost')).target).toBeNull();
+    expect((await linked(files, 'opaque-flow', 'ghost')).target).toBeNull();
     expectRejected(LikeC4Mutator.fromFiles(files), 'name', (m) => m.addElement('app', { name: 'ghost', kind: 'service' }));
+  });
+
+  it('accepts addElement named as an unresolved reference in a global predicate, which then links (lc4m-15.32.1 INV-7, D93)', async () => {
+    const files = { 'm.c4': `${MODEL}global {\n  predicateGroup g {\n    include ghost\n  }\n}\n` };
+    // P: inside `global { }` the reference is modelled, and does not resolve before the write.
+    expect((await linked(files, 'predicate-item', 'ghost')).target).toBeNull();
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.addElement('app', { name: 'ghost', kind: 'service' })).toBe('app.ghost');
+    const after = m.serialize();
+    expect((await linked(after, 'predicate-item', 'ghost')).target).toEqual({ model: 'app.ghost' });
+    await expectValidLikeC4(after);
   });
 });
 
@@ -247,17 +257,25 @@ views {
 
 describe('new mode, view class (row 14)', () => {
   const MODEL = `${SPEC}model {\n  app = service\n  other = service\n}\n`;
-  const PLACES: Array<[string, 'element' | 'dynamic', string]> = [
-    ["an opaque step's navigateTo", 'dynamic', `${MODEL}views {\n  dynamic view d {\n    app -> other\n    opt {\n      app -> other {\n        navigateTo later\n      }\n    }\n  }\n}\n`],
-    ["a global predicate's with { navigateTo }", 'element', `${MODEL}global {\n  predicateGroup g {\n    include app with {\n      navigateTo later\n    }\n  }\n}\n`],
-  ];
 
-  it.each(PLACES)('rejects addView with the id of a view reference in %s', async (_, type, source) => {
-    const files = { 'm.c4': source };
+  it("rejects addView with the id of a view reference in an opaque step's navigateTo", async () => {
+    const files = { 'm.c4': `${MODEL}views {\n  dynamic view d {\n    app -> other\n    opt {\n      app -> other {\n        navigateTo later\n      }\n    }\n  }\n}\n` };
     // P: the view reference does not resolve before the write.
     const references = (await linkedCatalogueReferences(files)).filter((r) => r.text === 'later');
     expect(references.map((r) => [r.unmodelled, r.target])).toEqual([[true, null]]);
-    expectRejected(LikeC4Mutator.fromFiles(files), 'id', (m) => m.addView({ id: 'later', type }));
+    expectRejected(LikeC4Mutator.fromFiles(files), 'id', (m) => m.addView({ id: 'later', type: 'dynamic' }));
+  });
+
+  it("accepts addView with the id of a view reference in a global predicate's with { navigateTo }, which then links (lc4m-15.32.1 INV-7)", async () => {
+    const files = { 'm.c4': `${MODEL}global {\n  predicateGroup g {\n    include app with {\n      navigateTo later\n    }\n  }\n}\n` };
+    // P: inside `global { }` the view reference is modelled, and does not resolve before the write.
+    const references = (await linkedCatalogueReferences(files)).filter((r) => r.text === 'later');
+    expect(references.map((r) => [r.unmodelled, r.role, r.target])).toEqual([[false, 'navigate-to', null]]);
+    const m = LikeC4Mutator.fromFiles(files);
+    m.addView({ id: 'later', type: 'element' });
+    const after = m.serialize();
+    expect((await linked(after, 'navigate-to', 'later')).target).toEqual({ view: 'later' });
+    await expectValidLikeC4(after);
   });
 });
 
@@ -305,13 +323,26 @@ describe('new-mode positions (row 18)', () => {
     'm.c4': `${SPEC}model {\n${model}}\nglobal {\n  predicateGroup g {\n    include ${item}\n  }\n}\n`,
   });
 
-  it.each([
-    ['a bare name', global('  app = service\n', 'zz')],
-    ['a leading dotted segment', global('  app = service\n', 'zz.part')],
-  ])('rejects %s equal to the new name', async (_, files) => {
-    // P: the reference does not resolve before the write (D93).
-    expect((await linkedCatalogueReferences(files)).filter((r) => r.role === 'global-or-import').map((r) => r.target)).toEqual([null]);
-    expectRejected(LikeC4Mutator.fromFiles(files), 'name', (m) => m.addElement(null, { name: 'zz', kind: 'service' }));
+  it('accepts a bare name equal to the new name, which then links (lc4m-15.32.1 INV-7, D93)', async () => {
+    const files = global('  app = service\n', 'zz');
+    // P: the modelled reference does not resolve before the write (D93).
+    expect((await linkedCatalogueReferences(files)).filter((r) => r.role === 'predicate-item').map((r) => r.target)).toEqual([null]);
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.addElement(null, { name: 'zz', kind: 'service' })).toBe('zz');
+    expect((await linked(m.serialize(), 'predicate-item', 'zz')).target).toEqual({ model: 'zz' });
+    await expectValidLikeC4(m.serialize());
+  });
+
+  it('accepts a leading dotted segment equal to the new name, introducing no error (lc4m-15.32.1 INV-7, D93)', async () => {
+    const files = global('  app = service\n', 'zz.part');
+    expect((await linkedCatalogueReferences(files)).filter((r) => r.role === 'predicate-item').map((r) => r.target)).toEqual([null]);
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.addElement(null, { name: 'zz', kind: 'service' })).toBe('zz');
+    // After the write `zz` resolves and `part` below it does not: the error on `zz` goes, the others stay.
+    const unresolvedZz = "m.c4: Could not resolve reference to Referenceable named 'zz'.";
+    const before = await errorMultiset(files);
+    expect(before).toContain(unresolvedZz);
+    expect(await errorMultiset(m.serialize())).toEqual(before.filter((error) => error !== unresolvedZz));
   });
 
   it.each([
@@ -406,13 +437,39 @@ deployment {
 
   it.each([
     ['a views-block style', 'style-target', 'views {\n  style edge {\n    color red\n  }\n  view v {\n    include *\n  }\n}\n'],
-    ['a global predicate', 'global-or-import', 'global {\n  predicateGroup g {\n    include edge\n  }\n}\nviews {\n  view v {\n    include *\n  }\n}\n'],
+    ['a global predicate', 'predicate-item', 'global {\n  predicateGroup g {\n    include edge\n  }\n}\nviews {\n  view v {\n    include *\n  }\n}\n'],
   ])('rejects removeDeploymentNode of a node that %s outside deployment views names', async (_, role, rest) => {
     const files = { 'm.c4': `${DEPLOYED}${rest}` };
     // P: LikeC4 links the name, which exists only in the deployment model, to the node.
     await expectValidLikeC4(files);
     expect((await linked(files, role, 'edge')).target).toEqual({ deployment: 'prod.edge' });
     expectRejected(LikeC4Mutator.fromFiles(files), 'id', (m) => m.removeDeploymentNode('prod.edge'));
+  });
+});
+
+describe('additions with a name written inside global { } (lc4m-15.32.1 row 48, INV-7, INV-8)', () => {
+  it('accepts an addElement that changes no resolution of a global predicate on the fixture input', async () => {
+    const files = readFixture('styles-catalog');
+    // P: the global predicate names an element by a short name.
+    const before = await linked(files, 'predicate-item', 'api.handler');
+    expect(before.target).toEqual({ model: 'app.api.handler' });
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.addElement('app', { name: 'cache', kind: 'store' })).toBe('app.cache');
+    const after = m.serialize();
+    expect((await linked(after, 'predicate-item', 'api.handler')).target).toEqual(before.target);
+    await expectAcceptedWrite(files, after);
+  });
+
+  it('rejects an addElement that would capture a resolved global reference', async () => {
+    const files = {
+      'm.c4': `${SPEC}model {\n  app = service {\n    api = service {\n      leaf = service\n    }\n  }\n}\nglobal {\n  predicateGroup g {\n    include api.leaf\n  }\n}\n`,
+    };
+    const written = { 'm.c4': files['m.c4'].replace('model {\n', 'model {\n  api = service\n') };
+    // P: LikeC4 links `api.leaf` to `app.api.leaf`, and elsewhere in the hand-written text with a root `api`.
+    await expectValidLikeC4(files);
+    expect((await linked(files, 'predicate-item', 'api.leaf')).target).toEqual({ model: 'app.api.leaf' });
+    expect((await linked(written, 'predicate-item', 'api.leaf')).target).not.toEqual({ model: 'app.api.leaf' });
+    expectRejected(LikeC4Mutator.fromFiles(files), 'name', (m) => m.addElement(null, { name: 'api', kind: 'service' }));
   });
 });
 

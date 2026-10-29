@@ -222,29 +222,49 @@ describe('a removed id in unrecovered text (row 62)', () => {
   });
 });
 
-describe('a removed id at recovered unmodelled places (row 63)', () => {
+describe('a removed id in references inside global { } (row 63; lc4m-15.32.1 row 52, D184)', () => {
   // `keep` is a root node (a whole name); `prod.inner` and `keep.b` name the
-  // removed id as a later dotted segment.
-  const PLACES: Array<{ name: string; api: Api; id: string; text: (written: string) => string; written: string; role: RemovalReference['role']; view?: string }> = [
-    { name: 'node, a whole name in a global predicate', api: 'node', id: 'keep', written: 'keep', role: 'global-or-import', text: (w) => `global {\n  predicateGroup g {\n    include ${w}\n  }\n}\n` },
-    { name: 'node, a later segment in a global predicate', api: 'node', id: 'prod.inner', written: 'prod.inner', role: 'global-or-import', text: (w) => `global {\n  predicateGroup g {\n    include ${w}\n  }\n}\n` },
-    { name: 'instance, a later segment in a global predicate', api: 'instance', id: 'keep.b', written: 'keep.b', role: 'global-or-import', text: (w) => `global {\n  predicateGroup g {\n    include ${w}\n  }\n}\n` },
-    { name: 'node, a whole name in a global style', api: 'node', id: 'keep', written: 'keep', role: 'global-or-import', text: (w) => `global {\n  style gs ${w} {\n    color red\n  }\n}\n` },
-    { name: 'instance, a later segment in a global style', api: 'instance', id: 'keep.b', written: 'keep.b', role: 'global-or-import', text: (w) => `global {\n  style gs ${w} {\n    color red\n  }\n}\n` },
+  // removed id as a later dotted segment.  Inside `global { }` the references
+  // are modelled: listed with their definition and cascadable; a cascade that
+  // would leave the definition empty is rejected (NE, INV-10).
+  const predicate = (items: string): string => `global {\n  predicateGroup g {\n    include ${items}\n  }\n}\n`;
+  const style = (items: string): string => `global {\n  style gs ${items} {\n    color red\n  }\n}\n`;
+  /** The deployment text each removal takes away. */
+  const GONE: Record<string, string> = {
+    keep: '  vm keep {\n    b = instanceOf other\n  }\n',
+    'prod.inner': REMOVED.node.text,
+    'keep.b': '    b = instanceOf other\n',
+  };
+  const PLACES: Array<{ name: string; api: Api; id: string; global: (items: string) => string; role: RemovalReference['role']; definition: NonNullable<RemovalReference['global']> }> = [
+    { name: 'node, a whole name in a global predicate', api: 'node', id: 'keep', global: predicate, role: 'predicate-item', definition: { type: 'predicateGroup', name: 'g' } },
+    { name: 'node, a later segment in a global predicate', api: 'node', id: 'prod.inner', global: predicate, role: 'predicate-item', definition: { type: 'predicateGroup', name: 'g' } },
+    { name: 'instance, a later segment in a global predicate', api: 'instance', id: 'keep.b', global: predicate, role: 'predicate-item', definition: { type: 'predicateGroup', name: 'g' } },
+    { name: 'node, a whole name in a global style', api: 'node', id: 'keep', global: style, role: 'style-target', definition: { type: 'style', name: 'gs' } },
+    { name: 'instance, a later segment in a global style', api: 'instance', id: 'keep.b', global: style, role: 'style-target', definition: { type: 'style', name: 'gs' } },
   ];
 
-  it.each(PLACES)('$name is RRE in both modes', async ({ api, id, text, written, role, view }) => {
-    const files: Files = { 'm.c4': `${SPEC}${MODEL}${DEPLOYMENT}${text(written)}` };
+  it.each(PLACES)('$name: the only item is RRE in both modes', async ({ api, id, global, role, definition }) => {
+    const files: Files = { 'm.c4': `${SPEC}${MODEL}${DEPLOYMENT}${global(id)}` };
     // P: LikeC4 accepts the input (RES-T7).
     await expectValidLikeC4(files);
     // The reference is the one in the global block, after the deployment model.
-    const needle = `${written}${text(written).includes('style') ? ' {' : '\n'}`;
+    const needle = `${id}${global === style ? ' {' : '\n'}`;
     const earlier = `${SPEC}${MODEL}${DEPLOYMENT}`.split(needle).length - 1;
     for (const cascade of [false, true]) {
-      expect(expectRRE(files, api, id, cascade).references).toEqual([
-        { ...at(files, 'm.c4', needle, earlier), role, cascadable: false, ...(view !== undefined && { view }) },
-      ]);
+      expect(expectRRE(files, api, id, cascade).references).toEqual([{ ...at(files, 'm.c4', needle, earlier), role, cascadable: true, global: definition }]);
     }
+  });
+
+  it.each(PLACES)('$name: with another item, the cascade removes the item', SLOW, async ({ api, id, global, role }) => {
+    const files: Files = { 'm.c4': `${SPEC}${MODEL}${DEPLOYMENT}${global(`${id}, other`)}` };
+    await expectValidLikeC4(files);
+    const m = LikeC4Mutator.fromFiles(files);
+    const result = removal(m, api, id, true);
+    const needle = `${id}, other`;
+    expect(result.cascaded).toEqual([{ ...at(files, 'm.c4', needle), role }]);
+    const after = m.serialize();
+    expect(after['m.c4']).toBe(`${SPEC}${MODEL}${DEPLOYMENT.replace(GONE[id]!, '')}${global('other')}`);
+    await expectAcceptedWrite(files, after);
   });
 
   it('LikeC4 rejects a deployment id in a dynamic step, opaque or not (RES-T7: not tested there)', async () => {

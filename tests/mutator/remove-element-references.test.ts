@@ -79,6 +79,11 @@ function ref(
   return { ...at(files, file, needle, occurrence), role, cascadable, ...(view !== undefined && { view }) };
 }
 
+/** A REFS entry of a reference inside the global definition `global` (lc4m-15.32.1 D184): cascadable, no view. */
+function gref(files: Files, file: string, needle: string, role: RemovalReference['role'], global: NonNullable<RemovalReference['global']>): RemovalReference {
+  return { ...ref(files, file, needle, role, true), global };
+}
+
 /** A CASC entry at the `occurrence`-th `needle`. */
 function casc(files: Files, file: string, needle: string, role: RemovalReference['role'], occurrence = 0): NonNullable<RemoveElementResult['cascaded']>[number] {
   return { ...at(files, file, needle, occurrence), role: role as NonNullable<RemoveElementResult['cascaded']>[number]['role'] };
@@ -719,16 +724,38 @@ describe('references in opaque blocks (row 43)', () => {
 });
 
 describe('global constructs and imports (row 44)', () => {
-  const GLOBALS: Array<[string, string, string]> = [
-    ['a global predicate', '  predicateGroup g {\n    include app.api\n  }\n', 'app.api\n'],
-    ['a global style', '  style gs app.api {\n    color red\n  }\n', 'app.api {'],
+  // Inside `global { }` the references are modelled (lc4m-15.32.1 D184, US-10): listed with their
+  // definition, cascadable; a cascade that would leave the definition empty is rejected (NE, INV-10).
+  const GLOBALS: Array<[string, string, string, RemovalReference['role'], NonNullable<RemovalReference['global']>]> = [
+    ['a global predicate', '  predicateGroup g {\n    include app.api\n  }\n', 'app.api\n', 'predicate-item', { type: 'predicateGroup', name: 'g' }],
+    ['a global style', '  style gs app.api {\n    color red\n  }\n', 'app.api {', 'style-target', { type: 'style', name: 'gs' }],
   ];
 
-  describe.each(GLOBALS)('%s', (_, global, needle) => {
+  describe.each(GLOBALS)('%s', (_, global, needle, role, definition) => {
     const files: Files = { 'm.c4': `${SPEC}${MODEL}global {\n${global}}\n` };
-    it.each([false, true])('is RRE with cascade %s, global-or-import not cascadable', async (cascade) => {
+    it.each([false, true])('is RRE with cascade %s: the only item of the definition, cascadable but not emptied', async (cascade) => {
       await expectValidLikeC4(files);
-      expect(expectRRE(files, 'app.api', cascade).references).toEqual([ref(files, 'm.c4', needle, 'global-or-import', false)]);
+      expect(expectRRE(files, 'app.api', cascade).references).toEqual([gref(files, 'm.c4', needle, role, definition)]);
+    });
+  });
+
+  describe('positive controls: a cascade that leaves the definition an item', SLOW, () => {
+    it('removes the item of a predicate with another item', async () => {
+      const files: Files = { 'm.c4': `${SPEC}${MODEL}global {\n  predicateGroup g {\n    include app.api, other\n  }\n}\n` };
+      await expectValidLikeC4(files);
+      const { result, after } = remove(files, 'app.api', true);
+      expect(result.cascaded).toEqual([casc(files, 'm.c4', 'app.api, other', 'predicate-item')]);
+      expect(after['m.c4']).toBe(files['m.c4']!.replace('    api = service\n', '').replace('include app.api, other', 'include other'));
+      await expectAcceptedWrite(files, after);
+    });
+
+    it('removes the target of a global style with another target; the style stays', async () => {
+      const files: Files = { 'm.c4': `${SPEC}${MODEL}global {\n  style gs app.api, other {\n    color red\n  }\n}\n` };
+      await expectValidLikeC4(files);
+      const { result, after } = remove(files, 'app.api', true);
+      expect(result.cascaded).toEqual([casc(files, 'm.c4', 'app.api, other', 'style-target')]);
+      expect(after['m.c4']).toBe(files['m.c4']!.replace('    api = service\n', '').replace('style gs app.api, other {', 'style gs other {'));
+      await expectAcceptedWrite(files, after);
     });
   });
 
@@ -922,10 +949,6 @@ describe('affected mode: the names of the subtree at unmodelled places (row 51)'
   const CASES: Array<[string, Files, string, string, RemovalReference['role'], string | undefined]> = [
     ['an element FqnRef in an opaque block', { 'm.c4': `${SPEC}${MODEL}views {\n  dynamic view d {\n    other -> app.db\n    opt {\n      api -> other\n    }\n  }\n}\n` }, 'm.c4', 'api -> other', 'opaque-flow', 'd'],
     ['a later dotted segment in an opaque block', { 'm.c4': `${TWO}views {\n  dynamic view d {\n    app.db -> other\n    opt {\n      other.api -> app.db\n    }\n  }\n}\n` }, 'm.c4', 'other.api -> app.db', 'opaque-flow', 'd'],
-    ['an element FqnRef in a global predicate', { 'm.c4': `${SPEC}${MODEL}global {\n  predicateGroup g {\n    include api\n  }\n}\n` }, 'm.c4', 'api\n  }', 'global-or-import', undefined],
-    ['a later dotted segment in a global predicate', { 'm.c4': `${TWO}global {\n  predicateGroup g {\n    include other.api\n  }\n}\n` }, 'm.c4', 'other.api', 'global-or-import', undefined],
-    ['an element FqnRef in a global style', { 'm.c4': `${SPEC}${MODEL}global {\n  style gs api {\n    color red\n  }\n}\n` }, 'm.c4', 'api {', 'global-or-import', undefined],
-    ['a later dotted segment in a global style', { 'm.c4': `${TWO}global {\n  style gs other.api {\n    color red\n  }\n}\n` }, 'm.c4', 'other.api {', 'global-or-import', undefined],
     ['unrecovered tokens', { 'm.c4': `${TWO}`, 'b.c4': "model {\n  a -> -> other.api 'q'\n}\n" }, 'b.c4', 'other.api', 'unrecovered', undefined],
   ];
 
@@ -943,6 +966,28 @@ describe('affected mode: the names of the subtree at unmodelled places (row 51)'
     for (const cascade of [false, true]) {
       expect(expectRRE(files, 'peer', cascade).references).toEqual([ref(files, 'main/model9.c4', 'peer }', 'global-or-import', false)]);
     }
+  });
+
+  // Inside `global { }` the references are modelled (lc4m-15.32.1 D184): resolved, not matched by name.
+  it.each([
+    ['an element FqnRef in a global predicate', { 'm.c4': `${SPEC}${MODEL}global {\n  predicateGroup g {\n    include api\n  }\n}\n` }, 'api\n  }', 'predicate-item', { type: 'predicateGroup', name: 'g' }],
+    ['an element FqnRef in a global style', { 'm.c4': `${SPEC}${MODEL}global {\n  style gs api {\n    color red\n  }\n}\n` }, 'api {', 'style-target', { type: 'style', name: 'gs' }],
+  ] as const)('%s that links into the subtree is listed with its definition', async (_, files, needle, role, definition) => {
+    await expectValidLikeC4(files);
+    for (const cascade of [false, true]) {
+      expect(expectRRE(files, 'app.api', cascade).references).toEqual([gref(files, 'm.c4', needle, role, definition)]);
+    }
+  });
+
+  it.each([
+    ['a later dotted segment in a global predicate', `${TWO}global {\n  predicateGroup g {\n    include other.api\n  }\n}\n`],
+    ['a later dotted segment in a global style', `${TWO}global {\n  style gs other.api {\n    color red\n  }\n}\n`],
+  ])('%s that links to another element does not block', SLOW, async (_, source) => {
+    const files: Files = { 'm.c4': source };
+    await expectValidLikeC4(files);
+    const { after } = remove(files, 'app.api', false);
+    expect(after['m.c4']).toBe(source.replace('  app = system {\n    api = service\n', '  app = system {\n'));
+    await expectAcceptedWrite(files, after);
   });
 });
 
@@ -1189,7 +1234,7 @@ describe('references written before the model block (rows 35, 51)', () => {
   it.each([false, true])('lists a global predicate written before the model, cascade %s', async (cascade) => {
     const files: Files = { 'm.c4': `${SPEC}global {\n  predicateGroup g {\n    include api\n  }\n}\n${MODEL}` };
     await expectValidLikeC4(files);
-    expect(expectRRE(files, 'app.api', cascade).references).toEqual([ref(files, 'm.c4', 'api\n  }', 'global-or-import', false)]);
+    expect(expectRRE(files, 'app.api', cascade).references).toEqual([gref(files, 'm.c4', 'api\n  }', 'predicate-item', { type: 'predicateGroup', name: 'g' })]);
   });
 });
 
@@ -1240,13 +1285,13 @@ describe('the order of the listed references (row 51)', () => {
       'b.c4': 'views {\n  view w {\n    include app.api, other\n  }\n}\n',
     };
     expect(expectRRE(files, 'app.api', false).references).toEqual([
-      ref(files, 'a.c4', 'api\n  }', 'global-or-import', false),
+      gref(files, 'a.c4', 'api\n  }', 'predicate-item', { type: 'predicateGroup', name: 'g' }),
       ref(files, 'a.c4', 'app.api, other', 'predicate-item', true, 'v'),
       ref(files, 'b.c4', 'app.api, other', 'predicate-item', true, 'w'),
     ]);
   });
 
-  it('gives an unmodelled reference between views no view, also when another file has a view at its offset', () => {
+  it('gives a global reference between views no view, also when another file has a view at its offset', () => {
     const a = `${SPEC}${MODEL}views {\n  view v1 {\n    include other\n  }\n}\nglobal {\n  predicateGroup g {\n    include api\n  }\n}\nviews {\n  view v2 {\n    include other\n  }\n}\n`;
     const offset = a.indexOf('api\n  }\n}\nviews {\n  view v2');
     // A view in b.c4 whose declaration spans the offset of the global reference in a.c4.
@@ -1254,7 +1299,9 @@ describe('the order of the listed references (row 51)', () => {
     const b = `${head}${'    // padding\n'.repeat(Math.ceil(offset / 15) + 1)}  }\n}\n`;
     expect(b.length).toBeGreaterThan(offset);
     const files: Files = { 'a.c4': a, 'b.c4': b };
-    expect(expectRRE(files, 'app.api', false).references).toEqual([ref(files, 'a.c4', 'api\n  }\n}\nviews {\n  view v2', 'global-or-import', false)]);
+    expect(expectRRE(files, 'app.api', false).references).toEqual([
+      gref(files, 'a.c4', 'api\n  }\n}\nviews {\n  view v2', 'predicate-item', { type: 'predicateGroup', name: 'g' }),
+    ]);
   });
 });
 
@@ -1301,11 +1348,14 @@ describe('a view of an element a descendant name shadows (row 35)', () => {
 });
 
 describe('affected mode: names by segment and class (rows 51, 52)', () => {
-  it.each([false, true])('reports a removed name in a non-last segment once, cascade %s', (cascade) => {
+  it('accepts a removal whose name is a non-last segment of a global reference that links elsewhere (lc4m-15.32.1 D184)', SLOW, async () => {
     const files: Files = {
       'm.c4': `${SPEC}model {\n  app = system {\n    other = service\n  }\n  other = system {\n    api = service\n  }\n}\nglobal {\n  predicateGroup g {\n    include other.api\n  }\n}\n`,
     };
-    expect(expectRRE(files, 'app.other', cascade).references).toEqual([ref(files, 'm.c4', 'other.api', 'global-or-import', false)]);
+    await expectValidLikeC4(files);
+    const { after } = remove(files, 'app.other', false);
+    expect(after['m.c4']).toBe(files['m.c4']!.replace('  app = system {\n    other = service\n  }\n', '  app = system {\n  }\n'));
+    await expectAcceptedWrite(files, after);
   });
 
   it('does not block on a relationship kind of the removed name in an opaque step', async () => {

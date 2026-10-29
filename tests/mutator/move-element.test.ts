@@ -730,13 +730,24 @@ ${place === 'opaque' ? `    opt {\n      ${text} -> core\n    }\n` : ''}  }
   it.each([
     ['the moved name as a whole identifier in an opaque block', FILES('opaque', 'api')],
     ['a subtree name as a later dotted segment in an opaque block', FILES('opaque', 'app.api.handler')],
-    ['the moved name as a whole identifier in a global predicate', FILES('global', 'api')],
-    ['a subtree name as a later dotted segment in a global predicate', FILES('global', 'api.handler')],
     ['a same-named reference to another element (the conservative side)', FILES('opaque', 'other.handler')],
   ] as const)('rejects the move with %s', async (_, files) => {
     await expectValidLikeC4(files);
     const mutator = LikeC4Mutator.fromFiles(files);
     expectRejected(mutator, () => mutator.moveElement('app.api', { parent: 'core' }), 'fqn');
+  });
+
+  // Inside `global { }` the references are modelled (lc4m-15.32.1 D184): they keep their targets under σ, as in views.
+  it.each([
+    ['the moved name as a whole identifier in a global predicate', FILES('global', 'api')],
+    ['a subtree name as a later dotted segment in a global predicate', FILES('global', 'api.handler')],
+  ] as const)('accepts the move with %s', SLOW, async (_, before) => {
+    await expectValidLikeC4(before);
+    const mutator = LikeC4Mutator.fromFiles(before);
+    expect(mutator.moveElement('app.api', { parent: 'core' }).fqn).toBe('core.api');
+    const after = mutator.serialize();
+    await expectSigmaImage(before, after, { 'app.api': 'core.api', 'app.api.handler': 'core.api.handler' });
+    await expectAcceptedWrite(before, after);
   });
 });
 
