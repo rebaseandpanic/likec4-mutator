@@ -3378,34 +3378,46 @@ export class LikeC4Mutator {
    * any depth) that names a group holding a predicate whose reference
    * LikeC4 1.60.0 cannot compute (`dropsConsumingViews`, FR-002, D208): it
    * then stops computing the view, silently (INV-9).  Such a group can be
-   * read, renamed and removed; it is not written by the library.
+   * read, renamed and removed; it is not written by the library.  The
+   * catalogue is scanned once per call.
    *
    * @throws {InvalidWriteError} on `<field>.name` (`<field>.rules[i].name` inside a group)
    */
   private rejectDroppingGlobalPredicates(view: ViewDeclaration, rule: ViewRuleSpec, field: string): void {
-    if (rule.kind === 'group') {
-      (rule.rules ?? []).forEach((member, i) => this.rejectDroppingGlobalPredicates(view, member, `${field}.rules[${i}]`));
-      return;
+    let dropping: Map<object, CatalogueEntry> | undefined;
+    const visit = (spec: ViewRuleSpec, at: string): void => {
+      if (spec.kind === 'group') {
+        (spec.rules ?? []).forEach((member, i) => visit(member, `${at}.rules[${i}]`));
+        return;
+      }
+      if (spec.kind !== 'globalPredicate') return;
+      const group = this.globals.resolve('globalPredicate', view.type, spec.name);
+      if (!group) return;
+      dropping ??= this.droppingGlobalPredicateReferences();
+      const reference = dropping.get(group.node);
+      if (reference) {
+        throw new InvalidWriteError(
+          `${at}.name`,
+          `the ${group.type === 'dynamicPredicateGroup' ? 'dynamic predicate group' : 'predicate group'} '${spec.name}' holds '${reference.text}' (${reference.file}:${reference.line}), which links into the deployment model: LikeC4 would stop computing view '${view.id}'`,
+        );
+      }
+    };
+    visit(rule, field);
+  }
+
+  /** The first reference LikeC4 cannot compute (`dropsConsumingViews`) of each global predicate group that holds one, by group node. */
+  private droppingGlobalPredicateReferences(): Map<object, CatalogueEntry> {
+    const byGroup = new Map<object, CatalogueEntry>();
+    for (const entry of this.referenceCatalogue().entries()) {
+      const target = entry.target;
+      if (target === undefined || !('deployment' in target)) continue;
+      let group: { $type?: string; $container?: unknown } | undefined = entry.node.$container as typeof group;
+      while (group && group.$type !== 'GlobalPredicateGroup' && group.$type !== 'GlobalDynamicPredicateGroup') group = group.$container as typeof group;
+      if (!group || byGroup.has(group)) continue;
+      const groupType = group.$type === 'GlobalDynamicPredicateGroup' ? 'dynamic' : 'element';
+      if (dropsConsumingViews(groupType, target, isInRelationExpression(entry.node, group))) byGroup.set(group, entry);
     }
-    if (rule.kind !== 'globalPredicate') return;
-    const group = this.globals.resolve('globalPredicate', view.type, rule.name);
-    if (!group) return;
-    const groupType = group.type === 'dynamicPredicateGroup' ? 'dynamic' : 'element';
-    const reference = this.referenceCatalogue()
-      .entries()
-      .find(
-        (entry) =>
-          isInsideAny(entry.node, new Set([group.node])) &&
-          entry.target !== undefined &&
-          'deployment' in entry.target &&
-          dropsConsumingViews(groupType, entry.target, isInRelationExpression(entry.node, group.node)),
-      );
-    if (reference) {
-      throw new InvalidWriteError(
-        `${field}.name`,
-        `the ${group.type === 'dynamicPredicateGroup' ? 'dynamic predicate group' : 'predicate group'} '${rule.name}' holds '${reference.text}' (${reference.file}:${reference.line}), which links into the deployment model: LikeC4 would stop computing view '${view.id}'`,
-      );
-    }
+    return byGroup;
   }
 
   /** The file the declaration `view` is written in. */
