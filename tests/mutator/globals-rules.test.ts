@@ -315,6 +315,7 @@ describe('the kind table of global groups, addresses (row 40)', () => {
     expectRejected(mutator, 'type', () => mutator.addGlobalRule('bogus' as never, 'two', { kind: 'include', expression: 'app' }));
     expectRejected(mutator, 'type', () => mutator.addGlobalRule('style', 'hot', { kind: 'style', targets: 'app' }));
     expectRejected(mutator, 'address.index', () => mutator.updateGlobalRule('predicateGroup', 'two', { index: 2 }, { kind: 'include', expression: 'app' }));
+    expectRejected(mutator, 'address.index', () => mutator.removeGlobalRule('predicateGroup', 'two', { index: -1 }));
     expectRejected(mutator, 'address.text', () => mutator.removeGlobalRule('predicateGroup', 'two', { index: 0, text: 'include app.db' }));
     expectRejected(mutator, 'before.index', () => mutator.addGlobalRule('predicateGroup', 'two', { kind: 'include', expression: 'app' }, { before: { index: 9 } }));
   });
