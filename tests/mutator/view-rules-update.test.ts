@@ -216,6 +216,21 @@ describe('patching rules in place (row 23)', () => {
     expect([(await view(FILES, 'v')).nodeDetails['b']!.color, (await view(after, 'v')).nodeDetails['b']!.color]).toEqual(['amber', 'green']);
     await expectValidViewWrite(mutator, FILES, editedLines(FILES, after, 'm.c4'));
   });
+
+  it('an explicit targets: undefined changes no targets, next to another style rule on the same target', async () => {
+    const files = {
+      'm.c4':
+        'specification {\n  element e\n}\nmodel {\n  app = e {\n    api = e\n  }\n}\n' +
+        'views {\n  view v {\n    include app.*\n    style app.api {\n      color green\n    }\n    style app.api {\n      shape cylinder\n    }\n  }\n}\n',
+    };
+    await expectValidLikeC4(files);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.updateViewRule('v', { index: 1 }, { kind: 'style', targets: undefined, style: { color: 'red' } })).toEqual({ changedFiles: ['m.c4'] });
+    const after = mutator.serialize();
+    expect(after['m.c4']).toBe(files['m.c4'].replace('      color green\n', '      color red\n'));
+    expect((await view(after, 'v')).nodeDetails['app.api']!.color).toBe('red');
+    await expectValidViewWrite(mutator, files, editedLines(files, after, 'm.c4'));
+  });
 });
 
 /** BI: rejected on `field`, sources and reads unchanged. */
@@ -335,6 +350,46 @@ views {
     expectRejected(withUnnamed, 'id', () => withUnnamed.updateViewRule(id, { index: 0 }, patch));
     expectRejected(mutator, 'address.path', () => mutator.updateViewRule('v', { path: [1, 0] }, patch));
     expectRejected(mutator, 'address.path', () => mutator.updateViewRule('v', { path: [9] }, patch));
+  });
+
+  describe('a write into a file with a syntax error is refused naming a field', () => {
+    const BROKEN = {
+      'm.c4':
+        'specification {\n  element e\n}\nmodel {\n  app = e\n}\n' +
+        'global {\n  style s app {\n    color red\n  }\n  style t app {\n    color green\n  }\n}\n' +
+        "views 'F' {\n  style app {\n    color blue\n  }\n  global style s\n" +
+        '  view v {\n    include app\n    style app {\n      color red\n    }\n    global style s\n    autoLayout TopBottom\n  }\n}\n' +
+        "model {\n  x = e 'unclosed\n}\n",
+    };
+    const BLOCK = { file: 'm.c4', index: 0 };
+
+    // The field the refusal names, matched by the prefix each method documents.
+    it.each([
+      ['updateViewRule of style targets', (m: LikeC4Mutator) => m.updateViewRule('v', { index: 1 }, { kind: 'style', targets: 'app' }), /^patch/],
+      ['updateViewRule of a style notation', (m: LikeC4Mutator) => m.updateViewRule('v', { index: 1 }, { kind: 'style', notation: 'n' }), /^patch/],
+      ['updateViewRule of a global style name', (m: LikeC4Mutator) => m.updateViewRule('v', { index: 2 }, { kind: 'globalStyle', name: 't' }), /^patch/],
+      ['moveViewRule', (m: LikeC4Mutator) => m.moveViewRule('v', { index: 0 }, [2]), /^to$/],
+      ['updateViewsBlock of the folder', (m: LikeC4Mutator) => m.updateViewsBlock(BLOCK, { folder: 'G' }), /^folder$/],
+      ['updateViewsBlockStyle of style targets', (m: LikeC4Mutator) => m.updateViewsBlockStyle(BLOCK, { index: 0 }, { kind: 'style', targets: 'app' }), /^patch/],
+      ['updateViewsBlockStyle of a style field', (m: LikeC4Mutator) => m.updateViewsBlockStyle(BLOCK, { index: 0 }, { kind: 'style', style: { color: 'green' } }), /^patch/],
+      ['updateViewsBlockStyle of a global style name', (m: LikeC4Mutator) => m.updateViewsBlockStyle(BLOCK, { index: 1 }, { kind: 'globalStyle', name: 't' }), /^patch/],
+      ['removeViewsBlockStyle', (m: LikeC4Mutator) => m.removeViewsBlockStyle(BLOCK, { index: 0 }), /^address$/],
+      ['updateGlobalStyle of targets', (m: LikeC4Mutator) => m.updateGlobalStyle('s', { targets: 'app' }), /^patch/],
+      ['updateGlobalStyle of a notation', (m: LikeC4Mutator) => m.updateGlobalStyle('s', { notation: 'n' }), /^patch/],
+    ] as const)('%s', (_, write, field) => {
+      const mutator = LikeC4Mutator.fromFiles(BROKEN);
+      expect(mutator.getView('v')).not.toBeNull();
+      const before = [mutator.serialize(), mutator.listViews(), mutator.listViewsBlocks(), mutator.getGlobals()];
+      let error: unknown;
+      try {
+        write(mutator);
+      } catch (err) {
+        error = err;
+      }
+      expect(error, 'the write is rejected').toBeInstanceOf(InvalidWriteError);
+      expect((error as InvalidWriteError).field).toMatch(field);
+      expect([mutator.serialize(), mutator.listViews(), mutator.listViewsBlocks(), mutator.getGlobals()]).toEqual(before);
+    });
   });
 });
 
