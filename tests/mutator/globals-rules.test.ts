@@ -469,4 +469,21 @@ describe('deployment targets in global predicates (row 73, FR-002, INV-9)', SLOW
     expect(await computedIds(m.serialize())).toEqual(ALL);
     await expectValidViewWrite(m, WITH_HP);
   });
+
+  it('control: a global style named like a predicate group with a node is accepted (separate namespaces)', async () => {
+    const styled = (name: string): Files =>
+      files(
+        `${GROUPS}  predicateGroup hp {\n    include prod\n  }\n  style hp other {\n    color red\n  }\n  style h other {\n    color green\n  }\n`,
+        VIEWS.replace('    global predicate g\n  }\n  view gv', `    global predicate g\n    global style ${name}\n  }\n  view gv`),
+      );
+    const before = styled('h');
+    await expectValidLikeC4(before);
+    const m = LikeC4Mutator.fromFiles(before);
+    expect(m.updateViewRule('ev', { index: 2 }, { kind: 'globalStyle', name: 'hp' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()).toEqual(styled('hp'));
+    const computed = await computedViews(m.serialize());
+    expect(computed.ev!.nodeDetails['other']!.color).toBe('red');
+    expect(await computedIds(m.serialize())).toEqual(ALL);
+    await expectValidViewWrite(m, before);
+  });
 });
