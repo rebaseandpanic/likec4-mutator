@@ -318,6 +318,9 @@ views {
     ['an include rule', { index: 0 }, { kind: 'style', notation: 'x' }, 'patch.kind'],
     ['a patch of another kind', { index: 1 }, { kind: 'style', notation: 'x' }, 'patch.kind'],
     ['a field of another kind', { index: 4 }, { kind: 'globalStyle', name: 's', rank: 'x' }, 'patch.rank'],
+    ['an include patch of an include rule', { index: 0 }, { kind: 'include', expression: 'cloud' }, 'patch.kind'],
+    ['a patch that is null', { index: 1 }, null, 'patch'],
+    ['a patch that is a string', { index: 1 }, 'x', 'patch'],
   ])('rejects %s on %s', (_, address, patch, field) => {
     const mutator = LikeC4Mutator.fromFiles(RS);
     expectRejected(mutator, field, () => mutator.updateViewRule('v', address, patch as unknown as ViewRulePatch));
