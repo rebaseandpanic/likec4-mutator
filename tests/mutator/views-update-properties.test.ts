@@ -123,6 +123,32 @@ describe('order, routing and variant (row 28)', () => {
     await expectAcceptedWrite(files, mutator.serialize());
   });
 
+  it('removes a routing by its bytes when it shares its line, with its line when only blanks follow it', async () => {
+    const shared = withViews('  view v {\n    #t routing ortho\n    include *\n  }\n');
+    const trailing = withViews('  view v {\n    routing ortho  \n    include *\n  }\n');
+    for (const files of [shared, trailing]) await expectValidLikeC4(files);
+    const one = LikeC4Mutator.fromFiles(shared);
+    one.updateView('v', { routing: null });
+    expect(one.serialize()['m.c4']).toBe(withViews('  view v {\n    #t \n    include *\n  }\n')['m.c4']);
+    expect((await lc4View(one.serialize(), 'v')).routing).toBeUndefined();
+    const two = LikeC4Mutator.fromFiles(trailing);
+    two.updateView('v', { routing: null });
+    expect(two.serialize()['m.c4']).toBe(withViews('  view v {\n    include *\n  }\n')['m.c4']);
+    expect((await lc4View(two.serialize(), 'v')).routing).toBeUndefined();
+  });
+
+  it('gives a bodyless view a body with an order, and another with a routing', async () => {
+    const files = withViews('  view v\n  view w\n  view u {\n    include *\n  }\n');
+    const mutator = LikeC4Mutator.fromFiles(files);
+    mutator.updateView('v', { order: 3 });
+    mutator.updateView('w', { routing: 'ortho' });
+    const after = mutator.serialize();
+    expect(after['m.c4']).toBe(withViews('  view v {\n    order 3\n  }\n  view w {\n    routing ortho\n  }\n  view u {\n    include *\n  }\n')['m.c4']);
+    const [v, w] = [await lc4View(after, 'v'), await lc4View(after, 'w')];
+    expect([v.order, w.routing]).toEqual([3, 'ortho']);
+    await expectValidViewWrite(mutator, files);
+  });
+
   it('replaces the first of a repeated order and removes the later ones (D198)', async () => {
     const files = withViews('  view v {\n    order 1\n    order 2\n    include *\n  }\n');
     const mutator = LikeC4Mutator.fromFiles(files);
@@ -145,6 +171,7 @@ describe('an invalid order replaced or removed over its span (row 29, rationale 
     ['order and 1.5 on two lines', '    order\n    1.5\n    include *\n  }\n', '    order 3\n    include *\n  }\n', '    include *\n  }\n'],
     ['a block comment before -1', '    order /* c */ -1\n    include *\n  }\n', '    order 3\n    include *\n  }\n', '    include *\n  }\n'],
     ['a line comment before -1', '    order // c\n    -1\n    include *\n  }\n', '    order 3\n    include *\n  }\n', '    include *\n  }\n'],
+    ['order; with no literal', '    order;\n    include *\n  }\n', '    order 3;\n    include *\n  }\n', '    include *\n  }\n'],
   ];
   const text = (body: string, eol: string) => withViews(`  view v {\n${body}`)['m.c4']!.replace(/\n/g, eol);
 
