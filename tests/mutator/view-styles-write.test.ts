@@ -440,7 +440,9 @@ describe('nested writes (row 15)', () => {
   it('replaceViewRule at a nested path with another kind', async () => {
     const files = nestedFiles('\n');
     const mutator = LikeC4Mutator.fromFiles(files);
-    mutator.replaceViewRule('v', { path: [4, 1, 0], text: 'include c' }, { kind: 'group', title: 'Deep', rules: [{ kind: 'include', expression: 'c' }] });
+    expect(
+      mutator.replaceViewRule('v', { path: [4, 1, 0], text: 'include c' }, { kind: 'group', title: 'Deep', rules: [{ kind: 'include', expression: 'c' }] }),
+    ).toEqual({ changedFiles: ['m.c4'] });
     expect(mutator.serialize()['m.c4']).toBe(
       files['m.c4']!.replace("      group 'Inner' {\n        include c\n", "      group 'Inner' {\n        group 'Deep' {\n          include c\n        }\n"),
     );
