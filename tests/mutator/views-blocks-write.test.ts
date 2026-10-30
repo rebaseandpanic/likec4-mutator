@@ -278,6 +278,8 @@ describe('views block rejections (row 36)', () => {
     expectRejected(mutator, 'block.index', () => mutator.addViewsBlockStyle({ file: 'model.c4', index: 0 }, { kind: 'globalStyle', name: 'faded' }));
     expectRejected(mutator, 'block.file', () => mutator.removeViewsBlockStyle({ file: 'nope.c4', index: 0 }, { index: 0 }));
     expectRejected(mutator, 'block.index', () => mutator.updateViewsBlockStyle({ file: 'views.c4', index: -1 }, { index: 0 }, { kind: 'style', style: { color: 'red' } }));
+    expectRejected(mutator, 'block', () => mutator.updateViewsBlock(null as never, { folder: 'X' }));
+    expectRejected(mutator, 'block', () => mutator.updateViewsBlock('x' as never, { folder: 'X' }));
   });
 
   it('rejects a target unresolved in the global scope and a bad color', () => {
@@ -309,6 +311,9 @@ describe('views block rejections (row 36)', () => {
   it('rejects an unknown shared-style address or guard', () => {
     const mutator = LikeC4Mutator.fromFiles(CATALOG);
     expectRejected(mutator, 'address.index', () => mutator.removeViewsBlockStyle(CORE, { index: 9 }));
+    expectRejected(mutator, 'address.index', () => mutator.removeViewsBlockStyle(CORE, { index: -1 }));
+    expectRejected(mutator, 'address', () => mutator.removeViewsBlockStyle(CORE, null as never));
+    expectRejected(mutator, 'address', () => mutator.removeViewsBlockStyle(CORE, 'x' as never));
     expectRejected(mutator, 'address.text', () => mutator.removeViewsBlockStyle(CORE, { index: 1, text: 'global style muted' }));
     expectRejected(mutator, 'address.index', () => mutator.updateViewsBlockStyle(CORE, { index: 2 }, { kind: 'style', style: { color: 'red' } }));
     expectRejected(mutator, 'before.index', () => mutator.addViewsBlockStyle(CORE, { kind: 'globalStyle', name: 'faded' }, { before: { index: 5 } }));
