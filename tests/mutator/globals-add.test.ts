@@ -203,6 +203,7 @@ describe('global add rejections, each with an accepted control (row 38)', () => 
     expectRejected(rejected, 'predicates', () => rejected.addGlobalDynamicPredicateGroup('d1', []));
     expectRejected(rejected, 'styles', () => rejected.addGlobalStyleGroup('sg1', []));
     expectRejected(rejected, 'targets', () => rejected.addGlobalStyle('s1', { targets: '' }));
+    expectRejected(rejected, 'targets', () => rejected.addGlobalStyle('s1', null as never));
     const accepted = LikeC4Mutator.fromFiles(FILES);
     accepted.addGlobalPredicateGroup('p1', [{ kind: 'include', expression: 'app' }]);
     accepted.addGlobalDynamicPredicateGroup('d1', [{ kind: 'include', expression: 'app' }]);
