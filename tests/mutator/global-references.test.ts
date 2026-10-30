@@ -306,6 +306,27 @@ describe('the extend row (row 57, RES-spec-1, D194)', SLOW, () => {
     expect(after).toEqual({ ...BASE, 'b.c4': 'deployment {\n}\n' });
     await expectAcceptedWrite(BASE, after);
   });
+
+  it('control: global references to a model element and to the node outside the block do not reject the removal', async () => {
+    const files = withGlobal('app, prod');
+    await expectValidLikeC4(files);
+    expect((await linkedCatalogueReferences(files)).filter((r) => r.file === 'c.c4' && r.text === 'prod').map((r) => r.target)).toEqual([{ deployment: 'prod' }]);
+    const m = LikeC4Mutator.fromFiles(files);
+    m.removeDeploymentExtend({ node: 'prod', file: 'b.c4' });
+    const after = m.serialize();
+    expect(after).toEqual({ ...files, 'b.c4': 'deployment {\n}\n' });
+    await expectAcceptedWrite(files, after);
+  });
+
+  it('control: an unresolved global reference does not reject the removal, and no error is introduced', async () => {
+    const files = withGlobal('ghost');
+    expect((await linkedCatalogueReferences(files)).filter((r) => r.text === 'ghost').map((r) => r.target)).toEqual([null]);
+    const m = LikeC4Mutator.fromFiles(files);
+    m.removeDeploymentExtend({ node: 'prod', file: 'b.c4' });
+    const after = m.serialize();
+    expect(after).toEqual({ ...files, 'b.c4': 'deployment {\n}\n' });
+    expect(await validateLikeC4(after)).toEqual(await validateLikeC4(files));
+  });
 });
 
 // ---------------------------------------------------------------------------
