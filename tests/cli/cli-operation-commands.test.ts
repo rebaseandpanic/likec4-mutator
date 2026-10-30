@@ -94,6 +94,12 @@ const MODELS = {
       '    rank same { cloud.api, cloud.db }\n    global predicate pg\n  }\n}\n',
   },
   styles: 'styles-flows',
+  /** A view whose only rule is a group */
+  grouped: {
+    'model.c4':
+      'specification {\n  element e\n}\nmodel {\n  cloud = e {\n    api = e\n    db = e\n  }\n}\n' +
+      'views {\n  view v of cloud {\n    group {\n      include cloud.api\n    }\n  }\n}\n',
+  },
   /** A view in the `Ops` block, a block without folder and a `Team` block (lc4m-15.32.1 row 34) */
   folders: {
     'model.c4':
@@ -627,6 +633,12 @@ const CASES: Case[] = [
     call: (m) => m.addViewRule('landing', { kind: 'exclude', expression: 'mailer' }, { before: { index: 0 } }),
   },
   {
+    model: 'grouped',
+    args: ['add-view-rule', '--id', 'v', '--rule', '{"kind":"include","expression":"cloud.db"}', '--into', '{"index":0}'],
+    mutation: { op: 'addViewRule', id: 'v', rule: { kind: 'include', expression: 'cloud.db' }, into: { index: 0 } },
+    call: (m) => m.addViewRule('v', { kind: 'include', expression: 'cloud.db' }, { into: { index: 0 } }),
+  },
+  {
     model: 'flows',
     args: ['add-view-rule', '--id', 'landing', '--rule', '{"kind":"style","targets":"portal.web","style":{"color":"red"},"notation":"Web"}'],
     mutation: { op: 'addViewRule', id: 'landing', rule: { kind: 'style', targets: 'portal.web', style: { color: 'red' }, notation: 'Web' } },
@@ -720,6 +732,12 @@ const CASES: Case[] = [
   },
   {
     model: 'blocks',
+    args: ['add-views-block-style', '--block', BLOCK_JSON, '--rule', '{"kind":"style","targets":"app.api","style":{"color":"amber"}}', '--before', '{"index":0}'],
+    mutation: { op: 'addViewsBlockStyle', block: BLOCK, rule: { kind: 'style', targets: 'app.api', style: { color: 'amber' } }, before: { index: 0 } },
+    call: (m) => m.addViewsBlockStyle(BLOCK, { kind: 'style', targets: 'app.api', style: { color: 'amber' } }, { before: { index: 0 } }),
+  },
+  {
+    model: 'blocks',
     args: ['update-views-block-style', '--block', BLOCK_JSON, '--address', '{"index":0}', '--patch', '{"kind":"style","style":{"color":"red"}}'],
     mutation: { op: 'updateViewsBlockStyle', block: BLOCK, address: { index: 0 }, patch: { kind: 'style', style: { color: 'red' } } },
     call: (m) => m.updateViewsBlockStyle(BLOCK, { index: 0 }, { kind: 'style', style: { color: 'red' } }),
@@ -755,6 +773,30 @@ const CASES: Case[] = [
     call: (m) => m.addGlobalStyleGroup('sg', [{ kind: 'style', targets: 'app', style: { opacity: '50%' } }]),
   },
   {
+    model: 'twice',
+    args: ['add-global-predicate-group', '--name', 'pg', '--predicates', '[{"kind":"include","expression":"app"}]', '--file', 'ext.c4'],
+    mutation: { op: 'addGlobalPredicateGroup', name: 'pg', predicates: [{ kind: 'include', expression: 'app' }], file: 'ext.c4' },
+    call: (m) => m.addGlobalPredicateGroup('pg', [{ kind: 'include', expression: 'app' }], { file: 'ext.c4' }),
+  },
+  {
+    model: 'twice',
+    args: ['add-global-dynamic-predicate-group', '--name', 'dg', '--predicates', '[{"kind":"include","expression":"app"}]', '--file', 'ext.c4'],
+    mutation: { op: 'addGlobalDynamicPredicateGroup', name: 'dg', predicates: [{ kind: 'include', expression: 'app' }], file: 'ext.c4' },
+    call: (m) => m.addGlobalDynamicPredicateGroup('dg', [{ kind: 'include', expression: 'app' }], { file: 'ext.c4' }),
+  },
+  {
+    model: 'twice',
+    args: ['add-global-style', '--name', 'accent', '--targets', 'app', '--file', 'ext.c4'],
+    mutation: { op: 'addGlobalStyle', name: 'accent', targets: 'app', file: 'ext.c4' },
+    call: (m) => m.addGlobalStyle('accent', { targets: 'app' }, { file: 'ext.c4' }),
+  },
+  {
+    model: 'twice',
+    args: ['add-global-style-group', '--name', 'sg', '--styles', '[{"kind":"style","targets":"app","style":{"opacity":"50%"}}]', '--file', 'ext.c4'],
+    mutation: { op: 'addGlobalStyleGroup', name: 'sg', styles: [{ kind: 'style', targets: 'app', style: { opacity: '50%' } }], file: 'ext.c4' },
+    call: (m) => m.addGlobalStyleGroup('sg', [{ kind: 'style', targets: 'app', style: { opacity: '50%' } }], { file: 'ext.c4' }),
+  },
+  {
     model: 'groups',
     args: ['update-global-style', '--name', 'hot', '--patch', '{"style":{"color":"red","shape":"cylinder"},"notation":"Hot"}'],
     mutation: { op: 'updateGlobalStyle', name: 'hot', patch: { style: { color: 'red', shape: 'cylinder' }, notation: 'Hot' } },
@@ -765,6 +807,12 @@ const CASES: Case[] = [
     args: ['add-global-rule', '--type', 'styleGroup', '--name', 'sg', '--rule', '{"kind":"style","targets":"app.db","style":{"color":"green"}}'],
     mutation: { op: 'addGlobalRule', type: 'styleGroup', name: 'sg', rule: { kind: 'style', targets: 'app.db', style: { color: 'green' } } },
     call: (m) => m.addGlobalRule('styleGroup', 'sg', { kind: 'style', targets: 'app.db', style: { color: 'green' } }),
+  },
+  {
+    model: 'groups',
+    args: ['add-global-rule', '--type', 'predicateGroup', '--name', 'pg', '--rule', '{"kind":"include","expression":"app"}', '--before', '{"index":0}'],
+    mutation: { op: 'addGlobalRule', type: 'predicateGroup', name: 'pg', rule: { kind: 'include', expression: 'app' }, before: { index: 0 } },
+    call: (m) => m.addGlobalRule('predicateGroup', 'pg', { kind: 'include', expression: 'app' }, { before: { index: 0 } }),
   },
   {
     model: 'groups',
@@ -900,6 +948,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
     const apply = await applyOf(c);
     expect(apply.stderr).toBe('');
     expect(apply.code).toBe(0);
+    expect(applyLines(apply.stdout)).toEqual(c.output ?? []);
     const command = await commandOf(c);
     expect(command.stderr).toBe('');
     expect(command.code).toBe(0);
@@ -1225,9 +1274,12 @@ describe('row 10: with --json a generated command prints only {"operation", "res
     const command = await runCommand(c.model, [...c.args, '--json']);
     expect(command.stderr).toBe('');
     expect(command.code).toBe(0);
-    const value = c.call(LikeC4Mutator.fromFiles(modelFiles(c.model)));
+    const library = LikeC4Mutator.fromFiles(modelFiles(c.model));
+    const value = c.call(library);
     const result = value === undefined ? null : (JSON.parse(JSON.stringify(value)) as unknown);
     expect(JSON.parse(command.stdout)).toStrictEqual({ operation: c.mutation.op, result });
+    // The library call with the same arguments writes the same files.
+    expect(command.files).toEqual({ ...modelFiles(c.model), ...library.serialize() });
     expect(command.files).toEqual((await applyOf(c)).files);
   });
 });
@@ -1484,6 +1536,13 @@ const REJECTIONS: Rejection[] = [
     model: 'groups',
     args: ['remove-global', '--type', 'predicateGroup', '--name', 'pg'],
     mutation: { op: 'removeGlobal', type: 'predicateGroup', name: 'pg' },
+    field: 'name',
+    flag: 'name',
+  },
+  {
+    model: 'groups',
+    args: ['remove-global', '--type', 'styleGroup', '--name', 'sg'],
+    mutation: { op: 'removeGlobal', type: 'styleGroup', name: 'sg' },
     field: 'name',
     flag: 'name',
   },
