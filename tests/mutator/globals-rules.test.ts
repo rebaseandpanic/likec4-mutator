@@ -227,6 +227,8 @@ describe('global style update and group rules (row 39)', SLOW, () => {
     expectRejected(mutator, 'patch.style.color', () => mutator.updateGlobalStyle('hot', { style: { color: 'nocolor' } }));
     expectRejected(mutator, 'patch.notation', () => mutator.updateGlobalStyle('hot', { notation: 'a\nb' }));
     expectRejected(mutator, 'patch.kind', () => mutator.updateGlobalStyle('hot', { kind: 'style' } as never));
+    expectRejected(mutator, 'patch', () => mutator.updateGlobalStyle('hot', null as never));
+    expectRejected(mutator, 'patch', () => mutator.updateGlobalStyle('hot', 5 as never));
     expect(mutator.getGlobals().predicateGroups.find((g) => g.name === 'pg')!.predicates.map((p) => p.text)).toEqual(['include app.api']);
   });
 });
