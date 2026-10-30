@@ -216,6 +216,18 @@ const VIEWS = `views {
 }
 `;
 
+describe('an empty notation (row 2)', () => {
+  it('is dropped, as LikeC4 drops it', async () => {
+    const files = { 'm.c4': `${SPEC}${MODEL}views {\n  view v {\n    include *\n    style * {\n      notation ''\n    }\n  }\n}\n` };
+    await expectValidLikeC4(files);
+    const lc4 = (await parsedViews(files)).find((p) => p.view.id === 'v')!;
+    expect('notation' in (lc4.view.rules[lc4.prepended.length + 1] as Record<string, unknown>)).toBe(false);
+    const rule = LikeC4Mutator.fromFiles(files).getView('v')!.rules[1]!;
+    expect(rule.kind).toBe('style');
+    expect('notation' in rule).toBe(false);
+  });
+});
+
 describe('groups, rank, includeAncestors and global references (row 3)', () => {
   const files = { 'm.c4': `${SPEC}${MODEL}${GLOBALS}${VIEWS}` };
   const read = (id: string): ViewInfo => LikeC4Mutator.fromFiles(files).getView(id)!;
@@ -372,5 +384,21 @@ describe('container kinds, INV-4 exceptions and a broken neighbour (row 4)', () 
     // P: the second file is broken for LikeC4.
     expect((await validateLikeC4(broken)).some((m) => m.startsWith('z.c4'))).toBe(true);
     expect(LikeC4Mutator.fromFiles(broken).getView('v')!.rules).toEqual(LikeC4Mutator.fromFiles(valid).getView('v')!.rules);
+  });
+
+  it('reads and writes next to a file holding a nameless global definition', () => {
+    const valid = { 'm.c4': `${SPEC}${MODEL}${GLOBALS}${VIEWS}` };
+    const mutator = LikeC4Mutator.fromFiles({ ...valid, 'z.c4': 'global {\n  style {\n  }\n}\n' });
+    const styles = mutator.getGlobals().styles;
+    expect(styles.filter((d) => d.file === 'z.c4').map((d) => d.name)).toEqual(['']);
+    expect(styles.filter((d) => d.file === 'm.c4')).toEqual(LikeC4Mutator.fromFiles(valid).getGlobals().styles);
+    expect(mutator.addViewRule('v', { kind: 'include', expression: 'd' })).toEqual({ changedFiles: ['m.c4'] });
+  });
+
+  it('reads and writes next to a file holding a nameless global reference', () => {
+    const valid = { 'm.c4': `${SPEC}${MODEL}${GLOBALS}${VIEWS}` };
+    const mutator = LikeC4Mutator.fromFiles({ ...valid, 'y.c4': 'views {\n  view w {\n    include *\n    global style\n  }\n}\n' });
+    expect(mutator.getView('w')!.rules[1]!.global).toEqual({ text: '', target: null });
+    expect(mutator.addViewRule('v', { kind: 'include', expression: 'd' })).toEqual({ changedFiles: ['m.c4'] });
   });
 });
