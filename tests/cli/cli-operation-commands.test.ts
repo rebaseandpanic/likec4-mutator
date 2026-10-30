@@ -93,6 +93,7 @@ const MODELS = {
       "views {\n  view v of cloud {\n    order 1\n    include *, cloud.*\n    style cloud.api {\n      color red\n      notation 'API'\n    }\n" +
       '    rank same { cloud.api, cloud.db }\n    global predicate pg\n  }\n}\n',
   },
+  styles: 'styles-flows',
   /** A view in the `Ops` block, a block without folder and a `Team` block (lc4m-15.32.1 row 34) */
   folders: {
     'model.c4':
@@ -181,11 +182,11 @@ async function runCommand(model: Model, args: readonly string[]): Promise<Run & 
   return { ...result, files: readTree(dir) };
 }
 
-/** `apply` with the single `mutation` on a fresh copy of `model`, in place, and the files after it. */
-async function runApply(model: Model, mutation: object): Promise<Run & { files: Record<string, string> }> {
+/** `apply` with the single `mutation` (or the list of them) on a fresh copy of `model`, in place, and the files after it. */
+async function runApply(model: Model, mutation: object | readonly object[]): Promise<Run & { files: Record<string, string> }> {
   const dir = workspace(model);
   const mutations = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-operation-mutations-')), 'mutations.json');
-  writeFileSync(mutations, JSON.stringify({ mutations: [mutation] }), 'utf-8');
+  writeFileSync(mutations, JSON.stringify({ mutations: Array.isArray(mutation) ? mutation : [mutation] }), 'utf-8');
   const result = await run(['apply', '--dir', dir, '--mutations', mutations, '--in-place']);
   return { ...result, files: readTree(dir) };
 }
@@ -667,6 +668,8 @@ const CASES: Case[] = [
       ['rules', ['--id', 'v', '--unset-order'], { id: 'v', order: null }],
       ['rules', ['--id', 'v', '--routing', 'ortho'], { id: 'v', routing: 'ortho' }],
       ['flows', ['--id', 'checkout', '--variant', 'diagram'], { id: 'checkout', variant: 'diagram' }],
+      ['rules', ['--id', 'v', '--routing', 'spline'], { id: 'v', routing: 'spline' }],
+      ['flows', ['--id', 'delivery', '--variant', 'sequence'], { id: 'delivery', variant: 'sequence' }],
     ] as const
   ).map(
     ([model, flags, fields]): Case => ({
@@ -741,9 +744,9 @@ const CASES: Case[] = [
   },
   {
     model: 'blocks',
-    args: ['add-global-style', '--name', 'accent', '--targets', 'app.api', '--style', '{"color":"amber"}', '--notation', 'Accent'],
-    mutation: { op: 'addGlobalStyle', name: 'accent', targets: 'app.api', style: { color: 'amber' }, notation: 'Accent' },
-    call: (m) => m.addGlobalStyle('accent', { targets: 'app.api', style: { color: 'amber' }, notation: 'Accent' }),
+    args: ['add-global-style', '--name', 'accent', '--targets', 'app.api', '--style', '{"color":"amber","shape":"cylinder"}', '--notation', 'Accent'],
+    mutation: { op: 'addGlobalStyle', name: 'accent', targets: 'app.api', style: { color: 'amber', shape: 'cylinder' }, notation: 'Accent' },
+    call: (m) => m.addGlobalStyle('accent', { targets: 'app.api', style: { color: 'amber', shape: 'cylinder' }, notation: 'Accent' }),
   },
   {
     model: 'blocks',
@@ -1019,6 +1022,17 @@ describe('lc4m-15.32.1 row 40: update-global-rule — a kind change, an expressi
     );
     expect(apply.code).toBe(1);
   });
+
+  it('a style patch of a style group rule equals apply and writes the literal text', async () => {
+    const { command } = await expectSameAsApply(
+      'groups',
+      ['update-global-rule', '--type', 'styleGroup', '--name', 'sg', '--address', '{"index":0}', '--rule', '{"kind":"style","style":{"color":"amber"}}'],
+      { op: 'updateGlobalRule', type: 'styleGroup', name: 'sg', address: { index: 0 }, rule: { kind: 'style', style: { color: 'amber' } } },
+    );
+    expect(command.files['model.c4']).toBe(
+      BEFORE.replace('  styleGroup sg {\n    style app {\n      color red\n    }\n', '  styleGroup sg {\n    style app {\n      color amber\n    }\n'),
+    );
+  });
 });
 
 describe('lc4m-15.32.1 row 27: move-view-rule writes the literal text', SLOW, () => {
@@ -1069,6 +1083,98 @@ describe('lc4m-15.32.1 row 25: update-view-rule writes the literal text', SLOW, 
     const unset = await run(['update-view-rule', '--dir', dir, '--id', 'v', '--address', '{"index":1}', '--patch', '{"kind":"style","style":{"multiple":null}}']);
     expect([unset.stderr, unset.code]).toEqual(['', 0]);
     expect(readTree(dir)['model.c4']).toBe(before);
+  });
+
+  it('an includeAncestors value replaced', async () => {
+    const command = await runCommand('styles', [
+      'update-view-rule',
+      '--id',
+      'euDeploy',
+      '--address',
+      '{"index":5,"text":"includeAncestors true"}',
+      '--patch',
+      '{"kind":"includeAncestors","value":false}',
+    ]);
+    expect(command.stderr).toBe('');
+    expect(command.code).toBe(0);
+    const before = modelFiles('styles')['platform.c4']!;
+    expect(before.split('    includeAncestors true\n')).toHaveLength(2);
+    expect(command.files['platform.c4']).toBe(before.replace('    includeAncestors true\n', '    includeAncestors false\n'));
+  });
+});
+
+describe('apply validates the whole file before applying any mutation', SLOW, () => {
+  const BLOCK = { file: 'model.c4', index: 0 };
+  // Each second mutation is invalid in form; the first is valid in form and the library would reject it on mutations[0].id.
+  it.each([
+    [{ op: 'updateViewRule', id: 'v', address: { index: 2 }, patch: { kind: 'rank', value: 'bogus' } }, 'patch.value'],
+    [{ op: 'updateViewRule', id: 'v', address: { index: 0 }, patch: { kind: 'includeAncestors', value: 'yes' } }, 'patch.value'],
+    [{ op: 'updateViewRule', id: 'v', address: { index: 3 }, patch: { kind: 'globalPredicate' } }, 'patch.name'],
+    [{ op: 'updateViewRule', id: 'v', address: { index: 3 }, patch: { kind: 'globalStyle' } }, 'patch.name'],
+    [{ op: 'removeViewRule', id: 'v', address: { index: -1 } }, 'address.index'],
+    [{ op: 'removeViewRule', id: 'v', address: { path: [-1] } }, 'address.path[0]'],
+    [{ op: 'removeViewRule', id: 'v', address: { index: 0, text: 1 } }, 'address.text'],
+    [{ op: 'removeViewsBlockStyle', block: BLOCK, address: { index: '0' } }, 'address.index'],
+    [{ op: 'updateView', id: 'v', order: 'x' }, 'order'],
+    [{ op: 'updateView', id: 'v', routing: 'bogus' }, 'routing'],
+    [{ op: 'updateView', id: 'v', variant: 'bogus' }, 'variant'],
+    [{ op: 'replaceViewRule', id: 'v', rule: { kind: 'include', expression: 'cloud' } }, 'address'],
+    [{ op: 'moveViewRule', id: 'v', to: [0] }, 'from'],
+    [{ op: 'moveViewRule', id: 'v', from: { index: 0 } }, 'to'],
+    [{ op: 'updateViewsBlockStyle', block: BLOCK, address: { index: 0 } }, 'patch'],
+    [{ op: 'updateViewsBlockStyle', block: BLOCK, patch: { kind: 'style', notation: 'x' } }, 'address'],
+    [{ op: 'removeViewsBlockStyle', block: BLOCK }, 'address'],
+    [{ op: 'addGlobalRule', type: 'bogus', name: 'pg', rule: { kind: 'include', expression: 'app' } }, 'type'],
+    [{ op: 'updateGlobalRule', type: 'bogus', name: 'pg', address: { index: 0 }, rule: { kind: 'include', expression: 'app' } }, 'type'],
+    [{ op: 'updateGlobalRule', type: 'predicateGroup', name: 'pg', rule: { kind: 'include', expression: 'app' } }, 'address'],
+    [{ op: 'removeGlobal', type: 'bogus', name: 'pg' }, 'type'],
+    [{ op: 'removeGlobal', type: 'style', name: 'hot', cascade: 'yes' }, 'cascade'],
+    [{ op: 'renameGlobal', type: 'bogus', name: 'pg', newName: 'pg2' }, 'type'],
+    [{ op: 'removeGlobalRule', type: 'bogus', name: 'pg', address: { index: 0 } }, 'type'],
+    [{ op: 'removeGlobalRule', type: 'predicateGroup', name: 'pg' }, 'address'],
+    [{ op: 'addGlobalStyle', name: 'cold', targets: 'app', notation: 1 }, 'notation'],
+    [{ op: 'addGlobalStyle', name: 'cold', targets: 'app', file: 1 }, 'file'],
+    [{ op: 'addGlobalPredicateGroup', name: 'np', predicates: [{ kind: 'include', expression: 'app' }], file: 1 }, 'file'],
+  ] as const)('%j is rejected at its path before the first mutation is applied', async (bad, path) => {
+    const apply = await runApply('rules', [{ op: 'updateView', id: 'nope', title: 'x' }, bad]);
+    expect(apply.code).toBe(1);
+    expect(apply.stdout).toBe('');
+    expect(apply.stderr.startsWith(`Error: mutations[1].${path}: `), apply.stderr).toBe(true);
+    expect(apply.files).toEqual(modelFiles('rules'));
+  });
+
+  it.each([
+    ['blocks', { op: 'removeViewsBlockStyle', block: BLOCK, address: { index: 0, at: 1 } }, 'address.at'],
+    ['blocks', { op: 'updateViewsBlock', block: { ...BLOCK, at: 1 }, folder: 'X' }, 'block.at'],
+    ['rules', { op: 'addViewRule', id: 'v', rule: { kind: 'include', expression: 'cloud' }, into: { path: [0], at: 1 } }, 'into.at'],
+    ['blocks', { op: 'addViewsBlockStyle', block: BLOCK, rule: { kind: 'style', targets: 'app', style: { color: 'red' } }, before: { index: 0, at: 1 } }, 'before.at'],
+    ['groups', { op: 'addGlobalRule', type: 'predicateGroup', name: 'pg', rule: { kind: 'include', expression: 'app' }, before: { index: 0, at: 1 } }, 'before.at'],
+    ['groups', { op: 'updateGlobalRule', type: 'predicateGroup', name: 'pg', address: { index: 0, at: 1 }, rule: { kind: 'include', expression: 'app' } }, 'address.at'],
+    ['blocks', { op: 'addGlobalPredicateGroup', name: 'np', predicates: [{ kind: 'include', expression: 'app', where: 'x' }] }, 'predicates[0].where'],
+    ['groups', { op: 'updateGlobalStyle', name: 'hot', patch: { bogus: 1 } }, 'patch.bogus'],
+    ['blocks', { op: 'updateViewsBlock', folder: 'X' }, 'block'],
+    ['groups', { op: 'updateGlobalStyle', name: 'hot' }, 'patch'],
+  ] as const)('%s: %j, an unknown field or a missing object, is rejected at its path, nothing written', async (model, mutation, path) => {
+    const apply = await runApply(model, mutation);
+    expect(apply.code).toBe(1);
+    expect(apply.stdout).toBe('');
+    expect(apply.stderr.startsWith(`Error: mutations[0].${path}: `), apply.stderr).toBe(true);
+    expect(apply.files).toEqual(modelFiles(model));
+  });
+
+  it.each([
+    ['routing', 'rules', 'v', { routing: 'ortho' }, { routing: null }, (v: { routing?: string }) => v.routing],
+    ['variant', 'flows', 'delivery', { variant: 'sequence' }, { variant: null }, (v: { variant?: string }) => v.variant],
+  ] as const)('apply sets the %s and removes it with null', async (_, model, id, set, unset, read) => {
+    const apply = await runApply(model, [
+      { op: 'updateView', id, ...set },
+      { op: 'updateView', id, ...unset },
+    ]);
+    expect([apply.stderr, apply.code]).toEqual(['', 0]);
+    expect(read(LikeC4Mutator.fromFiles(apply.files).getView(id)! as never)).toBeUndefined();
+    const once = await runApply(model, { op: 'updateView', id, ...set });
+    expect([once.stderr, once.code]).toEqual(['', 0]);
+    expect(read(LikeC4Mutator.fromFiles(once.files).getView(id)! as never)).toBe(Object.values(set)[0]);
   });
 });
 
