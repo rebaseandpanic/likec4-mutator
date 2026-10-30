@@ -177,6 +177,56 @@ describe('apply rejects a mutation without a known op at mutations[i].op', SLOW,
   });
 });
 
+describe('apply validates the whole file before any mutation is applied', SLOW, () => {
+  const MODEL = { 'model.c4': 'specification {\n  element system\n}\nmodel {\n  app = system\n}\n' };
+  const rule = (value: unknown): unknown => ({ op: 'addViewRule', id: 'v', rule: value });
+  const patch = (value: unknown): unknown => ({ op: 'updateViewRule', id: 'v', address: { index: 0 }, patch: value });
+
+  // Each second mutation is invalid in form; the first is valid in form and the library would reject it on mutations[0].id.
+  it.each([
+    ['an include without expression', rule({ kind: 'include' }), 'rule.expression'],
+    ['an exclude without expression', rule({ kind: 'exclude' }), 'rule.expression'],
+    ['a style without targets', rule({ kind: 'style' }), 'rule.targets'],
+    ['a style notation that is not a string', rule({ kind: 'style', targets: 'app', notation: 1 }), 'rule.notation'],
+    ['a group title that is not a string', rule({ kind: 'group', title: 1 }), 'rule.title'],
+    ['a group color that is not a string', rule({ kind: 'group', color: 1 }), 'rule.color'],
+    ['a group border that is not a string', rule({ kind: 'group', border: 1 }), 'rule.border'],
+    ['a group opacity that is not a string', rule({ kind: 'group', opacity: 1 }), 'rule.opacity'],
+    ['group rules that are not a list', rule({ kind: 'group', rules: 'x' }), 'rule.rules'],
+    ['an unknown field of a nested rule', rule({ kind: 'group', rules: [{ kind: 'include', expression: 'app', where: 'x' }] }), 'rule.rules[0].where'],
+    ['a rank without targets', rule({ kind: 'rank' }), 'rule.targets'],
+    ['a rank value that is not a rank', rule({ kind: 'rank', targets: 'app', value: 'up' }), 'rule.value'],
+    ['an includeAncestors without value', rule({ kind: 'includeAncestors' }), 'rule.value'],
+    ['a global predicate without name', rule({ kind: 'globalPredicate' }), 'rule.name'],
+    ['a global style without name', rule({ kind: 'globalStyle' }), 'rule.name'],
+    ['a predicate group without predicates', { op: 'addGlobalPredicateGroup', name: 'pg' }, 'predicates'],
+    ['an unknown field of a group predicate', { op: 'addGlobalPredicateGroup', name: 'pg', predicates: [{ kind: 'include', expression: 'app', where: 'x' }] }, 'predicates[0].where'],
+    ['a group predicate that is not an object', { op: 'addGlobalPredicateGroup', name: 'pg', predicates: [null] }, 'predicates[0]'],
+    ['a rule update without patch', { op: 'updateViewRule', id: 'v', address: { index: 0 } }, 'patch'],
+    ['a patch of a kind that has no patch', patch({ kind: 'include' }), 'patch.kind'],
+    ['a style patch notation that is not a string', patch({ kind: 'style', notation: 1 }), 'patch.notation'],
+    ['style patch targets that are not a string', patch({ kind: 'style', targets: 1 }), 'patch.targets'],
+    ['a style patch style that is not an object', patch({ kind: 'style', style: 'red' }), 'patch.style'],
+    ['a style patch color that is not a string', patch({ kind: 'style', style: { color: 1 } }), 'patch.style.color'],
+    ['a style patch multiple that is not a boolean', patch({ kind: 'style', style: { multiple: 'yes' } }), 'patch.style.multiple'],
+    ['a group patch title that is not a string', patch({ kind: 'group', title: 1 }), 'patch.title'],
+    ['a group patch color that is not a string', patch({ kind: 'group', color: 1 }), 'patch.color'],
+    ['a group patch border that is not a string', patch({ kind: 'group', border: 1 }), 'patch.border'],
+    ['a group patch opacity that is not a string', patch({ kind: 'group', opacity: 1 }), 'patch.opacity'],
+    ['a rank patch value that is not a rank', patch({ kind: 'rank', value: 'up' }), 'patch.value'],
+    ['rank patch targets that are not a string', patch({ kind: 'rank', targets: 1 }), 'patch.targets'],
+  ])('%s: rejected at mutations[1] with its JSON path, nothing written', async (_, bad, path) => {
+    const dir = tempDir(MODEL);
+    const mutations = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-program-mutations-')), 'mutations.json');
+    writeFileSync(mutations, JSON.stringify({ mutations: [{ op: 'removeView', id: 'nope' }, bad] }), 'utf-8');
+    const result = await run('apply', '--dir', dir, '--mutations', mutations, '--in-place');
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr.startsWith(`Error: mutations[1].${path}: `), result.stderr).toBe(true);
+    expect(readDir(dir)).toEqual(MODEL);
+  });
+});
+
 describe('apply passes a library rejection that names no field through unchanged', SLOW, () => {
   // A new label would move the 'T' extend block onto the other x -> y, which
   // already takes the kind's title 'U': the library refuses with a plain error.
