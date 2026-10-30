@@ -130,6 +130,18 @@ describe('removeGlobal: references from view rules, nested groups and the three 
     ]);
   });
 
+  it("lists a views block of a second file by its index in that file", () => {
+    const files = { ...FILES, 'n.c4': 'views {\n  global style s\n}\n' };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(expectRRE(mutator, () => mutator.removeGlobal('style', 's')).references).toEqual([
+      ref(files, 'm.c4', 'global style s', { viewsBlock: { file: 'm.c4', index: 0 } }, 0),
+      ref(files, 'm.c4', 'global style s', { view: 'v' }, 1),
+      ref(files, 'm.c4', 'global style s', { viewsBlock: { file: 'm.c4', index: 1 } }, 2),
+      ref(files, 'm.c4', 'global style s', { viewsBlock: { file: 'm.c4', index: 2 } }, 3),
+      ref(files, 'n.c4', 'global style s', { viewsBlock: { file: 'n.c4', index: 0 } }, 0),
+    ]);
+  });
+
   it('cascade removes the referring rules and the groups they empty', async () => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
     const result = mutator.removeGlobal('predicateGroup', 'g', { cascade: true });
@@ -185,6 +197,22 @@ describe('the last-content guard, with accepted controls; atomicity (row 44)', S
     expect(mutator.removeGlobal('style', 's')).toEqual({ changedFiles: ['m.c4'] });
     expect(mutator.serialize()).toEqual({ 'm.c4': `${HEAD}global {\n  predicateGroup g {\n    include app.api\n  }\n}\n` });
     await expectValidLikeC4(mutator.serialize());
+  });
+
+  it('a removal from a file that would not parse is refused on name, changing nothing', () => {
+    // A stray `}` at the end: the file has a syntax error before the write.
+    const files = { 'm.c4': `${HEAD}${GLOBAL}}\n` };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.getGlobals().styles.map((d) => d.name)).toEqual(['s']);
+    let error: unknown;
+    try {
+      mutator.removeGlobal('style', 's');
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect((error as InvalidWriteError).field).toBe('name');
+    expect(mutator.serialize()).toEqual(files);
   });
 
   it('a cascade rejected for a view in the second file leaves the first byte-identical (FR-003)', () => {
