@@ -182,6 +182,20 @@ describe('patching rules in place (row 23)', () => {
     expect(untitled.serialize()).toEqual(files);
   });
 
+  it('a prop added to a group with several rules goes before its first rule', async () => {
+    const files = {
+      'm.c4':
+        'specification {\n  element e\n}\nmodel {\n  a = e\n  b = e\n}\n' +
+        "views {\n  view v {\n    group 'G' {\n      include a\n      include b\n    }\n  }\n}\n",
+    };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.updateViewRule('v', { path: [0] }, { kind: 'group', border: 'dotted' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(mutator.serialize()['m.c4']).toBe(files['m.c4'].replace("    group 'G' {\n", "    group 'G' {\n      border dotted\n"));
+    const group = (await view(mutator.serialize(), 'v')).groups[0]!;
+    expect([group.style.border, [...group.members].sort()]).toEqual(['dotted', ['a', 'b']]);
+    await expectValidViewWrite(mutator, files);
+  });
+
   it('a group prop replaced alone keeps the title', async () => {
     const { mutator, after } = patched('v', { index: 2 }, { kind: 'group', color: 'amber' });
     expect(after['m.c4']).toBe(expected("    group 'Outer' {\n      color red\n", "    group 'Outer' {\n      color amber\n"));
