@@ -647,6 +647,7 @@ describe('rule checks (row 17)', () => {
     ['a trailing comma', 'a,'],
     ['a second rule', 'a { color red }\n    style b'],
     ['an escape from the view', 'a {\n    }\n  }\n  view x {\n    include *'],
+    ['an escape from the view that still parses', 'a {\n    }\n  }\n  view x {\n    style b'],
     ['an empty text', ''],
     ['an unresolved reference', 'nothing'],
     ['an undeclared element kind', 'element.kind = nokind'],
