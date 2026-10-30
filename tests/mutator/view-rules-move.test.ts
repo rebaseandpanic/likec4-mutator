@@ -125,6 +125,14 @@ describe('moving rules (row 26)', () => {
     expect(mutator.serialize()).toEqual(FILES);
   });
 
+  it('a rule with a blank line moves with the line empty', async () => {
+    const files = { 'm.c4': `${HEAD}views {\n  view v {\n    group 'A' {\n      include a\n\n      include b\n    }\n    include *\n  }\n}\n` };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    mutator.moveViewRule('v', { index: 0 }, [2]);
+    expect(mutator.serialize()['m.c4']).toBe(`${HEAD}views {\n  view v {\n    include *\n    group 'A' {\n      include a\n\n      include b\n    }\n  }\n}\n`);
+    await expectValidViewWrite(mutator, files);
+  });
+
   it('moves an autoLayout rule: the last one written is what LikeC4 uses (rationale §4f)', async () => {
     const files = {
       'm.c4': "specification {\n  element e\n}\nmodel {\n  app = e\n}\nviews {\n  view v {\n    include *\n    autoLayout TopBottom\n    group 'G' {\n      include app\n    }\n    autoLayout LeftRight\n  }\n}\n",
