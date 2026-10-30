@@ -288,6 +288,15 @@ describe('writes next to errors (row 62)', SLOW, () => {
     expectRejected(m, () => m.updateView('broken', { tags: ['next'], links: [{ url: 'https://example.com/x' }] }), 'id');
   });
 
+  it('in the broken file, the folder the view already has changes nothing and a folder move is refused on folder', () => {
+    const before = { ...files('  view v {\n    include *\n  }\n'), 'z.c4': BROKEN };
+    const m = LikeC4Mutator.fromFiles(before);
+    expect(m.getView('broken')).not.toBeNull();
+    expect(m.updateView('broken', { folder: null })).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual(before);
+    expectRejected(m, () => m.updateView('broken', { folder: 'New' }), 'folder');
+  });
+
   it('updates view A while view B has an unresolved navigateTo', async () => {
     const before = files('  view v {\n    include *\n  }\n  view w {\n    include a with { navigateTo nope }\n  }\n');
     expect((await linkedViewReferences(before)).find((r) => r.text === 'nope')!.target).toBeNull();

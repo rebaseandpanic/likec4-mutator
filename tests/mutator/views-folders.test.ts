@@ -176,6 +176,30 @@ describe('a view moved into the block of its folder (row 32)', SLOW, () => {
     await expectValidViewWrite(mutator, FOLDERS);
     await expectCatalogueLinksKept(FOLDERS, after);
   });
+
+  it('an update without a folder keeps the view in its block', () => {
+    const mutator = LikeC4Mutator.fromFiles(FOLDERS);
+    expect(mutator.updateView('moved', { title: 'Renamed' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(mutator.serialize()['m.c4']).toBe(FOLDERS['m.c4']!.replace("      title 'Moved'\n", "      title 'Renamed'\n"));
+    expect(mutator.getView('moved')!.folder).toBe('Ops');
+    expect(mutator.listViewsBlocks().map((b) => [b.folder ?? null, b.views])).toEqual([
+      [null, ['base']],
+      ['Ops', ['moved']],
+      ['Team', ['other']],
+    ]);
+  });
+
+  it("a move keeps another file's references untouched", async () => {
+    // References of n.c4 lie at offsets before, inside and after the moved declaration's range in m.c4.
+    const files: Files = { ...FOLDERS, 'n.c4': `model {\n${'  web -> app.api\n'.repeat(80)}}\n` };
+    await expectValidLikeC4(files);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.updateView('moved', { folder: 'Team' })).toEqual({ changedFiles: ['m.c4'] });
+    const after = mutator.serialize();
+    expect(after['n.c4']).toBe(files['n.c4']);
+    expect(after['m.c4']).toBe(`${SPEC}${BLOCK_0}${OPS_HEAD}}\n${TEAM_BLOCK.replace(/\}\n$/, `${MOVED}}\n`)}`);
+    await expectValidViewWrite(mutator, files);
+  });
 });
 
 describe('folder edges (row 33)', SLOW, () => {
@@ -291,6 +315,20 @@ describe('addView with a folder (row 34)', SLOW, () => {
       `${SPEC}${TEAM_BLOCK}${BLOCK_0.replace(/\}\n$/, '  view fresh {\n    include *\n    autoLayout TopBottom\n  }\n}\n')}`,
     );
   });
+
+  it.each([['null', null], ["''", ''], ["'   '", '   ']] as const)(
+    'folder %s writes a new views block without a folder when the file has none',
+    async (_, folder) => {
+      const files = { 'm.c4': `${SPEC}${TEAM_BLOCK}` };
+      const mutator = LikeC4Mutator.fromFiles(files);
+      mutator.addView({ id: 'fresh', type: 'element', folder });
+      const after = mutator.serialize()['m.c4']!;
+      expect(after).toBe(`${SPEC}${TEAM_BLOCK}\nviews {\n  view fresh {\n    include *\n    autoLayout TopBottom\n  }\n}\n`);
+      expect(after).not.toContain("views ''");
+      expect(mutator.getView('fresh')!.folder).toBeUndefined();
+      await expectValidViewWrite(mutator, files);
+    },
+  );
 
   it('rejects a folder with a line break', () => {
     const mutator = LikeC4Mutator.fromFiles(FOLDERS);
