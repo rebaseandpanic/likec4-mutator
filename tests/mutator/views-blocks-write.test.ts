@@ -147,6 +147,35 @@ describe('views block writes (row 35)', SLOW, () => {
     await expectValidViewWrite(mutator, CATALOG);
   });
 
+  describe('adds a shared style after a last one that shares its line with the closing brace', () => {
+    const HEAD =
+      'specification {\n  element e\n}\nmodel {\n  a = e\n}\n' +
+      'global {\n  style s1 a {\n    color amber\n  }\n  style s2 a {\n    color green\n  }\n}\n' +
+      'views {\n  view v {\n    include *\n  }\n';
+
+    it('LikeC4 applies the shared style written last (precondition)', async () => {
+      const handWritten = { 'm.c4': `${HEAD}  global style s1\n  global style s2\n}\n` };
+      await expectValidLikeC4(handWritten);
+      expect((await computedViews(handWritten)).v!.nodeDetails['a']!.color).toBe('green');
+    });
+
+    it.each([
+      ['a blank and the brace', '  global style s1 }\n'],
+      ['a blank and the brace, no final line break', '  global style s1 }'],
+      ['the brace right after it', '  global style s1}\n'],
+    ])('%s', async (_, last) => {
+      const files = { 'm.c4': `${HEAD}${last}` };
+      await expectValidLikeC4(files);
+      const mutator = LikeC4Mutator.fromFiles(files);
+      expect(mutator.addViewsBlockStyle({ file: 'm.c4', index: 0 }, { kind: 'globalStyle', name: 's2' })).toEqual({ changedFiles: ['m.c4'] });
+      const after = mutator.serialize();
+      expect(after['m.c4']!.startsWith(`${HEAD}  global style s1`)).toBe(true);
+      expect(mutator.listViewsBlocks()[0]!.styles.map((style) => style.text)).toEqual(['global style s1', 'global style s2']);
+      expect((await computedViews(after)).v!.nodeDetails['a']!.color).toBe('green');
+      await expectValidViewWrite(mutator, files);
+    });
+  });
+
   it('adds a shared style before the one at an address', () => {
     const mutator = LikeC4Mutator.fromFiles(CATALOG);
     mutator.addViewsBlockStyle(CORE, { kind: 'style', targets: 'app.web', style: { color: 'red' } }, { before: { index: 1, text: 'global style faded' } });
