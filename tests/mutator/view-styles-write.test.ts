@@ -144,6 +144,18 @@ const ADDS: AddCase[] = [
     },
   },
   {
+    name: 'element view: group without rules',
+    view: 'coreView',
+    rule: { kind: 'group', title: 'Empty' },
+    anchor: '    include app.**\n',
+    lines: "    group 'Empty' {\n    }\n",
+    path: [1],
+    effect: async (_, after) => {
+      const view = await computed(after, 'coreView');
+      expect(view.groups.map((g) => [g.title, g.members, g.groups])).toEqual([['Empty', [], []]]);
+    },
+  },
+  {
     name: 'element view: style',
     view: 'coreView',
     rule: { kind: 'style', targets: 'app.web', style: { color: 'red', shape: 'mobile', icon: 'tech:react', opacity: '50%' }, notation: 'Web' },
