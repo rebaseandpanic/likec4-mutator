@@ -928,6 +928,12 @@ describe('lc4m-15.32.1 row 22: add-view-rule / replace-view-rule with rules of o
       '    exclude jobs\n',
       "    group 'Jobs' {\n      group {\n        include jobs\n      }\n    }\n",
     ],
+    [
+      'a group without rules',
+      ['add-view-rule', '--id', 'landing', '--rule', '{"kind":"group","title":"G"}'],
+      "      navigateTo checkout\n    }\n",
+      "      navigateTo checkout\n    }\n    group 'G' {\n    }\n",
+    ],
   ])('%s', async (_, args, from, to) => {
     const command = await runCommand('flows', args);
     expect(command.stderr).toBe('');
@@ -937,6 +943,7 @@ describe('lc4m-15.32.1 row 22: add-view-rule / replace-view-rule with rules of o
     const before = modelFiles('flows')['platform.c4']!;
     expect(before.split(crlf(from))).toHaveLength(2);
     expect(command.files['platform.c4']).toBe(before.replace(crlf(from), crlf(to)));
+    await expectValidLikeC4(command.files);
   });
 });
 
@@ -1042,6 +1049,26 @@ describe('lc4m-15.32.1 row 25: update-view-rule writes the literal text', SLOW, 
     const before = modelFiles('rules')['model.c4']!;
     expect(before.split(from)).toHaveLength(2);
     expect(command.files['model.c4']).toBe(before.replace(from, to));
+  });
+
+  it('a rank value removal', async () => {
+    const command = await runCommand('rules', ['update-view-rule', '--id', 'v', '--address', '{"index":2}', '--patch', '{"kind":"rank","value":null}']);
+    expect(command.stderr).toBe('');
+    expect(command.code).toBe(0);
+    const before = modelFiles('rules')['model.c4']!;
+    expect(before.split('    rank same {')).toHaveLength(2);
+    expect(command.files['model.c4']).toBe(before.replace('    rank same {', '    rank {'));
+  });
+
+  it('a multiple merge, and its removal by null', async () => {
+    const dir = workspace('rules');
+    const before = modelFiles('rules')['model.c4']!;
+    const set = await run(['update-view-rule', '--dir', dir, '--id', 'v', '--address', '{"index":1}', '--patch', '{"kind":"style","style":{"multiple":true}}']);
+    expect([set.stderr, set.code]).toEqual(['', 0]);
+    expect(readTree(dir)['model.c4']).toBe(before.replace("      notation 'API'\n    }\n", "      notation 'API'\n      multiple true\n    }\n"));
+    const unset = await run(['update-view-rule', '--dir', dir, '--id', 'v', '--address', '{"index":1}', '--patch', '{"kind":"style","style":{"multiple":null}}']);
+    expect([unset.stderr, unset.code]).toEqual(['', 0]);
+    expect(readTree(dir)['model.c4']).toBe(before);
   });
 });
 
