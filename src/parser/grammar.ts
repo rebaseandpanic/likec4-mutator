@@ -247,17 +247,10 @@ function tokensWithin(document: Record<string, unknown>, start: number, end: num
 }
 
 /**
- * A place a rule is probed in: the top level of a view of a type, a group
- * inside an element view, the shared styles of a `views` block, or a
- * global group.
+ * A place a rule is probed in: the top level of a view of a type, the
+ * shared styles of a `views` block, or a style group.
  */
-export type RuleProbePlace =
-  | { container: 'view'; type: IncludeViewType }
-  | { container: 'group' }
-  | { container: 'viewsBlock' }
-  | { container: 'predicateGroup' }
-  | { container: 'dynamicPredicateGroup' }
-  | { container: 'styleGroup' };
+type RuleProbePlace = { container: 'view'; type: IncludeViewType } | { container: 'viewsBlock' } | { container: 'styleGroup' };
 
 /** The probe source around a rule written at `place`, and how to reach the rule list of the place in the parsed document. */
 function ruleProbe(place: RuleProbePlace): { prefix: string; suffix: string; rules: (document: Record<string, unknown>) => unknown[] | undefined } {
@@ -285,17 +278,6 @@ function ruleProbe(place: RuleProbePlace): { prefix: string; suffix: string; rul
           return list(body.rules) ?? [];
         },
       };
-    case 'group':
-      return {
-        prefix: 'views {\nview probe {\ngroup {\n',
-        suffix: '\n}\n}\n}\n',
-        rules: (document) => {
-          const rules = list((onlyView(document)?.body as Node | undefined)?.rules);
-          const group = rules?.length === 1 ? (rules[0] as Node) : undefined;
-          if (group?.$type !== 'ViewRuleGroup' || (list(group.props)?.length ?? 0) > 0) return undefined;
-          return list(group.groupRules) ?? [];
-        },
-      };
     case 'viewsBlock':
       return {
         prefix: 'views {\n',
@@ -306,31 +288,9 @@ function ruleProbe(place: RuleProbePlace): { prefix: string; suffix: string; rul
           return (list(block.views)?.length ?? 0) > 0 ? undefined : (list(block.styles) ?? []);
         },
       };
-    case 'predicateGroup':
-      return { prefix: 'global {\npredicateGroup probe {\n', suffix: '\n}\n}\n', rules: (document) => onlyGlobal(document, 'predicates') };
-    case 'dynamicPredicateGroup':
-      return { prefix: 'global {\ndynamicPredicateGroup probe {\n', suffix: '\n}\n}\n', rules: (document) => onlyGlobal(document, 'predicates') };
     case 'styleGroup':
       return { prefix: 'global {\nstyleGroup probe {\n', suffix: '\n}\n}\n', rules: (document) => onlyGlobal(document, 'styles') };
   }
-}
-
-/**
- * The single rule that `text` — a whole rule, keyword included — forms at
- * `place`: the text parses without errors where the place puts it, adds
- * exactly one rule and nothing else (no property, step, view, block or
- * definition), and every token of it belongs to that rule (a text that
- * closes the probe container and opens another construct is rejected even
- * where the wrapper still parses).  Undefined otherwise.
- */
-export function probeRule(place: RuleProbePlace, text: string): ParsedAstNode | undefined {
-  const probe = ruleProbe(place);
-  const document = parseClean(`${probe.prefix}${text}${probe.suffix}`);
-  if (!document) return undefined;
-  const rules = probe.rules(document);
-  if (rules?.length !== 1) return undefined;
-  const rule = rules[0] as ParsedAstNode & { $cstNode?: CstNodeView };
-  return tokensWithin(document, probe.prefix.length, probe.prefix.length + text.length, rule) ? rule : undefined;
 }
 
 /** Where the targets of a `style` or `rank` rule are written: a view of a type (`rank`: element views only), a `views` block, or a global style or style group. */

@@ -115,7 +115,6 @@ export class GlobalsIndex {
   /** Documents in LikeC4's document order */
   readonly documents: readonly IndexedDocument[];
 
-  private readonly blockList: GlobalsBlockEntry[] = [];
   private readonly list: GlobalDefinition[] = [];
   private readonly byName = new Map<string, GlobalDefinition[]>();
 
@@ -140,17 +139,11 @@ export class GlobalsIndex {
           this.list.push(definition);
           push(this.byName, key(GLOBAL_NAMESPACE[type], definition.name), definition);
         }
-        this.blockList.push(block);
       });
     });
     for (const definition of this.list) {
       definition.declarationCount = this.byName.get(key(GLOBAL_NAMESPACE[definition.type], definition.name))!.length;
     }
-  }
-
-  /** Every `global` block, in LikeC4's document order, then source order. */
-  blocks(): readonly GlobalsBlockEntry[] {
-    return this.blockList;
   }
 
   /** Every definition, in LikeC4's document order, then source order. */
