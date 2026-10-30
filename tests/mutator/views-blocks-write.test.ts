@@ -259,9 +259,16 @@ describe('views block rejections (row 36)', () => {
     expectRejected(mutator, 'patch.style.color', () => mutator.updateViewsBlockStyle(CORE, { index: 0 }, { kind: 'style', style: { color: 'nocolor' } }));
   });
 
+  it('rejects a target resolving to a deployment node in a shared style (D186)', () => {
+    const mutator = LikeC4Mutator.fromFiles(CATALOG);
+    expect(mutator.getElement('prod')).toBeNull();
+    expectRejected(mutator, 'rule.targets', () => mutator.addViewsBlockStyle(MAIN, { kind: 'style', targets: 'prod', style: { color: 'red' } }));
+  });
+
   it('rejects a folder with a line break', () => {
     const mutator = LikeC4Mutator.fromFiles(CATALOG);
     expectRejected(mutator, 'folder', () => mutator.updateViewsBlock(CORE, { folder: 'A\nB' }));
+    expectRejected(mutator, 'folder', () => mutator.updateViewsBlock(CORE, { folder: 42 as never }));
   });
 
   it('rejects a block patch that is not an object', () => {
