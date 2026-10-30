@@ -792,13 +792,13 @@ function hasLineBreak(value: string): boolean {
  *     global scope);
  *  3. `style` / `rank` targets — exactly one comma-separated list of element
  *     expressions (no `where`, `with`, relation, trailing comma or further
- *     text); each reference resolves at the place (view scope; nodes and
- *     instances in a deployment view; the global scope elsewhere, where a
- *     target linking to a deployment node or instance is rejected: LikeC4
- *     drops it from the style); `element.kind` / `element.tag` name
- *     declared kinds and tags, and are rejected in a deployment view's style
- *     (LikeC4 drops the view); a model element in a deployment view's style
- *     is rejected, as for its predicates;
+ *     text); each reference resolves at the place (view scope; in a
+ *     deployment view a node, an instance, an element through an instance
+ *     or a model element, which LikeC4 applies to their instances (D213);
+ *     the global scope elsewhere, where a target linking to a deployment
+ *     node or instance is rejected: LikeC4 drops it from the style);
+ *     `element.kind` / `element.tag` name declared kinds and tags, and are
+ *     rejected in a deployment view's style (LikeC4 drops the view);
  *  4. style fields, group `color` / `border` / `opacity` — the element
  *     style checks ({@link checkStyle}); `sizing` is not a field;
  *  5. a `rank same` — its element-reference targets share one written
@@ -985,12 +985,6 @@ function checkRuleTargets(
         const text = resolveFqnRef(ref);
         const target = resolve(text);
         if (target === undefined) fail(`'${text}' does not resolve where the rule is written (unknown, or not unique)`);
-        if (deployment && !target!.startsWith('deployment:')) {
-          fail(`'${text}' is a model reference; a deployment view's style targets deployment nodes and instances`);
-        }
-        if (deployment && target!.includes('/element:')) {
-          fail(`'${text}' refers into the internals of an instance: expected a deployment node or instance`);
-        }
         if (place.scope === 'global' && target!.startsWith('deployment:')) {
           fail(`'${text}' is a deployment node or instance, which LikeC4 drops from a style outside deployment views`);
         }
