@@ -218,7 +218,7 @@ describe('global add rejections, each with an accepted control (row 38)', () => 
     ]);
   });
 
-  it.each(['a.b', 'x y', 'x // c', '', 'include'])('rejects the name %j, not one identifier', (name) => {
+  it.each(['a.b', 'x y', 'x // c', '', 'include', 'pad '])('rejects the name %j, not one identifier', (name) => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
     expectRejected(mutator, 'name', () => mutator.addGlobalStyle(name, { targets: 'app' }));
   });
