@@ -180,6 +180,35 @@ describe('views block writes (row 35)', SLOW, () => {
     await expectValidViewWrite(mutator, CATALOG);
   });
 
+  it("patches a shared style's targets: the style moves to the new target", async () => {
+    const mutator = LikeC4Mutator.fromFiles(CATALOG);
+    expect(mutator.updateViewsBlockStyle(CORE, { index: 0 }, { kind: 'style', targets: 'app.api' })).toEqual({ changedFiles: ['views.c4'] });
+    expect(mutator.serialize()).toEqual(edited(CATALOG, 'views.c4', CORE_STYLES, CORE_STYLES.replace('  style app.db {', '  style app.api {')));
+    const core = (await computedViews(mutator.serialize())).coreView!;
+    expect(core.nodeDetails['app.api']!.color).toBe('ink');
+    expect(core.nodeDetails['app.db']!.color).not.toBe('ink');
+    await expectValidViewWrite(mutator, CATALOG);
+  });
+
+  it('an explicit targets: undefined changes no targets, next to another shared style on the same target', async () => {
+    const files = edited(CATALOG, 'views.c4', CORE_STYLES, `${CORE_STYLES}  style app.db {\n    shape cylinder\n  }\n`);
+    await expectValidLikeC4(files);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.updateViewsBlockStyle(CORE, { index: 0 }, { kind: 'style', targets: undefined, style: { color: 'green' } })).toEqual({
+      changedFiles: ['views.c4'],
+    });
+    expect(mutator.serialize()).toEqual(edited(files, 'views.c4', '  style app.db {\n    color ink\n', '  style app.db {\n    color green\n'));
+    expect((await computedViews(mutator.serialize())).coreView!.nodeDetails['app.db']!.color).toBe('green');
+    await expectValidViewWrite(mutator, files);
+  });
+
+  it('an empty patch of a block changes nothing, its folder kept', () => {
+    const mutator = LikeC4Mutator.fromFiles(CATALOG);
+    expect(mutator.updateViewsBlock(CORE, {})).toEqual({ changedFiles: [] });
+    expect(mutator.serialize()).toEqual(CATALOG);
+    expect(mutator.listViewsBlocks()[1]!.folder).toBe('Platform / Core');
+  });
+
   it('removes a shared style: the block computes without it', async () => {
     const mutator = LikeC4Mutator.fromFiles(CATALOG);
     expect(mutator.removeViewsBlockStyle(CORE, { index: 0, text: 'style app.db {\n    color ink\n    icon tech:postgresql\n  }' })).toEqual({ changedFiles: ['views.c4'] });
@@ -233,6 +262,12 @@ describe('views block rejections (row 36)', () => {
   it('rejects a folder with a line break', () => {
     const mutator = LikeC4Mutator.fromFiles(CATALOG);
     expectRejected(mutator, 'folder', () => mutator.updateViewsBlock(CORE, { folder: 'A\nB' }));
+  });
+
+  it('rejects a block patch that is not an object', () => {
+    const mutator = LikeC4Mutator.fromFiles(CATALOG);
+    expectRejected(mutator, 'patch', () => mutator.updateViewsBlock(CORE, null as never));
+    expectRejected(mutator, 'patch', () => mutator.updateViewsBlock(CORE, 5 as never));
   });
 
   it('rejects an unknown shared-style address or guard', () => {
