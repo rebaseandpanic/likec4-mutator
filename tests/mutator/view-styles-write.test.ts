@@ -807,6 +807,7 @@ views {
     ['rank same with one written parent', { kind: 'rank', value: 'same', targets: 'cloud.api, cloud.db' }],
     ['a rank without a value across parents', { kind: 'rank', targets: 'cloud.api, other.x' }],
     ['rank same with one target (a warning only)', { kind: 'rank', value: 'same', targets: 'cloud.api' }],
+    ['rank same over a wildcard and a kind only', { kind: 'rank', value: 'same', targets: '*, element.kind = service' }],
   ] as const)('accepts %s', async (_, rule) => {
     const mutator = LikeC4Mutator.fromFiles(RS);
     mutator.addViewRule('v', rule as ViewRuleSpec);
@@ -827,7 +828,7 @@ views {
       return (await validateLikeC4(handWritten)).some((m) => m.endsWith('All targets must have the same parent rank same'));
     };
 
-    it.each(['cloud.api.h, cloud.db.z', 'cloud.api.h, api.k'])('rejects rank same { %s }, which LikeC4 reports', async (targets) => {
+    it.each(['cloud.api.h, cloud.db.z', 'cloud.api.h, api.k', 'cloud.db, api', 'cloud.api, other.x'])('rejects rank same { %s }, which LikeC4 reports', async (targets) => {
       expect(await reports(targets)).toBe(true);
       const mutator = LikeC4Mutator.fromFiles(DEEP);
       expectRejected(mutator, 'rule.targets', () => mutator.addViewRule('v', { kind: 'rank', value: 'same', targets }));
