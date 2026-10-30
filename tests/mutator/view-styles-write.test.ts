@@ -854,6 +854,10 @@ describe('addresses (row 19)', () => {
     ['a path through a non-group', { path: [0, 0] }, 'address.path'],
     ['a text guard that does not match at depth 2', { path: [4, 0], text: 'include c' }, 'address.text'],
     ['index and path naming different rules (D199)', { index: 1, path: [4] }, 'address.path'],
+    ['a negative index', { index: -1 }, 'address.index'],
+    ['a path through a rule that does not exist', { path: [9, 0] }, 'address.path'],
+    ['an address with neither index nor path', {}, 'address'],
+    ['a path that is not a list of integers', { path: ['4'] } as never, 'address.path'],
   ])('replace and remove: %s → %s', (_, address, field) => {
     const mutator = LikeC4Mutator.fromFiles(files);
     expectRejected(mutator, field, () => mutator.replaceViewRule('v', address, include));
@@ -863,6 +867,26 @@ describe('addresses (row 19)', () => {
   it('rejects before.path out of range', () => {
     const mutator = LikeC4Mutator.fromFiles(files);
     expectRejected(mutator, 'before.path', () => mutator.addViewRule('v', include, { before: { path: [4, 7] } }));
+  });
+
+  it('rejects into a rule that is not a group, and into a path out of range', () => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expectRejected(mutator, 'into', () => mutator.addViewRule('v', include, { into: { path: [0] } }));
+    expectRejected(mutator, 'into.path', () => mutator.addViewRule('v', include, { into: { path: [9] } }));
+  });
+
+  it('rejects before and into given together on one of them', () => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const sources = mutator.serialize();
+    let error: unknown;
+    try {
+      mutator.addViewRule('v', include, { before: { index: 0 }, into: { path: [4] } });
+    } catch (err) {
+      error = err;
+    }
+    expect(error, 'the write is rejected').toBeInstanceOf(InvalidWriteError);
+    expect((error as InvalidWriteError).field).toMatch(/^(before|into)$/);
+    expect(mutator.serialize()).toEqual(sources);
   });
 
   it('accepts a matching index, path and text (control)', async () => {
