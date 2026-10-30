@@ -136,6 +136,9 @@ describe('an invalid order: the literal written and LikeC4\'s applicability (row
     ['a block comment before -1', '  view v {\n    order /* c */ -1\n    include *\n  }\n', -1, true],
     ['a line comment before -1', '  view v {\n    order // c\n    -1\n    include *\n  }\n', -1, true],
     ['no literal', '  view v {\n    order include *\n  }\n', undefined, true],
+    ['a lexer error before the literal', '  view v {\n    order % 3\n    include *\n  }\n', 3, true],
+    ['a comment holding "order-" after the keyword', '  view v {\n    order/*order-*/ 2\n    include *\n  }\n', 2, true],
+    ['an unsafe integer', '  view v {\n    order 9007199254740992\n    include *\n  }\n', 9007199254740992, true],
   ];
 
   it.each(LAYOUTS)('%s', async (_, views, written, followedByInclude) => {
@@ -153,7 +156,7 @@ describe('an invalid order: the literal written and LikeC4\'s applicability (row
   it('applies the unsigned value after a comment, as LikeC4 does, and drops the other negative and fractional layouts', async () => {
     const applied = await Promise.all(LAYOUTS.map(async ([, views]) => (await lc4View(withViews(views), 'v')).order));
     // P (oracle facts the cases above rely on): only the comment layouts keep an order.
-    expect(applied).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, 1, 1, undefined]);
+    expect(applied).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, 1, 1, undefined, 3, 2, undefined]);
   });
 });
 
