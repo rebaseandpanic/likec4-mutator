@@ -40,7 +40,7 @@ function reads(mutator: LikeC4Mutator): string {
 }
 
 /** BI: `write` throws an `InvalidWriteError` on `field`; the sources and the reads are unchanged. */
-function expectRejected(mutator: LikeC4Mutator, field: string, write: () => unknown): void {
+function expectRejected(mutator: LikeC4Mutator, field: string | RegExp, write: () => unknown): void {
   const sources = mutator.serialize();
   const before = reads(mutator);
   let error: unknown;
@@ -49,8 +49,9 @@ function expectRejected(mutator: LikeC4Mutator, field: string, write: () => unkn
   } catch (err) {
     error = err;
   }
-  expect(error, field).toBeInstanceOf(InvalidWriteError);
-  expect((error as InvalidWriteError).field).toBe(field);
+  expect(error, String(field)).toBeInstanceOf(InvalidWriteError);
+  if (typeof field === 'string') expect((error as InvalidWriteError).field).toBe(field);
+  else expect((error as InvalidWriteError).field).toMatch(field);
   expect(mutator.serialize()).toEqual(sources);
   expect(reads(mutator)).toBe(before);
 }
@@ -190,7 +191,7 @@ describe('global style update and group rules (row 39)', SLOW, () => {
 
   it('a style group: a rule patched, one added and one of two removed; the view follows', async () => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
-    mutator.updateGlobalRule('styleGroup', 'sg', { index: 0 }, { kind: 'style', style: { color: 'amber' } });
+    expect(mutator.updateGlobalRule('styleGroup', 'sg', { index: 0 }, { kind: 'style', style: { color: 'amber' } })).toEqual({ changedFiles: ['m.c4'] });
     mutator.addGlobalRule('styleGroup', 'sg', { kind: 'style', targets: 'app.db', style: { color: 'red' } });
     const added = withGlobal((g) =>
       replacedOnce(g, '    style app.api {\n      color green\n    }\n', '    style app.api {\n      color amber\n    }\n    style app.db {\n      color red\n    }\n'),
@@ -203,7 +204,7 @@ describe('global style update and group rules (row 39)', SLOW, () => {
     expect([referenced.gv!.nodeDetails['app.api']!.color, referenced.gv!.nodeDetails['app.db']!.color]).toEqual(['amber', 'red']);
     expect(referenced.gv!.nodeDetails).toEqual(expected.gv!.nodeDetails);
     // Removing one of two is accepted.
-    mutator.removeGlobalRule('styleGroup', 'sg', { index: 1, text: 'style app.db {\n      color red\n    }' });
+    expect(mutator.removeGlobalRule('styleGroup', 'sg', { index: 1, text: 'style app.db {\n      color red\n    }' })).toEqual({ changedFiles: ['m.c4'] });
     expect(mutator.serialize()).toEqual(withGlobal((g) => replacedOnce(g, '      color green\n', '      color amber\n')));
     await expectValidViewWrite(mutator, FILES);
   });
@@ -217,6 +218,33 @@ describe('global style update and group rules (row 39)', SLOW, () => {
     expectRejected(mutator, 'address', () => mutator.removeGlobalRule('predicateGroup', 'pg', { index: 0 }));
     expectRejected(mutator, 'address', () => mutator.removeGlobalRule('dynamicPredicateGroup', 'dg', { index: 0 }));
     expectRejected(mutator, 'address', () => mutator.removeGlobalRule('styleGroup', 'sg', { index: 0 }));
+  });
+
+  it('a style group rule: targets replaced; the view follows', async () => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    expect(mutator.updateGlobalRule('styleGroup', 'sg', { index: 0 }, { kind: 'style', targets: 'app.db' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(mutator.serialize()).toEqual(withGlobal((g) => replacedOnce(g, '    style app.api {\n      color green\n', '    style app.db {\n      color green\n')));
+    expect((await computedViews(mutator.serialize())).gv!.nodeDetails['app.db']!.color).toBe('green');
+    await expectValidViewWrite(mutator, FILES);
+  });
+
+  it('a write into a file that would not parse is refused on the input that addresses the text', () => {
+    // A stray `}` after the views block: the file has a syntax error before any write.
+    const broken: Files = { 'm.c4': `${MODEL}${GLOBAL}${VIEWS}}\n` };
+    const mutator = LikeC4Mutator.fromFiles(broken);
+    const globals = mutator.getGlobals();
+    expect([globals.styles.map((d) => d.name), globals.styleGroups.map((d) => d.name), globals.predicateGroups.map((d) => d.name)]).toEqual([['hot'], ['sg'], ['pg', 'two']]);
+    expectRejected(mutator, 'patch.targets', () => mutator.updateGlobalStyle('hot', { targets: 'app.db' }));
+    expectRejected(mutator, 'rule.targets', () => mutator.updateGlobalRule('styleGroup', 'sg', { index: 0 }, { kind: 'style', targets: 'app.db' }));
+    // A patch of style fields only: the refusal names the rule, not an input it was not given.
+    expectRejected(mutator, /^rule(?!\.targets)/, () => mutator.updateGlobalRule('styleGroup', 'sg', { index: 0 }, { kind: 'style', style: { color: 'amber' } }));
+    expectRejected(mutator, 'rule.expression', () => mutator.updateGlobalRule('predicateGroup', 'two', { index: 0 }, { kind: 'exclude', expression: 'app.api' }));
+    expectRejected(mutator, 'rule.expression', () => mutator.addGlobalRule('predicateGroup', 'two', { kind: 'include', expression: 'app.web' }));
+    expectRejected(mutator, 'rule.expression', () => mutator.addGlobalRule('predicateGroup', 'two', { kind: 'exclude', expression: 'app.web' }));
+    expectRejected(mutator, 'rule.targets', () => mutator.addGlobalRule('styleGroup', 'sg', { kind: 'style', targets: 'app.db', style: { color: 'red' } }));
+    expectRejected(mutator, 'address', () => mutator.removeGlobalRule('predicateGroup', 'two', { index: 0 }));
+    // One of the inputs addGlobalPredicateGroup documents.
+    expectRejected(mutator, /^(name|file)$/, () => mutator.addGlobalPredicateGroup('h', [{ kind: 'include', expression: 'app' }], { file: 'm.c4' }));
   });
 
   it('an invalid replacement or patch is rejected, the group keeping its rule', () => {
@@ -244,7 +272,7 @@ describe('the kind table of global groups, addresses (row 40)', () => {
 
   it('a predicate group takes include and exclude', () => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
-    mutator.addGlobalRule('predicateGroup', 'pg', { kind: 'exclude', expression: 'app.db' });
+    expect(mutator.addGlobalRule('predicateGroup', 'pg', { kind: 'exclude', expression: 'app.db' })).toEqual({ changedFiles: ['m.c4'] });
     mutator.addGlobalRule('predicateGroup', 'pg', { kind: 'include', expression: 'app.web' }, { before: { index: 0 } });
     expect(mutator.getGlobals().predicateGroups.find((g) => g.name === 'pg')!.predicates.map((p) => p.text)).toEqual([
       'include app.web',
@@ -315,6 +343,17 @@ describe('global writes on an input with an unrelated LikeC4 error (row 72)', SL
     expect(globals.styles.find((s) => s.name === 'faded')!.style).toEqual({ opacity: '40%', color: 'muted' });
     expect(globals.predicateGroups.find((g) => g.name === 'pg2')!.predicates.map((p) => p.text)).toEqual(['include shop, customer']);
     await expectViewWriteOnInvalidInput(mutator, INVALID);
+  });
+
+  it('a global predicate written next to unresolved references, one inside a predicate group, introducing no error', async () => {
+    const files = { ...INVALID, 'ghost.c4': 'global {\n  predicateGroup pg3 {\n    include ghost\n  }\n}\n' };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.addViewRule('refs', { kind: 'globalPredicate', name: 'coreServices' })).toEqual({ changedFiles: ['refs.c4'] });
+    expect(mutator.serialize()).toEqual({
+      ...files,
+      'refs.c4': replacedOnce(files['refs.c4']!, '    global style sg2\n', '    global style sg2\n    global predicate coreServices\n'),
+    });
+    await expectViewWriteOnInvalidInput(mutator, files);
   });
 });
 
@@ -429,7 +468,8 @@ describe('deployment targets in global predicates (row 73, FR-002, INV-9)', SLOW
 
   const WITH_HP = files(
     `${GROUPS}  predicateGroup hp {\n    include prod\n  }\n  predicateGroup hi {\n    include prod.vm.i.api\n  }\n  predicateGroup hm {\n    include other\n  }\n` +
-      '  dynamicPredicateGroup hdi {\n    include prod.vm.i.api\n  }\n  dynamicPredicateGroup hdr {\n    include other -> prod.vm.i.api\n  }\n',
+      '  dynamicPredicateGroup hdi {\n    include prod.vm.i.api\n  }\n  dynamicPredicateGroup hdr {\n    include other -> prod.vm.i.api\n  }\n' +
+      '  predicateGroup hr {\n    include other -> prod.vm.i.api\n  }\n  style hp app {\n    color red\n  }\n',
   );
   /** The workspace text with `global predicate <name>` written after the global predicate of view `id`. */
   const withRule = (text: string, id: 'ev' | 'gv' | 'dv', name: string): string => {
@@ -449,6 +489,7 @@ describe('deployment targets in global predicates (row 73, FR-002, INV-9)', SLOW
     ['an element through an instance', 'a view', 'ev', 'hi'],
     ['an element through an instance', 'a group of a view', 'gv', 'hi'],
     ['an element through an instance', 'a dynamic view', 'dv', 'hdi'],
+    ['a relation to an element through an instance', 'a view', 'ev', 'hr'],
   ] as const)('a global predicate to a hand-written group with %s is rejected in %s', async (_, __, id, name) => {
     // P: LikeC4 1.60.0 stops computing the view when the reference is written by hand.
     expect(await computedIds({ 'm.c4': withRule(WITH_HP['m.c4']!, id, name) })).not.toContain(id);
@@ -468,6 +509,14 @@ describe('deployment targets in global predicates (row 73, FR-002, INV-9)', SLOW
     const m = LikeC4Mutator.fromFiles(WITH_HP);
     m.addViewRule(id, { kind: 'globalPredicate', name });
     expect(m.serialize()['m.c4']).toBe(withRule(WITH_HP['m.c4']!, id, name));
+    expect(await computedIds(m.serialize())).toEqual(ALL);
+    await expectValidViewWrite(m, WITH_HP);
+  });
+
+  it('control: a global style rule named like a hand-written predicate group with a node is accepted', async () => {
+    const m = LikeC4Mutator.fromFiles(WITH_HP);
+    m.addViewRule('ev', { kind: 'globalStyle', name: 'hp' });
+    expect(m.serialize()['m.c4']).toBe(replacedOnce(WITH_HP['m.c4']!, '    global predicate g\n  }\n  view gv', '    global predicate g\n    global style hp\n  }\n  view gv'));
     expect(await computedIds(m.serialize())).toEqual(ALL);
     await expectValidViewWrite(m, WITH_HP);
   });
