@@ -91,6 +91,15 @@ describe('moving rules (row 26)', () => {
       { A1: "      group 'A1' {\n        include b\n        include c\n        group 'Deep' {\n          include k\n        }\n        include a\n      }\n" },
     ],
     [
+      'a group into its sibling group: [0,1] → [0,0,1]',
+      { path: [0, 1] },
+      [0, 0, 1],
+      {
+        A1: "      group 'A1' {\n        include a\n        group 'A2' {\n          include d\n        }\n        include b\n        include c\n        group 'Deep' {\n          include k\n        }\n      }\n",
+        A2: '',
+      },
+    ],
+    [
       'a group out of two groups: [0,0,3] → [4]',
       { path: [0, 0, 3] },
       [4],
@@ -110,6 +119,9 @@ describe('moving rules (row 26)', () => {
     const between = LikeC4Mutator.fromFiles(FILES);
     between.moveViewRule('v', { path: [0, 1, 0] }, [3, 0]);
     expect(await groupTree(between.serialize())).toEqual([['A', [], [['A1', ['a', 'b', 'c'], [['Deep', ['k'], []]]], ['A2', [], []]]], ['B', ['d', 'h'], []]]);
+    const nested = LikeC4Mutator.fromFiles(FILES);
+    nested.moveViewRule('v', { path: [0, 1] }, [0, 0, 1]);
+    expect(await groupTree(nested.serialize())).toEqual([['A', [], [['A1', ['a', 'b', 'c'], [['A2', ['d'], []], ['Deep', ['k'], []]]]]], ['B', ['h'], []]]);
     const out = LikeC4Mutator.fromFiles(FILES);
     out.moveViewRule('v', { path: [3, 0] }, [5]);
     const computed = (await computedViews(out.serialize())).v!;
@@ -192,6 +204,10 @@ describe('rejected moves (row 27)', () => {
     ['a nested group into itself', { path: [0, 0] }, [0, 0, 1]],
     ['a style rule into a group', { index: 4 }, [3, 0]],
     ['a boundary past the end of its container', { index: 1 }, [3, 2]],
+    ['an empty boundary', { index: 1 }, []],
+    ['a negative boundary', { index: 1 }, [-1]],
+    ['a negative boundary inside a group', { index: 1 }, [3, -1]],
+    ['a boundary inside a rule that is not a group', { index: 2 }, [1, 0]],
   ])('%s → to', (_, from, to) => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
     expectRejected(mutator, 'to', () => mutator.moveViewRule('v', from, to));
