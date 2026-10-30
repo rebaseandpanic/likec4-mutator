@@ -199,6 +199,30 @@ ${ELEMENT_VIEWS}`,
     );
     await expectAcceptedWrite(ELEMENTS, after);
   });
+
+  it('a global predicate to an absent group is no content: the cascade is rejected (CP, D77)', () => {
+    const files = {
+      'm.c4': 'specification {\n  element e\n}\nmodel {\n  a = e\n  b = e\n}\nglobal {\n  predicateGroup pg {\n    include b\n  }\n}\n',
+      'w.c4': 'views {\n  view w {\n    include a\n    global predicate missing\n  }\n}\n',
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    expectRejected(m, ReferencedRemovalError, 'fqn', () => m.removeElement('a', { cascade: true }));
+    // Control: with another include the cascade removes `include a` only.
+    const kept = { ...files, 'w.c4': 'views {\n  view w {\n    include a\n    include b\n    global predicate missing\n  }\n}\n' };
+    const control = LikeC4Mutator.fromFiles(kept);
+    control.removeElement('a', { cascade: true });
+    expect(control.serialize()['w.c4']).toBe('views {\n  view w {\n    include b\n    global predicate missing\n  }\n}\n');
+  });
+
+  it('a cascade into a view with a nameless global predicate in its file is refused with InvalidWriteError', () => {
+    const files = {
+      'm.c4': 'specification {\n  element e\n}\nmodel {\n  a = e\n  b = e\n}\n',
+      'w.c4': 'views {\n  view w {\n    include a\n    include b\n    global predicate\n  }\n}\n',
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(() => m.removeElement('a', { cascade: true })).toThrow(InvalidWriteError);
+    expect(m.serialize()).toEqual(files);
+  });
 });
 
 // ---------------------------------------------------------------------------
