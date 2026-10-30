@@ -320,6 +320,33 @@ describe('rule addresses (row 68)', SLOW, () => {
     m.replaceViewRule('main', { index: 0, text: 'include app.api' }, { kind: 'include', expression: 'app.db' });
     await expectAccepted(m, 'main', { main: '  view main of app {\n    include app.db\n    autoLayout LeftRight\n  }\n' });
   });
+
+  // A stray `}` after the views block: the view's file has a syntax error before the write.
+  const BROKEN = { ...BASE, 'm.c4': `${BASE['m.c4']}}\n` };
+  it.each([
+    ['an include', { kind: 'include', expression: 'app.db' }, 'rule.expression'],
+    ['a rank', { kind: 'rank', value: 'same', targets: 'app.api, app.db' }, 'rule.targets'],
+    ['a global predicate', { kind: 'globalPredicate', name: 'coreServices' }, 'rule.name'],
+    ['a global style', { kind: 'globalStyle', name: 'faded' }, 'rule.name'],
+  ] as const)('%s added into a file that would not parse is refused on the input that addresses the text', (_, rule, field) => {
+    const m = LikeC4Mutator.fromFiles(BROKEN);
+    expect(m.getView('plain')).not.toBeNull();
+    expectRejected(m, () => m.addViewRule('plain', rule), field);
+  });
+
+  it('a group added into a file that would not parse is refused on the rule', () => {
+    const m = LikeC4Mutator.fromFiles(BROKEN);
+    const files = m.serialize();
+    let error: unknown;
+    try {
+      m.addViewRule('plain', { kind: 'group', rules: [{ kind: 'include', expression: 'app.db' }] });
+    } catch (err) {
+      error = err;
+    }
+    expect(error, 'the write is rejected').toBeInstanceOf(InvalidWriteError);
+    expect((error as InvalidWriteError).field).toMatch(/^rule/);
+    expect(m.serialize()).toEqual(files);
+  });
 });
 
 // ---------------------------------------------------------------------------
