@@ -187,6 +187,26 @@ describe('adding global definitions (row 37)', SLOW, () => {
       expect(mutator.serialize()['globals.c4']!.split('global {').length).toBe(3);
       expect(mutator.getGlobals().styles.find((s) => s.name === 'accent')!.file).toBe('globals.c4');
     });
+
+    it.each([
+      ['a global style', (m: LikeC4Mutator) => m.addGlobalStyle('n', { targets: 'a', style: { color: 'green' } }, { file: 'g.c4' }), 'n', 'styles'],
+      ['a style group', (m: LikeC4Mutator) => m.addGlobalStyleGroup('ng', [{ kind: 'style', targets: 'a', style: { color: 'green' } }], { file: 'g.c4' }), 'ng', 'styleGroups'],
+    ] as const)('%s added to the first global block keeps the references inside a later block of the file', async (_, write, name, list) => {
+      const files = {
+        'm.c4': 'specification {\n  element e\n}\nmodel {\n  a = e\n  b = e\n}\nviews {\n  view v {\n    include *\n    global style s2\n    global style g2\n  }\n}\n',
+        'g.c4': 'global {\n  style s1 a {\n    color red\n  }\n}\nglobal {\n  style s2 b {\n    color red\n  }\n  styleGroup g2 {\n    style b {\n      color blue\n    }\n  }\n}\n',
+      };
+      await expectValidLikeC4(files);
+      const mutator = LikeC4Mutator.fromFiles(files);
+      expect(write(mutator)).toEqual({ changedFiles: ['g.c4'] });
+      const after = mutator.serialize();
+      // In the first block: before the second block opens.
+      const at = after['g.c4']!.indexOf(`${list === 'styles' ? 'style' : 'styleGroup'} ${name} `);
+      expect(at).toBeGreaterThan(0);
+      expect(at).toBeLessThan(after['g.c4']!.indexOf('}\nglobal {'));
+      expect(mutator.getGlobals()[list].find((d) => d.name === name)!.file).toBe('g.c4');
+      await expectValidLikeC4(after);
+    });
   });
 });
 
