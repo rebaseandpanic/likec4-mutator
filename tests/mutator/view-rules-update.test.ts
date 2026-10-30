@@ -331,6 +331,10 @@ views {
     ['a notation with a line break', { kind: 'style', notation: 'a\nb' }, 'patch.notation'],
     ['a target that does not resolve', { kind: 'style', targets: 'nothing' }, 'patch.targets'],
     ['a sizing field', { kind: 'style', style: { sizing: 'fixed' } }, 'patch.style.sizing'],
+    ['null targets', { kind: 'style', targets: null }, 'patch.targets'],
+    ['a style that is not an object', { kind: 'style', style: 'red' }, 'patch.style'],
+    ['a null style', { kind: 'style', style: null }, 'patch.style'],
+    ['a sizing field removed with null', { kind: 'style', style: { sizing: null } }, 'patch.style.sizing'],
   ])('style patches: %s → %s', (_, patch, field) => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
     expectRejected(mutator, field, () => mutator.updateViewRule('v', { index: 1 }, patch as unknown as ViewRulePatch));
@@ -341,6 +345,12 @@ views {
     expectRejected(mutator, 'patch.title', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'a\nb' }));
     expectRejected(mutator, 'patch.opacity', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', opacity: '200%' }));
     expectRejected(mutator, 'patch.value', () => mutator.updateViewRule('v', { index: 3 }, { kind: 'rank', value: 'top' as never }));
+    expectRejected(mutator, 'patch.color', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', color: 42 as never }));
+    expectRejected(mutator, 'patch.border', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', border: 42 as never }));
+    expectRejected(mutator, 'patch.opacity', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', opacity: 42 as never }));
+    expectRejected(mutator, 'patch.targets', () => mutator.updateViewRule('v', { index: 3 }, { kind: 'rank', targets: null as never }));
+    expectRejected(mutator, 'patch.targets', () => mutator.updateViewRule('v', { index: 3 }, { kind: 'rank', targets: 'nothing' }));
+    expectRejected(mutator, 'patch.value', () => mutator.updateViewRule('d', { index: 1 }, { kind: 'includeAncestors', value: 'yes' as never }));
   });
 
   it('an unknown id, the generated id of an unnamed view, an address out of range', async () => {
