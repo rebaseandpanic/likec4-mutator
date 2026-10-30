@@ -165,6 +165,31 @@ describe('patching rules in place (row 23)', () => {
     await expectValidViewWrite(mutator, FILES);
   });
 
+  it('a group without a title gets one; title null on it changes nothing', async () => {
+    const files = {
+      'm.c4':
+        'specification {\n  element e\n}\nmodel {\n  a = e\n  b = e\n}\n' +
+        'views {\n  view v {\n    include *\n    group {\n      color red\n      include a\n    }\n  }\n}\n',
+    };
+    await expectValidLikeC4(files);
+    const titled = LikeC4Mutator.fromFiles(files);
+    expect(titled.updateViewRule('v', { index: 1 }, { kind: 'group', title: 'New' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(titled.serialize()['m.c4']).toBe(files['m.c4'].replace('    group {\n', "    group 'New' {\n"));
+    expect((await view(titled.serialize(), 'v')).groups[0]!.title).toBe('New');
+    await expectValidViewWrite(titled, files);
+    const untitled = LikeC4Mutator.fromFiles(files);
+    untitled.updateViewRule('v', { index: 1 }, { kind: 'group', title: null });
+    expect(untitled.serialize()).toEqual(files);
+  });
+
+  it('a group prop replaced alone keeps the title', async () => {
+    const { mutator, after } = patched('v', { index: 2 }, { kind: 'group', color: 'amber' });
+    expect(after['m.c4']).toBe(expected("    group 'Outer' {\n      color red\n", "    group 'Outer' {\n      color amber\n"));
+    const outer = (await view(after, 'v')).groups[0]!;
+    expect([outer.title, outer.color]).toEqual(['Outer', 'amber']);
+    await expectValidViewWrite(mutator, FILES);
+  });
+
   it('a group title removed with null', async () => {
     const { mutator, after } = patched('v', { index: 2 }, { kind: 'group', title: null });
     expect(after['m.c4']).toBe(expected("    group 'Outer' {\n", '    group {\n'));
@@ -298,7 +323,14 @@ views {
     const mutator = LikeC4Mutator.fromFiles(RS);
     mutator.updateViewRule('v', { index: 1 }, { kind: 'rank', targets: 'cloud.db, cloud.api' });
     mutator.updateViewRule('v', { index: 2 }, { kind: 'rank', value: 'min' });
+    expect(mutator.serialize()['m.c4']).toBe(
+      RS['m.c4']!.replace('    rank same { cloud.api, cloud.db }\n', '    rank same { cloud.db, cloud.api }\n').replace('    rank { api, cloud.db }\n', '    rank min { api, cloud.db }\n'),
+    );
     await expectValidViewWrite(mutator, RS, editedLines(RS, mutator.serialize(), 'm.c4'));
+    // Removing the value of a rank that has none changes nothing.
+    const none = LikeC4Mutator.fromFiles(RS);
+    none.updateViewRule('v', { index: 2 }, { kind: 'rank', value: null });
+    expect(none.serialize()).toEqual(RS);
   });
 
   it('GR: a global predicate patched to a dynamic group or an absent name, a global style to a predicate group', () => {
