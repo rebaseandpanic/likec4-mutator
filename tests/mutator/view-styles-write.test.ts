@@ -621,6 +621,13 @@ describe('the container kind table through add and replace (row 16)', () => {
       mutator.addViewRule('ev', { kind: 'group', rules: [{ kind: 'include', expression: 'b' }, { kind: 'style', targets: 'b' }] }),
     );
   });
+
+  it('rejects a rule that is not an object on rule, and an unknown kind on rule.kind', () => {
+    const mutator = LikeC4Mutator.fromFiles(KT_FILES);
+    expectRejected(mutator, 'rule', () => mutator.addViewRule('ev', null as never));
+    expectRejected(mutator, 'rule', () => mutator.addViewRule('ev', 'style' as never));
+    expectRejected(mutator, 'rule.kind', () => mutator.addViewRule('ev', { kind: 'bogus', expression: '*' } as never));
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -652,6 +659,25 @@ describe('rule checks (row 17)', () => {
   it('accepts resolvable targets, a declared kind and a declared tag (control)', async () => {
     const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
     mutator.addViewRule('ev', style('a, element.kind = e, element.tag = #t', { style: { color: 'ink' } }));
+    await expectValidViewWrite(mutator, CHECK_FILES);
+  });
+
+  it('rejects values of the wrong JS type on their field', () => {
+    const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
+    expectRejected(mutator, 'rule.targets', () => mutator.addViewRule('ev', { kind: 'style', targets: 5 } as never));
+    expectRejected(mutator, 'rule.style', () => mutator.addViewRule('ev', style('a', { style: null as never })));
+    expectRejected(mutator, 'rule.style', () => mutator.addViewRule('ev', style('a', { style: 'red' as never })));
+    expectRejected(mutator, 'rule.rules', () => mutator.addViewRule('ev', { kind: 'group', rules: 'x' } as never));
+    expectRejected(mutator, 'rule.value', () => mutator.addViewRule('pv', { kind: 'includeAncestors', value: 'yes' } as never));
+    expectRejected(mutator, 'rule.notation', () => mutator.addViewRule('ev', style('a', { notation: 5 as never })));
+    expectRejected(mutator, 'rule.title', () => mutator.addViewRule('ev', { kind: 'group', title: 5 as never }));
+    expectRejected(mutator, 'rule.name', () => mutator.addViewRule('ev', { kind: 'globalPredicate', name: 5 } as never));
+  });
+
+  it('accepts a group without rules (control)', async () => {
+    const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
+    mutator.addViewRule('ev', { kind: 'group', title: 'G', color: 'amber' });
+    expect(mutator.serialize()).toEqual(edited(CHECK_FILES, 'm.c4', '    include a.*\n', "    include a.*\n    group 'G' {\n      color amber\n    }\n"));
     await expectValidViewWrite(mutator, CHECK_FILES);
   });
 
@@ -689,6 +715,20 @@ describe('rule checks (row 17)', () => {
     await expectValidViewWrite(mutator, CHECK_FILES);
   });
 
+  it('rejects an unresolved target in a deployment view style', () => {
+    const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
+    expectRejected(mutator, 'rule.targets', () => mutator.addViewRule('pv', style('nothing', { style: { color: 'red' } })));
+  });
+
+  it('accepts a style of every element in a deployment view (control)', async () => {
+    const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
+    mutator.addViewRule('pv', style('*', { style: { color: 'red' } }));
+    expect(mutator.serialize()).toEqual(edited(CHECK_FILES, 'm.c4', '    include z.ci\n', '    include z.ci\n    style * {\n      color red\n    }\n'));
+    const pv = (await computedViews(mutator.serialize())).pv!;
+    expect(['z.ai', 'z.bi', 'z.ci'].map((id) => pv.nodeDetails[id]!.color)).toEqual(['red', 'red', 'red']);
+    await expectValidViewWrite(mutator, CHECK_FILES);
+  });
+
   it('rejects a line break in a notation and in a group title', () => {
     const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
     expectRejected(mutator, 'rule.notation', () => mutator.addViewRule('ev', style('a', { notation: 'one\ntwo' })));
@@ -706,6 +746,7 @@ describe('rule checks (row 17)', () => {
     expectRejected(mutator, 'rule.name', () => mutator.addViewRule('ev', { kind: 'globalPredicate', name: 'dg' }));
     expectRejected(mutator, 'rule.name', () => mutator.addViewRule('dv', { kind: 'globalPredicate', name: 'pg' }));
     expectRejected(mutator, 'rule.name', () => mutator.addViewRule('ev', { kind: 'globalStyle', name: 'pg' }));
+    expectRejected(mutator, 'rule.name', () => mutator.addViewRule('ev', { kind: 'globalPredicate', name: 'p.g' }));
     mutator.addViewRule('ev', { kind: 'globalPredicate', name: 'pg' });
     mutator.addViewRule('dv', { kind: 'globalPredicate', name: 'dg' });
     mutator.addViewRule('ev', { kind: 'globalStyle', name: 'gs' });
@@ -756,6 +797,34 @@ views {
     const mutator = LikeC4Mutator.fromFiles(RS);
     mutator.addViewRule('v', rule as ViewRuleSpec);
     await expectValidViewWrite(mutator, RS);
+  });
+
+  it('rejects rank targets that are not a string or do not resolve, and a value that is not a rank', () => {
+    const mutator = LikeC4Mutator.fromFiles(RS);
+    expectRejected(mutator, 'rule.targets', () => mutator.addViewRule('v', { kind: 'rank', targets: 5 } as never));
+    expectRejected(mutator, 'rule.targets', () => mutator.addViewRule('v', { kind: 'rank', targets: 'nothing' }));
+    expectRejected(mutator, 'rule.value', () => mutator.addViewRule('v', { kind: 'rank', value: 'top' as never, targets: 'cloud.api, cloud.db' }));
+  });
+
+  describe('targets two levels down', () => {
+    const DEEP = edited(RS, 'm.c4', '    api = service\n    db = service\n', '    api = service {\n      h = service\n      k = service\n    }\n    db = service {\n      z = service\n    }\n');
+    const reports = async (targets: string): Promise<boolean> => {
+      const handWritten = edited(DEEP, 'm.c4', '    include *, cloud.*\n', `    include *, cloud.*\n    rank same { ${targets} }\n`);
+      return (await validateLikeC4(handWritten)).some((m) => m.endsWith('All targets must have the same parent rank same'));
+    };
+
+    it.each(['cloud.api.h, cloud.db.z', 'cloud.api.h, api.k'])('rejects rank same { %s }, which LikeC4 reports', async (targets) => {
+      expect(await reports(targets)).toBe(true);
+      const mutator = LikeC4Mutator.fromFiles(DEEP);
+      expectRejected(mutator, 'rule.targets', () => mutator.addViewRule('v', { kind: 'rank', value: 'same', targets }));
+    });
+
+    it('accepts rank same { cloud.api.h, cloud.api.k }, which LikeC4 does not report (control)', async () => {
+      expect(await reports('cloud.api.h, cloud.api.k')).toBe(false);
+      const mutator = LikeC4Mutator.fromFiles(DEEP);
+      mutator.addViewRule('v', { kind: 'rank', value: 'same', targets: 'cloud.api.h, cloud.api.k' });
+      await expectValidViewWrite(mutator, DEEP);
+    });
   });
 });
 
