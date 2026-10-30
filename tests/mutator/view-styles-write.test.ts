@@ -720,6 +720,19 @@ describe('rule checks (row 17)', () => {
     expectRejected(mutator, 'rule.targets', () => mutator.addViewRule('pv', style('nothing', { style: { color: 'red' } })));
   });
 
+  it.each([
+    ['a model element', 'a'],
+    ['a model element and its children', 'a._'],
+    ['an element through an instance', 'z.ai.a1'],
+  ])('accepts %s as a deployment view style target; LikeC4 applies the style to the instance (D213)', async (_, targets) => {
+    const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
+    expect(mutator.addViewRule('pv', style(targets, { style: { color: 'red' } }))).toEqual({ changedFiles: ['m.c4'] });
+    expect(mutator.serialize()).toEqual(edited(CHECK_FILES, 'm.c4', '    include z.ci\n', `    include z.ci\n    style ${targets} {\n      color red\n    }\n`));
+    const pv = (await computedViews(mutator.serialize())).pv!;
+    expect(['z.ai', 'z.bi', 'z.ci'].map((id) => pv.nodeDetails[id]!.color)).toEqual(['red', 'primary', 'primary']);
+    await expectValidViewWrite(mutator, CHECK_FILES);
+  });
+
   it('accepts a style of every element in a deployment view (control)', async () => {
     const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
     mutator.addViewRule('pv', style('*', { style: { color: 'red' } }));
