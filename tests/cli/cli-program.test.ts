@@ -145,6 +145,16 @@ describe("commander's own rejections exit 1 and write nothing (row 5)", SLOW, ()
   });
 });
 
+describe('--unset-<field> exists only for the fields that accept null', () => {
+  it('update-view has --unset-title and --unset-order, and no --unset-id, --unset-tags or --unset-links', async () => {
+    const help = await run('update-view', '--help');
+    expect(help.code).toBe(0);
+    const options = help.stdout.split('\n').flatMap((line) => /^\s+(--[a-z-]+)/.exec(line)?.[1] ?? []);
+    expect(options).toEqual(expect.arrayContaining(['--unset-title', '--unset-order']));
+    for (const absent of ['--unset-id', '--unset-tags', '--unset-links']) expect(options).not.toContain(absent);
+  });
+});
+
 describe('--version prints the version the program was built with', () => {
   it('exits 0 with the version on stdout', async () => {
     let stdout = '';
