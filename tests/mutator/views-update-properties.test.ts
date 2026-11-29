@@ -12,9 +12,10 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { C4Parser, type TextInput } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
-import { computedViews, expectAcceptedWrite, expectValidLikeC4, parsedViews, validateLikeC4 } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, computedViews, expectAcceptedWrite, expectValidLikeC4, parsedViews, validateLikeC4 } from '../helpers/likec4-model.js';
 import { expectValidViewWrite, expectViewWriteOnInvalidInput } from '../helpers/view-writes.js';
 
 const HEAD = `specification {
@@ -59,6 +60,126 @@ const VIEWS = `  view v {
   }
 `;
 const FILES = withViews(VIEWS);
+
+interface ViewTextToken {
+  text?: string;
+  markdown?: string;
+  $cstNode?: { text: string };
+}
+
+function viewTextTokens(source: string, id: string): Record<string, ViewTextToken> {
+  const { ast, errors } = new C4Parser().parse(source);
+  expect(errors).toEqual([]);
+  const view = ast.views.flatMap((block: { views: unknown[] }) => block.views)
+    .find((node: { name?: string }) => node.name === id);
+  return Object.fromEntries(
+    view.body.props.filter((prop: { $type: string }) => prop.$type === 'ViewStringProperty')
+      .map((prop: { key: string; value: ViewTextToken }) => [prop.key, prop.value]),
+  );
+}
+
+async function expectViewText(
+  mutator: LikeC4Mutator,
+  id: string,
+  title: string,
+  titleForm: 'text' | 'markdown',
+  description: { md: string } | { txt: string },
+): Promise<void> {
+  const files = mutator.serialize();
+  const tokens = viewTextTokens(files['m.c4']!, id);
+  const descriptionForm = 'md' in description ? 'markdown' : 'text';
+  expect(tokens.title?.[titleForm]).toEqual(expect.any(String));
+  expect(tokens.description?.[descriptionForm]).toEqual(expect.any(String));
+  expect(mutator.getView(id)).toMatchObject({ title, description });
+  const model = await buildLikeC4Model(files);
+  expect(model.errors).toEqual([]);
+  expect(model.views[id]).toEqual({ title, folder: '' });
+  expect(model.viewDescriptions[id]).toEqual((('md' in description ? description.md : description.txt) === '') ? null : description);
+}
+
+describe('view text forms', { timeout: 60_000 }, () => {
+  it.each([
+    { type: 'element', includes: ['a'] },
+    { type: 'dynamic', includes: ['a'] },
+    { type: 'deployment', includes: ['prod'] },
+  ] as const)('View text creation and update forms ($type)', async ({ type, includes }) => {
+    const files = {
+      'm.c4': `${HEAD.replace('  element e\n', '  element e\n  deploymentNode zone\n')}deployment {
+  prod = zone {
+    deployed = instanceOf a
+  }
+}
+views {
+}
+`,
+    };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    mutator.addView({ id: 'ordinary', type, includes: [...includes], title: 'Heading', description: 'Details' });
+    await expectViewText(mutator, 'ordinary', 'Heading', 'text', { txt: 'Details' });
+
+    mutator.addView({ id: 'rich', type, includes: [...includes], title: 'Next\nHeading', description: 'First\nSecond' });
+    await expectViewText(mutator, 'rich', 'Next Heading', 'markdown', { md: 'First\nSecond' });
+
+    mutator.updateView('rich', { title: 'Retained heading', description: 'Retained **format**' });
+    await expectViewText(mutator, 'rich', 'Retained heading', 'markdown', { md: 'Retained **format**' });
+
+    mutator.updateView('rich', { title: { txt: 'Ordinary heading' }, description: { txt: 'Ordinary details' } });
+    await expectViewText(mutator, 'rich', 'Ordinary heading', 'text', { txt: 'Ordinary details' });
+
+    mutator.updateView('rich', { title: { md: 'Markdown heading' }, description: { md: 'Markdown **details**' } });
+    await expectViewText(mutator, 'rich', 'Markdown heading', 'markdown', { md: 'Markdown **details**' });
+  });
+
+  it.each([
+    { delimiter: "'''", eol: '\n', lastLine: '\n' },
+    { delimiter: '"""', eol: '\r\n', lastLine: '' },
+  ])('Markdown delimiter, whitespace and line endings ($delimiter)', async ({ delimiter, eol, lastLine }) => {
+    const oldLiteral = `${delimiter}Earlier${delimiter}`;
+    const files = {
+      'm.c4': withViews(
+        `  view v {\n    title 'Heading'\n    description: /* keep before */ ${oldLiteral}; // keep after\n    include *\n  }\n`,
+      )['m.c4']!.trimEnd().replaceAll('\n', eol) + lastLine,
+    };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.getView('v')?.description).toEqual({ md: 'Earlier' });
+    const value = "C:\\temp ''' and \"\"\"\r\n  quoted line\r\n\r\nLast " + delimiter;
+    const expected = ["C:\\temp ''' and \"\"\"", '  quoted line', '', 'Last ' + delimiter].join(eol);
+    mutator.updateView('v', { description: value });
+    const after = mutator.serialize()['m.c4']!;
+    const { description } = viewTextTokens(after, 'v');
+    const written = description!.$cstNode!.text;
+    expect(written.startsWith(delimiter)).toBe(true);
+    expect(written.endsWith(delimiter)).toBe(true);
+    expect(after).toBe(files['m.c4'].replace(oldLiteral, () => written));
+    expect(after.replaceAll(eol, '')).not.toMatch(/[\r\n]/);
+    expect(description!.markdown!.split(eol).slice(1, -1).filter((line) => line !== '').map((line) => line.trimStart()))
+      .toEqual(["C:\\temp ''' and \"\"\"", 'quoted line', 'Last ' + delimiter]);
+    await expectViewText(mutator, 'v', 'Heading', 'text', { md: expected });
+
+    mutator.updateView('v', { description: '  \t  ' });
+    await expectViewText(mutator, 'v', 'Heading', 'text', { md: '' });
+    expect((await lc4View(mutator.serialize(), 'v')).description).toEqual({ md: '' });
+  });
+
+  it.each([
+    { value: {}, kind: 'missing key' },
+    { value: { md: 'a', txt: 'b' }, kind: 'ambiguous' },
+    { value: { md: 'a', extra: true }, kind: 'extra key' },
+    { value: { txt: 12 }, kind: 'wrong type' },
+    { value: ['text'], kind: 'array' },
+    { value: { txt: 'first\r\nsecond' }, kind: 'ordinary multiline' },
+    { value: { md: 'unpaired \uD800 surrogate' }, kind: 'unrepresentable UTF-8' },
+  ])('Invalid text forms leave the view intact ($kind)', async ({ value }) => {
+    const mutator = LikeC4Mutator.fromFiles(FILES);
+    const before = mutator.getView('v');
+    expect(() => mutator.updateView('v', { title: 'Sibling edit', description: value as TextInput }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'description' }));
+    expect(mutator.serialize()).toEqual(FILES);
+    expect(mutator.getView('v')).toEqual(before);
+    mutator.updateView('v', { description: { md: 'Valid **description**' } });
+    await expectViewText(mutator, 'v', 'V', 'text', { md: 'Valid **description**' });
+  });
+});
 
 describe('order, routing and variant (row 28)', () => {
   it('the input is valid', async () => {

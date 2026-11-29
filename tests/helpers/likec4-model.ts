@@ -124,6 +124,8 @@ export interface LikeC4ModelResult {
   relations: LikeC4ModelRelation[];
   /** Computed views by id: the title LikeC4 shows and the folder path the title puts the view in (`''` for none). */
   views: Record<string, { title: string | null; folder: string }>;
+  /** Source form and normalized content of the description on each computed view. */
+  viewDescriptions: Record<string, LikeC4ModelString | null>;
   /** The computed deployment model. */
   deployments: LikeC4DeploymentModel;
 }
@@ -217,7 +219,11 @@ export async function buildLikeC4Model(
   const elements = (model?.$data?.elements ?? {}) as unknown as Record<string, LikeC4ModelElement>;
   const relations = Object.values(model?.$data?.relations ?? {}) as unknown as LikeC4ModelRelation[];
   const views: LikeC4ModelResult['views'] = {};
-  for (const view of model?.views() ?? []) views[view.id] = { title: view.title, folder: view.folder.path };
+  const viewDescriptions: LikeC4ModelResult['viewDescriptions'] = {};
+  for (const view of model?.views() ?? []) {
+    views[view.id] = { title: view.title, folder: view.folder.path };
+    viewDescriptions[view.id] = view.description.$source;
+  }
   const deployments: LikeC4DeploymentModel = {
     elements: (model?.$data?.deployments?.elements ?? {}) as unknown as Record<string, LikeC4DeploymentElement>,
     relations: Object.values(model?.$data?.deployments?.relations ?? {}) as unknown as LikeC4DeploymentRelation[],
@@ -233,7 +239,7 @@ export async function buildLikeC4Model(
       deployments.relationGetters[relation.id] = getterValues(relation as unknown as DeploymentGetterSource);
     }
   }
-  return { diagnostics, errors, elements, relations, views, deployments };
+  return { diagnostics, errors, elements, relations, views, viewDescriptions, deployments };
 }
 
 /** The getters of a LikeC4 deployment node, instance or relation model that {@link getterValues} reads. */

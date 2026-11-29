@@ -7,8 +7,8 @@
  * titles in the library and in LikeC4.
  */
 import { describe, expect, it } from 'vitest';
-import { LikeC4Mutator } from '../../src/index.js';
-import { buildLikeC4Model, expectAgreesWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { C4Parser, LikeC4Mutator } from '../../src/index.js';
+import { buildLikeC4Model, expectAgreesWithLikeC4, expectValidLikeC4, parsedViews } from '../helpers/likec4-model.js';
 
 const SPEC = `specification {
   element service
@@ -20,6 +20,41 @@ const FOLDER = 'Deployment / Prod';
 const BACKSLASH = 'C:\\temp'; // C:\temp
 
 describe('view titles', () => {
+  it.each(['\n', '\r\n'] as const)('View title AST, display and folder (%j)', async (eol) => {
+    const source = `${SPEC}model {
+  a = service
+}
+views 'Team / Platform' {
+}
+`.replaceAll('\n', eol);
+    const file = 'm.c4';
+    const mutator = LikeC4Mutator.fromFiles({ [file]: source });
+    const multiline = 'Services / Billing\nCost \\/ Benefit';
+    mutator.addView({ id: 'plain', type: 'element', target: 'a', title: { txt: 'Services / Billing Cost \\/ Benefit' } });
+    mutator.addView({ id: 'rich', type: 'element', target: 'a', title: { md: multiline } });
+    const files = mutator.serialize();
+    const { ast, errors } = new C4Parser().parse(files[file]!);
+    expect(errors).toEqual([]);
+    const [plain, rich] = ast.views[0].views.map((view: { body: { props: Array<{ value: unknown }> } }) => view.body.props[0]!.value);
+    expect(plain).toMatchObject({ text: 'Services / Billing Cost / Benefit' });
+    expect(rich.markdown.split(eol).slice(1, -1).map((line: string) => line.trimStart())).toEqual([
+      'Services / Billing', 'Cost \\/ Benefit',
+    ]);
+    const titleBreak = eol === '\r\n' ? '\r ' : ' ';
+    expect(mutator.getView('plain')).toMatchObject({ title: 'Services / Billing Cost \\/ Benefit', folder: 'Team / Platform' });
+    expect(mutator.getView('rich')).toMatchObject({ title: `Services / Billing${titleBreak}Cost \\/ Benefit`, folder: 'Team / Platform' });
+    const parsed = (await parsedViews(files)).find(({ view }) => view.id === 'rich');
+    expect(parsed?.view.title).toBe(`Team / Platform / Services / Billing${titleBreak}Cost \\/ Benefit`);
+    const model = await buildLikeC4Model(files);
+    expect(model.errors).toEqual([]);
+    expect(model.views.plain).toEqual({ title: 'Billing Cost / Benefit', folder: 'Team/Platform/Services' });
+    expect(model.views.rich).toEqual({ title: `Billing${titleBreak}Cost / Benefit`, folder: 'Team/Platform/Services' });
+
+    expect(() => mutator.updateView('rich', { title: { txt: multiline } }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'title' }));
+    expect(mutator.serialize()).toEqual(files);
+  });
+
   it('a literal slash, a folder separator and another backslash read back as intended', async () => {
     const m = LikeC4Mutator.fromFiles({ 'spec.c4': SPEC, 'model.c4': `model {\n  a = service\n}\nviews {\n}\n` });
     m.addView({ id: 'literal', type: 'element', target: 'a', title: LITERAL });

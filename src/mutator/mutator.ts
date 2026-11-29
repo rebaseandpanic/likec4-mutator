@@ -2272,10 +2272,10 @@ export class LikeC4Mutator {
     }
     checkAutoLayout(opts.autoLayout);
     checkViewsFolder(opts.folder);
-    const chosen = chooseBlockPlacement('views', this.documents, opts.file);
+    const chosen = chooseBlockPlacement<ViewsBlockNode>('views', this.documents, opts.file);
     const filename = chosen.file;
     const doc = this.document(filename);
-    let placement: BlockPlacement = chosen;
+    let placement: BlockPlacement<ViewsBlockNode> = chosen;
     let header: { folder?: string } | undefined;
     if (opts.folder !== undefined) {
       const block = viewsBlockByFolder<ViewsBlockNode>(doc, opts.folder);
@@ -2355,7 +2355,7 @@ export class LikeC4Mutator {
    *
    * @returns `{ changedFiles }`: the view's file, or none when nothing changed
    * @throws {InvalidWriteError} on `id` (not exactly one named view),
-   *   `title` / `description` (not a string or null), `tags` / `tags[i]`
+   *   `title` / `description` (invalid text form), `tags` / `tags[i]`
    *   (not an array, an undeclared tag), `links` / `links[i].url`
    *   (not an array, an invalid URL), `autoLayout` (not a layout directive),
    *   `order`, `routing`, `variant` (not a value of the property),
@@ -2366,12 +2366,6 @@ export class LikeC4Mutator {
     const view = namedView(this.views, id);
     if (typeof patch !== 'object' || patch === null) {
       throw new InvalidWriteError('patch', `expected an object of view properties, got ${JSON.stringify(patch)}`);
-    }
-    for (const key of ['title', 'description'] as const) {
-      const value: unknown = patch[key];
-      if (value !== undefined && value !== null && typeof value !== 'string') {
-        throw new InvalidWriteError(key, `${JSON.stringify(value)} is not a string (null removes the property)`);
-      }
     }
     if (patch.tags !== undefined) {
       if (!Array.isArray(patch.tags)) throw new InvalidWriteError('tags', `expected an array of tags, got ${JSON.stringify(patch.tags)}`);

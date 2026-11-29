@@ -5,7 +5,7 @@ import type { ParsedDocument } from '../parser/types.js';
 import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry, ViewsBlockEntry, ViewsBlockNode } from '../query/view-index.js';
 import type { TextEdit } from './text-edit.js';
 import type { GenerateViewOpts } from './codegen.js';
-import { elementStyleEntries, escapeString, escapeTitle, formatLinkUrl, formatTag, generateView, type ElementStyle } from './codegen.js';
+import { elementStyleEntries, escapeString, formatLinkUrl, formatTag, generateViewInFile, type ElementStyle } from './codegen.js';
 import { GrammarUtils, type CstNode as LangiumCstNode } from 'langium';
 import type { ViewRulePatch } from './rule-specs.js';
 import { buildMergeStyleEdits } from './style-ops.js';
@@ -16,6 +16,8 @@ import { getNodeIndent } from './indent.js';
 import { declarationText, indented } from './rename-ops.js';
 import { readViewOrder } from '../query/view-query.js';
 import { InvalidWriteError } from './write-checks.js';
+import { lineEndingOf } from './text-edit.js';
+import { formatViewText, type TextInput } from './text-values.js';
 
 export type { GenerateViewOpts };
 
@@ -32,11 +34,17 @@ export type { GenerateViewOpts };
  */
 export function addViewEdit(
   doc: ParsedDocument,
-  placement: BlockPlacement,
+  placement: BlockPlacement<ViewsBlockNode>,
   opts: Omit<GenerateViewOpts, 'indent'>,
   header?: { folder?: string },
 ): TextEdit {
-  return blockInsertEdit('views', doc, placement, (indent) => generateView({ indent, ...opts }), header);
+  const lineEnding = lineEndingOf(doc.fullText);
+  const folder = placement.block?.folder ?? header?.folder;
+  const edit = blockInsertEdit('views', doc, placement, (indent) => generateViewInFile({ indent, ...opts }, lineEnding, folder), header);
+  if (!placement.block && !doc.fullText.endsWith('\n')) {
+    return { ...edit, newText: edit.newText.slice(0, -lineEnding.length) };
+  }
+  return edit;
 }
 
 /** The view id written after `extends` in `view`; undefined when none. */
@@ -97,8 +105,8 @@ export function extendsParent(views: ViewIndex, id: string, parentId: string, fi
  * last rule, and `null` removes every `autoLayout` rule.
  */
 export interface UpdateViewPatch {
-  title?: string | null;
-  description?: string | null;
+  title?: TextInput | null;
+  description?: TextInput | null;
   tags?: string[];
   links?: Array<{ url: string; label?: string }>;
   autoLayout?: string | null;
@@ -153,11 +161,6 @@ function removeSpan(fullText: string, span: { offset: number; end: number }): Te
   return { offset: span.offset, end: span.end, newText: '' };
 }
 
-/** The text of a view string property. */
-function viewStringProperty(key: 'title' | 'description', value: string): string {
-  return `${key} '${key === 'title' ? escapeTitle(value) : escapeString(value)}'`;
-}
-
 /**
  * The edits that apply `patch` (checked by the caller) to the declaration
  * `view` in `doc`.  Properties go where the grammar puts them: tags open the
@@ -169,6 +172,10 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
   const { fullText } = doc;
   const indent = getNodeIndent(view.node, fullText);
   const body = view.body as (ViewAstNode & { props?: ViewAstNode[]; tags?: ViewAstNode }) | undefined;
+  const lineEnding = lineEndingOf(fullText);
+  const viewContext = { id: view.id ?? '', folder: patch.folder === undefined ? view.block.folder : patch.folder ?? undefined };
+  const literal = (key: 'title' | 'description', value: TextInput, indent: string, existingLiteral?: string): string =>
+    formatViewText(key, value, { indent, lineEnding, existingLiteral }, viewContext);
 
   if (!body) {
     const inner = indent + '  ';
@@ -176,7 +183,7 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
       ...(patch.tags ?? []).map((tag) => `${inner}${formatTag(tag)}\n`),
       ...(['title', 'description'] as const).flatMap((key) => {
         const value = patch[key];
-        return typeof value === 'string' ? [`${inner}${viewStringProperty(key, value)}\n`] : [];
+        return value != null ? [`${inner}${key} ${literal(key, value, inner)}\n`] : [];
       }),
       ...(patch.links ?? []).map(
         (link) => `${inner}link ${formatLinkUrl(link.url)}${link.label ? ` '${escapeString(link.label)}'` : ''}\n`,
@@ -211,14 +218,16 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
     if (value === undefined) continue;
     const existing = (body.props ?? []).filter((p) => p.$type === 'ViewStringProperty' && p.key === key);
     if (value === null) {
-      edits.push(...existing.map(removal));
+      edits.push(...existing.map((prop) => removeSpan(fullText, prop.$cstNode!)));
     } else if (existing.length > 0) {
       for (const prop of existing) {
-        const cst = prop.$cstNode!;
-        edits.push({ offset: cst.offset, end: cst.end, newText: viewStringProperty(key, value) });
+        const current = (prop.value as ViewAstNode | undefined)?.$cstNode;
+        const formatted = literal(key, value, getNodeIndent(prop, fullText), current?.text);
+        const { offset, end } = current ?? prop.$cstNode!;
+        edits.push({ offset, end, newText: current ? formatted : `${key} ${formatted}` });
       }
     } else {
-      inserts.addProperty(`${inserts.innerIndent}${viewStringProperty(key, value)}\n`);
+      inserts.addProperty(`${inserts.innerIndent}${key} ${literal(key, value, inserts.innerIndent)}\n`);
     }
   }
 

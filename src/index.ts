@@ -146,6 +146,7 @@ export type {
   UpdateRelationshipResult,
 } from './mutator/mutator.js';
 export type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
+export type { TextInput } from './mutator/text-values.js';
 export type { MetadataMap, MetadataPatch } from './mutator/metadata-ops.js';
 
 // Codegen helpers — useful for consumers that want to preview generated text

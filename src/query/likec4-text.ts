@@ -24,6 +24,15 @@ export interface MarkdownOrString {
   markdown?: string;
 }
 
+/** A title's decoded text before LikeC4 applies its display projection. */
+export function readTitleText(value: (MarkdownOrString & { $cstNode?: { text?: string } }) | undefined): string | undefined {
+  if (typeof value?.text === 'string') {
+    const raw = value.$cstNode?.text;
+    return raw ? unescapeKeepingSlash(raw) : value.text;
+  }
+  return value?.markdown || undefined;
+}
+
 /** The `MarkdownOrString` value of a body string property, if it has one. */
 export function readMarkdownOrString(prop: unknown): MarkdownOrString | undefined {
   const value = (prop as { value?: unknown }).value;

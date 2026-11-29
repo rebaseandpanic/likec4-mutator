@@ -17,7 +17,7 @@ import type { LexerResult } from 'langium';
 import { getServices } from '../parser/services.js';
 import type { LinkedTarget } from './deployment-resolver.js';
 import { resolveFqnRef } from './fqn.js';
-import { markdownAsString, removeIndent, toSingleLine, unescapeKeepingSlash } from './likec4-text.js';
+import { markdownAsString, readTitleText, removeIndent, toSingleLine } from './likec4-text.js';
 import { toSourceRange } from './source-range.js';
 import { readElementStyleProps, readKindRelationshipStyle } from './style-read.js';
 import type {
@@ -146,15 +146,8 @@ export function globalScopeReader(resolver: ViewReferenceResolver): Pick<Predica
  */
 function viewTitle(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const node = value as ViewAstNode & MarkdownOrStringNode;
-  let title: string | undefined;
-  if (typeof node.text === 'string') {
-    const raw = node.$cstNode?.text;
-    title = raw ? unescapeKeepingSlash(raw) : node.text;
-  } else {
-    title = node.markdown || node.text;
-  }
-  return title === undefined ? undefined : toSingleLine(title);
+  const title = readTitleText(value as ViewAstNode & MarkdownOrStringNode);
+  return title === undefined ? undefined : toSingleLine(removeIndent(title));
 }
 
 /**

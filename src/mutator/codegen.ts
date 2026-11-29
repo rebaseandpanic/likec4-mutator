@@ -7,6 +7,8 @@
  */
 import { isLikeC4Id, isSingleIncludeRule, type IncludeViewType } from '../parser/grammar.js';
 import type { ViewRuleSpec } from './rule-specs.js';
+import type { LineEnding } from './text-edit.js';
+import { formatViewText, type TextInput } from './text-values.js';
 
 // ---------------------------------------------------------------------------
 // Element generation
@@ -428,9 +430,9 @@ export interface GenerateViewOpts {
   /** For element views: the id of the element view this one extends (written `extends <id>`) */
   extends?: string;
   /** Optional view title */
-  title?: string;
+  title?: TextInput;
   /** Optional view description, written after the title */
-  description?: string;
+  description?: TextInput;
   /**
    * Optional include rules, one `include` statement per item.  An item is the
    * part after the keyword: one or more comma-separated predicates (`'*'`,
@@ -475,6 +477,10 @@ export function viewIncludeExpression(item: string, type?: IncludeViewType): str
  *   and when both `target` and `extends` are given
  */
 export function generateView(opts: GenerateViewOpts): string {
+  return generateViewInFile(opts, '\n');
+}
+
+export function generateViewInFile(opts: GenerateViewOpts, lineEnding: LineEnding, folder?: string): string {
   const { indent, id, type, target, title, description, includes, autoLayout = 'TopBottom' } = opts;
   const innerIndent = indent + '  ';
 
@@ -510,9 +516,12 @@ export function generateView(opts: GenerateViewOpts): string {
   }
 
   let result = header + ' {\n';
-  // Title must be declared inside the body (not inline) per the LikeC4 grammar.
-  if (title) result += `${innerIndent}title '${escapeTitle(title)}'\n`;
-  if (description) result += `${innerIndent}description '${escapeString(description)}'\n`;
+  for (const [key, value] of [['title', title], ['description', description]] as const) {
+    if (value !== undefined && value !== '') {
+      const literal = formatViewText(key, value, { indent: innerIndent, lineEnding }, { id, folder });
+      result += `${innerIndent}${key} ${literal}\n`;
+    }
+  }
   if (effectiveIncludes) {
     for (const inc of effectiveIncludes) {
       result += `${innerIndent}include ${inc}\n`;
