@@ -74,22 +74,26 @@ export function formatTextValue(input: TextInput, options: TextValueOptions): st
   const preferred = MARKDOWN_DELIMITERS.find((delimiter) => existingLiteral?.startsWith(delimiter));
   const markdown = form === 'md' || (form === undefined && (multiline || preferred !== undefined));
   const text = value.replace(/\r\n|[\r\n]/g, lineEnding);
+  const expected = removeIndent(text);
+  const contentIndent = `${indent}  `;
   const candidates = markdown
     ? [preferred, ...MARKDOWN_DELIMITERS.filter((delimiter) => delimiter !== preferred)]
         .filter((delimiter) => delimiter !== undefined)
         .map((delimiter) => {
           const quote = delimiter[0]!;
           const quotes = new RegExp(`${quote}(?=${quote})`, 'g');
-          const lines = escapeBackslashes(text)
+          const content = escapeBackslashes(expected)
             .replace(quotes, `\\${quote}`)
-            .split(lineEnding)
-            .map((line) => line === '' ? '' : `${indent}  ${line}`);
-          return `${delimiter}${lineEnding}${lines.join(lineEnding)}${lineEnding}${indent}${delimiter}`;
+            .replace(/^.+/gm, (line) => {
+              // LikeC4 leaves whitespace-only lines shorter than the common indent intact.
+              if (line.length < contentIndent.length && /^[ \t]+$/.test(line)) return line;
+              return contentIndent + line;
+            });
+          return `${delimiter}${lineEnding}${content}${lineEnding}${indent}${delimiter}`;
         })
     : [`'${escapeBackslashes(text, viewTitle !== undefined).replaceAll("'", "\\'")}'`];
 
   const parser = getServices().likec4.parser.LangiumParser;
-  const expected = removeIndent(text);
   for (const candidate of candidates) {
     const parsed = parser.parse<ParsedTextProperty>(prefix + candidate, { rule });
     const node = parsed.value?.value;

@@ -162,6 +162,23 @@ views {
   });
 
   it.each([
+    { fileEnding: 'LF', eol: '\n', form: 'tagged' },
+    { fileEnding: 'LF', eol: '\n', form: 'inferred' },
+    { fileEnding: 'CRLF', eol: '\r\n', form: 'tagged' },
+    { fileEnding: 'CRLF', eol: '\r\n', form: 'inferred' },
+  ])('Markdown preserves a short interior whitespace-only line ($fileEnding, $form)', async ({ eol, form }) => {
+    const files = { 'm.c4': FILES['m.c4']!.replaceAll('\n', eol) };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const input = '  A\n \n    B';
+
+    mutator.updateView('v', { description: form === 'tagged' ? { md: input } : input });
+
+    const source = mutator.serialize()['m.c4']!;
+    expect(source.replaceAll(eol, '')).not.toMatch(/[\r\n]/);
+    await expectViewText(mutator, 'v', 'V', 'text', { md: ['A', ' ', '  B'].join(eol) });
+  });
+
+  it.each([
     { value: {}, kind: 'missing key' },
     { value: { md: 'a', txt: 'b' }, kind: 'ambiguous' },
     { value: { md: 'a', extra: true }, kind: 'extra key' },
