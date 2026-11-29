@@ -40,11 +40,7 @@ export function addViewEdit(
 ): TextEdit {
   const lineEnding = lineEndingOf(doc.fullText);
   const folder = placement.block?.folder ?? header?.folder;
-  const edit = blockInsertEdit('views', doc, placement, (indent) => generateViewInFile({ indent, ...opts }, lineEnding, folder), header);
-  if (!placement.block && !doc.fullText.endsWith('\n')) {
-    return { ...edit, newText: edit.newText.slice(0, -lineEnding.length) };
-  }
-  return edit;
+  return blockInsertEdit('views', doc, placement, (indent) => generateViewInFile({ indent, ...opts }, lineEnding, folder), header);
 }
 
 /** The view id written after `extends` in `view`; undefined when none. */
