@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import type { Mutation } from '../../src/mutations-file.js';
-import { expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
 const FIXTURE_DIR = resolve(import.meta.dirname, '..', 'fixtures', 'minimal');
@@ -291,6 +291,15 @@ const MODELS = {
   /** `a -> b` next to `a <-> b` */
   bidi: { 'model.c4': 'specification {\n  element system\n}\nmodel {\n  a = system\n  b = system\n  a -> b\n  a <-> b\n}\n' },
   modelC: { 'model.c4': MODEL_C },
+  icons: { 'model.c4': `specification { element service }
+model {
+  app = service {
+    icon tech:go
+    style { icon tech:java }
+  }
+  db = service
+}
+` },
   /** One model block per extension; the kind is declared in the `.likec4` file */
   mixed: {
     'a.likec4': 'specification {\n  element system\n}\nmodel {\n  app = system\n}\n',
@@ -700,6 +709,7 @@ describe('row 24: the kept commands decode their flags as the generated ones do'
         [['update-element', '--fqn', 'app.api', '--style', '{'], 'style'],
         [['update-element', '--fqn', 'app.api', '--links', '{'], 'links'],
         [['update-element', '--fqn', 'app.api', '--metadata', '{'], 'metadata'],
+        [['update-element', '--fqn', 'app.api', '--metadata', '{"owner":["ok",false]}'], 'metadata.owner[1]'],
         [['update-element', '--fqn', 'app.api', '--links', '{}'], 'links'],
         [['update-element', '--fqn', 'app.api', '--style', '[]'], 'style'],
       ] as const
@@ -709,7 +719,63 @@ describe('row 24: the kept commands decode their flags as the generated ones do'
     expect(command.code).toBe(1);
     expect(command.stdout).toBe('');
     expect(command.files).toEqual(modelFiles('minimal'));
-    expect(command.stderr).toMatch(new RegExp(`^Error: --${flag}[:.[]`));
+    const prefix = `Error: --${flag}`;
+    expect(command.stderr.startsWith(prefix)).toBe(true);
+    expect(command.stderr[prefix.length]).toBe(':');
+  });
+});
+
+describe('Retained commands and new text/icon flags', SLOW, () => {
+  const literal = '{"md":"just text"}';
+  const title = { md: 'Updated **title**' };
+  const label = { txt: 'Explicit label' };
+  const routes: Array<[string[], Mutation, (m: LikeC4Mutator) => unknown, string, RegExp, string | undefined]> = [
+    [['add-element', '--id', 'api', '--kind', 'service', '--title', literal, '--body-icon', 'tech:rust', '--style', '{"icon":"tech:java","sizing":"fixed"}'],
+      { op: 'addElement', id: 'api', kind: 'service', title: literal, bodyIcon: 'tech:rust', style: { icon: 'tech:java', sizing: 'fixed' } },
+      (m) => m.addElement(null, { name: 'api', kind: 'service', title: literal, bodyIcon: 'tech:rust', style: { icon: 'tech:java', sizing: 'fixed' } }),
+      'api', /api = service '\{"md":"just text"\}'/, 'tech:rust'],
+    [['update-element', '--fqn', 'app', '--title-text', JSON.stringify(title), '--body-icon', 'none', '--style', '{"icon":"tech:rust"}'],
+      { op: 'updateElement', fqn: 'app', title, bodyIcon: 'none', style: { icon: 'tech:rust' } },
+      (m) => m.updateElement('app', { title, bodyIcon: 'none', style: { icon: 'tech:rust' } }),
+      'app', /title (?:'''|""")[\s\S]*Updated \*\*title\*\*/, 'none'],
+    [['update-element', '--fqn', 'app', '--unset-body-icon'], { op: 'updateElement', fqn: 'app', bodyIcon: null },
+      (m) => m.updateElement('app', { bodyIcon: null }), 'app', /style \{ icon tech:java \}/, 'tech:java'],
+    [['add-relationship', '--source', 'app', '--target', 'db', '--label', literal],
+      { op: 'addRelationship', source: 'app', target: 'db', label: literal }, (m) => m.addRelationship('app', 'db', literal),
+      '', /app -> db '\{"md":"just text"\}'/, undefined],
+    [['add-relationship', '--source', 'app', '--target', 'db', '--label-text', JSON.stringify(label)],
+      { op: 'addRelationship', source: 'app', target: 'db', label }, (m) => m.addRelationship('app', 'db', label),
+      '', /app -> db 'Explicit label'/, undefined],
+  ];
+  it.each(routes)('%j matches apply and the direct library write', async (args, mutation, call, fqn, sourcePattern, icon) => {
+    const { command, apply } = await expectSameAsApply('icons', args, mutation);
+    expect([command.code, apply.code]).toEqual([0, 0]);
+    const direct = LikeC4Mutator.fromFiles(modelFiles('icons'));
+    call(direct);
+    expect(command.files).toEqual(direct.serialize());
+    expect(command.files['model.c4']).toMatch(sourcePattern);
+    const model = await buildLikeC4Model(command.files);
+    expect(model.errors).toEqual([]);
+    if (fqn) {
+      expect(model.elements[fqn]?.style?.icon).toBe(icon);
+      if (mutation.op === 'addElement') {
+        expect(model.elements[fqn]?.title).toBe(literal);
+        expect(model.elements[fqn]?.style?.sizing).toBe('fixed');
+      }
+      if (mutation.op === 'updateElement' && mutation.title) expect(model.elements[fqn]?.title).toBe('Updated **title**');
+      if (mutation.op === 'updateElement' && mutation.bodyIcon === null) expect(command.files['model.c4']).not.toContain('icon tech:go');
+    } else {
+      expect(model.relations[0]?.title).toBe(args.includes('--label-text') ? 'Explicit label' : literal);
+    }
+  });
+});
+
+describe('Retained update-element exact metadata item path', () => {
+  it.each([false, true])('accepts the scalar control in JSON display mode %s', async (json) => {
+    const run = await runCommand('minimal', ['update-element', '--fqn', 'app.api', '--metadata', '{"owner":"ok"}', ...(json ? ['--json'] : [])]);
+    expect([run.code, run.stderr]).toEqual([0, '']);
+    expect(LikeC4Mutator.fromFiles(run.files).getElement('app.api')?.metadata?.owner).toBe('ok');
+    await expectValidLikeC4(run.files);
   });
 });
 

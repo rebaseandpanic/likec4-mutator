@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { expectAcceptedWrite } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, expectAcceptedWrite } from '../helpers/likec4-model.js';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -52,6 +52,38 @@ function runApply(mutations: unknown[]): { status: number | null; stderr: string
   const files = Object.fromEntries(Object.keys(FILES).map((file) => [file, readFileSync(join(dir, file), 'utf-8')]));
   return { status: result.status, stderr: result.stderr, files };
 }
+
+describe('Later operations use an earlier palette declaration', SLOW, () => {
+  const color = { op: 'addColor', name: 'batchPaint', value: '#224466', file: 'spec.c4' };
+  const tag = { op: 'updateTag', name: 'core', color: 'batchPaint' };
+  const style = { op: 'updateElement', fqn: 'a', style: { color: 'batchPaint' } };
+
+  it('resolves tag and model style references in separate files in the same batch', async () => {
+    const result = runApply([color, tag, style]);
+    expect([result.status, result.stderr]).toEqual([0, '']);
+    expect(result.files['spec.c4']).toContain('color batchPaint #224466');
+    expect(result.files['spec.c4']).toMatch(/tag core\s*\{\s*color batchPaint/);
+    expect(result.files['model.c4']).toMatch(/style\s*\{\s*color batchPaint/);
+    const spec = LikeC4Mutator.fromFiles(result.files).getSpecification();
+    expect(spec?.tagDetails[0]).toMatchObject({ name: 'core', file: 'spec.c4', color: 'batchPaint' });
+    expect(spec?.colors[0]).toMatchObject({ name: 'batchPaint', file: 'spec.c4', value: '#224466' });
+    const [computed, reference] = await Promise.all([
+      buildLikeC4Model(result.files), buildLikeC4Model({ 'reference.c4': 'specification { color batchPaint rgb(34,68,102) }' }),
+    ]);
+    expect([computed.errors, reference.errors]).toEqual([[], []]);
+    expect(computed.specification.customColors.batchPaint).toBeDefined();
+    expect(computed.specification.customColors.batchPaint).toEqual(reference.specification.customColors.batchPaint);
+    expect(computed.specification.tags.core).toEqual({ color: 'batchPaint' });
+    expect(computed.elements.a?.style?.color).toBe('batchPaint');
+  });
+
+  it.each([[tag, 'color'], [style, 'style.color']] as const)('rejects the same %j reference before the declaration', (mutation, field) => {
+    const result = runApply([mutation, color]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`Error: mutations[0].${field}:`);
+    expect(result.files).toEqual(FILES);
+  });
+});
 
 describe('accepted ops (row 116)', SLOW, () => {
   it('declares a tag and the three kind types and updates a kind', async () => {

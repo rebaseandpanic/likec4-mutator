@@ -64,6 +64,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         tags: m.tags,
         links: m.links,
         style: m.style,
+        bodyIcon: m.bodyIcon,
         metadata: m.metadata,
       });
       return done(createdFqn, [`  addElement: created '${createdFqn}'`]);
@@ -240,6 +241,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
           tags: m.tags,
           links: m.links,
           style: m.style,
+          bodyIcon: m.bodyIcon,
           metadata: m.metadata,
         }),
       );

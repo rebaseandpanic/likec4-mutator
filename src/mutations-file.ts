@@ -10,6 +10,8 @@
  * violation with its JSON path, e.g. `mutations[2].links[0].url`.
  */
 import type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
+import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
+import { readTextInput, type TextInput } from './mutator/text-values.js';
 import { checkEndpointForm, checkSelectorForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
 import type { DeploymentEndpoint, GlobalType, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
@@ -19,6 +21,7 @@ import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './mutator/rule-
 import {
   InvalidWriteError,
   checkAutoLayout,
+  checkBodyIcon,
   checkViewsFolder,
   checkLinks,
   type ViewRuleText,
@@ -44,25 +47,26 @@ export interface AddElementMutation {
   kind: string;
   id: string;
   /** Absent: LikeC4 shows the kind's title, else the name */
-  title?: string;
+  title?: TextInput;
   /** Model-level elements only: the loaded file to write into */
   file?: string;
-  summary?: string;
-  description?: string;
-  technology?: string;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
   metadata?: MetadataInput;
+  bodyIcon?: string;
 }
 
 export interface AddRelationshipMutation {
   op: 'addRelationship';
   source: string;
   target: string;
-  label?: string;
-  description?: string;
-  technology?: string;
+  label?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataInput;
@@ -86,12 +90,12 @@ export interface AddViewMutation {
   id: string;
   type: 'element' | 'dynamic' | 'deployment';
   target?: string;
-  title?: string;
+  title?: TextInput;
   /** Include rules, one `include` statement each; see `GenerateViewOpts.includes`. */
   includes?: string[];
   /** Layout directive; `''` or `null` writes none (see `LikeC4Mutator.addView`) */
   autoLayout?: string | null;
-  description?: string;
+  description?: TextInput;
   /** The element view the new element view extends */
   extends?: string;
   /** The loaded file the view is written to */
@@ -104,8 +108,8 @@ export interface AddViewMutation {
 export interface UpdateViewMutation {
   op: 'updateView';
   id: string;
-  title?: string | null;
-  description?: string | null;
+  title?: TextInput | null;
+  description?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
   autoLayout?: string | null;
@@ -200,7 +204,7 @@ export interface AddGlobalStyleMutation {
   name: string;
   targets: string;
   style?: ElementStyle;
-  notation?: string;
+  notation?: TextInput;
   file?: string;
 }
 
@@ -303,14 +307,15 @@ export interface AddViewParallelMutation {
 export interface UpdateElementMutation {
   op: 'updateElement';
   fqn: string;
-  title?: string;
-  summary?: string;
-  description?: string;
-  technology?: string;
+  title?: TextInput;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
   metadata?: MetadataPatch;
+  bodyIcon?: string | null;
 }
 
 /** The 1-based start `{ file, line, column }` of a relationship's declaration, as an ambiguity error prints it. */
@@ -329,9 +334,9 @@ export interface UpdateRelationshipMutation {
   matchBidirectional?: boolean;
   /** Refers to the sources after the preceding mutations (D102) */
   position?: RelationshipPositionSpec;
-  label?: string;
-  description?: string;
-  technology?: string;
+  label?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataPatch;
@@ -381,13 +386,16 @@ export interface AddKindMutation {
   type: KindTypeName;
   name: string;
   file?: string;
-  title?: string;
+  title?: TextInput;
   /** Element and deployment node kinds only */
-  summary?: string;
-  description?: string;
-  technology?: string;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
+  notation?: TextInput;
+  style?: AddKindOpts['style'];
+  multiple?: boolean;
 }
 
 /** `updateKind` (lc4m-15.30 US-6): the library's `updateKind(type, name, patch)`; `null` removes a string. */
@@ -395,12 +403,15 @@ export interface UpdateKindMutation {
   op: 'updateKind';
   type: KindTypeName;
   name: string;
-  title?: string | null;
-  summary?: string | null;
-  description?: string | null;
-  technology?: string | null;
+  title?: TextInput | null;
+  summary?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
+  notation?: TextInput | null;
+  style?: UpdateKindPatch['style'];
+  multiple?: boolean | null;
 }
 
 /** The library's `addTag(name, { file, color })`. */
@@ -497,10 +508,10 @@ export interface AddDeploymentNodeMutation {
   parent?: string;
   name: string;
   kind: string;
-  title?: string;
-  summary?: string;
-  description?: string;
-  technology?: string;
+  title?: TextInput;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
@@ -511,10 +522,10 @@ export interface AddDeploymentNodeMutation {
 export interface UpdateDeploymentNodeMutation {
   op: 'updateDeploymentNode';
   id: string;
-  title?: string;
-  summary?: string;
-  description?: string;
-  technology?: string;
+  title?: TextInput;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
@@ -534,10 +545,10 @@ export interface AddDeploymentInstanceMutation {
   node: string;
   element: string;
   name?: string;
-  title?: string;
-  summary?: string;
-  description?: string;
-  technology?: string;
+  title?: TextInput;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
@@ -547,10 +558,10 @@ export interface AddDeploymentInstanceMutation {
 export interface UpdateDeploymentInstanceMutation {
   op: 'updateDeploymentInstance';
   id: string;
-  title?: string;
-  summary?: string;
-  description?: string;
-  technology?: string;
+  title?: TextInput;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
@@ -570,9 +581,9 @@ export interface AddDeploymentRelationshipMutation {
   target: DeploymentEndpoint;
   kind?: string;
   bidirectional?: boolean;
-  title?: string;
-  description?: string;
-  technology?: string;
+  title?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataInput;
@@ -592,9 +603,9 @@ export interface UpdateDeploymentRelationshipMutation {
   target: DeploymentEndpoint;
   matchKind?: string;
   matchTitle?: string;
-  title?: string;
-  description?: string;
-  technology?: string;
+  title?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataPatch;
@@ -763,6 +774,18 @@ function optionalString(obj: JsonObject, key: string, path: string): void {
   }
 }
 
+function optionalText(obj: JsonObject, key: string, path: string, nullable = false): void {
+  const value = obj[key];
+  if (value === undefined || (nullable && value === null)) return;
+  const at = `${path}.${key}`;
+  try {
+    readTextInput(value, at);
+  } catch (error) {
+    if (error instanceof InvalidWriteError) throw new MutationsFileError(at, error.detail);
+    throw error;
+  }
+}
+
 function optionalBoolean(obj: JsonObject, key: string, path: string): void {
   const value = obj[key];
   if (value !== undefined && typeof value !== 'boolean') {
@@ -926,26 +949,19 @@ const ELEMENT_STYLE_STRING_KEYS = [
 
 const RELATIONSHIP_STYLE_STRING_KEYS = ['line', 'color', 'head', 'tail'] as const;
 
-function optionalStyle(obj: JsonObject, path: string, target: 'element' | 'relationship'): void {
+function optionalStyle(obj: JsonObject, path: string, target: 'element' | 'relationship', nullableFields = false): void {
   const value = obj.style;
   if (value === undefined) return;
   const stylePath = `${path}.style`;
-  if (!isObject(value)) {
-    throw new MutationsFileError(stylePath, `expected an object, got ${describeValue(value)}`);
+  if (!isObject(value)) throw new MutationsFileError(stylePath, `expected an object, got ${describeValue(value)}`);
+  const strings = target === 'element' ? ELEMENT_STYLE_STRING_KEYS : RELATIONSHIP_STYLE_STRING_KEYS;
+  rejectUnknownFields(value, target === 'element' ? [...strings, 'multiple'] : strings, stylePath,
+    `a ${target} style${nullableFields ? ' patch' : ''}`);
+  for (const key of strings) {
+    if (nullableFields) optionalNullableString(value, key, stylePath);
+    else optionalString(value, key, stylePath);
   }
-  if (target === 'element') {
-    rejectUnknownFields(
-      value,
-      [...ELEMENT_STYLE_STRING_KEYS, 'multiple'],
-      stylePath,
-      'an element style',
-    );
-    for (const key of ELEMENT_STYLE_STRING_KEYS) optionalString(value, key, stylePath);
-    optionalBoolean(value, 'multiple', stylePath);
-  } else {
-    rejectUnknownFields(value, RELATIONSHIP_STYLE_STRING_KEYS, stylePath, 'a relationship style');
-    for (const key of RELATIONSHIP_STYLE_STRING_KEYS) optionalString(value, key, stylePath);
-  }
+  if (target === 'element' && !(nullableFields && value.multiple === null)) optionalBoolean(value, 'multiple', stylePath);
 }
 
 // ---------------------------------------------------------------------------
@@ -1027,12 +1043,8 @@ const RULE_SPEC_FIELDS: Readonly<Record<ViewRuleSpec['kind'], ReadonlyArray<stri
 
 const RANK_VALUES = ['same', 'min', 'max', 'source', 'sink'] as const;
 const STEP_ADDRESS_FIELDS = ['path', 'segment', 'text'] as const satisfies ReadonlyArray<keyof ViewStepAddress>;
+const STEP_TEXT_FIELDS = ['title', 'description', 'technology', 'notes', 'notation'] as const;
 const STEP_STRING_FIELDS = [
-  'title',
-  'description',
-  'technology',
-  'notes',
-  'notation',
   'navigateTo',
   'color',
   'line',
@@ -1045,6 +1057,7 @@ const STEP_FIELDS = [
   'direction',
   'kind',
   'kindForm',
+  ...STEP_TEXT_FIELDS,
   ...STEP_STRING_FIELDS,
 ] as const satisfies ReadonlyArray<keyof ViewStepSpec>;
 const DIRECTIONS = ['forward', 'backward'] as const;
@@ -1102,7 +1115,7 @@ function checkRuleSpecObject(rule: unknown, at: string): void {
     case 'style':
       requiredText('targets');
       optionalStyle(rule, at, 'element');
-      optionalString(rule, 'notation', at);
+      optionalText(rule, 'notation', at);
       return;
     case 'group': {
       for (const field of ['title', 'color', 'border', 'opacity']) optionalString(rule, field, at);
@@ -1163,16 +1176,8 @@ function requireRulePatch(obj: JsonObject, key: string, path: string): void {
   switch (kind) {
     case 'style': {
       optionalString(patch, 'targets', at);
-      optionalNullableString(patch, 'notation', at);
-      const style = patch.style;
-      if (style === undefined) return;
-      const stylePath = `${at}.style`;
-      if (!isObject(style)) throw new MutationsFileError(stylePath, `expected an object, got ${describeValue(style)}`);
-      rejectUnknownFields(style, [...ELEMENT_STYLE_STRING_KEYS, 'multiple'], stylePath, 'an element style patch');
-      for (const field of ELEMENT_STYLE_STRING_KEYS) optionalNullableString(style, field, stylePath);
-      if (style.multiple !== undefined && style.multiple !== null && typeof style.multiple !== 'boolean') {
-        throw new MutationsFileError(`${stylePath}.multiple`, `expected a boolean or null, got ${describeValue(style.multiple)}`);
-      }
+      optionalText(patch, 'notation', at, true);
+      optionalStyle(patch, at, 'element', true);
       return;
     }
     case 'group':
@@ -1275,6 +1280,7 @@ function checkStepObject(step: unknown, at: string): void {
   optionalEnum(step, 'direction', at, DIRECTIONS);
   optionalEnum(step, 'kindForm', at, KIND_FORMS);
   optionalString(step, 'kind', at);
+  for (const key of STEP_TEXT_FIELDS) optionalText(step, key, at);
   for (const key of STEP_STRING_FIELDS) optionalString(step, key, at);
 }
 
@@ -1288,6 +1294,7 @@ function requireStepPatch(obj: JsonObject, key: string, path: string): void {
   optionalEnum(patch, 'direction', at, DIRECTIONS);
   optionalEnum(patch, 'kindForm', at, KIND_FORMS);
   optionalNullableString(patch, 'kind', at);
+  for (const k of STEP_TEXT_FIELDS) optionalText(patch, k, at, true);
   for (const k of STEP_STRING_FIELDS) optionalNullableString(patch, k, at);
 }
 
@@ -1322,18 +1329,23 @@ function optionalStatements(obj: JsonObject, path: string): void {
 const VIEW_TYPES: ReadonlyArray<AddViewMutation['type']> = ['element', 'dynamic', 'deployment'];
 
 /**
- * How the value of an operation field is given on the command line (one
- * flag per field; US-1 of lc4m-15.31):
+ * How the value of an operation field is given on the command line:
  * - `string`: the flag's text, taken literally;
  * - `nullableString`: as `string`, plus an `--unset-<field>` flag passing `null`;
+ * - `text`: literal text or a tagged JSON object from `--<field>-text`;
+ * - `nullableText`: as `text`, plus an `--unset-<field>` flag passing `null`;
  * - `presenceBoolean`: a flag without a value, for a boolean that only matters when true;
  * - `valueBoolean`: `true` or `false`, for a boolean whose `false` differs from its absence;
+ * - `nullableBoolean`: as `valueBoolean`, plus an `--unset-<field>` flag passing `null`;
  * - `number`: a number;
  * - `nullableNumber`: as `number`, plus an `--unset-<field>` flag passing `null`;
  * - `tags`: the identifier list `tags` — a JSON array of strings, or a comma-separated list;
  * - `json`: a JSON value (every other list, every object).
  */
-export type FieldKind = 'string' | 'nullableString' | 'presenceBoolean' | 'valueBoolean' | 'number' | 'nullableNumber' | 'tags' | 'json';
+export type FieldKind =
+  | 'string' | 'nullableString' | 'text' | 'nullableText'
+  | 'presenceBoolean' | 'valueBoolean' | 'nullableBoolean'
+  | 'number' | 'nullableNumber' | 'tags' | 'json';
 
 /** A field of an operation: its value kind, and `required` when the operation cannot omit it. */
 export interface FieldSpec {
@@ -1344,32 +1356,23 @@ export interface FieldSpec {
 /**
  * The kind of a field named `K` of type `T` (`undefined` removed).  It
  * depends on the name, not only on the type: a boolean is a `valueBoolean`
- * only where `false` differs from its absence (`matchBidirectional`) and a
+ * only where `false` differs from its absence (`matchBidirectional` and `multiple`) and a
  * `presenceBoolean` everywhere else, and `tags` fits only the `string[]`
  * field named `tags` — every other array, `includes` among them, and every
  * object is `json`.
  */
-type KindsFor<K, T> = [T] extends [string]
-  ? 'string'
-  : [T] extends [string | null]
-    ? 'nullableString'
-    : [T] extends [boolean]
-      ? K extends 'matchBidirectional'
-        ? 'valueBoolean'
-        : 'presenceBoolean'
-      : [T] extends [number]
-        ? 'number'
-        : [T] extends [number | null]
-          ? 'nullableNumber'
-          : K extends 'tags'
-          ? [T] extends [string[]]
-            ? [string[]] extends [T]
-              ? 'tags'
-              : never
-            : never
-          : [T] extends [object]
-            ? 'json'
-            : never;
+type KindsFor<K, T> =
+  [T] extends [string] ? 'string'
+  : [T] extends [string | null] ? 'nullableString'
+  : [T] extends [TextInput] ? 'text'
+  : [T] extends [TextInput | null] ? 'nullableText'
+  : [T] extends [boolean] ? (K extends 'matchBidirectional' | 'multiple' ? 'valueBoolean' : 'presenceBoolean')
+  : [T] extends [boolean | null] ? 'nullableBoolean'
+  : [T] extends [number] ? 'number'
+  : [T] extends [number | null] ? 'nullableNumber'
+  : K extends 'tags' ? ([T] extends [string[]] ? ([string[]] extends [T] ? 'tags' : never) : never)
+  : [T] extends [object] ? 'json'
+  : never;
 
 /** The spec a field `K` of mutation `M` must have: a compatible kind, `required` exactly when `M` requires `K`. */
 type FieldSpecFor<M, K extends keyof M> = { readonly kind: KindsFor<K, Exclude<M[K], undefined>> } & ({} extends Pick<M, K>
@@ -1385,6 +1388,9 @@ type OperationFieldTable = {
 
 const str = { kind: 'string' } as const;
 const reqStr = { kind: 'string', required: true } as const;
+const text = { kind: 'text' } as const;
+const nullText = { kind: 'nullableText' } as const;
+const nullBool = { kind: 'nullableBoolean' } as const;
 const nullStr = { kind: 'nullableString' } as const;
 const reqNullStr = { kind: 'nullableString', required: true } as const;
 const presence = { kind: 'presenceBoolean' } as const;
@@ -1407,25 +1413,27 @@ export const MUTATION_FIELDS = {
     parent: str,
     kind: reqStr,
     id: reqStr,
-    title: str,
+    title: text,
     file: str,
-    summary: str,
-    description: str,
-    technology: str,
+    summary: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     style: json,
+    bodyIcon: str,
     metadata: json,
   },
   updateElement: {
     fqn: reqStr,
-    title: str,
-    summary: str,
-    description: str,
-    technology: str,
+    title: text,
+    summary: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     style: json,
+    bodyIcon: nullStr,
     metadata: json,
   },
   removeElement: { fqn: reqStr, cascade: presence },
@@ -1435,22 +1443,28 @@ export const MUTATION_FIELDS = {
     type: reqStr,
     name: reqStr,
     file: str,
-    title: str,
-    summary: str,
-    description: str,
-    technology: str,
+    title: text,
+    summary: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
+    style: json,
+    notation: text,
+    multiple: valueBool,
   },
   updateKind: {
     type: reqStr,
     name: reqStr,
-    title: nullStr,
-    summary: nullStr,
-    description: nullStr,
-    technology: nullStr,
+    title: nullText,
+    summary: nullText,
+    description: nullText,
+    technology: nullText,
     tags: tagList,
     links: json,
+    style: json,
+    notation: nullText,
+    multiple: nullBool,
   },
   addTag: { name: reqStr, file: str, color: str },
   updateTag: { name: reqStr, color: reqNullStr },
@@ -1478,9 +1492,9 @@ export const MUTATION_FIELDS = {
   addRelationship: {
     source: reqStr,
     target: reqStr,
-    label: str,
-    description: str,
-    technology: str,
+    label: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     metadata: json,
@@ -1499,9 +1513,9 @@ export const MUTATION_FIELDS = {
     matchTitle: str,
     matchBidirectional: valueBool,
     position: json,
-    label: str,
-    description: str,
-    technology: str,
+    label: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     metadata: json,
@@ -1519,10 +1533,10 @@ export const MUTATION_FIELDS = {
     id: reqStr,
     type: reqStr,
     target: str,
-    title: str,
+    title: text,
     includes: json,
     autoLayout: nullStr,
-    description: str,
+    description: text,
     extends: str,
     file: str,
     folder: nullStr,
@@ -1531,10 +1545,10 @@ export const MUTATION_FIELDS = {
     parent: str,
     name: reqStr,
     kind: reqStr,
-    title: str,
-    summary: str,
-    description: str,
-    technology: str,
+    title: text,
+    summary: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     style: json,
@@ -1543,10 +1557,10 @@ export const MUTATION_FIELDS = {
   },
   updateDeploymentNode: {
     id: reqStr,
-    title: str,
-    summary: str,
-    description: str,
-    technology: str,
+    title: text,
+    summary: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     style: json,
@@ -1557,10 +1571,10 @@ export const MUTATION_FIELDS = {
     node: reqStr,
     element: reqStr,
     name: str,
-    title: str,
-    summary: str,
-    description: str,
-    technology: str,
+    title: text,
+    summary: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     style: json,
@@ -1568,10 +1582,10 @@ export const MUTATION_FIELDS = {
   },
   updateDeploymentInstance: {
     id: reqStr,
-    title: str,
-    summary: str,
-    description: str,
-    technology: str,
+    title: text,
+    summary: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     style: json,
@@ -1583,9 +1597,9 @@ export const MUTATION_FIELDS = {
     target: reqJson,
     kind: str,
     bidirectional: presence,
-    title: str,
-    description: str,
-    technology: str,
+    title: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     metadata: json,
@@ -1597,9 +1611,9 @@ export const MUTATION_FIELDS = {
     target: reqJson,
     matchKind: str,
     matchTitle: str,
-    title: str,
-    description: str,
-    technology: str,
+    title: text,
+    description: text,
+    technology: text,
     tags: tagList,
     links: json,
     metadata: json,
@@ -1610,8 +1624,8 @@ export const MUTATION_FIELDS = {
   removeDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num },
   updateView: {
     id: reqStr,
-    title: nullStr,
-    description: nullStr,
+    title: nullText,
+    description: nullText,
     tags: tagList,
     links: json,
     autoLayout: nullStr,
@@ -1631,7 +1645,7 @@ export const MUTATION_FIELDS = {
   removeViewsBlockStyle: { block: reqJson, address: reqJson },
   addGlobalPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
   addGlobalDynamicPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
-  addGlobalStyle: { name: reqStr, targets: reqStr, style: json, notation: str, file: str },
+  addGlobalStyle: { name: reqStr, targets: reqStr, style: json, notation: text, file: str },
   addGlobalStyleGroup: { name: reqStr, styles: reqJson, file: str },
   updateGlobalStyle: { name: reqStr, patch: reqJson },
   addGlobalRule: { type: reqStr, name: reqStr, rule: reqJson, before: json },
@@ -1691,13 +1705,15 @@ export function validateMutation(m: JsonObject, path: string): void {
   switch (m.op) {
     case 'addElement':
       for (const key of ['kind', 'id']) requireString(m, key, path);
-      for (const key of ['parent', 'title', 'file', 'summary', 'description', 'technology']) optionalString(m, key, path);
+      for (const key of ['parent', 'file', 'bodyIcon']) optionalString(m, key, path);
+      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'element');
       optionalMetadata(m, path, false);
       formChecks('addElement', path, () => {
         checkElementName(m.id as string);
+        checkBodyIcon(m.bodyIcon as string | undefined);
         checkKind(m.kind as string, 'element', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
@@ -1705,13 +1721,14 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'updateElement':
       requireString(m, 'fqn', path);
-      for (const key of ['title', 'summary', 'description', 'technology'])
-        optionalString(m, key, path);
+      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
+      optionalNullableString(m, 'bodyIcon', path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'element');
       optionalMetadata(m, path, true);
       formChecks('updateElement', path, () => {
+        if (m.bodyIcon !== null) checkBodyIcon(m.bodyIcon as string | undefined);
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
       });
@@ -1743,13 +1760,14 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'name', path);
       if (m.op === 'renameKind') requireString(m, 'newName', path);
       if (m.op === 'renameKind' || m.op === 'removeKind') return;
-      const strings = ['title', 'summary', 'description', 'technology'];
-      if (m.op === 'addKind') {
-        for (const key of [...strings, 'file']) optionalString(m, key, path);
-      } else {
-        for (const key of strings) optionalNullableString(m, key, path);
-        requirePatchField(m, path, [...strings, 'tags', 'links']);
-      }
+      const fields = ['title', 'summary', 'description', 'technology', 'notation'];
+      const patch = m.op === 'updateKind';
+      for (const key of fields) optionalText(m, key, path, patch);
+      const styleTarget = m.type === 'relationship' ? 'relationship' : 'element';
+      optionalStyle(m, path, styleTarget, patch);
+      if (!patch || m.multiple !== null) optionalBoolean(m, 'multiple', path);
+      if (!patch) optionalString(m, 'file', path);
+      else requirePatchField(m, path, [...fields, 'tags', 'links', 'style', 'multiple']);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       formChecks(m.op, path, () => {
@@ -1809,7 +1827,7 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'addRelationship':
       requireString(m, 'source', path);
       requireString(m, 'target', path);
-      for (const key of ['label', 'description', 'technology']) optionalString(m, key, path);
+      for (const key of ['label', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'relationship');
@@ -1838,9 +1856,8 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'updateRelationship': {
       requireString(m, 'source', path);
       requireString(m, 'target', path);
-      for (const key of ['matchKind', 'matchTitle', 'label', 'description', 'technology']) {
-        optionalString(m, key, path);
-      }
+      for (const key of ['matchKind', 'matchTitle']) optionalString(m, key, path);
+      for (const key of ['label', 'description', 'technology']) optionalText(m, key, path);
       optionalBoolean(m, 'matchBidirectional', path);
       optionalPosition(m, path);
       optionalStringArray(m, 'tags', path);
@@ -1879,10 +1896,11 @@ export function validateMutation(m: JsonObject, path: string): void {
         );
       }
       optionalString(m, 'target', path);
-      optionalString(m, 'title', path);
+      optionalText(m, 'title', path);
+      optionalText(m, 'description', path);
       optionalStringArray(m, 'includes', path);
       optionalNullableString(m, 'autoLayout', path);
-      for (const key of ['description', 'extends', 'file']) optionalString(m, key, path);
+      for (const key of ['extends', 'file']) optionalString(m, key, path);
       optionalNullableString(m, 'folder', path);
       formChecks('addView', path, () => {
         checkViewId(m.id as string);
@@ -1897,8 +1915,8 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'updateView':
       requireString(m, 'id', path);
-      optionalNullableString(m, 'title', path);
-      optionalNullableString(m, 'description', path);
+      optionalText(m, 'title', path, true);
+      optionalText(m, 'description', path, true);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalNullableString(m, 'autoLayout', path);
@@ -2013,7 +2031,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'name', path);
       requireString(m, 'targets', path);
       optionalStyle(m, path, 'element');
-      optionalString(m, 'notation', path);
+      optionalText(m, 'notation', path);
       optionalString(m, 'file', path);
       formChecks('addGlobalStyle', path, () => checkStyle(m.style as ElementStyle | undefined, 'element', undefined));
       return;
@@ -2053,7 +2071,8 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalString(m, 'parent', path);
       requireString(m, 'name', path);
       requireString(m, 'kind', path);
-      for (const key of ['title', 'summary', 'description', 'technology', 'file']) optionalString(m, key, path);
+      optionalString(m, 'file', path);
+      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'element');
@@ -2068,7 +2087,7 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'updateDeploymentNode':
     case 'updateDeploymentInstance':
       requireString(m, 'id', path);
-      for (const key of ['title', 'summary', 'description', 'technology']) optionalString(m, key, path);
+      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'element');
@@ -2087,7 +2106,8 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'addDeploymentInstance':
       requireString(m, 'node', path);
       requireString(m, 'element', path);
-      for (const key of ['name', 'title', 'summary', 'description', 'technology']) optionalString(m, key, path);
+      optionalString(m, 'name', path);
+      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'element');
@@ -2102,7 +2122,8 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'addDeploymentRelationship':
       requireEndpoint(m, 'source', path);
       requireEndpoint(m, 'target', path);
-      for (const key of ['kind', 'title', 'description', 'technology', 'file']) optionalString(m, key, path);
+      for (const key of ['kind', 'file']) optionalString(m, key, path);
+      for (const key of ['title', 'description', 'technology']) optionalText(m, key, path);
       optionalBoolean(m, 'bidirectional', path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
@@ -2119,7 +2140,8 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'updateDeploymentRelationship':
       requireEndpoint(m, 'source', path);
       requireEndpoint(m, 'target', path);
-      for (const key of ['matchKind', 'matchTitle', 'title', 'description', 'technology']) optionalString(m, key, path);
+      for (const key of ['matchKind', 'matchTitle']) optionalString(m, key, path);
+      for (const key of ['title', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'relationship');

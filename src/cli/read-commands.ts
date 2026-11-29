@@ -141,7 +141,7 @@ export const READ_COMMANDS = [
   read({
     command: 'get-specification',
     method: 'getSpecification',
-    description: 'Show the kinds and tags the specification declares',
+    description: 'Show specification names. JSON includes kind, tag and color declarations with source locations',
     form: 'none',
     params: [],
     nullText: 'No specification',

@@ -19,6 +19,8 @@ import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { loadDirectory } from '../../src/cli/files.js';
+import type { SpecificationInfo } from '../../src/index.js';
+import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 300_000 };
 const FIXTURES = resolve(import.meta.dirname, '..', 'fixtures');
@@ -47,6 +49,72 @@ const RICH = richModel();
 const MINIMAL = join(FIXTURES, 'minimal');
 /** A model with no specification and none of the constructs the lists read. */
 const EMPTY = modelOf({ 'model.c4': 'model {\n}\n' });
+
+describe('Structured specification summary through the CLI', SLOW, () => {
+  it('returns color-only declarations with their original literal and source span', async () => {
+    const text = 'specification {\n  color first rgba(34, 68, 102, 50%)\n}\n';
+    const files = { 'palette.c4': text };
+    await expectValidLikeC4(files);
+    const result = await read(modelOf(files), ['get-specification', '--json']);
+    expect([result.code, result.stderr]).toEqual([0, '']);
+    const data = JSON.parse(result.stdout) as SpecificationInfo;
+    expect(data).toMatchObject({ elementKinds: [], relationshipKinds: [], tags: [], elementKindDetails: [], relationshipKindDetails: [], deploymentNodeKindDetails: [], tagDetails: [] });
+    expect(data.colors).toEqual([{
+      name: 'first', value: 'rgba(34, 68, 102, 50%)', file: 'palette.c4', sourceRange: {
+        line: 1, column: 2, offset: 'specification {\n  '.length, end: text.lastIndexOf('\n}'),
+      },
+    }]);
+  });
+
+  it('keeps all five ordered detail arrays and supports the legacy text summary', async () => {
+    const files = {
+      'a.c4': `specification {
+  element zebra { notation 'Profile' style { sizing fixed } }
+  relationship sends { multiple false }
+  deploymentNode mainVm { style { sizing auto } }
+  tag primary { color ink }
+  color ink #112233
+}
+`,
+      'z.c4': `specification {
+  element api
+  relationship reads
+  deploymentNode backupVm
+  tag secondary
+  color paper rgb(11, 22, 33)
+}
+`,
+    };
+    await expectValidLikeC4(files);
+    const dir = modelOf(files);
+    const result = await read(dir, ['get-specification', '--json']);
+    expect([result.code, result.stderr]).toEqual([0, '']);
+    const data = JSON.parse(result.stdout) as SpecificationInfo;
+    expect(data).toMatchObject({ elementKinds: ['zebra', 'api'], relationshipKinds: ['sends', 'reads'], deploymentNodeKinds: ['mainVm', 'backupVm'], tags: ['primary', 'secondary'] });
+    expect(data.elementKindDetails).toMatchObject([{ kind: 'zebra', notation: 'Profile', style: { sizing: 'fixed' } }, { kind: 'api' }]);
+    expect(data.relationshipKindDetails).toMatchObject([{ kind: 'sends', multiple: false }, { kind: 'reads' }]);
+    expect(data.deploymentNodeKindDetails).toMatchObject([{ kind: 'mainVm', style: { sizing: 'auto' } }, { kind: 'backupVm' }]);
+    expect(data.tagDetails).toMatchObject([{ name: 'primary', color: 'ink' }, { name: 'secondary' }]);
+    expect(data.colors).toMatchObject([{ name: 'ink', value: '#112233' }, { name: 'paper', value: 'rgb(11, 22, 33)' }]);
+    const spans: Array<[Array<{ file?: string; sourceRange: { offset: number; end: number; line: number; column: number } }>, number, [string, string]]> = [
+      [data.elementKindDetails, 1, ["element zebra { notation 'Profile' style { sizing fixed } }", 'element api']],
+      [data.relationshipKindDetails, 2, ['relationship sends { multiple false }', 'relationship reads']],
+      [data.deploymentNodeKindDetails, 3, ['deploymentNode mainVm { style { sizing auto } }', 'deploymentNode backupVm']],
+      [data.tagDetails, 4, ['tag primary { color ink }', 'tag secondary']],
+      [data.colors, 5, ['color ink #112233', 'color paper rgb(11, 22, 33)']],
+    ];
+    for (const [values, line, expected] of spans) {
+      expect(values.map((value) => value.file)).toEqual(['a.c4', 'z.c4']);
+      for (const [index, { file, sourceRange }] of values.entries()) {
+        expect(sourceRange).toMatchObject({ line, column: 2 });
+        expect(files[file as keyof typeof files].slice(sourceRange.offset, sourceRange.end)).toBe(expected[index]);
+      }
+    }
+    const text = await read(dir, ['get-specification']);
+    expect([text.code, text.stderr]).toEqual([0, '']);
+    for (const names of ['zebra, api', 'sends, reads', 'mainVm, backupVm', 'primary, secondary']) expect(text.stdout).toContain(names);
+  });
+});
 
 interface Run {
   code: number;

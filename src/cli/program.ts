@@ -110,15 +110,13 @@ export function buildProgram(io: CliIO, options: BuildProgramOptions = {}): CliP
         const files = loadDirectory(opts.dir);
         const mutator = LikeC4Mutator.fromFiles(files);
 
-        // Apply each mutation in order, printing its result lines.  A value
+        // Apply each mutation in order and collect its result lines. A value
         // rejected by the library is reported with the JSON path of the
         // mutation field; nothing is written.
-        let applied = 0;
+        const lines: string[] = [];
         for (const [index, mutation] of mutationsFile.mutations.entries()) {
           try {
-            const { lines } = runOperation(mutator, mutation);
-            for (const line of lines) io.stdout.write(`${line}\n`);
-            applied++;
+            lines.push(...runOperation(mutator, mutation).lines);
           } catch (err) {
             if (err instanceof InvalidWriteError) {
               throw new Error(`${mutationFieldPath(mutation.op, `mutations[${index}]`, err.field)}: ${err.detail}`);
@@ -135,7 +133,8 @@ export function buildProgram(io: CliIO, options: BuildProgramOptions = {}): CliP
         }
 
         writeOutput(mutator, resolve(outDir));
-        io.stdout.write(`Applied ${applied} mutation(s) successfully\n`);
+        for (const line of lines) io.stdout.write(`${line}\n`);
+        io.stdout.write(`Applied ${mutationsFile.mutations.length} mutation(s) successfully\n`);
         return 0;
       } catch (err) {
         io.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);

@@ -21,8 +21,10 @@ import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import type { MetadataInput, MetadataMap } from '../../src/index.js';
 import type { Mutation } from '../../src/mutations-file.js';
-import { expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, computedViews, expectValidLikeC4, parsedGlobals, plainText } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 300_000 };
 const FIXTURES = resolve(import.meta.dirname, '..', 'fixtures');
@@ -86,6 +88,38 @@ const MODELS = {
   },
   modelA: { 'model.c4': MODEL_A },
   modelB: { 'model.c4': MODEL_B },
+  contract: { 'model.c4': `specification {
+  element service
+  relationship calls { line dashed multiple true notation 'Old notation' }
+  deploymentNode vm
+}
+model {
+  app = service
+  db = service
+  app -> db 'requests'
+}
+deployment {
+  prod = vm {
+    worker = vm { unit = instanceOf app }
+  }
+  standby = vm { metadata { owner 'old owner' } }
+  prod -> standby 'deploys'
+}
+global {
+  style hot db { color red }
+  styleGroup groupStyles { style db { color red } }
+}
+views {
+  style app { color blue }
+  view board {
+    include *
+    style app { color green }
+    global style hot
+    global style groupStyles
+  }
+  dynamic view flow { app -> db 'requests' }
+}
+` },
   palette: { 'palette.c4': PALETTE, 'neighbour.c4': '// Leave this file untouched.\n' },
   /** A view with a style rule, a `rank same` and a global predicate (lc4m-15.32.1 row 25) */
   rules: {
@@ -235,7 +269,7 @@ async function expectSameAsApply(
   args: readonly string[],
   mutation: object,
   rejectedAt: { field: string | null; flag: string | null } = { field: null, flag: null },
-): Promise<{ command: Run; apply: Run }> {
+): Promise<{ command: Run & { files: Record<string, string> }; apply: Run & { files: Record<string, string> } }> {
   const apply = await runApply(model, mutation);
   const command = await runCommand(model, args);
   if (apply.code === 0) {
@@ -1051,6 +1085,293 @@ describe('Generated command coverage and palette operations', () => {
     expect(result.stderr).toContain(`mutations[0].${field}:`);
     expect(result.files).toEqual(modelFiles('palette'));
   });
+});
+
+async function changedWrite(args: readonly string[], mutation: Mutation, write: (m: LikeC4Mutator) => unknown) {
+  const [command, apply] = await Promise.all([runCommand('contract', args), runApply('contract', mutation)]);
+  expect([command.code, command.stderr, apply.code, apply.stderr]).toEqual([0, '', 0, '']);
+  const direct = LikeC4Mutator.fromFiles(modelFiles('contract'));
+  write(direct);
+  expect(command.files).toEqual(apply.files);
+  expect(command.files).toEqual(direct.serialize());
+  expect(command.files).not.toEqual(modelFiles('contract'));
+  const source = command.files['model.c4']!;
+  const parsed = new C4Parser().parse(source);
+  expect(parsed.errors).toEqual([]);
+  const computed = await buildLikeC4Model(command.files);
+  expect(computed.errors).toEqual([]);
+  return { files: command.files, source, ast: parsed.ast, computed };
+}
+
+const changedLegend = { md: 'Legend\nDetails' } as const;
+const fixedStyle = { sizing: 'fixed' } as const;
+
+describe('Changed generated operation fields and nested JSON', SLOW, () => {
+  it.each(['element', 'deploymentNode'] as const)('kind creation and update use tagged text and style for %s', async (type) => {
+    const opts = { title: { md: 'Service title' }, description: changedLegend, notation: changedLegend, style: fixedStyle };
+    const created = await changedWrite(['add-kind', '--type', type, '--name', 'extraKind', '--title-text', JSON.stringify(opts.title),
+      '--description-text', JSON.stringify(opts.description), '--notation-text', JSON.stringify(opts.notation), '--style', JSON.stringify(opts.style)],
+    { op: 'addKind', type, name: 'extraKind', ...opts }, (m) => m.addKind(type, 'extraKind', opts));
+    expect(created.source).toMatch(/notation (?:'''|""")[\s\S]*Legend/);
+    const actual = type === 'element' ? created.computed.specification.elements.extraKind : created.computed.deployments.specification.extraKind;
+    expect(actual).toMatchObject({ notation: 'Legend\nDetails', style: { sizing: 'fixed' } });
+    const name = type === 'element' ? 'service' : 'vm';
+    const patch = { style: { sizing: 'fixed', color: null }, notation: changedLegend } as const;
+    const updated = await changedWrite(['update-kind', '--type', type, '--name', name, '--notation-text', JSON.stringify(changedLegend), '--style', JSON.stringify(patch.style)],
+      { op: 'updateKind', type, name, ...patch }, (m) => m.updateKind(type, name, patch));
+    const definition = type === 'element' ? updated.computed.specification.elements[name] : updated.computed.deployments.specification[name];
+    expect(definition).toMatchObject({ notation: 'Legend\nDetails', style: { sizing: 'fixed' } });
+  });
+
+  it('creates a relationship kind with direct style and multiple true', async () => {
+    const opts = { style: { line: 'dotted' }, notation: changedLegend, multiple: true };
+    const result = await changedWrite(['add-kind', '--type', 'relationship', '--name', 'reads', '--multiple', 'true',
+      '--notation-text', JSON.stringify(changedLegend), '--style', JSON.stringify(opts.style)],
+    { op: 'addKind', type: 'relationship', name: 'reads', ...opts }, (m) => m.addKind('relationship', 'reads', opts));
+    expect(result.source).toContain('multiple true');
+    expect(result.computed.specification.relationships.reads).toMatchObject({ notation: 'Legend\nDetails', style: { multiple: true, line: 'dotted' } });
+  });
+
+  it.each([
+    { flags: ['--multiple', 'false'], multiple: false },
+    { flags: ['--unset-multiple'], multiple: null },
+  ])('updates relationship multiple to $multiple while clearing direct style and notation', async ({ flags, multiple }) => {
+    const patch = { multiple, style: { line: null }, notation: null };
+    const result = await changedWrite(['update-kind', '--type', 'relationship', '--name', 'calls', ...flags, '--style', '{"line":null}', '--unset-notation'],
+      { op: 'updateKind', type: 'relationship', name: 'calls', ...patch }, (m) => m.updateKind('relationship', 'calls', patch));
+    const kind = result.computed.specification.relationships.calls;
+    expect(kind?.style?.multiple).toBe(multiple ?? undefined);
+    expect(kind?.style?.line).toBeUndefined();
+    expect(kind?.notation).toBeUndefined();
+    expect(result.source.includes('multiple false')).toBe(multiple === false);
+    expect(result.source).not.toContain('multiple true');
+  });
+
+  it.each([
+    ['add-view', { op: 'addView', id: 'overview', type: 'element', title: { md: 'New view' }, description: changedLegend }, 'overview'],
+    ['update-view', { op: 'updateView', id: 'board', title: { md: 'New view' }, description: changedLegend }, 'board'],
+  ] as const)('routes %s title and description to the view body', async (command, mutation, id) => {
+    const args = [command, '--id', id, '--title-text', '{"md":"New view"}', '--description-text', JSON.stringify(changedLegend)];
+    if (mutation.op === 'addView') args.push('--type', 'element');
+    const result = await changedWrite(args, mutation, (m) => mutation.op === 'addView'
+      ? m.addView({ id, type: 'element', title: mutation.title, description: mutation.description })
+      : m.updateView(id, { title: mutation.title, description: mutation.description }));
+    expect(result.computed.views[id]?.title).toBe('New view');
+    expect(result.computed.viewDescriptions[id]).toEqual({ md: 'Legend\nDetails' });
+    expect(result.source).toMatch(/title (?:'''|""")[\s\S]*New view/);
+  });
+
+  const styleRule = { kind: 'style', targets: 'app', style: fixedStyle, notation: changedLegend } as const;
+  const stylePatch = { kind: 'style', style: fixedStyle, notation: changedLegend } as const;
+  const block = { file: 'model.c4', index: 0 };
+  const first = { index: 0 };
+  const boardStyle = { index: 1 };
+  const ruleFlag = ['--rule', JSON.stringify(styleRule)];
+  const patchFlag = ['--patch', JSON.stringify(stylePatch)];
+  const blockFlag = ['--block', JSON.stringify(block)];
+  const addressFlag = (address: { index: number }) => ['--address', JSON.stringify(address)];
+  const ruleCases: Array<[string[], Mutation, (m: LikeC4Mutator) => unknown]> = [
+    [['add-view-rule', '--id', 'board', ...ruleFlag], { op: 'addViewRule', id: 'board', rule: styleRule },
+      (m) => m.addViewRule('board', styleRule)],
+    [['replace-view-rule', '--id', 'board', ...addressFlag(boardStyle), ...ruleFlag], { op: 'replaceViewRule', id: 'board', address: boardStyle, rule: styleRule },
+      (m) => m.replaceViewRule('board', boardStyle, styleRule)],
+    [['update-view-rule', '--id', 'board', ...addressFlag(boardStyle), ...patchFlag], { op: 'updateViewRule', id: 'board', address: boardStyle, patch: stylePatch },
+      (m) => m.updateViewRule('board', boardStyle, stylePatch)],
+    [['add-views-block-style', ...blockFlag, ...ruleFlag], { op: 'addViewsBlockStyle', block, rule: styleRule },
+      (m) => m.addViewsBlockStyle(block, styleRule)],
+    [['update-views-block-style', ...blockFlag, ...addressFlag(first), ...patchFlag], { op: 'updateViewsBlockStyle', block, address: first, patch: stylePatch },
+      (m) => m.updateViewsBlockStyle(block, first, stylePatch)],
+  ];
+  it.each(ruleCases)('%j writes nested sizing and notation', async (args, mutation, call) => {
+    const result = await changedWrite(args, mutation, call);
+    expect(result.source).toMatch(/notation (?:'''|""")[\s\S]*Legend/);
+    expect((await computedViews(result.files)).board?.nodeDetails.app).toMatchObject({ notation: 'Legend\nDetails', style: { sizing: 'fixed' } });
+  });
+
+  const globalRule = { ...styleRule, targets: 'db' };
+  const globalPatch = { style: fixedStyle, notation: changedLegend };
+  const globalCases: Array<[string[], Mutation, (m: LikeC4Mutator) => unknown, string]> = [
+    [['add-global-style', '--name', 'newGlobal', '--targets', 'db', '--style', JSON.stringify(fixedStyle), '--notation-text', JSON.stringify(changedLegend)],
+      { op: 'addGlobalStyle', name: 'newGlobal', targets: 'db', ...globalPatch }, (m) => m.addGlobalStyle('newGlobal', { targets: 'db', ...globalPatch }), 'newGlobal'],
+    [['update-global-style', '--name', 'hot', '--patch', JSON.stringify(globalPatch)], { op: 'updateGlobalStyle', name: 'hot', patch: globalPatch },
+      (m) => m.updateGlobalStyle('hot', globalPatch), 'hot'],
+    [['add-global-style-group', '--name', 'newGroup', '--styles', JSON.stringify([globalRule])],
+      { op: 'addGlobalStyleGroup', name: 'newGroup', styles: [globalRule] }, (m) => m.addGlobalStyleGroup('newGroup', [globalRule]), 'newGroup'],
+    [['add-global-rule', '--type', 'styleGroup', '--name', 'groupStyles', '--rule', JSON.stringify(globalRule)],
+      { op: 'addGlobalRule', type: 'styleGroup', name: 'groupStyles', rule: globalRule }, (m) => m.addGlobalRule('styleGroup', 'groupStyles', globalRule), 'groupStyles'],
+    [['update-global-rule', '--type', 'styleGroup', '--name', 'groupStyles', ...addressFlag(first), '--rule', JSON.stringify(stylePatch)],
+      { op: 'updateGlobalRule', type: 'styleGroup', name: 'groupStyles', address: first, rule: stylePatch },
+      (m) => m.updateGlobalRule('styleGroup', 'groupStyles', first, stylePatch), 'groupStyles'],
+  ];
+  it.each(globalCases)('%j writes global sizing and notation', async (args, mutation, call, name) => {
+    const result = await changedWrite(args, mutation, call);
+    expect(result.source).toMatch(/notation (?:'''|""")[\s\S]*Legend/);
+    const globals = await parsedGlobals(result.files);
+    expect(globals.merged.styles[name]).toEqual(expect.arrayContaining([
+      expect.objectContaining({ notation: 'Legend\nDetails', style: expect.objectContaining({ sizing: 'fixed' }) }),
+    ]));
+  });
+
+  const step = { source: 'db', target: 'app', title: { md: 'Return step' }, notes: changedLegend };
+  const stepPatch = { title: { md: 'Return step' }, notes: changedLegend };
+  const companion = { source: 'app', target: 'db', title: 'Parallel companion' };
+  const stepAddress = { path: [0] };
+  const stepCases: Array<[string[], Mutation, (m: LikeC4Mutator) => unknown]> = [
+    [['add-view-step', '--id', 'flow', '--step', JSON.stringify(step)], { op: 'addViewStep', id: 'flow', step }, (m) => m.addViewStep('flow', step)],
+    [['update-view-step', '--id', 'flow', '--address', JSON.stringify(stepAddress), '--patch', JSON.stringify(stepPatch)],
+      { op: 'updateViewStep', id: 'flow', address: stepAddress, patch: stepPatch }, (m) => m.updateViewStep('flow', stepAddress, stepPatch)],
+    [['add-view-parallel', '--id', 'flow', '--steps', JSON.stringify([step, companion])],
+      { op: 'addViewParallel', id: 'flow', steps: [step, companion] }, (m) => m.addViewParallel('flow', { steps: [step, companion] })],
+  ];
+  it.each(stepCases)('%j routes tagged step fields', async (args, mutation, call) => {
+    const result = await changedWrite(args, mutation, call);
+    expect(result.source).toMatch(/notes (?:'''|""")[\s\S]*Legend/);
+    const found = (await computedViews(result.files)).flow?.steps.find((node) => node.title === 'Return step');
+    expect(plainText(found?.notes)).toBe('Legend\nDetails');
+    if (mutation.op === 'addViewParallel') expect(found?.parallel).toBeDefined();
+  });
+
+  it('updates a logical relationship through its tagged label flag', async () => {
+    const label = { md: 'New relationship' };
+    const result = await changedWrite(['update-relationship', '--source', 'app', '--target', 'db', '--label-text', JSON.stringify(label)],
+      { op: 'updateRelationship', source: 'app', target: 'db', label }, (m) => m.updateRelationship({ source: 'app', target: 'db' }, { label }));
+    expect(result.computed.relations[0]?.title).toBe('New relationship');
+    expect(result.source).toMatch(/title (?:'''|""")[\s\S]*New relationship/);
+  });
+
+  it('keeps predicate text and sizing in the existing literal DSL option', async () => {
+    const rule = { kind: 'include' as const, expression: "app with { notes '''**Rich notes**''' notation 'Predicate legend' sizing fixed }" };
+    const result = await changedWrite(['add-view-rule', '--id', 'board', '--rule', JSON.stringify(rule)],
+      { op: 'addViewRule', id: 'board', rule }, (m) => m.addViewRule('board', rule));
+    expect(result.source).toContain("notes '''**Rich notes**'''");
+    const view = LikeC4Mutator.fromFiles(result.files).getView('board');
+    expect(view?.rules.at(-1)?.items?.[0]?.with).toMatchObject({ notes: { md: '**Rich notes**' }, notation: 'Predicate legend', style: { sizing: 'fixed' } });
+    expect((await computedViews(result.files)).board?.nodeDetails.app?.style.sizing).toBe('fixed');
+  });
+});
+
+describe('Alternative text and unset flags and field paths', SLOW, () => {
+  it('uses the generated literal text, tagged object and unset paths', async () => {
+    const text = '{"md":"literal"}';
+    for (const [flags, title, expected] of [
+      [['--title', text], text, text],
+      [['--title-text', '{"md":"Chosen"}'], { md: 'Chosen' }, 'Chosen'],
+    ] as const) {
+      const result = await changedWrite(['update-view', '--id', 'board', ...flags], { op: 'updateView', id: 'board', title },
+        (m) => m.updateView('board', { title }));
+      expect(result.computed.views.board?.title).toBe(expected);
+    }
+    await expectSameAsApply('flows', ['update-view', '--id', 'landing', '--unset-title'], { op: 'updateView', id: 'landing', title: null });
+  });
+
+  it.each([
+    [['update-view', '--id', 'board', '--title-text', '{'], '--title-text:'],
+    [['update-view', '--id', 'board', '--title-text', '"value"'], '--title-text:'],
+    [['update-view', '--id', 'board', '--title-text', '{"md":"a","txt":"b"}'], '--title-text:'],
+    [['update-view', '--id', 'board', '--title-text', '{"md":"a","extra":"b"}'], '--title-text:'],
+    [['update-view', '--id', 'board', '--title-text', '{"txt":"a\\nb"}'], '--title-text:'],
+    [['update-view', '--id', 'board', '--title', 'a', '--title-text', '{"md":"b"}'], '--title:'],
+    [['update-view', '--id', 'board', '--title-text', '{"md":"b"}', '--unset-title'], '--title-text:'],
+    [['update-view', '--id', 'board', '--description', 'a', '--unset-description'], '--description:'],
+    [['update-kind', '--type', 'relationship', '--name', 'calls', '--multiple', 'false', '--unset-multiple'], '--multiple:'],
+    [['add-view-rule', '--id', 'board', '--rule', '{"kind":"group","title":{"md":"a"}}'], '--rule.title:'],
+    [['add-view-rule', '--id', 'board', '--rule', '{"kind":"style","targets":"app","style":{"sizing":"stretch"}}'], '--rule.style.sizing:'],
+    [['add-view-step', '--id', 'flow', '--step', '{"source":"app","target":"db","notes":null}'], '--step.notes:'],
+    [['update-relationship', '--source', 'app', '--target', 'db', '--metadata', '{"owner":["ok",false]}'], '--metadata.owner[1]:'],
+  ] as const)('rejects %j on the supplied field', async (argv, field) => {
+    const result = await runCommand('contract', argv);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(field);
+    expect(result.stdout).toBe('');
+    expect(result.files).toEqual(modelFiles('contract'));
+  });
+
+  it('keeps the last occurrence of the same tagged flag', async () => {
+    const result = await changedWrite(['update-view', '--id', 'board', '--title-text', '{"md":"First"}', '--title-text', '{"md":"Second"}'],
+      { op: 'updateView', id: 'board', title: { md: 'Second' } }, (m) => m.updateView('board', { title: { md: 'Second' } }));
+    expect(result.computed.views.board?.title).toBe('Second');
+  });
+});
+
+describe('Boolean and text metadata through structured options', SLOW, () => {
+  const metadata: MetadataInput = {
+    activeFlag: true, inactiveFlag: false, quotedFlag: 'false', snippets: ['ordinary', { md: 'tagged\nitem' }],
+  };
+  const flags = ['--metadata', JSON.stringify(metadata)];
+  const title = { md: 'Tagged deployment' };
+  const titleFlags = ['--title-text', JSON.stringify(title)];
+  const prod = { id: 'prod' };
+  const standby = { id: 'standby' };
+  const prodArg = JSON.stringify(prod), standbyArg = JSON.stringify(standby);
+  type Outcome = Awaited<ReturnType<typeof changedWrite>>['computed'];
+  type Route = [string[], Mutation, (m: LikeC4Mutator) => unknown, (m: LikeC4Mutator) => MetadataMap | undefined,
+    (computed: Outcome) => Record<string, string | string[]> | undefined];
+  const node = (id: string) => [
+    (m: LikeC4Mutator) => m.getDeploymentNode(id)?.metadata, (model: Outcome) => model.deployments.getters[id]?.metadata,
+  ] as const;
+  const instance = (id: string) => [
+    (m: LikeC4Mutator) => m.getDeploymentInstance(id)?.metadata, (model: Outcome) => model.deployments.getters[id]?.metadata,
+  ] as const;
+  const logical = [
+    (m: LikeC4Mutator) => m.getRelationships({ sourceFqn: 'app', targetFqn: 'db' })[0]?.metadata,
+    (model: Outcome) => model.relations.find((r) => r.source.model === 'app' && r.target.model === 'db')?.metadata,
+  ] as const;
+  const app = [
+    (m: LikeC4Mutator) => m.getElement('app')?.metadata, (model: Outcome) => model.elements.app?.metadata,
+  ] as const;
+  const deploymentRelation = (source: string) => [
+    (m: LikeC4Mutator) => m.listDeploymentRelationships().find((r) => r.source.id === source)?.metadata,
+    (model: Outcome) => model.deployments.relations.find((r) => r.source.deployment === source)?.metadata,
+  ] as const;
+  const routes: Route[] = [
+    [['add-element', '--id', 'created', '--kind', 'service', ...flags], { op: 'addElement', id: 'created', kind: 'service', metadata },
+      (m) => m.addElement(null, { name: 'created', kind: 'service', metadata }), (m) => m.getElement('created')?.metadata, (model) => model.elements.created?.metadata],
+    [['update-element', '--fqn', 'app', ...flags], { op: 'updateElement', fqn: 'app', metadata }, (m) => m.updateElement('app', { metadata }), ...app],
+    [['add-element-extend', '--fqn', 'app', '--file', 'model.c4', ...flags], { op: 'addElementExtend', fqn: 'app', file: 'model.c4', metadata },
+      (m) => m.addElementExtend('app', { file: 'model.c4', metadata }), ...app],
+    [['add-relationship', '--source', 'db', '--target', 'app', ...flags], { op: 'addRelationship', source: 'db', target: 'app', metadata },
+      (m) => m.addRelationship('db', 'app', undefined, { metadata }), (m) => m.getRelationships({ sourceFqn: 'db' })[0]?.metadata,
+      (model) => model.relations.find((r) => r.source.model === 'db')?.metadata],
+    [['update-relationship', '--source', 'app', '--target', 'db', ...flags], { op: 'updateRelationship', source: 'app', target: 'db', metadata },
+      (m) => m.updateRelationship({ source: 'app', target: 'db' }, { metadata }), ...logical],
+    [['add-relationship-extend', '--source', 'app', '--target', 'db', '--file', 'model.c4', ...flags],
+      { op: 'addRelationshipExtend', source: 'app', target: 'db', file: 'model.c4', metadata },
+      (m) => m.addRelationshipExtend({ source: 'app', target: 'db' }, { file: 'model.c4', metadata }), ...logical],
+    [['add-deployment-node', '--name', 'newVm', '--kind', 'vm', ...titleFlags, ...flags],
+      { op: 'addDeploymentNode', name: 'newVm', kind: 'vm', title, metadata }, (m) => m.addDeploymentNode(null, { name: 'newVm', kind: 'vm', title, metadata }), ...node('newVm')],
+    [['update-deployment-node', '--id', 'standby', ...titleFlags, '--style', JSON.stringify(fixedStyle), '--metadata', JSON.stringify({ ...metadata, owner: null })],
+      { op: 'updateDeploymentNode', id: 'standby', title, metadata: { ...metadata, owner: null }, style: fixedStyle },
+      (m) => m.updateDeploymentNode('standby', { title, metadata: { ...metadata, owner: null }, style: fixedStyle }), ...node('standby')],
+    [['add-deployment-extend', '--node', 'prod', '--file', 'model.c4', ...flags], { op: 'addDeploymentExtend', node: 'prod', file: 'model.c4', metadata },
+      (m) => m.addDeploymentExtend('prod', { file: 'model.c4', metadata }), ...node('prod')],
+    [['add-deployment-instance', '--node', 'prod.worker', '--element', 'db', '--name', 'copy', ...titleFlags, ...flags],
+      { op: 'addDeploymentInstance', node: 'prod.worker', element: 'db', name: 'copy', title, metadata },
+      (m) => m.addDeploymentInstance('prod.worker', { element: 'db', name: 'copy', title, metadata }), ...instance('prod.worker.copy')],
+    [['update-deployment-instance', '--id', 'prod.worker.unit', ...titleFlags, ...flags],
+      { op: 'updateDeploymentInstance', id: 'prod.worker.unit', title, metadata },
+      (m) => m.updateDeploymentInstance('prod.worker.unit', { title, metadata }), ...instance('prod.worker.unit')],
+    [['add-deployment-relationship', '--source', standbyArg, '--target', prodArg, ...titleFlags, ...flags],
+      { op: 'addDeploymentRelationship', source: standby, target: prod, title, metadata },
+      (m) => m.addDeploymentRelationship(standby, prod, { title, metadata }), ...deploymentRelation('standby')],
+    [['update-deployment-relationship', '--source', prodArg, '--target', standbyArg, ...titleFlags, ...flags],
+      { op: 'updateDeploymentRelationship', source: prod, target: standby, title, metadata },
+      (m) => m.updateDeploymentRelationship({ source: prod, target: standby }, { title, metadata }), ...deploymentRelation('prod')],
+  ];
+  it.each(routes.map(([args, ...rest]) => [args[0], args, ...rest] as const))('%s preserves scalar types and text-array forms',
+    async (_, args, mutation, call, read, getComputed) => {
+      const result = await changedWrite(args, mutation, call);
+      expect(result.source).toMatch(/activeFlag true\s+inactiveFlag false\s+quotedFlag 'false'/);
+      expect(result.source).toMatch(/snippets \[\s*'ordinary',\s*(?:'''|""")[\s\S]*tagged/);
+      const library = LikeC4Mutator.fromFiles(result.files);
+      expect(read(library)).toEqual({ activeFlag: true, inactiveFlag: false, quotedFlag: 'false', snippets: ['ordinary', 'tagged\nitem'] });
+      expect(getComputed(result.computed)).toEqual({ activeFlag: 'true', inactiveFlag: 'false', quotedFlag: 'false', snippets: ['ordinary', 'tagged\nitem'] });
+      if ('title' in mutation && mutation.title) expect(result.source).toMatch(/title (?:'''|""")[\s\S]*Tagged deployment/);
+      if (mutation.op === 'updateDeploymentNode') {
+        expect(result.source).not.toContain("owner 'old owner'");
+        expect(result.computed.deployments.getters.standby?.title).toBe('Tagged deployment');
+        expect(result.computed.deployments.elements.standby?.style?.sizing).toBe('fixed');
+      }
+    });
 });
 
 describe('lc4m-15.32.1 row 22: add-view-rule / replace-view-rule with rules of other kinds write the literal text', SLOW, () => {

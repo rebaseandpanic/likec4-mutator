@@ -9,8 +9,10 @@
  *   four-letter text, `--f ''` the empty string);
  * - `nullableString`: the same, plus `--unset-f`, which passes `null`; both
  *   together are a rejection;
+ * - `text` and `nullableText`: a literal `--f` or a tagged `--f-text` JSON object;
  * - `presenceBoolean`: `--f`, which passes `true`; absent, the field is not given;
  * - `valueBoolean`: `--f <true|false>`; any other spelling is a rejection;
+ * - `nullableBoolean`: also accepts `--unset-f` to pass `null`;
  * - `number`: `--f <number>`, a JSON number;
  * - `nullableNumber`: the same, plus `--unset-f`, which passes `null`; both
  *   together are a rejection;
@@ -56,9 +58,17 @@ function unsetFlag(flag: string): string {
   return `unset-${flag}`;
 }
 
+function textFlag(flag: string): string {
+  return `${flag}-text`;
+}
+
+function hasTextFlag(kind: FieldKind): boolean {
+  return kind === 'text' || kind === 'nullableText';
+}
+
 /** Whether a field of `kind` has an `--unset-<flag>` flag passing `null`. */
 function hasUnsetFlag(kind: FieldKind): boolean {
-  return kind === 'nullableString' || kind === 'nullableNumber';
+  return kind === 'nullableString' || kind === 'nullableText' || kind === 'nullableNumber' || kind === 'nullableBoolean';
 }
 
 /**
@@ -81,7 +91,9 @@ export function fieldFlags(
   }));
   const taken = new Set<string>(SHARED_FLAGS);
   for (const { field, kind, flag } of flags) {
-    const names = hasUnsetFlag(kind) ? [flag, unsetFlag(flag)] : [flag];
+    const names = [flag];
+    if (hasTextFlag(kind)) names.push(textFlag(flag));
+    if (hasUnsetFlag(kind)) names.push(unsetFlag(flag));
     for (const name of names) {
       if (taken.has(name)) throw new Error(`The flag --${name} of field '${field}' collides with another flag`);
       if (name.startsWith('no-')) throw new Error(`The flag --${name} of field '${field}' would read as a negation`);
@@ -99,7 +111,10 @@ export function fieldFlags(
 const PLACEHOLDERS: Readonly<Record<Exclude<FieldKind, 'presenceBoolean'>, string>> = {
   string: '<text>',
   nullableString: '<text>',
+  text: '<text>',
+  nullableText: '<text>',
   valueBoolean: '<true|false>',
+  nullableBoolean: '<true|false>',
   number: '<number>',
   nullableNumber: '<number>',
   tags: '<tags>',
@@ -110,8 +125,11 @@ const PLACEHOLDERS: Readonly<Record<Exclude<FieldKind, 'presenceBoolean'>, strin
 const KIND_NOTES: Readonly<Record<FieldKind, string>> = {
   string: 'text, taken literally',
   nullableString: 'text, taken literally',
+  text: 'text, taken literally',
+  nullableText: 'text, taken literally',
   presenceBoolean: 'flag',
   valueBoolean: 'true or false',
+  nullableBoolean: 'true or false',
   number: 'a number',
   nullableNumber: 'a number',
   tags: "a JSON array of strings, or a comma-separated list; '' means not given",
@@ -133,8 +151,11 @@ export function addFieldOptions(
   for (const flag of flags) {
     const description = `${describe(flag)} (${KIND_NOTES[flag.kind]}${flag.required ? '; required' : ''})`;
     const syntax = flag.kind === 'presenceBoolean' ? `--${flag.flag}` : `--${flag.flag} ${PLACEHOLDERS[flag.kind]}`;
-    if (requiredOptions.has(flag.flag)) command.requiredOption(syntax, description);
+    if (requiredOptions.has(flag.flag) && !hasTextFlag(flag.kind) && !hasUnsetFlag(flag.kind)) command.requiredOption(syntax, description);
     else command.option(syntax, description);
+    if (hasTextFlag(flag.kind)) {
+      command.option(`--${textFlag(flag.flag)} <json>`, `Tagged text for ${flag.field}, as {"md":"…"} or {"txt":"…"}`);
+    }
     if (hasUnsetFlag(flag.kind)) {
       command.option(`--${unsetFlag(flag.flag)}`, `Remove: pass null for ${flag.field} (not together with --${flag.flag})`);
     }
@@ -172,7 +193,19 @@ function decodeTags(text: string): string[] | undefined {
 function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>): unknown {
   const value = options[optionKey(flag.flag)];
   if (flag.kind === 'presenceBoolean') return value === true ? true : undefined;
-  if (hasUnsetFlag(flag.kind) && options[optionKey(unsetFlag(flag.flag))] === true) {
+  const unset = hasUnsetFlag(flag.kind) && options[optionKey(unsetFlag(flag.flag))] === true;
+  const taggedFlag = textFlag(flag.flag);
+  const tagged = hasTextFlag(flag.kind) ? options[optionKey(taggedFlag)] as string | undefined : undefined;
+  if (tagged !== undefined) {
+    if (value !== undefined) throw flagError(flag.flag, `cannot be given together with --${taggedFlag}`);
+    if (unset) throw flagError(taggedFlag, `cannot be given together with --${unsetFlag(flag.flag)}`);
+    const decoded = decodeJson(taggedFlag, tagged);
+    if (typeof decoded !== 'object' || decoded === null || Array.isArray(decoded)) {
+      throw flagError(taggedFlag, 'expected a tagged text object');
+    }
+    return decoded;
+  }
+  if (unset) {
     if (value !== undefined) throw flagError(flag.flag, `cannot be given together with --${unsetFlag(flag.flag)}`);
     return null;
   }
@@ -181,8 +214,11 @@ function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>)
   switch (flag.kind) {
     case 'string':
     case 'nullableString':
+    case 'text':
+    case 'nullableText':
       return text;
     case 'valueBoolean':
+    case 'nullableBoolean':
       if (text === 'true') return true;
       if (text === 'false') return false;
       throw flagError(flag.flag, `expected true or false, got ${JSON.stringify(text)}`);
@@ -224,11 +260,14 @@ export const COMMAND_ROOT = '$';
  * (`$.tags[1]` → `--tags[1]`), then the detail; a rejection of the whole
  * operation (the path is the root) is the detail alone.
  */
-function rejectionText(flags: readonly FieldFlag[], path: string, detail: string): string {
+function rejectionText(flags: readonly FieldFlag[], options: Readonly<Record<string, unknown>>, path: string, detail: string): string {
   if (path === COMMAND_ROOT) return detail;
   const rest = path.startsWith(`${COMMAND_ROOT}.`) ? path.slice(COMMAND_ROOT.length + 1) : path;
   const field = /^[A-Za-z0-9]+/.exec(rest)?.[0] ?? '';
-  const flag = flags.find((f) => f.field === field)?.flag ?? kebabCase(field);
+  const spec = flags.find((f) => f.field === field);
+  let flag = spec?.flag ?? kebabCase(field);
+  if (spec && hasTextFlag(spec.kind) && options[optionKey(textFlag(flag))] !== undefined) flag = textFlag(flag);
+  else if (spec && hasUnsetFlag(spec.kind) && options[optionKey(unsetFlag(flag))] === true) flag = unsetFlag(flag);
   return `--${flag}${rest.slice(field.length)}: ${detail}`;
 }
 
@@ -239,10 +278,10 @@ function rejectionText(flags: readonly FieldFlag[], path: string, detail: string
  * while applying `op` (its field mapped as `apply` maps it, through
  * `mutationFieldPath`).  Other errors are returned unchanged.
  */
-export function asFlagError(err: unknown, op: Mutation['op'], flags: readonly FieldFlag[]): unknown {
-  if (err instanceof MutationsFileError) return new Error(rejectionText(flags, err.path, err.detail));
+export function asFlagError(err: unknown, op: Mutation['op'], flags: readonly FieldFlag[], options: Readonly<Record<string, unknown>>): unknown {
+  if (err instanceof MutationsFileError) return new Error(rejectionText(flags, options, err.path, err.detail));
   if (err instanceof InvalidWriteError) {
-    return new Error(rejectionText(flags, mutationFieldPath(op, COMMAND_ROOT, err.field), err.detail));
+    return new Error(rejectionText(flags, options, mutationFieldPath(op, COMMAND_ROOT, err.field), err.detail));
   }
   return err;
 }

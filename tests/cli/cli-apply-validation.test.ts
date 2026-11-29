@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { buildProgram } from '../../src/cli/program.js';
 import { expectAcceptedWrite, expectAgreesWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -52,6 +53,92 @@ function runApply(mutationsFile: unknown, model: string = source): {
 }
 
 const validAdd = { op: 'addElement', parent: 'app', kind: 'service', id: 'ok', title: 'Ok' };
+
+describe('Indexed errors for changed operation fields', () => {
+  it.each([
+    [{ op: 'addView', id: 'study', type: 'element', title: { md: 'a', txt: 'b' } }, 'title'],
+    [{ op: 'updateView', id: 'study', description: { txt: 'a\nb' } }, 'description'],
+    [{ op: 'addDeploymentNode', name: 'node', kind: 'vm', bodyIcon: 'none' }, 'bodyIcon'],
+    [{ ...validAdd, bodyIcon: null }, 'bodyIcon'],
+    [{ op: 'addViewRule', id: 'study', rule: { kind: 'group', title: { md: 'a' } } }, 'rule.title'],
+    [{ op: 'updateKind', type: 'element', name: 'service', style: { sizing: 1 } }, 'style.sizing'],
+    [{ op: 'updateKind', type: 'relationship', name: 'calls', multiple: 'false' }, 'multiple'],
+    [{ op: 'addKind', type: 'relationship', name: 'calls', multiple: null }, 'multiple'],
+    [{ op: 'addViewParallel', id: 'study', steps: [{ source: 'app', target: 'ext', notes: { md: false } }] }, 'steps[0].notes'],
+    [{ op: 'addRelationship', source: 'app', target: 'ext', metadata: { owner: ['ok', false] } }, 'metadata.owner[1]'],
+    [{ op: 'addRelationship', source: 'app', target: 'ext', metadata: { owner: [] } }, 'metadata.owner'],
+  ] as const)('rejects %j on an indexed field before writing', { timeout: 60_000 }, (mutation, field) => {
+    const result = runApply({ mutations: [validAdd, mutation] });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`Error: mutations[1].${field}:`);
+    expect(result.model).toBe(source);
+  });
+
+  it('accepts the same relationship operation with a tagged label and nonempty text array', { timeout: 60_000 }, async () => {
+    const result = runApply({ mutations: [validAdd, {
+      op: 'addRelationship', source: 'app', target: 'ext', label: { md: 'Reference' }, metadata: { owner: ['valid'] },
+    }] });
+    expect([result.status, result.stderr]).toEqual([0, '']);
+    expect(result.model).toMatch(/title (?:'''|""")[\s\S]*Reference/);
+    expect(LikeC4Mutator.fromFiles({ 'model.c4': result.model }).getRelationships().find((r) => r.title === 'Reference')?.metadata?.owner).toBe('valid');
+    await expectValidLikeC4({ 'model.c4': result.model });
+  });
+});
+
+describe('Later rejected batch is filesystem-atomic', () => {
+  const files = {
+    'model.c4': "specification { element service }\nmodel { a = service b = service a -> b 'before' }\n",
+    'extend.c4': "model { extend a -> b 'before' { metadata { team 'ops' } } }\n",
+  };
+  const first = { op: 'renameElement', fqn: 'a', newName: 'renamed' };
+  const later = { op: 'updateElement', fqn: 'b', style: { color: 'undeclaredPaint' } };
+  const modes = ['in-place', 'missing output', 'existing output'] as const;
+
+  it.each(modes)('keeps original bytes, files and stdout for %s', { timeout: 60_000 }, async (mode) => {
+    const root = mkdtempSync(join(tmpdir(), 'likec4-mutator-batch-atomic-'));
+    const output = join(root, 'output');
+    function setup(name: string): string {
+      const dir = join(root, name);
+      mkdirSync(dir);
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text, 'utf8');
+      return dir;
+    }
+    const read = (dir: string) => Object.fromEntries(readdirSync(dir).map((file) => [file, readFileSync(join(dir, file), 'utf8')]));
+    async function apply(dir: string, mutations: object[], flags: string[]) {
+      const input = join(root, 'mutations.json');
+      writeFileSync(input, JSON.stringify({ mutations }), 'utf8');
+      let stdout = '', stderr = '';
+      const program = buildProgram({ stdout: { write: (s) => { stdout += s; } }, stderr: { write: (s) => { stderr += s; } } });
+      const status = await program.run(['apply', '--dir', dir, '--mutations', input, ...flags]);
+      return { status, stdout, stderr };
+    }
+    try {
+      const control = setup('control');
+      const accepted = await apply(control, [first], ['--in-place']);
+      expect([accepted.status, accepted.stderr]).toEqual([0, '']);
+      expect(accepted.stdout).toContain('renameElement');
+      const changed = read(control);
+      expect(changed['model.c4']).toContain("renamed -> b 'before'");
+      expect(changed['extend.c4']).toContain("extend renamed -> b 'before'");
+      await expectValidLikeC4(changed);
+
+      const input = setup('source');
+      if (mode === 'existing output') {
+        mkdirSync(output);
+        writeFileSync(join(output, 'sentinel.txt'), 'keep this output\n');
+      }
+      const rejected = await apply(input, [first, later], mode === 'in-place' ? ['--in-place'] : ['--output', output]);
+      expect(rejected.status).toBe(1);
+      expect(rejected.stderr).toContain('Error: mutations[1].style.color:');
+      expect(rejected.stdout).toBe('');
+      expect(read(input)).toEqual(files);
+      if (mode === 'existing output') expect(read(output)).toEqual({ 'sentinel.txt': 'keep this output\n' });
+      else expect(existsSync(output)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('CLI apply validates the mutations file shape', () => {
   it.each([

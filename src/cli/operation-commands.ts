@@ -142,7 +142,7 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
           mutator = LikeC4Mutator.fromFiles(loadDirectory(opts.dir));
           outcome = runOperation(mutator, mutation);
         } catch (err) {
-          throw asFlagError(err, op, flags);
+          throw asFlagError(err, op, flags, opts);
         }
         writeOutput(mutator, resolve(opts.output ?? opts.dir));
         if (opts.json) {
