@@ -30,6 +30,7 @@ const ELEMENT_STYLE_FIELDS = [
   'border',
   'multiple',
   'size',
+  'sizing',
   'padding',
   'textSize',
   'iconPosition',
@@ -38,7 +39,7 @@ const ELEMENT_STYLE_FIELDS = [
 ] as const;
 
 /** One style block with every field of the grammar. */
-const EVERY_FIELD = `style {
+const everyField = (sizing: 'auto' | 'fixed') => `style {
       shape cylinder
       color amber
       icon tech:go
@@ -46,6 +47,7 @@ const EVERY_FIELD = `style {
       border dashed
       multiple true
       size large
+      sizing ${sizing}
       padding sm
       textSize xl
       iconPosition right
@@ -56,7 +58,7 @@ const EVERY_FIELD = `style {
 const ELEMENTS = {
   'spec.c4': `specification {
   element full {
-    ${EVERY_FIELD}
+    ${everyField('fixed')}
   }
   element plain
   element partial {
@@ -70,8 +72,9 @@ const ELEMENTS = {
   'model.c4': `model {
   kindOnly = full 'Kind only'
   ownOnly = plain 'Own only' {
-    ${EVERY_FIELD}
+    ${everyField('auto')}
   }
+  unstyled = plain 'Unstyled'
   combined = partial 'Combined' {
     style {
       color green
@@ -120,6 +123,13 @@ describe('element styles (row 160)', SLOW, () => {
       [...new Set(elements.flatMap((e) => Object.keys(pick(e) ?? {})))].sort();
     expect(fields((e) => e.ownStyle)).toEqual([...ELEMENT_STYLE_FIELDS].sort());
     expect(fields((e) => e.fromSpecification?.style)).toEqual([...ELEMENT_STYLE_FIELDS].sort());
+    const byFqn = new Map(elements.map((element) => [element.fqn, element]));
+    expect(byFqn.get('kindOnly')?.fromSpecification?.style?.sizing).toBe('fixed');
+    expect(byFqn.get('kindOnly')?.style?.sizing).toBe('fixed');
+    expect(byFqn.get('ownOnly')?.ownStyle?.sizing).toBe('auto');
+    expect(byFqn.get('ownOnly')?.style?.sizing).toBe('auto');
+    expect(byFqn.get('unstyled')).toBeDefined();
+    expect(byFqn.get('unstyled')?.style?.sizing).toBeUndefined();
 
     await expectElementStylesAgreeWithLikeC4(ELEMENTS, elements.map(reported));
   });

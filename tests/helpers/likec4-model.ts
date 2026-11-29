@@ -1857,6 +1857,7 @@ export interface ReportedElementStyle {
   border?: string;
   multiple?: boolean;
   size?: string;
+  sizing?: 'auto' | 'fixed';
   padding?: string;
   textSize?: string;
   iconPosition?: string;
@@ -2277,7 +2278,7 @@ export interface ReportedViewRule {
   autoLayout?: { direction: string; rankSep?: number; nodeSep?: number; routing?: string };
   /** style, rank: the targets in order */
   targets?: ReportedRuleTarget[];
-  /** style: the style fields as written (D18), `sizing` not reported (D188): the library's `ElementStyle` (an interface, so typed as an object) */
+  /** Style fields as written (D18); the library's `ElementStyle` is typed as an object here. */
   style?: object;
   /** style: single line */
   notation?: string;
@@ -2324,7 +2325,7 @@ export interface ReportedGlobalPredicateGroup extends ReportedGlobalDefinition {
   predicates: ReportedViewRule[];
 }
 
-/** A global style: its targets, style fields (D18, no `sizing`) and notation, as a style rule. */
+/** A global style: its targets, written style fields and notation, as a style rule. */
 export interface ReportedGlobalStyle extends ReportedGlobalDefinition {
   targets: ReportedRuleTarget[];
   style: object;
@@ -2645,26 +2646,6 @@ function lc4ViewRule(rule: ReportedViewRule, viewType: ReportedView['type']): un
 }
 
 /**
- * LikeC4's parsed rules with `sizing` taken out of every style.
- *
- * INV-4 exception: `sizing` (D188).  LikeC4 parses it into a style rule's
- * `style`; the library does not report it.
- */
-function withoutSizing(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutSizing);
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, v]) => {
-      if (key === 'style' && typeof v === 'object' && v !== null && !Array.isArray(v)) {
-        const { sizing: _sizing, ...rest } = v as Record<string, unknown>;
-        return [key, rest];
-      }
-      return [key, withoutSizing(v)];
-    }),
-  );
-}
-
-/**
  * Assert rules of any kind (US-1, US-2) — of a view (its own rules, block
  * styles removed), a group, a `views` block or a global group — against
  * LikeC4's parsed rules field by field: kinds in order; include / exclude
@@ -2672,7 +2653,7 @@ function withoutSizing(value: unknown): unknown {
  * targets (structure, as resolved), fields and notation; group title, props
  * and nested rules recursively; rank value and targets; `includeAncestors`;
  * global reference names.  A rule's `path`, when reported, is its position
- * under `parent`.  Exceptions (INV-4): D18 written style values; `sizing`;
+ * under `parent`.  Exceptions (INV-4): D18 written style values;
  * the default rank value; `autoLayout` routing (compared as the view's
  * routing); D34 constructs LikeC4 drops; source-only fields (text, ranges).
  */
@@ -2687,7 +2668,7 @@ export function expectSameRuleFields(
   actual.forEach((rule, i) => {
     const where = `${name} rules[${[...parent, i].join(', ')}]`;
     expect(rule.path, `${where} path`).toEqual([...parent, i]);
-    expect(lc4ViewRule(rule, viewType), where).toEqual(withoutSizing(computedIcon(expected[i])));
+    expect(lc4ViewRule(rule, viewType), where).toEqual(computedIcon(expected[i]));
     if (rule.kind === 'group') {
       const groupRules = (expected[i] as { groupRules?: unknown[] }).groupRules ?? [];
       expectSameRuleFields(rule.rules ?? [], groupRules, viewType, name, [...parent, i]);
@@ -2920,7 +2901,7 @@ function ownRules(entry: ParsedViewEntry, name: string): unknown[] {
  * references as resolved and `with` / `where` contents; `autoLayout` values;
  * the fields of every other kind ({@link expectSameRuleFields}).  Exceptions
  * (INV-4): block-level styles removed from LikeC4's list; D34 constructs
- * LikeC4 drops; D18 written style values; `sizing`; the default rank value;
+ * LikeC4 drops; D18 written style values; the default rank value;
  * `autoLayout` routing; bodyless views by absence; source-only fields
  * (index, text, ranges, kind form, `#`) ignored.
  */
@@ -3139,12 +3120,12 @@ export async function expectGlobalsAgreeWithLikeC4(globals: ReportedGlobals, fil
       if (name in kept.styles || rules.length === 0) continue;
       kept.styles[name] = rules;
     }
-    expect(kept, `${file}: globals`).toEqual(withoutSizing(computedIcon(parsed)));
+    expect(kept, `${file}: globals`).toEqual(computedIcon(parsed));
     Object.assign(merged.predicates, kept.predicates);
     Object.assign(merged.dynamicPredicates, kept.dynamicPredicates);
     Object.assign(merged.styles, kept.styles);
   }
-  expect(merged, 'project globals').toEqual(withoutSizing(computedIcon(lc4.merged)));
+  expect(merged, 'project globals').toEqual(computedIcon(lc4.merged));
   const count = (namespace: 'predicate' | 'style', name: string): number =>
     Math.max(1, diagnostics.filter((m) => m.endsWith(`: ${DUPLICATE_GLOBAL[namespace](name)}`)).length);
   for (const d of [...globals.predicateGroups, ...globals.dynamicPredicateGroups]) {

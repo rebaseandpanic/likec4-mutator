@@ -176,6 +176,9 @@ function elementStyleOf(props: readonly unknown[] | undefined): ElementStyle {
       case 'MultipleProperty':
         style.multiple = prop.value === true;
         break;
+      case 'SizingProperty':
+        if (value === 'auto' || value === 'fixed') style.sizing = value;
+        break;
       default: {
         const field = prop.$type === undefined ? undefined : ELEMENT_SIZE_FIELDS[prop.$type];
         if (field && value) style[field] = SIZE_TOKENS[value] ?? value;

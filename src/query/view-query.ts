@@ -169,8 +169,8 @@ export function buildViewRules(view: ViewDeclaration, resolver: ViewReferenceRes
  * One rule entry with its path and the fields of its kind, as LikeC4 parses
  * the rule (LS `parseElementViewRule`, `parseViewRuleGroup`,
  * `parseViewRuleRank`, `parseViewRuleStyle`, `parseDeploymentViewRule`),
- * except that style values keep their written form (D18), `sizing` is not
- * reported (D188) and a rank's value is reported only when written.
+ * except that style values keep their written form (D18) and a rank's
+ * value is reported only when written.
  *
  * @param reader          - Reads the predicate items and element expressions at the rule's place
  * @param globalReference - Resolves a `global predicate` / `global style` name at the rule's place (GR)

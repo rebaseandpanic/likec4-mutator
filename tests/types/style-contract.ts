@@ -11,4 +11,9 @@ import type { ReportedElementStyle, ReportedRelationshipStyle } from '../helpers
 /** Compiles only when `A` is assignable to `B`. */
 type Assignable<A extends B, B> = A;
 
-export type StyleContract = [Assignable<ElementStyle, ReportedElementStyle>, Assignable<RelationshipStyle, ReportedRelationshipStyle>];
+export type StyleContract = [
+  Assignable<ElementStyle, ReportedElementStyle>,
+  Assignable<RelationshipStyle, ReportedRelationshipStyle>,
+  Assignable<Pick<ReportedElementStyle, 'sizing'>, Pick<ElementStyle, 'sizing'>>,
+  Assignable<Pick<ElementStyle, 'sizing'>, Pick<ReportedElementStyle, 'sizing'>>,
+];

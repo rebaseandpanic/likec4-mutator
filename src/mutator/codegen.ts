@@ -32,6 +32,8 @@ export interface ElementStyle {
   multiple?: boolean;
   /** Size token: xs, sm, md, lg, xl */
   size?: string;
+  /** Whether the node may grow beyond its configured size */
+  sizing?: 'auto' | 'fixed';
   /** Padding token: xs, sm, md, lg, xl */
   padding?: string;
   /** Text size token: xs, sm, md, lg, xl */
@@ -897,6 +899,7 @@ const ELEMENT_STYLE_KEYS = [
   'border',
   'multiple',
   'size',
+  'sizing',
   'padding',
   'textSize',
   'iconPosition',

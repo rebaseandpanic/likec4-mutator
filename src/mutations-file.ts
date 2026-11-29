@@ -904,6 +904,7 @@ const ELEMENT_STYLE_STRING_KEYS = [
   'opacity',
   'border',
   'size',
+  'sizing',
   'padding',
   'textSize',
   'iconPosition',

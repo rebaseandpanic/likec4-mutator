@@ -8,12 +8,61 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/index.js';
-import { buildLikeC4Model, expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, computedViews, expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const SPEC = `specification {
   element service
 }
 `;
+
+it('Element and deployment body sizing', { timeout: 60_000 }, async () => {
+  const m = LikeC4Mutator.fromFiles({
+    'm.c4': 'specification { element service deploymentNode env }\nmodel { }\n',
+  });
+  m.addElement(null, { name: 'app', kind: 'service', style: { sizing: 'fixed' } });
+  m.addDeploymentNode(null, { name: 'prod', kind: 'env', style: { sizing: 'fixed' } });
+  m.addDeploymentInstance('prod', { name: 'appInstance', element: 'app', style: { sizing: 'fixed' } });
+  m.addView({ id: 'v', type: 'element', includes: ['app'] });
+  m.addViewRule('v', { kind: 'style', targets: 'app', style: { sizing: 'auto' } });
+
+  async function assertSizing(sizing: 'fixed' | 'auto') {
+    const files = m.serialize();
+    expect(files['m.c4']!.match(new RegExp(`\\bsizing ${sizing}\\b`, 'g'))).toHaveLength(sizing === 'auto' ? 4 : 3);
+    const model = await buildLikeC4Model(files);
+    expect(model.errors).toEqual([]);
+    expect(m.getElement('app')?.ownStyle?.sizing).toBe(sizing);
+    expect(m.getDeploymentNode('prod')?.style?.sizing).toBe(sizing);
+    expect(m.getDeploymentInstance('prod.appInstance')?.style?.sizing).toBe(sizing);
+    expect(model.elements.app?.style?.sizing).toBe(sizing);
+    expect(model.deployments.elements.prod?.style?.sizing).toBe(sizing);
+    expect(model.deployments.elements['prod.appInstance']?.style?.sizing).toBe(sizing);
+    expect((await computedViews(files)).v?.nodeDetails.app?.style.sizing).toBe('auto');
+  }
+
+  await assertSizing('fixed');
+  m.updateElement('app', { style: { sizing: 'auto' } });
+  m.updateDeploymentNode('prod', { style: { sizing: 'auto' } });
+  m.updateDeploymentInstance('prod.appInstance', { style: { sizing: 'auto' } });
+  await assertSizing('auto');
+  m.updateElement('app', { style: { shape: 'cylinder' } });
+  m.updateDeploymentNode('prod', { style: { border: 'dashed' } });
+  m.updateDeploymentInstance('prod.appInstance', { style: { color: 'amber' } });
+  await assertSizing('auto');
+
+  const invalid = { sizing: 'elastic' as never };
+  const before = m.serialize();
+  for (const write of [
+    () => m.addElement(null, { kind: 'service', name: 'bad', style: invalid }),
+    () => m.addDeploymentNode(null, { kind: 'env', name: 'bad', style: invalid }),
+    () => m.addDeploymentInstance('prod', { name: 'bad', element: 'app', style: invalid }),
+    () => m.updateElement('app', { style: invalid }),
+    () => m.updateDeploymentNode('prod', { style: invalid }),
+    () => m.updateDeploymentInstance('prod.appInstance', { style: invalid }),
+  ]) {
+    expect(write).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'style.sizing' }));
+    expect(m.serialize()).toEqual(before);
+  }
+});
 
 function lines(text: string): string[] {
   return text.split('\n');

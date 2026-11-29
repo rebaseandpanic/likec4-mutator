@@ -129,7 +129,7 @@ views {
 };
 
 describe('listViewsBlocks on three files (row 8)', () => {
-  it('reports file, index per file, folder, view ids and shared styles, as LikeC4 reads them', async () => {
+  it('Existing shared rule retains sizing', async () => {
     await expectValidLikeC4(THREE);
     const blocks = LikeC4Mutator.fromFiles(THREE).listViewsBlocks();
     expect(blocks.map((b) => [b.file, b.index, b.folder, b.views, b.styles.map((s) => [s.kind, s.path])])).toEqual([
@@ -140,6 +140,7 @@ describe('listViewsBlocks on three files (row 8)', () => {
       ['c.c4', 0, 'Empty', [], [['style', [0]], ['style', [1]]]],
       ['c.c4', 1, undefined, [], []],
     ]);
+    expect(blocks[0]?.styles[0]?.style?.sizing).toBe('fixed');
     await expectViewsBlocksAgreeWithLikeC4(blocks, THREE);
   });
 

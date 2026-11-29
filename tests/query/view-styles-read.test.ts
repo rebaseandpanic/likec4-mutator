@@ -70,8 +70,8 @@ const TARGET_FORMS = [
   'elementTag !=',
 ] as const;
 
-/** The alternatives of the grammar's `StyleProperty` that the library reports (`sizing` is not reported, D188). */
-const STYLE_FIELDS = ['color', 'shape', 'border', 'opacity', 'icon', 'iconColor', 'multiple', 'size', 'padding', 'textSize', 'iconSize', 'iconPosition'];
+/** The alternatives of the grammar's `StyleProperty` that the library reports. */
+const STYLE_FIELDS = ['color', 'shape', 'border', 'opacity', 'icon', 'iconColor', 'multiple', 'size', 'sizing', 'padding', 'textSize', 'iconSize', 'iconPosition'];
 
 /** The form of a target expression, in the terms of {@link TARGET_FORMS}. */
 function formOf(rule: ViewRuleInfo): string[] {
@@ -109,7 +109,7 @@ describe('style rules (row 2)', () => {
     }
   });
 
-  it('covers every target form in element and dynamic views, and every style field, across the fixtures', () => {
+  it('Catalog and focused written styles include sizing (catalog)', () => {
     const views = FIXTURES.flatMap((fixture) => LikeC4Mutator.fromFiles(readWorkspace(fixture)).listViews());
     const styles = (type: ViewInfo['type']): ViewRuleInfo[] =>
       views.filter((v) => v.type === type).flatMap((v) => flatten(v.rules).filter((r) => r.kind === 'style'));
@@ -122,8 +122,7 @@ describe('style rules (row 2)', () => {
     const all = [...styles('element'), ...styles('dynamic'), ...styles('deployment')];
     const fields = new Set(all.flatMap((r) => Object.keys(r.style ?? {})));
     expect(STYLE_FIELDS.filter((field) => !fields.has(field)), 'style fields missing').toEqual([]);
-    expect(fields.has('sizing'), 'sizing is not reported').toBe(false);
-    expect(all.some((r) => /\bsizing\b/.test(r.text)), 'a style rule writes sizing').toBe(true);
+    expect(all.some((r) => r.style?.sizing === 'fixed'), 'a style rule reports fixed sizing').toBe(true);
     const icons = all.map((r) => (r.style as { icon?: string } | undefined)?.icon).filter((i) => i !== undefined);
     expect(icons.some((i) => i === 'none'), 'icon none').toBe(true);
     expect(icons.some((i) => /^https:/.test(i!)), 'icon URI').toBe(true);
@@ -357,12 +356,12 @@ describe('container kinds, INV-4 exceptions and a broken neighbour (row 4)', () 
 `,
   };
 
-  it('reports each INV-4 exception as written, LikeC4 parsing it otherwise', async () => {
+  it('Catalog and focused written styles include sizing (focused)', async () => {
     await expectValidLikeC4(EXCEPTIONS);
     const mutator = LikeC4Mutator.fromFiles(EXCEPTIONS);
     const [, written, empty, rank] = mutator.getView('v')!.rules;
-    // D18 written forms (opacity, icon path); a long size token in its short spelling, as for element styles; sizing not reported.
-    expect(written!.style).toEqual({ opacity: '40%', size: 'lg', icon: './icons/a.svg', color: 'red' });
+    // D18 written forms (opacity, icon path) and a long size token in its short spelling.
+    expect(written!.style).toEqual({ opacity: '40%', size: 'lg', icon: './icons/a.svg', color: 'red', sizing: 'fixed' });
     // `style * { }`: no fields, no notation.
     expect([empty!.style, empty!.notation, formOf(empty!)]).toEqual([{}, undefined, ['wildcard']]);
     // A rank without a value.

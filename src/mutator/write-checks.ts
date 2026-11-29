@@ -302,6 +302,7 @@ const KEYWORD_RULE: Readonly<Record<string, string>> = {
   shape: 'ElementShape',
   border: 'BorderStyleValue',
   size: 'SizeValue',
+  sizing: 'SizingValue',
   padding: 'SizeValue',
   textSize: 'SizeValue',
   iconSize: 'SizeValue',
@@ -323,6 +324,7 @@ const STYLE_FIELDS: Readonly<Record<'element' | 'relationship', ReadonlySet<stri
     'border',
     'multiple',
     'size',
+    'sizing',
     'padding',
     'textSize',
     'iconPosition',
@@ -800,7 +802,7 @@ function hasLineBreak(value: string): boolean {
  *     `element.kind` / `element.tag` name declared kinds and tags, and are
  *     rejected in a deployment view's style (LikeC4 drops the view);
  *  4. style fields, group `color` / `border` / `opacity` — the element
- *     style checks ({@link checkStyle}); `sizing` is not a field;
+ *     style checks ({@link checkStyle});
  *  5. a `rank same` — its element-reference targets share one written
  *     parent (RS, {@link sameWrittenParents}; LikeC4 error `All targets must
  *     have the same parent rank same`); a rank value is one of `same`, `min`,

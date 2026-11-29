@@ -798,7 +798,7 @@ export interface ViewPredicateItem {
  * - `include` / `exclude`: `items`;
  * - `autoLayout`: `autoLayout`;
  * - `style`: `targets`, `style` (the fields as written: opacity `'40%'`,
- *   size tokens and icon paths unchanged; `sizing` is not reported) and
+ *   size tokens and icon paths unchanged) and
  *   `notation` (single line);
  * - `group`: `title`, `color`, `border`, `opacity` as written, and its
  *   `rules` (predicates, global predicates, groups) recursively;
@@ -1022,7 +1022,7 @@ export interface GlobalPredicateGroupInfo extends GlobalDefinitionInfo {
   predicates: ViewRuleInfo[];
 }
 
-/** A global style: its targets, style fields as written (`sizing` not reported) and notation, as a view `style` rule. */
+/** A global style: its targets, style fields as written and notation, as a view `style` rule. */
 export interface GlobalStyleInfo extends GlobalDefinitionInfo {
   targets: ViewRuleTarget[];
   style: ElementStyle;

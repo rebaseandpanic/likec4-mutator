@@ -61,6 +61,15 @@ function expectRejected(m: LikeC4Mutator, field: string, write: () => unknown): 
   return error as InvalidWriteError;
 }
 
+it.each(['fixed', 'auto'] as const)('Structured relationship style sizing is rejected (%s)', async (sizing) => {
+  const m = mutator();
+  m.addRelationship('app.db', 'app.api', 'writes', { style: { line: 'dashed' } });
+  m.updateRelationship({ source: 'app.api', target: 'app.db' }, { style: { line: 'dotted' } });
+  await expectValidLikeC4(m.serialize());
+  expectRejected(m, 'style.sizing', () => m.addRelationship('app.db', 'app.api', 'extra', { style: { sizing } as never }));
+  expectRejected(m, 'style.sizing', () => m.updateRelationship({ source: 'app.api', target: 'app.db' }, { style: { sizing } as never }));
+});
+
 describe('string parameters cannot smuggle DSL', () => {
   it.each([
     {

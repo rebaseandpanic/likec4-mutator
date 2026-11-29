@@ -83,6 +83,28 @@ function ruleReferences(rule: ViewRuleInfo): Array<{ text: string; target: unkno
 }
 
 describe('getGlobals on the styles fixtures (row 10)', () => {
+  it('Global sizing in local and merged definitions', async () => {
+    const files = {
+      'm.c4': `${SPEC}global {
+  style sizingRule a { sizing fixed }
+  styleGroup sizingGroup {
+    style a { sizing auto }
+  }
+  predicateGroup sizingPredicate {
+    include a with { sizing fixed }
+  }
+}
+`,
+    };
+    await expectValidLikeC4(files);
+    const globals = LikeC4Mutator.fromFiles(files).getGlobals();
+    expect(globals.styles.find((style) => style.name === 'sizingRule')?.style.sizing).toBe('fixed');
+    expect(globals.styleGroups.find((style) => style.name === 'sizingGroup')?.styles[0]?.style?.sizing).toBe('auto');
+    expect(globals.predicateGroups.find((group) => group.name === 'sizingPredicate')?.predicates[0]?.items?.[0]?.with?.style)
+      .toEqual({ sizing: 'fixed' });
+    await expectGlobalsAgreeWithLikeC4(globals, files);
+  });
+
   it.each(FIXTURES)('%s: equals LikeC4\'s parsed globals, per document and merged', async (fixture) => {
     const files = readWorkspace(fixture);
     // FX-P: valid.
