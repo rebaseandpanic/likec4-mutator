@@ -33,6 +33,7 @@ interface ParsedTextProperty extends AstNode {
 
 const LINE_BREAK = /\r\n|[\r\n]/;
 const MARKDOWN_DELIMITERS = ["'''", '"""'] as const;
+type TextLiteralGrammar = Pick<TextValueOptions, 'field' | 'rule' | 'prefix'>;
 
 function unpack(input: unknown, field: string): { value: string; form?: 'md' | 'txt' } {
   if (typeof input === 'string') return { value: input };
@@ -68,6 +69,32 @@ function viewTitlePath(title: string, { id, folder }: ViewTitleContext): string 
   return prefix ? `${prefix} / ${projected || id}` : projected;
 }
 
+function parseTextLiteral(candidate: string, { rule, prefix }: TextLiteralGrammar): ParsedTextProperty['value'] {
+  const parser = getServices().likec4.parser.LangiumParser;
+  const parsed = parser.parse<ParsedTextProperty>(prefix + candidate, { rule });
+  const node = parsed.value?.value;
+  if (node?.$cstNode?.text !== candidate || parsed.lexerErrors.length || parsed.parserErrors.length) return undefined;
+  return node;
+}
+
+/** Encode inherited text whose decoded line endings must survive a file-wide EOL rewrite. */
+export function formatPreservedTextValue(value: string, previous: string, grammar: TextLiteralGrammar): string {
+  const markdown = MARKDOWN_DELIMITERS.find((delimiter) => previous.startsWith(delimiter));
+  const ordinary = previous.startsWith('"') ? '"' : "'";
+  const delimiters = markdown
+    ? [markdown, ...MARKDOWN_DELIMITERS.filter((delimiter) => delimiter !== markdown)]
+    : [ordinary];
+  const escaped = escapeBackslashes(value).replaceAll('\r', '\\r').replaceAll('\n', '\\n');
+  for (const delimiter of delimiters) {
+    const quote = delimiter[0]!;
+    const literal = delimiter + escaped.replaceAll(quote, `\\${quote}`) + delimiter;
+    const node = parseTextLiteral(literal, grammar);
+    const decoded = markdown ? node?.markdown : node?.text;
+    if (decoded !== undefined && removeIndent(decoded) === value) return literal;
+  }
+  throw new InvalidWriteError(grammar.field, 'the inherited value cannot be preserved in LikeC4');
+}
+
 /**
  * Format and reparse one text token in its destination rule. Markdown uses
  * block indentation that the language server strips from the effective value.
@@ -98,11 +125,9 @@ export function formatTextValue(input: TextInput, options: TextValueOptions): st
         })
     : [`'${escapeBackslashes(text, viewTitle !== undefined).replaceAll("'", "\\'")}'`];
 
-  const parser = getServices().likec4.parser.LangiumParser;
   for (const candidate of candidates) {
-    const parsed = parser.parse<ParsedTextProperty>(prefix + candidate, { rule });
-    const node = parsed.value?.value;
-    if (!node || node.$cstNode?.text !== candidate || parsed.lexerErrors.length || parsed.parserErrors.length) continue;
+    const node = parseTextLiteral(candidate, { field, rule, prefix });
+    if (!node) continue;
     if (typeof (markdown ? node.markdown : node.text) !== 'string') continue;
     const decoded = viewTitle ? readTitleText(node) : node.markdown ?? node.text;
     if (decoded === undefined || removeIndent(decoded) !== expected) continue;

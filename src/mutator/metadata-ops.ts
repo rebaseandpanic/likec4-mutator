@@ -12,11 +12,11 @@
  * values by key. Both distinguish bare Booleans from quoted text.
  */
 import { GrammarUtils, type CstNode } from 'langium';
-import type { LineEnding, TextEdit } from './text-edit.js';
+import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { removeIndent } from '../query/likec4-text.js';
 import { formatMetadataArray, formatMetadataBlock, formatMetadataValue, validateMetadataInput, type MetadataInput, type MetadataInputValue, type MetadataPatch, type MetadataTextSlots } from './metadata-values.js';
-import { readTextInput } from './text-values.js';
+import { formatPreservedTextValue, readTextInput } from './text-values.js';
 import {
   expandRangeToConsumeSurroundingNewlines,
   buildRemovalEdit,
@@ -240,8 +240,9 @@ export function buildMaterializedMetadataEdits(
   inserts: BodyInsertions,
 ): TextEdit[] {
   const entries = new Map<string, RenderMetadataEntry | null>();
+  const lineEnding = lineEndingOf(fullText);
   for (const [key, values] of Object.entries(inherited)) {
-    entries.set(key, (at) => materializedEntries(key, values, at));
+    entries.set(key, (at) => materializedEntries(key, values, at, lineEnding));
   }
   for (const [key, render] of patchEntries(patch)) entries.set(key, render);
   return buildMetadataEdits(bodyOwner, fullText, indent, entries, inserts, true);
@@ -256,12 +257,18 @@ function patchEntries(patch: MetadataPatch): MetadataEdits {
   ]));
 }
 
-function materializedEntries(key: string, values: MetadataSourceItem | MetadataSourceItem[], indent: string): string[] {
+function materializedEntries(key: string, values: MetadataSourceItem | MetadataSourceItem[], indent: string, lineEnding: LineEnding): string[] {
   const field = `metadata.${key}`;
   const render = (item: MetadataSourceItem, at: string) => {
-    const literal = item.literal;
-    if (literal && !literal.startsWith("'''") && !literal.startsWith('"""')) return literal;
-    return formatMetadataValue(item.value, at, field, { scalar: literal });
+    const { literal, value } = item;
+    if (typeof value === 'boolean' || literal === undefined) return formatMetadataValue(value, at, field);
+    const matchesLineEnding = (text: string) => text.replace(/\r\n|[\r\n]/g, lineEnding) === text;
+    const markdown = literal.startsWith("'''") || literal.startsWith('"""');
+    if (!markdown && matchesLineEnding(literal)) return literal;
+    if (!markdown || !matchesLineEnding(value)) {
+      return formatPreservedTextValue(value, literal, { field, rule: 'MetadataAttribute', prefix: 'entry ' });
+    }
+    return formatMetadataValue(value, at, field, { scalar: literal });
   };
   if (!Array.isArray(values)) {
     const literal = render(values, indent);

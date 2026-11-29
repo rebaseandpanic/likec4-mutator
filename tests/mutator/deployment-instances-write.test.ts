@@ -490,6 +490,47 @@ describe('D9 / D14 metadata (row 60)', () => {
     expect(result.deployments.getters['prod.other']?.metadata).toEqual({ region: 'false', tier: 'added' });
   });
 
+  it.each([
+    { name: 'LF to CRLF', sourceEol: '\n', targetEol: '\r\n', inherited: 'first "quoted" at C:\\work\n\n  indented\nlast', patched: 'new\r\n  paragraph' },
+    { name: 'CRLF to LF', sourceEol: '\r\n', targetEol: '\n', inherited: 'first "quoted" at C:\\work\r\n\r\n  indented\r\nlast', patched: 'new\n  paragraph' },
+  ])('retains inherited Markdown across $name', async ({ sourceEol, targetEol, inherited, patched }) => {
+    const model = (SPEC + String.raw`model {
+  app = service {
+    metadata {
+      runbook """
+        first "quoted" at C:\\work
+
+          indented
+        last
+      """
+      teamName 'ops'
+    }
+  }
+}
+`).replaceAll('\n', sourceEol);
+    const deployment = 'deployment {\n  prod = vm {\n    api = instanceOf app\n  }\n}\n'.replaceAll('\n', targetEol);
+    const m = LikeC4Mutator.fromFiles({ 'model.c4': model, 'deployment.c4': deployment });
+    const id = 'prod.api';
+    expect(instance(m, id).metadata?.runbook).toBe(inherited);
+    m.updateDeploymentInstance(id, { metadata: { added: { md: 'new\n  paragraph' } } });
+
+    const output = m.serialize();
+    expect(output['model.c4']).toBe(model);
+    expect(output['deployment.c4']!.replaceAll(targetEol, '')).not.toMatch(/[\r\n]/);
+    const parsed = new C4Parser().parse(output['deployment.c4']!);
+    expect(parsed.errors).toEqual([]);
+    const attrs = AstUtils.streamAllContents(parsed.ast).filter((node) => node.$type === 'MetadataAttribute').toArray();
+    expect(attrs[0]).toMatchObject({ key: 'runbook', value: { markdown: expect.stringContaining(inherited) } });
+    expect(attrs[0]?.$cstNode?.text).toMatch(/^runbook """/);
+    expect(Object.entries(instance(m, id).metadata ?? {})).toEqual([
+      ['runbook', inherited], ['teamName', 'ops'], ['added', patched],
+    ]);
+    const computed = await buildLikeC4Model(output);
+    expect(computed.errors).toEqual([]);
+    expect(computed.deployments.elements[id]?.metadata).toEqual({ runbook: inherited, teamName: 'ops', added: patched });
+    expect(computed.deployments.getters[id]?.metadata).toEqual({ runbook: inherited, teamName: 'ops', added: patched });
+  });
+
   it('Mixed inherited metadata materialization', async () => {
     const files = {
       'a.c4': `${SPEC}model {
