@@ -17,6 +17,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import type {
   AddDeploymentRelationshipOpts,
   DeploymentRelationshipSelector,
@@ -33,6 +34,60 @@ import {
 } from '../helpers/likec4-model.js';
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
+
+it('Deployment relation body text and effective selector', { timeout: 120_000 }, async () => {
+  const m = LikeC4Mutator.fromFiles({
+    'd.c4': `specification { deploymentNode host relationship calls { title 'Kind title' } }
+deployment {
+  host alpha
+  host beta
+  alpha -[calls]-> beta 'Old' 'Ignored description' 'Ignored runtime' {
+    title 'Hidden body title'
+    description """Body description"""
+    technology 'Body runtime'
+  }
+}\n`,
+  });
+  const selector = { source: { id: 'alpha' }, target: { id: 'beta' }, kind: 'calls' };
+  const parsed = () => {
+    const doc = new C4Parser().parse(m.serialize()['d.c4']!);
+    expect(doc.errors).toEqual([]);
+    return doc.ast.deployments[0].elements.filter((entry: { $type: string }) => entry.$type === 'DeploymentRelation');
+  };
+  const body = (rel: { body: { props: Array<{ key: string; value: unknown }> } }) =>
+    Object.fromEntries(rel.body.props.map((prop) => [prop.key, prop.value]));
+  expect(m.listDeploymentRelationships().find((r) => r.title === 'Old')).toMatchObject({ description: 'Body description', technology: 'Body runtime' });
+  m.updateDeploymentRelationship({ ...selector, title: 'Old' }, { description: 'Kept Markdown', technology: 'Runtime\nDetails' });
+  const [interim] = parsed();
+  expect([interim.title, interim.description, interim.technology]).toEqual(['Old', 'Ignored description', 'Ignored runtime']);
+  expect(body(interim)).toMatchObject({ description: { markdown: expect.stringContaining('Kept Markdown') }, technology: { markdown: expect.stringContaining('Details') } });
+
+  m.updateDeploymentRelationship({ ...selector, title: 'Old' }, { title: { md: 'Body label' }, description: { txt: 'Plain detail' } });
+  const [changed] = parsed();
+  expect([changed.title, changed.description, changed.technology]).toEqual([undefined, undefined, undefined]);
+  expect(body(changed)).toMatchObject({ title: { markdown: expect.stringContaining('Body label') }, description: { text: 'Plain detail' } });
+  expect(m.listDeploymentRelationships().some((r) => r.title === 'Old')).toBe(false);
+  m.updateDeploymentRelationship({ ...selector, title: 'Body label' }, { title: { txt: 'New body text' } });
+  expect(parsed()[0].title).toBeUndefined();
+  expect(body(parsed()[0]).title).toMatchObject({ text: 'New body text' });
+  m.addDeploymentRelationship(selector.source, selector.target, {
+    kind: 'calls', title: 'Added\nLabel', description: { md: '**New detail**' }, technology: { txt: 'New runtime' },
+  });
+  const added = parsed()[1];
+  expect([added.title, added.description, added.technology]).toEqual([undefined, undefined, undefined]);
+  expect(body(added)).toMatchObject({
+    title: { markdown: expect.stringContaining('Label') }, description: { markdown: expect.stringContaining('**New detail**') }, technology: { text: 'New runtime' },
+  });
+  const computed = await buildLikeC4Model(m.serialize());
+  expect(computed.errors).toEqual([]);
+  const byTitle = Object.values(computed.deployments.relationGetters);
+  expect(byTitle).toEqual(expect.arrayContaining([
+    expect.objectContaining({ title: 'New body text', description: 'Plain detail', technology: 'Runtime\nDetails' }),
+    expect.objectContaining({ title: 'Added\nLabel', description: '**New detail**', technology: 'New runtime' }),
+  ]));
+  await expectDeploymentRelationshipsAgreeWithLikeC4(m.serialize(), m.listDeploymentRelationships());
+  expectRejected(m, 'title', () => m.updateDeploymentRelationship({ ...selector, title: 'New body text' }, { title: { txt: 'Invalid\nordinary' } }));
+});
 
 /** Every `.c4` file of a fixture workspace, keyed by its path relative to the workspace. */
 function readWorkspace(name: string): Record<string, string> {

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { buildLikeC4Model } from '../helpers/likec4-model.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import { buildLikeC4Model, expectRelationshipsAgreeWithLikeC4 } from '../helpers/likec4-model.js';
 
 /**
  * A relationship may carry description and technology as positional strings
@@ -29,6 +30,59 @@ async function likec4(f: Record<string, string>) {
 }
 
 const MATCH = { source: 'x', target: 'y' };
+
+it('Logical relation text forms and positional peers', { timeout: 120_000 }, async () => {
+  const before = files(`x <-> y 'Original' 'Header description' 'One\\nTwo' {
+    description 'Old body description'
+    technology '''Old body runtime'''
+  }
+  y -> x 'Neighbour'`);
+  const m = LikeC4Mutator.fromFiles(before);
+  const select = { ...MATCH, matchBidirectional: true };
+  const parse = () => {
+    const doc = new C4Parser().parse(m.serialize()['model.c4']!);
+    expect(doc.errors).toEqual([]);
+    return doc.ast.models[0].elements.filter((item: { $type: string }) => item.$type === 'Relation');
+  };
+  const fields = (rel: { body: { props: Array<{ key: string; value: unknown }> } }) =>
+    Object.fromEntries(rel.body.props.map(({ key, value }) => [key, value]));
+  m.updateRelationship(select, { description: 'First\nSecond' });
+  const [rel] = parse();
+  expect([rel.title, rel.description, rel.technology, rel.isBidirectional]).toEqual(['Original', undefined, undefined, true]);
+  expect(fields(rel)).toMatchObject({
+    description: { markdown: expect.stringContaining('Second') }, technology: { text: 'One Two' },
+  });
+  expect(m.serialize()['model.c4']).toContain("  y -> x 'Neighbour'\n");
+  expect(m.getRelationships().find((r) => r.bidirectional)).toMatchObject({ description: 'First\nSecond', technology: 'One Two' });
+  await expectRelationshipsAgreeWithLikeC4(m.serialize(), m.getRelationships());
+
+  m.updateRelationship(select, { label: { md: '**Body title**' }, description: 'Still Markdown', technology: { md: 'Rich runtime' } });
+  expect(parse()[0].title).toBeUndefined();
+  expect(fields(parse()[0])).toMatchObject({
+    title: { markdown: expect.stringContaining('**Body title**') },
+    description: { markdown: expect.stringContaining('Still Markdown') }, technology: { markdown: expect.stringContaining('Rich runtime') },
+  });
+  m.updateRelationship({ ...select, matchTitle: '**Body title**' }, { label: { txt: 'Body text' }, description: { txt: 'Plain detail' } });
+  expect(parse()[0].title).toBeUndefined();
+  expect(fields(parse()[0])).toMatchObject({ title: { text: 'Body text' }, description: { text: 'Plain detail' } });
+
+  m.addRelationship('x', 'y', 'New\nRelation', { description: { md: 'New **details**' }, technology: { txt: 'New runtime' } });
+  const added = parse()[2];
+  expect([added.title, added.description, added.technology]).toEqual([undefined, undefined, undefined]);
+  expect(fields(added)).toMatchObject({
+    title: { markdown: expect.stringContaining('Relation') },
+    description: { markdown: expect.stringContaining('New **details**') }, technology: { text: 'New runtime' },
+  });
+  await expectRelationshipsAgreeWithLikeC4(m.serialize(), m.getRelationships());
+  const computed = await buildLikeC4Model(m.serialize());
+  expect(computed.errors).toEqual([]);
+  expect(computed.relations.find((r) => r.title === 'Body text')).toMatchObject({
+    isBidirectional: true, description: { txt: 'Plain detail' }, technology: 'Rich runtime',
+  });
+  expect(computed.relations.find((r) => r.title === 'New\nRelation')).toMatchObject({
+    source: { model: 'x' }, target: { model: 'y' }, description: { md: 'New **details**' }, technology: 'New runtime',
+  });
+});
 
 describe('reading inline description / technology', () => {
   it.each([

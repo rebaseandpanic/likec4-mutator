@@ -49,6 +49,54 @@ function expectRejected(m: LikeC4Mutator, field: string, write: () => unknown): 
   return error as InvalidWriteError;
 }
 
+it('Body-only title selection and precise addressing', { timeout: 120_000 }, async () => {
+  const body = `  x -[sync]-> y {
+    title '''
+      Normalized
+    '''
+  }`;
+  const source = `${SPEC}model {
+  x = service
+  y = service
+  x -[sync]-> y '  Spaced  '
+${body}
+  x -[sync]-> y 'Normalized'
+  x -[async]-> y { title 'Normalized' }
+  y -[sync]-> x 'Normalized'
+  x -[sync]<-> y 'Normalized'
+}\n`;
+  const selector = { source: 'x', target: 'y', matchKind: 'sync', matchBidirectional: false };
+  const files = { 'm.c4': source };
+  const m = LikeC4Mutator.fromFiles(files);
+  expectRejected(m, 'source', () => m.updateRelationship({ ...selector, matchTitle: 'Spaced' }, { technology: 'HTTP' }));
+  expect(m.updateRelationship({ ...selector, matchTitle: '  Spaced  ' }, { technology: 'HTTP' }).changedFiles).toEqual(['m.c4']);
+  expect(m.serialize()['m.c4']).toContain("x -[sync]-> y '  Spaced  ' {\n    technology 'HTTP'");
+  const normalized = { ...selector, matchTitle: 'Normalized' };
+  const line = source.slice(0, source.indexOf(body)).split('\n').length;
+  const position = { file: 'm.c4', line, column: 3 };
+  for (const [, write] of WRITES) {
+    const current = LikeC4Mutator.fromFiles(files);
+    const ambiguous = expectRejected(current, 'source', () => write(current, normalized));
+    expect(ambiguous).toBeInstanceOf(RelationshipAmbiguityError);
+    expect((ambiguous as RelationshipAmbiguityError).candidates).toEqual([
+      { ...position, kind: 'sync', title: 'Normalized', bidirectional: false },
+      { ...position, line: line + 5, kind: 'sync', title: 'Normalized', bidirectional: false },
+    ]);
+    expectRejected(current, 'source', () => write(current, { ...normalized, matchTitle: ' Normalized ' }));
+  }
+  const edit = LikeC4Mutator.fromFiles(files);
+  edit.updateRelationship({ ...normalized, position }, { label: { md: 'Adapted title' } });
+  edit.updateRelationship({ ...selector, matchTitle: 'Adapted title' }, { technology: { txt: 'HTTP' } });
+  expect(edit.getRelationships().find((r) => r.title === 'Adapted title')).toMatchObject({ kind: 'sync', technology: 'HTTP' });
+  expect(edit.serialize()['m.c4']).toContain("  x -[sync]-> y 'Normalized'\n");
+  await expectValidLikeC4(edit.serialize());
+
+  const remove = LikeC4Mutator.fromFiles(files);
+  remove.removeRelationship({ ...normalized, position });
+  expect(remove.serialize()).toEqual({ 'm.c4': source.replace(body + '\n', '') });
+  await expectValidLikeC4(remove.serialize());
+});
+
 /**
  * Expect `after` to differ from `before` only at the declaration `declaration`
  * written at the 1-based `line` / `column` of `before`.  An update leaves the

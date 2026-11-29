@@ -9,7 +9,7 @@
  * endpoints of a bidirectional relationship are compared in either order.
  */
 import type { Decorations, LinkValue } from './extend-merge.js';
-import { removeIndent } from './likec4-text.js';
+import { markdownAsString, readMarkdownOrString, removeIndent } from './likec4-text.js';
 import { relationKind, type RelationNodeLike } from './relation-node.js';
 
 /** Source range of an AST node, as Langium's CST node exposes it. */
@@ -92,15 +92,18 @@ interface RelationTitleSource {
  * trimmed; '' when there is none.
  */
 export function relationTitle(node: RelationTitleSource): string {
-  if (node.title !== undefined) return removeIndent(node.title);
-  let bodyTitle: string | undefined;
+  return node.title !== undefined ? removeIndent(node.title) : declaredRelationTitle(node) ?? '';
+}
+
+/** Exact inline title or normalized title of the last written body occurrence. */
+export function declaredRelationTitle(node: RelationTitleSource): string | undefined {
+  if (node.title !== undefined) return node.title;
+  let bodyTitle: ReturnType<typeof readMarkdownOrString>;
   for (const raw of node.body?.props ?? []) {
-    const prop = raw as { $type?: string; key?: string; value?: { text?: string; markdown?: string } };
-    if (prop.$type !== 'RelationStringProperty' || prop.key !== 'title' || !prop.value) continue;
-    const text = prop.value.text ?? prop.value.markdown;
-    if (text !== undefined) bodyTitle = text;
+    const prop = raw as { $type?: string; key?: string };
+    if (prop.$type === 'RelationStringProperty' && prop.key === 'title') bodyTitle = readMarkdownOrString(raw);
   }
-  return bodyTitle === undefined ? '' : removeIndent(bodyTitle);
+  return markdownAsString(bodyTitle);
 }
 
 /**

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { expectRelationshipsAgreeWithLikeC4 } from '../helpers/likec4-model.js';
+import { LikeC4Mutator, RelationshipAmbiguityError } from '../../src/mutator/mutator.js';
+import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import { buildLikeC4Model, expectRelationshipsAgreeWithLikeC4 } from '../helpers/likec4-model.js';
 
 /**
  * `updateRelationship` applies `tags` / `links` REPLACE and `metadata` MERGE
@@ -158,14 +160,21 @@ describe('updateRelationship label', () => {
   });
 });
 
-describe('extend blocks shared by several relationships', () => {
+describe('Shared relationship identity and attachment guards', () => {
   // `x -> y 'T'` and `x -> y { title 'T' }` have the same identity for
   // LikeC4, so every `extend x -> y 'T'` block applies to both.
   const SHARED = {
     'base.c4': `${SPEC}model {\n  x = service\n  y = service\n  x -> y 'T'\n  x -> y {\n    title 'T'\n  }\n}\n`,
     'ext.c4': `model {\n  extend x -> y 'T' {\n    #a\n    metadata { k 'v' }\n  }\n}\n`,
   };
-  const ONE = { source: 'x', target: 'y', matchTitle: 'T' };
+  const TITLE = { source: 'x', target: 'y', matchTitle: 'T' };
+  const ONE = { ...TITLE, position: { file: 'base.c4', line: 11, column: 3 } };
+
+  it('requires a position when the inline and body titles both match', () => {
+    const m = make(SHARED);
+    expect(() => m.updateRelationship(TITLE, { label: 'U' })).toThrow(RelationshipAmbiguityError);
+    expect(m.serialize()).toEqual(SHARED);
+  });
 
   it.each([
     ['tags', { tags: ['b'] }],
@@ -174,7 +183,13 @@ describe('extend blocks shared by several relationships', () => {
   ])('rejects a %s update that would change the other relationship, changing nothing', (_name, patch) => {
     const m = make(SHARED);
     expect(() => m.updateRelationship(ONE, patch)).toThrow(/also applies to 1 other relationship/);
+    if (_name === 'label') expect(() => m.updateRelationship(ONE, patch)).toThrow(expect.objectContaining({
+      name: 'InvalidWriteError', field: 'label', related: expect.arrayContaining([
+        { file: 'ext.c4', line: 2, column: 3, construct: 'extend-block' },
+      ]),
+    }));
     expect(m.serialize()).toEqual(SHARED);
+    expect(m.getRelationships().map((rel) => rel.extendedBy.map((block) => block.file))).toEqual([['ext.c4'], ['ext.c4']]);
   });
 
   it('allows an update that leaves the shared blocks unchanged', () => {
@@ -248,6 +263,7 @@ describe('label change into a title another relationship or extend block already
     const m = make(files);
     const before = tagsByTitle(m);
     expect(() => m.updateRelationship(T, patch)).toThrow(/Cannot update relationship 'x -> y'/);
+    expect(() => m.updateRelationship(T, patch)).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'label' }));
     expect(m.serialize()).toEqual(files);
     expect(tagsByTitle(m)).toEqual(before);
   });
@@ -264,4 +280,64 @@ describe('label change into a title another relationship or extend block already
     expect(m.updateRelationship(T, { label: 'U' }).changedFiles).toEqual(['model.c4']);
     await expectRelationshipsAgreeWithLikeC4(m.serialize(), m.getRelationships());
   });
+});
+
+const RETARGET = {
+  'base.c4': `${SPEC}specification { relationship reads }\nmodel {\n  x = service\n  y = service\n  x -[reads]-> y 'Start'\n  x -[reads]-> y 'Neighbour' { #z }\n}\n`,
+  'ext.c4': `model {\n  extend x -[reads]-> y 'Start' {\n    #a\n    link https://example.com/start\n    metadata { attachment 'source' }\n  }\n}\n`,
+};
+const RETARGET_SELECTOR = { ...MATCH, matchKind: 'reads', matchTitle: 'Start', matchBidirectional: false };
+const RETARGET_LABEL = 'Reads \'a\' and "b" from C:\\temp';
+
+it('Retarget extension with a decoded title escape', { timeout: 120_000 }, async () => {
+  const m = make(RETARGET);
+  const before = m.getRelationships();
+  expect(before.find((r) => r.title === 'Start')).toMatchObject({ tags: ['a'], metadata: { attachment: 'source' } });
+  await expectRelationshipsAgreeWithLikeC4(RETARGET, before);
+  expect(m.updateRelationship(RETARGET_SELECTOR, { label: { md: RETARGET_LABEL } }).changedFiles).toEqual(['base.c4', 'ext.c4']);
+  const files = m.serialize();
+  const parse = (file: string) => {
+    const parsed = new C4Parser().parse(files[file]!);
+    expect(parsed.errors).toEqual([]);
+    return parsed.ast.models[0].elements;
+  };
+  const rel = parse('base.c4')[2];
+  const ext = parse('ext.c4')[0];
+  expect(rel.title).toBeUndefined();
+  expect(rel.body.props[0]).toMatchObject({ key: 'title', value: { markdown: expect.stringContaining(RETARGET_LABEL) } });
+  expect(rel.body.props[0].value.markdown.trim()).toBe(RETARGET_LABEL);
+  expect(ext.title).toBe(RETARGET_LABEL);
+  for (const node of [rel, ext]) {
+    expect([node.source.$cstNode.text, node.target.$cstNode.text, node.kind.$refText, node.isBidirectional === true]).toEqual(['x', 'y', 'reads', false]);
+  }
+  expect(files['base.c4']).toContain("  x -[reads]-> y 'Neighbour' { #z }\n");
+  const after = m.getRelationships();
+  expect(after.find((r) => r.title === RETARGET_LABEL)).toMatchObject({
+    tags: ['a'], links: [{ url: 'https://example.com/start' }], metadata: { attachment: 'source' },
+    extendedBy: [expect.objectContaining({ file: 'ext.c4' })],
+  });
+  expect(after.find((r) => r.title === 'Neighbour')?.tags).toEqual(['z']);
+  await expectRelationshipsAgreeWithLikeC4(files, after);
+  expect(m.updateRelationship({ ...RETARGET_SELECTOR, matchTitle: RETARGET_LABEL }, { technology: { md: 'New runtime' } }).changedFiles).toEqual(['base.c4']);
+  expect(m.getRelationships().find((r) => r.title === RETARGET_LABEL)).toMatchObject({ technology: 'New runtime', tags: ['a'] });
+});
+
+it.each(['relation', 'extension'] as const)('Unsafe title retarget is atomic (%s)', { timeout: 120_000 }, async (collision) => {
+  const files = collision === 'relation'
+    ? { ...RETARGET, 'base.c4': RETARGET['base.c4'].replace("'Neighbour'", "'Collision'") }
+    : { ...RETARGET, 'dest.c4': "model {\n  extend x -[reads]-> y 'Collision' { #b }\n}\n" };
+  const m = make(files);
+  const before = m.getRelationships();
+  const model = await buildLikeC4Model(files);
+  expect(model.errors).toEqual([]);
+  expect(model.relations.find((r) => r.title === 'Start')).toMatchObject({ tags: ['a'], metadata: { attachment: 'source' } });
+  const affected = collision === 'relation'
+    ? { file: 'base.c4', line: 13, column: 3, construct: 'relationship' }
+    : { file: 'dest.c4', line: 2, column: 3, construct: 'extend-block' };
+  const update = () => m.updateRelationship(RETARGET_SELECTOR, { label: { md: '\n  Collision\n' } });
+  expect(update).toThrow(InvalidWriteError);
+  expect(update).toThrow(expect.objectContaining({ field: 'label', related: expect.arrayContaining([affected]) }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.getRelationships()).toEqual(before);
+  expect((await buildLikeC4Model(m.serialize())).relations).toEqual(model.relations);
 });

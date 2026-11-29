@@ -101,11 +101,11 @@ export interface AddDeploymentRelationshipOpts {
   /** Written as `<->` (or `-[kind]<->`) */
   bidirectional?: boolean;
   /** Title, written inline after the target (`''` is written as `''`) */
-  title?: string;
+  title?: TextInput;
   /** Description, written in the body (LikeC4 ignores an inline one) */
-  description?: string;
+  description?: TextInput;
   /** Technology, written in the body (LikeC4 ignores an inline one) */
-  technology?: string;
+  technology?: TextInput;
   /** Tags, declared by a specification; a leading `#` is optional */
   tags?: string[];
   /** Links, each a URL with an optional label */
@@ -145,11 +145,11 @@ export interface DeploymentRelationshipSelector {
  */
 export interface UpdateDeploymentRelationshipPatch {
   /** Title, written inline after the target */
-  title?: string;
+  title?: TextInput;
   /** Description, written in the body */
-  description?: string;
+  description?: TextInput;
   /** Technology, written in the body */
-  technology?: string;
+  technology?: TextInput;
   /** Tags; an empty array clears them */
   tags?: string[];
   /** Links; an empty array clears them */

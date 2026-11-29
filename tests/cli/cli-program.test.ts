@@ -237,9 +237,9 @@ describe('apply validates the whole file before any mutation is applied', SLOW, 
   });
 });
 
-describe('apply passes a library rejection that names no field through unchanged', SLOW, () => {
+describe('Indexed label error on existing relationship collision', SLOW, () => {
   // A new label would move the 'T' extend block onto the other x -> y, which
-  // already takes the kind's title 'U': the library refuses with a plain error.
+  // already takes the kind's title 'U'.
   const MODEL = {
     'model.c4':
       "specification {\n  element service\n  relationship titled {\n    title 'U'\n  }\n  tag a\n  tag b\n}\n" +
@@ -247,15 +247,15 @@ describe('apply passes a library rejection that names no field through unchanged
   };
   const MUTATION = { op: 'updateRelationship', source: 'x', target: 'y', matchTitle: 'T', label: '' };
 
-  it("prints 'Error: <the library's message>', exits 1 and writes nothing", async () => {
+  it('reports mutations[0].label, exits 1 and preserves the source bytes', async () => {
     let rejection: unknown;
     try {
       LikeC4Mutator.fromFiles(MODEL).updateRelationship({ source: 'x', target: 'y', matchTitle: 'T' }, { label: '' });
     } catch (err) {
       rejection = err;
     }
-    expect(rejection).toBeInstanceOf(Error);
-    expect(rejection).not.toBeInstanceOf(InvalidWriteError);
+    expect(rejection).toBeInstanceOf(InvalidWriteError);
+    expect(rejection).toMatchObject({ field: 'label' });
 
     const dir = tempDir(MODEL);
     const mutations = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-program-mutations-')), 'mutations.json');
@@ -263,7 +263,7 @@ describe('apply passes a library rejection that names no field through unchanged
     const result = await run('apply', '--dir', dir, '--mutations', mutations, '--in-place');
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');
-    expect(result.stderr).toBe(`Error: ${(rejection as Error).message}\n`);
+    expect(result.stderr).toBe(`Error: mutations[0].label: ${(rejection as InvalidWriteError).detail}\n`);
     expect(readDir(dir)).toEqual(MODEL);
   });
 });

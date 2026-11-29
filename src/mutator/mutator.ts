@@ -61,8 +61,7 @@ import {
   writtenSegments,
   type PairingStage,
 } from './rename-ops.js';
-import { relationFingerprint, relationIdentity, type RelationIdentity } from '../query/relation-extends.js';
-import { removeIndent } from '../query/likec4-text.js';
+import { relationFingerprint, relationIdentity, relationTitle, type RelationIdentity } from '../query/relation-extends.js';
 import { readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
   DeploymentEndpoint,
@@ -89,6 +88,7 @@ import type {
 import type { ParsedDocument } from '../parser/types.js';
 import { checkLikeC4, type ValidationRecord } from '../validation/likec4-check.js';
 import { applyEdits, lineEndingOf, withLineEnding, type TextEdit } from './text-edit.js';
+import type { TextInput } from './text-values.js';
 import {
   addElementEdit,
   updateElementEdit,
@@ -147,6 +147,7 @@ import {
   removeRelationNodeEdit,
   selectedRelationshipPatchEdits,
   buildExtendRelationTitleEdit,
+  extensionTitleLiteral,
   relationPatchEdits,
   type UpdateRelationshipMatcher,
   type UpdateRelationshipPatch,
@@ -1997,10 +1998,10 @@ export class LikeC4Mutator {
   addRelationship(
     source: string,
     target: string,
-    label?: string,
+    label?: TextInput,
     opts?: {
-      description?: string;
-      technology?: string;
+      description?: TextInput;
+      technology?: TextInput;
       tags?: string[];
       links?: Array<{ url: string; label?: string }>;
       metadata?: Record<string, string | string[]>;
@@ -2059,10 +2060,9 @@ export class LikeC4Mutator {
           : `'${source}' (${sourceFqn}) and '${target}' (${targetFqn}) are parent and child: LikeC4 rejects such a relationship`,
       );
     }
-    if (!opts?.shared) this.rejectExtendedIdentity(sourceFqn, targetFqn, label, opts?.kind, opts?.bidirectional === true);
-
     const { placement: _placement, file: _file, shared: _shared, ...written } = opts ?? {};
     if (placementKind === 'top') {
+      if (!opts?.shared) this.rejectExtendedIdentity(sourceFqn, targetFqn, this.newRelationTitle(doc, label), opts?.kind, opts?.bidirectional === true);
       refusedOn('file', () => this.applyEdit(filename, addRelationshipEdit(doc, source, target, label, written, placement)));
       return;
     }
@@ -2078,11 +2078,20 @@ export class LikeC4Mutator {
     if (text === undefined) {
       throw new InvalidWriteError('target', `no form of '${targetFqn}' resolves to it inside the body of '${sourceFqn}'`);
     }
+    if (!opts?.shared) this.rejectExtendedIdentity(sourceFqn, targetFqn, this.newRelationTitle(sourceDoc, label), opts?.kind, opts?.bidirectional === true);
     const inserts = BodyInsertions.forDeclaration(sourceNode, sourceDoc.fullText, getNodeIndent(sourceNode, sourceDoc.fullText));
-    inserts.append(generateRelationship({ indent: inserts.innerIndent, source: '', target: text, label, ...written }) + '\n');
+    inserts.append(generateRelationship({ indent: inserts.innerIndent, source: '', target: text, label, ...written }, lineEndingOf(sourceDoc.fullText)) + '\n');
     const [edit] = inserts.apply([]);
     if (!edit) throw new Error('Internal error: no edit for the nested relationship');
     refusedOn('source', () => this.applyEdit(sourceFile, edit));
+  }
+
+  private newRelationTitle(doc: ParsedDocument, label: TextInput | undefined): string {
+    if (label === undefined) return '';
+    const lineEnding = lineEndingOf(doc.fullText);
+    const relation = generateRelationship({ indent: '  ', source: 'a', target: 'b', label }, lineEnding);
+    const candidate = refusedOn('label', () => this.parseEdited('relationship', `model {\n${relation}\n}`));
+    return relationTitle(candidate.ast.models[0].elements[0]);
   }
 
   /**
@@ -2093,12 +2102,12 @@ export class LikeC4Mutator {
    *
    * @throws {InvalidWriteError} on `shared`, `related` listing the blocks
    */
-  private rejectExtendedIdentity(sourceFqn: string, targetFqn: string, label: string | undefined, kind: string | undefined, bidirectional: boolean): void {
+  private rejectExtendedIdentity(sourceFqn: string, targetFqn: string, title: string, kind: string | undefined, bidirectional: boolean): void {
     const blocks = this.workspace.extendRelationBlocks({
       sourceFqn,
       targetFqn,
       ...(kind !== undefined && { kind }),
-      title: removeIndent(label ?? ''),
+      title,
       isBidirectional: bidirectional,
     });
     if (blocks.length === 0) return;
@@ -2186,7 +2195,9 @@ export class LikeC4Mutator {
     const crossFile =
       clearing.tags || clearing.links || clearing.metadataKeys.length > 0 || patch.label !== undefined;
     const name = `'${relation.sourceFqn} -> ${relation.targetFqn}'`;
-    if (crossFile) this.rejectWhileSyntaxErrors(`the label, tags, links or metadata of relationship ${name}`);
+    if (patch.label !== undefined) {
+      this.rejectFieldWhileSyntaxErrors('label', `relationship ${name}`, 'the extension attachment cannot be determined');
+    } else if (crossFile) this.rejectWhileSyntaxErrors(`the label, tags, links or metadata of relationship ${name}`);
 
     const editsByFile = new Map<string, TextEdit[]>();
     addEditGroup(editsByFile, filename, relationEdits);
@@ -2195,59 +2206,59 @@ export class LikeC4Mutator {
     // no `extend` block applies to it.
     if (crossFile && relation.resolved) {
       const identity = relationIdentity(relation);
-      const label = patch.label;
-      const newTitle = label === undefined ? undefined : this.extendTitleAfterLabel(identity, label);
       const oldKey = relationFingerprint(this.workspace.effectiveIdentity(identity));
-      const changedBlockFiles: string[] = [];
-      for (const { file, node } of this.workspace.extendRelationBlocks(identity)) {
-        // The mutator indexes every document under its file name.
+      const after = patch.label === undefined ? this.workspace.effectiveIdentity(identity)
+        : this.editedRelationshipIdentity(filename, doc, relation, relationEdits);
+      const newKey = relationFingerprint(after);
+      const retarget = newKey !== oldKey;
+      const sources = this.workspace.extendRelationBlocks(identity);
+      let literal: string | undefined;
+      if (retarget && sources.length > 0) {
+        const title = extensionTitleLiteral(after.title);
+        if (relationFingerprint({ ...after, title: title.decoded }) !== newKey) {
+          throw new InvalidWriteError('label', 'the ordinary extension title would change the attachment');
+        }
+        literal = title.literal;
+      }
+      const changed: RelatedConstruct[] = [];
+      for (const { file, node } of sources) {
         if (file === undefined) throw new Error(`Internal error: extend block of ${name} has no file name`);
         const blockEdits = clearExtendContributionsEdits(this.document(file), node, clearing);
-        if (newTitle !== undefined) blockEdits.push(buildExtendRelationTitleEdit(node, newTitle));
+        if (literal !== undefined) blockEdits.push(buildExtendRelationTitleEdit(node, literal));
         if (blockEdits.length === 0) continue;
-        changedBlockFiles.push(file);
+        changed.push({ ...this.position(file, node.$cstNode?.offset ?? 0), construct: 'extend-block' });
         addEditGroup(editsByFile, file, blockEdits);
       }
-      const blockFiles = (files: string[]): string => [...new Set(files)].join(', ');
-      if (changedBlockFiles.length > 0) {
-        const others = this.countRelationsSharing(oldKey, relation.node);
-        if (others > 0) {
-          throw new Error(
-            `Cannot update relationship ${name}: its extend blocks (${blockFiles(changedBlockFiles)}) ` +
-              `would change, and each also applies to ${others} other relationship(s) with the same source, ` +
-              `target, kind, title and direction`,
-          );
+      const filesOf = (locations: RelatedConstruct[]) => [...new Set(locations.map(({ file }) => file))].join(', ');
+      if (changed.length > 0) {
+        const others = this.relationshipsAtIdentity(oldKey, relation.node);
+        if (others.length > 0) {
+          const detail = `Cannot update relationship ${name}: its extend blocks (${filesOf(changed)}) would change, ` +
+            `and each also applies to ${others.length} other relationship(s) with the same source, target, kind, title and direction`;
+          if (retarget) throw new InvalidWriteError('label', detail, [...changed, ...others]);
+          throw new Error(detail);
         }
       }
-      if (label !== undefined && newTitle !== undefined) {
-        // The new title gives the relationship another identity.  Its blocks
-        // move there and would also apply to the relationships that already
-        // have it; the blocks already there would apply to this one.
-        const newKey = relationFingerprint(
-          this.workspace.effectiveIdentity({ ...identity, title: removeIndent(label) }),
-        );
-        const others = this.countRelationsSharing(newKey, relation.node);
-        if (changedBlockFiles.length > 0 && others > 0) {
-          throw new Error(
-            `Cannot update relationship ${name}: its extend blocks (${blockFiles(changedBlockFiles)}) ` +
-              `would take the new title and also apply to ${others} other relationship(s) with the same ` +
-              `source, target, kind, title and direction`,
-          );
+      if (retarget) {
+        const others = this.relationshipsAtIdentity(newKey, relation.node);
+        if (changed.length > 0 && others.length > 0) {
+          throw new InvalidWriteError('label',
+            `Cannot update relationship ${name}: its extend blocks (${filesOf(changed)}) would take the new title ` +
+            `and also apply to ${others.length} other relationship(s) with the same source, target, kind, title and direction`,
+            [...changed, ...others]);
         }
-        const destinationFiles = this.workspace
-          .extendRelationBlockList()
+        const destinations: RelatedConstruct[] = this.workspace.extendRelationBlockList()
           .filter(({ key, block }) => key === newKey && hasContributions(readContribution(block.node.body)))
-          .map(({ block }) => block.file ?? '');
-        if (destinationFiles.length > 0) {
-          throw new Error(
-            `Cannot update relationship ${name}: extend blocks (${blockFiles(destinationFiles)}) of the new ` +
-              `title would apply to it and change its tags, links or metadata`,
-          );
+          .map(({ block }) => ({ ...this.position(block.file ?? '', block.node.$cstNode?.offset ?? 0), construct: 'extend-block' }));
+        if (destinations.length > 0) {
+          throw new InvalidWriteError('label', `Cannot update relationship ${name}: extend blocks (${filesOf(destinations)}) ` +
+            `of the new title would apply to it and change its tags, links or metadata`, destinations);
         }
       }
     }
 
-    return { changedFiles: this.applyEditGroups(editsByFile) };
+    const apply = () => this.applyEditGroups(editsByFile);
+    return { changedFiles: patch.label === undefined ? apply() : refusedOn('label', apply) };
   }
 
   /**
@@ -4025,7 +4036,7 @@ export class LikeC4Mutator {
 
     const { file: _file, ...props } = opts;
     const snippet = (indent: string): string =>
-      generateDeploymentRelationship({ indent, ...props, source: from.text, target: to.text });
+      generateDeploymentRelationship({ indent, ...props, source: from.text, target: to.text }, lineEndingOf(doc.fullText));
     this.applyEdit(placement.file, deploymentInsertEdit(doc, placement, snippet));
   }
 
@@ -4469,33 +4480,34 @@ export class LikeC4Mutator {
       .map(([file]) => file);
   }
 
-  /**
-   * The title to write into the `extend` blocks of a relationship whose label
-   * becomes `label`, or undefined when the blocks keep applying unchanged.
-   * The title LikeC4 compares is the dedented, trimmed label — or, when that
-   * is empty, the title of the kind's specification.
-   */
-  private extendTitleAfterLabel(identity: RelationIdentity, label: string): string | undefined {
-    const before = this.workspace.effectiveIdentity(identity);
-    const after = this.workspace.effectiveIdentity({ ...identity, title: removeIndent(label) });
-    if (relationFingerprint(before) === relationFingerprint(after)) return undefined;
-    return after.title === removeIndent(label) ? label : after.title;
+  /** Read the edited title from the source that will be published. */
+  private editedRelationshipIdentity(
+    file: string,
+    doc: ParsedDocument,
+    relation: ResolvedRelation,
+    edits: TextEdit[],
+  ): RelationIdentity {
+    const text = applyEdits(doc.fullText, withLineEnding(edits, lineEndingOf(doc.fullText)));
+    const updated = refusedOn('label', () => this.parseEdited(file, text));
+    const offsetOf = (node: unknown) => (node as { $cstNode?: { offset: number } }).$cstNode?.offset;
+    const currentOffset = offsetOf(relation.node);
+    const next = resolveRelations(updated.ast, this.workspace).find(({ node }) => offsetOf(node) === currentOffset);
+    if (!next) throw new InvalidWriteError('label', 'the edited relationship could not be located');
+    return this.workspace.effectiveIdentity(relationIdentity(next));
   }
 
-  /**
-   * Number of relationships, other than `node`, in any loaded file whose
-   * effective fingerprint is `key`: the `extend` blocks of that fingerprint
-   * apply to them as well.
-   */
-  private countRelationsSharing(key: string, node: unknown): number {
-    let count = 0;
-    for (const doc of this.documents.values()) {
+  /** Other relationships to which extension blocks of this fingerprint apply. */
+  private relationshipsAtIdentity(key: string, node: unknown): RelatedConstruct[] {
+    const matches: RelatedConstruct[] = [];
+    for (const [file, doc] of this.documents) {
       for (const rel of resolveRelations(doc.ast, this.workspace)) {
         if (rel.node === node || !rel.resolved) continue;
-        if (relationFingerprint(this.workspace.effectiveIdentity(relationIdentity(rel))) === key) count++;
+        if (relationFingerprint(this.workspace.effectiveIdentity(relationIdentity(rel))) !== key) continue;
+        const offset = (rel.node as { $cstNode?: { offset: number } }).$cstNode?.offset ?? 0;
+        matches.push({ ...this.position(file, offset), construct: 'relationship' });
       }
     }
-    return count;
+    return matches;
   }
 
   /**
@@ -5525,9 +5537,9 @@ export class LikeC4Mutator {
 class EditRefusedError extends Error {}
 
 /** Run `write`, reporting a refused edit as an {@link InvalidWriteError} on `field`. */
-function refusedOn(field: string, write: () => void): void {
+function refusedOn<T>(field: string, write: () => T): T {
   try {
-    write();
+    return write();
   } catch (err) {
     if (err instanceof EditRefusedError) {
       throw new InvalidWriteError(field, `the write was refused because the edited file would not parse — ${err.message}`);

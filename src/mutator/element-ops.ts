@@ -23,6 +23,7 @@ import {
   escapeString,
   formatLinkUrl,
   formatTag,
+  quoteOrdinaryText,
   usesMarkdown,
   type ElementStringKey,
   type ElementStyle,
@@ -542,7 +543,7 @@ function buildDeclarationTextEdits(
         // Technology is single-line when it comes from the declaration header.
         const normalized = key === 'technology' ? toSingleLine(inlineValue) : inlineValue;
         const literal = key === 'technology' && normalized !== removeIndent(inlineValue)
-          ? "'" + normalized.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\r', '\\r').replaceAll('\0', '\\0') + "'"
+          ? quoteOrdinaryText(normalized)
           : source.slice(previous.offset, previous.end);
         if (last) edits.push({ offset: last.offset, end: last.end, newText: literal });
         else inserts.addProperty(inserts.innerIndent + key + ' ' + literal + '\n');

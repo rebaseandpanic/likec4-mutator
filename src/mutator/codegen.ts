@@ -226,11 +226,11 @@ export interface GenerateRelationshipOpts {
   /** Written `<->` (`-[kind]<->` with a kind); never with the dot form */
   bidirectional?: boolean;
   /** Optional relationship label */
-  label?: string;
+  label?: TextInput;
   /** Optional technology label */
-  technology?: string;
+  technology?: TextInput;
   /** Optional description — when present a body block is emitted */
-  description?: string;
+  description?: TextInput;
   /** Optional tags — each tag name is prefixed with `#` in the output */
   tags?: string[];
   /** Optional hyperlinks — each becomes a `link <url> ['label']` statement */
@@ -267,24 +267,55 @@ export interface GenerateRelationshipOpts {
  * }
  * ```
  */
-export function generateRelationship(opts: GenerateRelationshipOpts): string {
+export function generateRelationship(opts: GenerateRelationshipOpts, lineEnding: LineEnding = '\n'): string {
   const { indent, source, target, label, technology, description, tags, links, metadata, style } =
     opts;
 
   const connector = relationshipConnector(opts.kind, opts.kindForm, opts.bidirectional);
   let result = `${indent}${source === '' ? '' : `${source} `}${connector} ${target}`;
-  if (label) result += ` '${escapeString(label)}'`;
+  const values = { title: label === '' ? undefined : label, description, technology };
+  const { inline, textLiterals } = relationshipTexts(indent, lineEnding, values, 'label');
+  result += inline;
   result += generateBody(indent, {
     tags,
-    strings: [
-      ['description', description],
-      ['technology', technology],
-    ],
+    textLiterals,
     links,
     style: style && Object.keys(style).length > 0 ? generateRelationshipStyleBlock(style, indent + '  ') : '',
     metadata,
   });
   return result;
+}
+
+export const RELATION_STRING_KEYS = ['title', 'description', 'technology'] as const;
+export type RelationStringKey = (typeof RELATION_STRING_KEYS)[number];
+
+export function formatRelationText(
+  key: RelationStringKey,
+  value: TextInput,
+  placement: { indent: string; lineEnding: LineEnding; existingLiteral?: string },
+  titleField: 'title' | 'label',
+): string {
+  return formatTextValue(value, {
+    ...placement, field: key === 'title' ? titleField : key, rule: 'RelationStringProperty', prefix: `${key} `,
+  });
+}
+
+function relationshipTexts(
+  indent: string,
+  lineEnding: LineEnding,
+  values: Partial<Record<RelationStringKey, TextInput | undefined>>,
+  titleField: 'title' | 'label',
+): { inline: string; textLiterals: Array<[string, string]> } {
+  const textLiterals: Array<[string, string]> = [];
+  let inline = '';
+  for (const key of RELATION_STRING_KEYS) {
+    const value = values[key];
+    if (value === undefined || (value === '' && key !== 'title')) continue;
+    const literal = formatRelationText(key, value, { indent: indent + '  ', lineEnding }, titleField);
+    if (key === 'title' && !usesMarkdown(value)) inline = ` ${literal}`;
+    else textLiterals.push([key, literal]);
+  }
+  return { inline, textLiterals };
 }
 
 /**
@@ -386,11 +417,11 @@ export interface GenerateDeploymentRelationshipOpts {
   /** Written as `<->` (or `-[kind]<->`) */
   bidirectional?: boolean;
   /** Inline title; written whenever defined, `''` included */
-  title?: string;
+  title?: TextInput;
   /** Body description (never inline: LikeC4 ignores an inline one) */
-  description?: string;
+  description?: TextInput;
   /** Body technology (never inline: LikeC4 ignores an inline one) */
-  technology?: string;
+  technology?: TextInput;
   /** Tags — written first in the body */
   tags?: string[];
   /** Hyperlinks — each becomes a `link <url> ['label']` statement */
@@ -407,19 +438,17 @@ export interface GenerateDeploymentRelationshipOpts {
  * technology are written in the body only: LikeC4 parses the inline forms on
  * a deployment relation but ignores them.
  */
-export function generateDeploymentRelationship(opts: GenerateDeploymentRelationshipOpts): string {
+export function generateDeploymentRelationship(opts: GenerateDeploymentRelationshipOpts, lineEnding: LineEnding = '\n'): string {
   const { indent, source, target, kind, bidirectional, title, description, technology, tags, links, metadata, style } =
     opts;
   const arrow = bidirectional ? '<->' : '->';
   const connector = kind === undefined ? arrow : `-[${kind}]${arrow}`;
   let result = `${indent}${source} ${connector} ${target}`;
-  if (title !== undefined) result += ` '${escapeString(title)}'`;
+  const { inline, textLiterals } = relationshipTexts(indent, lineEnding, { title, description, technology }, 'title');
+  result += inline;
   result += generateBody(indent, {
     tags,
-    strings: [
-      ['description', description],
-      ['technology', technology],
-    ],
+    textLiterals,
     links,
     style: style && Object.keys(style).length > 0 ? generateRelationshipStyleBlock(style, indent + '  ') : '',
     metadata,
@@ -727,6 +756,12 @@ const LINE_BREAK = /\r\n|\r|\n/;
  */
 export function escapeString(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r\n|[\r\n\t]/g, ' ');
+}
+
+/** Encode an existing decoded string as one ordinary LikeC4 literal. */
+export function quoteOrdinaryText(text: string): string {
+  return "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")
+    .replaceAll('\n', '\\n').replaceAll('\r', '\\r').replaceAll('\t', '\\t').replaceAll('\0', '\\0') + "'";
 }
 
 /**

@@ -6,7 +6,7 @@
  *  - **Fields.**  `source` and `target` (absolute FQNs, else the reference
  *    text as written; a bidirectional relationship matches them in either
  *    order), `matchKind` (the kind as written), `matchTitle` (the raw inline
- *    title, as `updateRelationship` has always matched it),
+ *    title or the normalized title of a body-only declaration),
  *    `matchBidirectional`, and `position`: the start of the relationship's
  *    declaration as `{ file, line, column }`, 1-based, the form every
  *    ambiguity error prints.
@@ -20,7 +20,7 @@
  */
 import type { ParsedDocument } from '../parser/types.js';
 import { relationKind } from '../query/relation-node.js';
-import { relationIdentity } from '../query/relation-extends.js';
+import { declaredRelationTitle, relationIdentity } from '../query/relation-extends.js';
 import type { ResolvedRelation, WorkspaceIndex } from '../query/workspace-index.js';
 import { findMatchingRelations, type UpdateRelationshipMatcher } from './relationship-ops.js';
 import { InvalidWriteError } from './write-checks.js';
@@ -50,7 +50,7 @@ export type RelationshipSelector = UpdateRelationshipMatcher & {
 export interface RelationshipCandidate extends RelationshipPosition {
   /** The kind as written; absent when none */
   kind?: string;
-  /** The inline title as written; absent when none */
+  /** The exact inline title or normalized declared body-only title. */
   title?: string;
   /** The title LikeC4 reads, when it differs from the written one: the kind's title for an untitled relationship */
   effectiveTitle?: string;
@@ -85,6 +85,7 @@ export interface SelectedRelationship {
 /** A relationship node as far as the selector reads it. */
 interface RelationNode {
   title?: string;
+  body?: { props?: unknown[] };
   isBidirectional?: boolean;
   $cstNode?: { offset: number; range: { start: { line: number; character: number } } };
 }
@@ -138,7 +139,7 @@ export function positionOf({ file, relation }: SelectedRelationship): Relationsh
 function candidateOf(match: SelectedRelationship, workspace: WorkspaceIndex): RelationshipCandidate {
   const node = match.relation.node as RelationNode & Parameters<typeof relationKind>[0];
   const kind = relationKind(node);
-  const title = node.title;
+  const title = declaredRelationTitle(node);
   const effective = workspace.effectiveIdentity(relationIdentity(match.relation)).title;
   return {
     ...positionOf(match),

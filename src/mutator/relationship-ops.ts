@@ -2,11 +2,16 @@
  * Text-edit operations that target model relationships.
  */
 import type { ParsedDocument } from '../parser/types.js';
+import { GrammarUtils, type AstNode } from 'langium';
+import { getServices } from '../parser/services.js';
 import type { resolveFqnRef } from '../query/fqn.js';
 import { WorkspaceIndex, resolveRelations, type ResolvedRelation } from '../query/workspace-index.js';
-import type { ExtendRelationNode } from '../query/relation-extends.js';
+import { declaredRelationTitle, type ExtendRelationNode } from '../query/relation-extends.js';
+import { removeIndent, toSingleLine } from '../query/likec4-text.js';
 import { relationKind } from '../query/relation-node.js';
-import type { TextEdit } from './text-edit.js';
+import { lineEndingOf, type TextEdit } from './text-edit.js';
+import type { TextInput } from './text-values.js';
+import { InvalidWriteError } from './write-checks.js';
 import { getNodeIndent } from './indent.js';
 import {
   generateRelationship,
@@ -14,8 +19,13 @@ import {
   relationshipStyleEntries,
   generateMetadataBlock,
   escapeString,
+  formatRelationText,
   formatLinkUrl,
   formatTag,
+  quoteOrdinaryText,
+  RELATION_STRING_KEYS,
+  usesMarkdown,
+  type RelationStringKey,
   type RelationshipStyle,
 } from './codegen.js';
 import { BodyInsertions } from './body-layout.js';
@@ -27,7 +37,9 @@ import {
   buildReplaceLinksEdit,
   buildReplaceTagsInPlaceEdit,
   collectLeaves,
+  removalEditsForRanges,
   type BodyOwnerNode,
+  type CstNodeLike,
 } from './cst-helpers.js';
 import {
   buildReplaceMetadataEditOnNode,
@@ -52,10 +64,10 @@ export function addRelationshipEdit(
   doc: ParsedDocument,
   source: string,
   target: string,
-  label?: string,
+  label?: TextInput,
   opts?: {
-    description?: string;
-    technology?: string;
+    description?: TextInput;
+    technology?: TextInput;
     tags?: string[];
     links?: Array<{ url: string; label?: string }>;
     metadata?: Record<string, string | string[]>;
@@ -81,7 +93,7 @@ export function addRelationshipEdit(
       links: opts?.links,
       metadata: opts?.metadata,
       style: opts?.style,
-    }),
+    }, lineEndingOf(doc.fullText)),
   );
 }
 
@@ -142,18 +154,18 @@ export interface UpdateRelationshipMatcher {
   target: string;
   /** Optional: only match relations whose `kind` reference text equals this */
   matchKind?: string;
-  /** Optional: only match relations whose inline title equals this */
+  /** Optional: match an exact inline title or a normalized declared body-only title. */
   matchTitle?: string;
 }
 
 /** Patch payload for {@link selectedRelationshipPatchEdits}. */
 export interface UpdateRelationshipPatch {
-  /** New inline label.  REPLACE semantics. */
-  label?: string;
+  /** New relationship label. */
+  label?: TextInput;
   /** New description text.  REPLACE semantics. */
-  description?: string;
+  description?: TextInput;
   /** New technology label.  REPLACE semantics. */
-  technology?: string;
+  technology?: TextInput;
   /** New tag set.  REPLACE.  Empty array clears all existing tags. */
   tags?: string[];
   /** New link set.  REPLACE.  Empty array clears all existing links. */
@@ -218,8 +230,8 @@ export interface RelationPatchOptions {
 /**
  * Build the TextEdits that apply `patch` to the relation `rel` (a model or
  * deployment relationship) of a document whose text is `fullText`: the
- * title is replaced or inserted inline, strings REPLACE every declaration
- * LikeC4 reads, tags and links REPLACE, metadata MERGE with `null`
+ * title is written in the header or body according to its text form, tags
+ * and links REPLACE, metadata MERGE with `null`
  * deleting a key, style MERGE per field.
  *
  * @returns A list of TextEdits — empty when no patch field actually produces a
@@ -232,70 +244,19 @@ export function relationPatchEdits(
   options: RelationPatchOptions,
 ): TextEdit[] {
   const indent = getNodeIndent(rel, fullText);
-  const edits: TextEdit[] = [];
-
-  // label — replace inline title token, or insert when missing.
-  if (patch.label !== undefined) {
-    const labelEdit = buildLabelEdit(rel, patch.label);
-    if (labelEdit) edits.push(labelEdit);
-  }
-
-  // Description and technology written after the title are what LikeC4
-  // reads on a model relationship (`parseBaseProps` overrides): a
-  // technology whenever written, a description when non-empty.  They are
-  // replaced there.  An empty description no longer overrides the body, so
-  // it goes into the body too.
-  const rewriteInline = options.inlineStrings === 'rewrite';
-  if (rewriteInline && patch.technology !== undefined && rel.technology !== undefined) {
-    edits.push(buildInlineStringEdit(rel, INLINE_TECHNOLOGY, patch.technology));
-    patch = { ...patch, technology: undefined };
-  }
-  if (rewriteInline && patch.description !== undefined && rel.description) {
-    edits.push(buildInlineStringEdit(rel, INLINE_DESCRIPTION, patch.description));
-    if (patch.description !== '') patch = { ...patch, description: undefined };
-  }
-
-  // For body-targeting fields, when the relation has no body and we have
-  // multiple body-touching patch fields, we want to insert ONE combined body
-  // block (not several conflicting body-creation snippets).  The strategy:
-  //   - If body exists, build an edit per field as usual.
-  //   - If body is absent, build a single combined snippet and emit one edit
-  //     that creates the body and includes all fields.
-  //
-  // Tags written on the relation line (`a -> b 'x' #t`) are what LikeC4
-  // reads (`parseTags(relation) ?? parseTags(body)`); they are replaced
-  // there.  Tags also in the body (a LikeC4 error) are removed: they would
-  // become the relationship's tags once the line has none.
-  let clearBodyTags = false;
-  if (patch.tags !== undefined && rel.tags?.$cstNode) {
-    edits.push(buildReplaceHeaderTagsEdit(rel.tags.$cstNode, fullText, patch.tags));
-    clearBodyTags = rel.body?.tags?.$cstNode !== undefined;
+  const inserts = BodyInsertions.forDeclaration(rel as BodyOwnerNode, fullText, indent);
+  const headerTags = patch.tags !== undefined && rel.tags?.$cstNode
+    ? buildReplaceHeaderTagsEdit(rel.tags.$cstNode, fullText, patch.tags)
+    : undefined;
+  const edits = buildRelationTextEdits(rel, fullText, patch, options, inserts, headerTags?.offset);
+  const clearBodyTags = headerTags !== undefined && rel.body?.tags?.$cstNode !== undefined;
+  if (headerTags) {
+    edits.push(headerTags);
     patch = { ...patch, tags: undefined };
   }
-  const bodyTargeting =
-    patch.description !== undefined ||
-    patch.technology !== undefined ||
-    patch.tags !== undefined ||
-    patch.links !== undefined ||
-    patch.metadata !== undefined ||
-    patch.style !== undefined;
-
-  if (bodyTargeting && !rel.body?.$cstNode) {
-    const insertEdit = buildCombinedBodyInsert(rel, indent, patch);
-    if (insertEdit) edits.push(insertEdit);
-    return edits;
-  }
-
-  if (!rel.body?.$cstNode) return edits;
-
-  // Body exists — emit per-field edits.  New lines are collected in
-  // `inserts` and placed once all edits are known.
-  const inserts = BodyInsertions.forBody(rel as BodyOwnerNode, fullText, indent);
-  if (patch.description !== undefined) {
-    edits.push(...buildRelationStringPropEdits(rel, 'description', patch.description, inserts));
-  }
-  if (patch.technology !== undefined) {
-    edits.push(...buildRelationStringPropEdits(rel, 'technology', patch.technology, inserts));
+  if (!rel.body?.$cstNode) {
+    addNewRelationDecorations(patch, inserts);
+    return inserts.apply(edits);
   }
   if (patch.tags !== undefined || clearBodyTags) {
     const e = buildRelationReplaceTagsEdit(rel, fullText, patch.tags ?? [], inserts);
@@ -322,7 +283,7 @@ export function relationPatchEdits(
 
 /**
  * Shape of an FqnRef-like AST node used as `source` / `target` on a Relation.
- * Carries the CST node for direct anchoring (used by buildLabelEdit) and is
+ * Carries the CST node for direct anchoring and is
  * compatible with {@link resolveFqnRef}'s `any` parameter.
  */
 type FqnRefLike = Parameters<typeof resolveFqnRef>[0] & {
@@ -388,7 +349,7 @@ export function findMatchingRelations(
     const r = rel.node as RelationAstNode & { isBidirectional?: boolean };
     const bidirectional = r.isBidirectional === true;
     if (matcher.matchKind !== undefined && relationKind(r) !== matcher.matchKind) continue;
-    if (matcher.matchTitle !== undefined && r.title !== matcher.matchTitle) continue;
+    if (matcher.matchTitle !== undefined && declaredRelationTitle(r) !== matcher.matchTitle) continue;
     if (matcher.matchBidirectional !== undefined && bidirectional !== matcher.matchBidirectional) continue;
     if (endpoints(rel.sourceFqn, rel.targetFqn, bidirectional)) {
       byFqn.push(rel);
@@ -426,105 +387,118 @@ export function matchRelations(
   return matchResolvedRelations(ast, matcher, workspace).map((r) => r.node as RelationAstNode);
 }
 
-/**
- * Build the TextEdit that sets the title of an `extend a -> b 'title' { ... }`
- * block: the title string is replaced, or inserted after the target when the
- * block has none.
- */
-export function buildExtendRelationTitleEdit(node: ExtendRelationNode, title: string): TextEdit {
-  const edit = buildLabelEdit(node as unknown as RelationAstNode, title);
-  if (!edit) throw new Error('extend block has no source position');
-  return edit;
-}
-
-/**
- * Replace the inline title string of a relation, or insert one when absent.
- * The title token sits between the target reference and the opening brace `{`
- * (or the end of the relation when no body exists).
- *
- * Anchored on the target reference's own CST node end so kinded forms such as
- * `a -[sync]-> b` are handled correctly (a regex search for `->` would skip
- * past the target name).
- */
-function buildLabelEdit(rel: RelationAstNode, newLabel: string): TextEdit | null {
-  const cst = rel.$cstNode;
-  if (!cst) return null;
-  const targetCst = rel.target?.$cstNode;
-  if (!targetCst) return null;
-  const afterTarget = targetCst.end;
-
-  const leaves = collectLeaves(cst);
-
-  // Search for an existing title literal between the target end and the body
-  // opening brace.
-  for (const leaf of leaves) {
-    if (leaf.offset < afterTarget) continue;
-    if (leaf.text === '{') break;
-    if (leaf.text.startsWith("'") || leaf.text.startsWith('"')) {
-      return { offset: leaf.offset, end: leaf.end, newText: `'${escapeString(newLabel)}'` };
-    }
+/** Encode and independently decode the ordinary title grammar of an extension. */
+export function extensionTitleLiteral(title: string): { literal: string; decoded: string } {
+  const literal = quoteOrdinaryText(title);
+  const parsed = getServices().likec4.parser.LangiumParser.parse<AstNode & { title?: string }>(
+    'extend a -> b ' + literal + ' { }', { rule: 'ExtendRelation' },
+  );
+  const decoded = parsed.value?.title;
+  const token = GrammarUtils.findNodeForProperty(parsed.value?.$cstNode, 'title');
+  if (parsed.lexerErrors.length || parsed.parserErrors.length || token?.text !== literal || typeof decoded !== 'string') {
+    throw new InvalidWriteError('label', 'the title cannot be represented in an ordinary relationship extension title');
   }
-  // No existing title — insert right after the target reference.
-  return { offset: afterTarget, end: afterTarget, newText: ` '${escapeString(newLabel)}'` };
+  return { literal, decoded: removeIndent(decoded) };
 }
 
-/** Position of the description among the strings written after the target. */
-const INLINE_DESCRIPTION = 1;
-/** Position of the technology among the strings written after the target. */
-const INLINE_TECHNOLOGY = 2;
+/** Replace the literal of an extension title, or insert it after the target. */
+export function buildExtendRelationTitleEdit(node: ExtendRelationNode, literal: string): TextEdit {
+  const rel = node as unknown as RelationAstNode;
+  const [previous] = relationInlineText(rel);
+  if (previous) return { offset: previous.offset, end: previous.end, newText: literal };
+  const offset = rel.target?.$cstNode?.end;
+  if (offset === undefined) throw new Error('extend block has no target position');
+  return { offset, end: offset, newText: ' ' + literal };
+}
 
-/**
- * Replace the `position`-th string written after the target of a relation
- * (`a -> b 'title' 'description' 'technology'`).  The caller guarantees the
- * string is there (the AST node carries its value).
- */
-function buildInlineStringEdit(rel: RelationAstNode, position: number, value: string): TextEdit {
-  const cst = rel.$cstNode;
-  const targetCst = rel.target?.$cstNode;
-  if (cst && targetCst) {
-    let index = 0;
-    for (const leaf of collectLeaves(cst)) {
-      if (leaf.offset < targetCst.end) continue;
-      if (leaf.text === '{' || leaf.text.startsWith('#')) break;
-      if (!leaf.text.startsWith("'") && !leaf.text.startsWith('"')) continue;
-      if (index === position) return { offset: leaf.offset, end: leaf.end, newText: `'${escapeString(value)}'` };
-      index++;
-    }
+function relationInlineText(rel: RelationAstNode): CstNodeLike[] {
+  if (!rel.$cstNode || !rel.target?.$cstNode) return [];
+  const result: CstNodeLike[] = [];
+  for (const leaf of collectLeaves(rel.$cstNode)) {
+    if (leaf.offset < rel.target.$cstNode.end) continue;
+    if (leaf.text === '{' || leaf.text.startsWith('#')) break;
+    if (leaf.text.startsWith("'") || leaf.text.startsWith('"')) result.push(leaf);
   }
-  throw new Error('internal: string written after the relation target not found');
+  return result;
 }
 
-/**
- * Set a `description` / `technology` body string property on a Relation.  A
- * body may declare the property more than once and LikeC4 reads the last
- * declaration, so every declaration is rewritten; when there is none, the
- * property is inserted.  Mirrors `buildBodyPropEdits` for elements.  Caller
- * guarantees that the relation has a body (no-body case is handled by the
- * combined insert path).
- */
-function buildRelationStringPropEdits(
+function relationBodyText(rel: RelationAstNode, key: RelationStringKey): CstNodeLike[] {
+  return (rel.body?.props ?? []).flatMap((prop) => {
+    if (prop.$type !== 'RelationStringProperty' || prop.key !== key || !prop.value || typeof prop.value !== 'object') return [];
+    const token = (prop.value as { $cstNode?: CstNodeLike }).$cstNode;
+    return token ? [token] : [];
+  });
+}
+
+function buildRelationTextEdits(
   rel: RelationAstNode,
-  key: 'description' | 'technology',
-  value: string,
+  source: string,
+  patch: UpdateRelationshipPatch,
+  options: RelationPatchOptions,
   inserts: BodyInsertions,
+  headerTagStart?: number,
 ): TextEdit[] {
-  const newValueText = `'${escapeString(value)}'`;
-  const replacements: TextEdit[] = [];
-  for (const prop of rel.body?.props ?? []) {
-    if (prop.$type !== 'RelationStringProperty' || prop.key !== key) continue;
-    const v = prop.value;
-    const valueCst =
-      v && typeof v === 'object' ? (v as { $cstNode?: { offset: number; end: number } }).$cstNode : undefined;
-    if (valueCst) replacements.push({ offset: valueCst.offset, end: valueCst.end, newText: newValueText });
+  const logical = options.inlineStrings === 'rewrite';
+  const requested = { title: patch.label, description: patch.description, technology: patch.technology };
+  const inline = relationInlineText(rel);
+  const cut = RELATION_STRING_KEYS.findIndex((key, index) => {
+    const input = requested[key];
+    return inline[index] !== undefined && (logical || key === 'title') && input !== undefined && usesMarkdown(input);
+  });
+  const removed = cut < 0 ? [] : inline.slice(cut);
+  const edits = removalEditsForRanges(source, removed, { keepLineComments: true });
+  const limit = headerTagStart ?? (rel.body ? undefined : rel.$cstNode?.end);
+  if (limit !== undefined) for (const edit of edits) edit.end = Math.min(edit.end, limit);
+  const lineEnding = lineEndingOf(source);
+
+  for (const [index, key] of RELATION_STRING_KEYS.entries()) {
+    const input = requested[key];
+    const previous = inline[index];
+    const moved = cut >= 0 && index >= cut && previous !== undefined;
+    const body = relationBodyText(rel, key);
+    const emit = (literal: string) => inserts.addProperty(inserts.innerIndent + key + ' ' + literal + '\n');
+    if (input === undefined) {
+      const raw = rel[key];
+      if (logical && moved && raw !== undefined && (key !== 'description' || raw !== '')) {
+        const normalized = key === 'technology' ? toSingleLine(raw) : raw;
+        const literal = key === 'technology' && normalized !== removeIndent(raw)
+          ? quoteOrdinaryText(normalized)
+          : source.slice(previous.offset, previous.end);
+        const last = body.at(-1);
+        if (last) edits.push({ offset: last.offset, end: last.end, newText: literal });
+        else emit(literal);
+      }
+      continue;
+    }
+
+    const format = (indent: string, existingLiteral?: string) =>
+      formatRelationText(key, input, { indent, lineEnding, existingLiteral }, logical ? 'label' : 'title');
+    const keepInline = !moved && previous !== undefined && (key === 'title' || (logical && (key !== 'description' || rel.description !== '')));
+    if (keepInline) {
+      const literal = format(inserts.innerIndent);
+      edits.push({ offset: previous.offset, end: previous.end, newText: literal });
+      // The inline value controls this field. An empty description exposes the body value.
+      if (key !== 'description' || literal !== "''") continue;
+      if (body.length === 0) emit(literal);
+    }
+    for (const token of body) {
+      edits.push({
+        offset: token.offset,
+        end: token.end,
+        newText: format(getNodeIndent({ $cstNode: token }, source), token.text),
+      });
+    }
+    if (!keepInline && body.length === 0) {
+      const literal = format(inserts.innerIndent);
+      const afterTarget = rel.target?.$cstNode?.end;
+      if (key === 'title' && afterTarget !== undefined && !usesMarkdown(input)) {
+        edits.push({ offset: afterTarget, end: afterTarget, newText: ' ' + literal });
+      } else {
+        emit(literal);
+      }
+    }
   }
-  if (replacements.length > 0) return replacements;
-  if (!rel.body?.$cstNode) {
-    throw new Error(
-      'internal: buildRelationStringPropEdits called without body — caller should have routed via the combined-insert path',
-    );
-  }
-  inserts.addProperty(`${inserts.innerIndent}${key} ${newValueText}\n`);
-  return [];
+  return edits;
 }
 
 /**
@@ -601,51 +575,20 @@ function buildReplaceRelationStyleEdits(
   return buildMergeStyleEdits(fullText, existingStyle, relationshipStyleEntries(patch), indent + '    ');
 }
 
-/**
- * When a relation has no body and the patch contains body-targeting fields,
- * build ONE combined edit that creates the body and inserts every patched
- * field at once.  Avoids the latent multi-edit bug where two body-creation
- * edits could each emit `' { ... }'` next to one another.
- */
-function buildCombinedBodyInsert(
-  rel: RelationAstNode,
-  indent: string,
-  patch: UpdateRelationshipPatch,
-): TextEdit | null {
-  const cst = rel.$cstNode;
-  if (!cst) return null;
-  const innerIndent = indent + '  ';
-
-  let body = '';
-  // Tags first (grammar requires tags before string props).
-  if (patch.tags && patch.tags.length > 0) {
-    body += patch.tags.map((t) => `${innerIndent}${formatTag(t)}\n`).join('');
-  }
-  if (patch.description !== undefined) {
-    body += `${innerIndent}description '${escapeString(patch.description)}'\n`;
-  }
-  if (patch.technology !== undefined) {
-    body += `${innerIndent}technology '${escapeString(patch.technology)}'\n`;
-  }
-  if (patch.links && patch.links.length > 0) {
-    for (const lnk of patch.links) {
-      const escapedLabel = lnk.label ? ` '${escapeString(lnk.label)}'` : '';
-      body += `${innerIndent}link ${formatLinkUrl(lnk.url)}${escapedLabel}\n`;
-    }
+/** Collect decorations for a relationship receiving its first body. */
+function addNewRelationDecorations(patch: UpdateRelationshipPatch, inserts: BodyInsertions): void {
+  const { innerIndent } = inserts;
+  if (patch.tags?.length) inserts.prepend(patch.tags.map((tag) => innerIndent + formatTag(tag) + '\n').join(''));
+  for (const link of patch.links ?? []) {
+    const label = link.label ? " '" + escapeString(link.label) + "'" : '';
+    inserts.addProperty(innerIndent + 'link ' + formatLinkUrl(link.url) + label + '\n');
   }
   if (patch.style && Object.keys(patch.style).length > 0) {
-    body += generateRelationshipStyleBlock(patch.style, innerIndent);
+    inserts.addProperty(generateRelationshipStyleBlock(patch.style, innerIndent));
   }
   if (patch.metadata) {
     const upserts = collectMetadataUpserts(patch.metadata);
-    if (Object.keys(upserts).length > 0) {
-      body += generateMetadataBlock(upserts, innerIndent);
-    }
+    if (Object.keys(upserts).length > 0) inserts.addProperty(generateMetadataBlock(upserts, innerIndent));
   }
-
-  if (body === '') return null;
-
-  const insertion = ' {\n' + body + `${indent}}`;
-  return { offset: cst.end, end: cst.end, newText: insertion };
 }
 
