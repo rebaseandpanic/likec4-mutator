@@ -20,22 +20,23 @@ import { BodyInsertions } from './body-layout.js';
 import type { CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import type { TextEdit } from './text-edit.js';
+import type { TextInput } from './text-values.js';
 import { GrammarUtils, type CstNode as LangiumCstNode } from 'langium';
 
 const quote = (value: unknown): string => JSON.stringify(value);
 
-/** A global style's fields: its targets as text, as for a view `style` rule, its style fields and its notation (single line). */
+/** A global style's targets, style fields and notation. */
 export interface GlobalStyleSpec {
   targets: string;
   style?: ElementStyle;
-  notation?: string;
+  notation?: TextInput;
 }
 
 /** A patch of a global style (D187): `targets` REPLACE, `style` fields MERGE (`null` removes one), `notation` REPLACE (`null` removes it). */
 export interface GlobalStylePatch {
   targets?: string;
   style?: StylePatch;
-  notation?: string | null;
+  notation?: TextInput | null;
 }
 
 /** A new global definition: the rules of a group, or the fields of a global style. */

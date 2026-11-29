@@ -253,12 +253,61 @@ describe('global style update and group rules (row 39)', SLOW, () => {
     expectRejected(mutator, 'rule.style.color', () => mutator.updateGlobalRule('styleGroup', 'sg', { index: 0 }, { kind: 'style', style: { color: 'nocolor' } }));
     expectRejected(mutator, 'patch.targets', () => mutator.updateGlobalStyle('hot', { targets: 'nope' }));
     expectRejected(mutator, 'patch.style.color', () => mutator.updateGlobalStyle('hot', { style: { color: 'nocolor' } }));
-    expectRejected(mutator, 'patch.notation', () => mutator.updateGlobalStyle('hot', { notation: 'a\nb' }));
+    expectRejected(mutator, 'patch.notation', () => mutator.updateGlobalStyle('hot', { notation: { txt: 'a\nb' } }));
     expectRejected(mutator, 'patch.kind', () => mutator.updateGlobalStyle('hot', { kind: 'style' } as never));
     expectRejected(mutator, 'patch', () => mutator.updateGlobalStyle('hot', null as never));
     expectRejected(mutator, 'patch', () => mutator.updateGlobalStyle('hot', 5 as never));
     expect(mutator.getGlobals().predicateGroups.find((g) => g.name === 'pg')!.predicates.map((p) => p.text)).toEqual(['include app.api']);
   });
+});
+
+it('Global style and group notation patches', SLOW, async () => {
+  const m = LikeC4Mutator.fromFiles({
+    'm.c4': `specification { element service }
+model { a = service b = service }
+global {
+  style namedLegend a {
+    notation """Existing named""" // named comment
+    color amber
+  }
+  styleGroup legends {
+    style a {
+      notation '''Existing group''' // group comment
+      color green
+    }
+    style b { notation 'Neighbour legend' color red }
+  }
+}
+views {
+  view namedView { include a, b global style namedLegend }
+  view groupedView { include a, b global style legends }
+}\n`,
+  });
+  m.updateGlobalStyle('namedLegend', { notation: 'Named\nMarkdown' });
+  m.updateGlobalRule('styleGroup', 'legends', { index: 0 }, { kind: 'style', notation: 'Group still Markdown' });
+  expect(m.serialize()['m.c4']).toMatch(/notation """\n\s+Named\n\s+Markdown\n\s+""" \/\/ named comment/);
+  expect(m.serialize()['m.c4']).toMatch(/notation '''\n\s+Group still Markdown\n\s+''' \/\/ group comment/);
+  const first = await computedViews(m.serialize());
+  expect(first.namedView!.nodeDetails.a).toMatchObject({ notation: 'Named\nMarkdown', color: 'amber' });
+  expect(first.groupedView!.nodeDetails.a).toMatchObject({ notation: 'Group still Markdown', color: 'green' });
+  m.updateGlobalStyle('namedLegend', { notation: { txt: 'Ordinary named legend' } });
+  m.updateGlobalRule('styleGroup', 'legends', { index: 0 }, { kind: 'style', notation: { md: 'Explicit **Markdown**' } });
+  expect(m.serialize()['m.c4']).toContain("notation 'Ordinary named legend' // named comment");
+  expect(m.getGlobals().styleGroups[0]!.styles[0]).toMatchObject({ notation: 'Explicit **Markdown**' });
+  const second = await computedViews(m.serialize());
+  expect(second.namedView!.nodeDetails.a?.notation).toBe('Ordinary named legend');
+  expect(second.groupedView!.nodeDetails.a?.notation).toBe('Explicit **Markdown**');
+  m.updateGlobalStyle('namedLegend', { notation: null });
+  m.updateGlobalRule('styleGroup', 'legends', { index: 0 }, { kind: 'style', notation: null });
+  const files = m.serialize();
+  expect(files['m.c4']).toContain('// named comment\n');
+  expect(files['m.c4']).toContain('// group comment\n');
+  expect(files['m.c4']).toContain("style b { notation 'Neighbour legend' color red }");
+  const cleared = await computedViews(files);
+  expect(cleared.namedView!.nodeDetails.a?.notation ?? null).toBeNull();
+  expect(cleared.groupedView!.nodeDetails.a?.notation ?? null).toBeNull();
+  expect(cleared.groupedView!.nodeDetails.b).toEqual(first.groupedView!.nodeDetails.b);
+  await expectValidLikeC4(files);
 });
 
 describe('the kind table of global groups, addresses (row 40)', () => {

@@ -42,6 +42,7 @@ import type { KindPlaceRole } from '../query/kind-places.js';
 import type { ViewAstNode } from '../query/view-index.js';
 import type { ViewBodyPlace, ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
+import { formatNotation } from './text-values.js';
 import { isLinkUrl, viewIncludeExpression, type ElementStyle, type RelationshipStyle } from './codegen.js';
 import { containerAllows, sameWrittenParents, viewContainer, type RuleContainer, type ViewRulePatch, type ViewRuleSpec } from './rule-specs.js';
 
@@ -863,7 +864,7 @@ function hasLineBreak(value: string): boolean {
  *     `max`, `source`, `sink`;
  *  6. a global reference — a name (one `Id` token) that resolves to a
  *     definition of the type the place accepts (GR);
- *  7. notation and group title — single-line strings;
+ *  7. notation uses MarkdownOrString and group titles use a single-line string;
  *  8. a group's rules — each checked as a rule of a group, recursively.
  *
  * @param field - The error field of the rule (`rule`, `mutations[i].rule`, `rules[2]`); failures name `<field>.<property>`,
@@ -917,7 +918,7 @@ export function checkRuleSpec(
         throw new InvalidWriteError(at('style'), `${quote(spec.style)} is not a style`);
       }
       checkStyle(spec.style, 'element', workspace, at('style'));
-      singleLine('notation', spec.notation);
+      if (spec.notation !== undefined) formatNotation(spec.notation, { indent: '' }, at('notation'));
       return;
     case 'group': {
       singleLine('title', spec.title);
@@ -1069,7 +1070,7 @@ const PATCH_FIELDS: Readonly<Record<string, readonly string[]>> = {
  * `exclude` or `autoLayout` rule is not patched — names only the fields of
  * that kind, and each patched value passes the check `checkRuleSpec` makes
  * of it: targets (with RS on the patched rank value and targets), style
- * values (`null` removes a field), single-line notation and title, group
+ * values (`null` removes a field), notation and plain group title, group
  * props, rank values, the `includeAncestors` boolean, global names by GR.
  *
  * @param field - The error field of the patch (`patch`); failures name `<field>.<property>`
@@ -1129,7 +1130,7 @@ export function checkRulePatch(
         }
         checkStyle(set as ElementStyle, 'element', workspace, `${field}.style`);
       }
-      singleLine('notation');
+      if (patch.kind === 'style' && patch.notation != null) formatNotation(patch.notation, { indent: '' }, `${field}.notation`);
       return;
     }
     case 'group': {

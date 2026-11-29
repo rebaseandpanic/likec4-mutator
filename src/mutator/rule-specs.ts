@@ -6,19 +6,20 @@
  */
 import type { ViewRankValue, ViewRuleKind } from '../query/types.js';
 import type { ElementStyle } from './codegen.js';
+import type { TextInput } from './text-values.js';
 import type { ViewRuleText } from './write-checks.js';
 
 /**
  * A `style` rule: its targets as text — exactly one comma-separated list of
  * element expressions (`*`, `app`, `app.*`, `app.**`, `app._`,
  * `element.kind = k`, `element.tag != #t`) — its style fields and its
- * notation (single line).
+ * notation.
  */
 export interface StyleRuleSpec {
   kind: 'style';
   targets: string;
   style?: ElementStyle;
-  notation?: string;
+  notation?: TextInput;
 }
 
 /** A `group`: its title (single line), its `color`, `border` and `opacity` (`'20%'`), and its rules in order. */
@@ -73,7 +74,7 @@ export type StylePatch = { [K in keyof ElementStyle]?: ElementStyle[K] | null };
  * `exclude` rule is replaced whole, not patched.
  */
 export type ViewRulePatch =
-  | { kind: 'style'; targets?: string; style?: StylePatch; notation?: string | null }
+  | { kind: 'style'; targets?: string; style?: StylePatch; notation?: TextInput | null }
   | { kind: 'group'; title?: string | null; color?: string | null; border?: string | null; opacity?: string | null }
   | { kind: 'rank'; value?: ViewRankValue | null; targets?: string }
   | { kind: 'includeAncestors'; value: boolean }

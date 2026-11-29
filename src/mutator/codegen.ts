@@ -8,7 +8,7 @@
 import { isLikeC4Id, isSingleIncludeRule, type IncludeViewType } from '../parser/grammar.js';
 import type { ViewRuleSpec } from './rule-specs.js';
 import type { LineEnding } from './text-edit.js';
-import { formatTextValue, formatViewText, type TextInput } from './text-values.js';
+import { formatNotation, formatTextValue, formatViewText, type TextInput } from './text-values.js';
 
 // ---------------------------------------------------------------------------
 // Element generation
@@ -619,7 +619,7 @@ export function generateViewRule(indent: string, rule: { kind: 'include' | 'excl
  * - `includeAncestors true|false`;
  * - `global predicate|style <name>`.
  * Targets and expressions are written as given (checked before writing);
- * the notation and the title are single-line strings (D191).
+ * Group titles use ordinary single-line strings.
  */
 export function generateRule(indent: string, spec: ViewRuleSpec, step = '  '): string {
   const inner = indent + step;
@@ -630,7 +630,7 @@ export function generateRule(indent: string, spec: ViewRuleSpec, step = '  '): s
     case 'style': {
       const lines = [
         ...elementStyleEntries(spec.style ?? {}).map(([key, value]) => `${inner}${key} ${value}`),
-        ...(spec.notation !== undefined ? [`${inner}notation '${escapeString(spec.notation)}'`] : []),
+        ...(spec.notation !== undefined ? [`${inner}notation ${formatNotation(spec.notation, { indent: inner })}`] : []),
       ];
       return [`${indent}style ${spec.targets} {`, ...lines, `${indent}}`].join('\n');
     }

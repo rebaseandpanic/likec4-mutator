@@ -14,6 +14,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import { AstUtils } from 'langium';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { computedViews, expectGlobalsAgreeWithLikeC4, expectValidLikeC4, validateLikeC4 } from '../helpers/likec4-model.js';
 import { expectSameComputedView, expectValidViewWrite, expectViewWriteOnInvalidInput } from '../helpers/view-writes.js';
@@ -274,9 +276,25 @@ describe('global add rejections, each with an accepted control (row 38)', () => 
     expectRejected(mutator, 'styles[0].style.color', () => mutator.addGlobalStyleGroup('sg', [{ kind: 'style', targets: 'app', style: { color: 'nocolor' } }]));
     expectRejected(mutator, 'targets', () => mutator.addGlobalStyle('s', { targets: 'nope' }));
     expectRejected(mutator, 'style.color', () => mutator.addGlobalStyle('s', { targets: 'app', style: { color: 'nocolor' } }));
-    expectRejected(mutator, 'notation', () => mutator.addGlobalStyle('s', { targets: 'app', notation: 'a\nb' }));
+    expectRejected(mutator, 'notation', () => mutator.addGlobalStyle('s', { targets: 'app', notation: { txt: 'a\nb' } }));
     expectRejected(mutator, 'file', () => mutator.addGlobalStyle('s', { targets: 'app' }, { file: 'nope.c4' }));
   });
+});
+
+it('Global style accepts multiline notation', SLOW, async () => {
+  const m = LikeC4Mutator.fromFiles(CATALOG);
+  m.addGlobalStyle('richLegend', { targets: 'app.api', notation: 'First\nSecond', style: { color: 'amber' } }, { file: 'globals.c4' });
+  const files = m.serialize();
+  const parsed = new C4Parser().parse(files['globals.c4']!);
+  expect(parsed.errors).toEqual([]);
+  const node = AstUtils.streamAst(parsed.ast).find((n) => n.$type === 'GlobalStyle' && (n as { id?: { name?: string } }).id?.name === 'richLegend') as
+    { props?: Array<{ $type: string; value?: unknown }> } | undefined;
+  expect(node?.props?.find((prop) => prop.$type === 'NotationProperty')?.value).toMatchObject({ markdown: expect.stringContaining('Second') });
+  expect(m.getGlobals().styles.find((style) => style.name === 'richLegend')).toMatchObject({ notation: 'First\nSecond', style: { color: 'amber' } });
+  const consuming = withProbe(files, '  view probe {\n    include app.api\n    global style richLegend\n  }\n');
+  const computed = (await computedViews(consuming)).probe!;
+  expect(computed.nodeDetails['app.api']).toMatchObject({ notation: 'First\nSecond', color: 'amber' });
+  await expectValidLikeC4(consuming);
 });
 
 describe('a global add on an input with an unrelated LikeC4 error (row 69)', SLOW, () => {

@@ -10,6 +10,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { AstUtils, type AstNode } from 'langium';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import { DeploymentIndex } from '../../src/query/deployment-index.js';
@@ -21,6 +22,8 @@ import { ViewReferenceResolver } from '../../src/query/view-resolver.js';
 import { WorkspaceIndex } from '../../src/query/workspace-index.js';
 import {
   buildLikeC4Model,
+  computedViews,
+  expectGlobalsAgreeWithLikeC4,
   expectRulesAgreeWithLikeC4,
   expectValidLikeC4,
   linkedViewReferences,
@@ -29,6 +32,83 @@ import {
 } from '../helpers/likec4-model.js';
 
 const FIXTURES = ['views-catalog', 'views-flows'] as const;
+
+it('Predicate text forms and effective description', { timeout: 120_000 }, async () => {
+  const files = {
+    'm.c4': `specification { element service deploymentNode vm }
+model { a = service b = service a -> b 'Base' }
+deployment { vm host { first = instanceOf a } }
+views {
+  view landscape { include b }
+  view globalView { include b }
+  dynamic view flowView { a -> b }
+  deployment view placement { include * }
+}\n`,
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  const element = (last: 'description' | 'summary' | 'plain') => {
+    const summary = "  summary '''**Rich summary**'''";
+    const description = "  description 'Plain description'";
+    const order = last === 'description' ? [summary, description] : last === 'summary' ? [description, summary] : ["  summary 'Restored summary'"];
+    return {
+      kind: 'include' as const,
+      expression: ["a with {", "  title 'Display A'", ...order, "  technology '''Go'''", "  notes '''**Element notes**'''", "  notation 'Element legend'", "}"].join('\n'),
+    };
+  };
+  const relationship = {
+    kind: 'include' as const,
+    expression: `a -> b with {
+  title '''Custom relationship'''
+  description '''**Relationship description**'''
+  technology 'HTTP'
+  notes 'Plain relation notes'
+  notation '''Relationship legend'''
+}`,
+  };
+  m.addViewRule('landscape', element('description'));
+  m.addViewRule('landscape', relationship);
+  m.addGlobalPredicateGroup('both', [element('description'), relationship]);
+  m.addGlobalDynamicPredicateGroup('dynamicCustom', [element('description')]);
+  m.addViewRule('globalView', { kind: 'globalPredicate', name: 'both' });
+  m.addViewRule('flowView', { kind: 'globalPredicate', name: 'dynamicCustom' });
+
+  const get = (index: number) => m.getView('landscape')!.rules[index]!.items![0]!.with;
+  expect(get(1)).toMatchObject({ title: 'Display A', description: { txt: 'Plain description' }, technology: 'Go', notes: { md: '**Element notes**' }, notation: 'Element legend' });
+  expect(get(2)).toMatchObject({ title: 'Custom relationship', description: { md: '**Relationship description**' }, technology: 'HTTP', notes: { txt: 'Plain relation notes' }, notation: 'Relationship legend' });
+  const ast = new C4Parser().parse(m.serialize()['m.c4']!);
+  expect(ast.errors).toEqual([]);
+  const custom = [...AstUtils.streamAst(ast.ast)].filter((node) => ['CustomElementProperties', 'CustomRelationProperties'].includes(node.$type)) as
+    Array<AstNode & { props: Array<{ key: string; value: { markdown?: string; text?: string } }> }>;
+  expect(custom).toHaveLength(5);
+  for (const [branch, key, sample] of [['markdown', 'notes', '**Element notes**'], ['text', 'notes', 'Plain relation notes'], ['markdown', 'notation', 'Relationship legend']] as const) {
+    expect(custom.flatMap(({ props }) => props).some((prop) => prop.key === key && prop.value[branch] === sample)).toBe(true);
+  }
+  await expectValidLikeC4(m.serialize());
+  const initial = await computedViews(m.serialize());
+  for (const view of [initial.landscape, initial.globalView, initial.flowView]) {
+    expect(view?.nodeDetails.a).toMatchObject({ title: 'Display A', notation: 'Element legend' });
+  }
+  expect(initial.landscape?.edges).toContainEqual({ source: 'a', target: 'b' });
+
+  m.replaceViewRule('landscape', { path: [1] }, element('summary'));
+  m.updateGlobalRule('predicateGroup', 'both', { index: 0 }, element('summary'));
+  m.updateGlobalRule('dynamicPredicateGroup', 'dynamicCustom', { index: 0 }, element('summary'));
+  expect(get(1)?.description).toEqual({ md: '**Rich summary**' });
+  expect(m.getGlobals().predicateGroups[0]?.predicates[0]?.items?.[0]?.with?.description).toEqual({ md: '**Rich summary**' });
+  expect(m.getGlobals().dynamicPredicateGroups[0]?.predicates[0]?.items?.[0]?.with?.description).toEqual({ md: '**Rich summary**' });
+  await expectRulesAgreeWithLikeC4(libraryRules(m.serialize()), m.serialize());
+  await expectGlobalsAgreeWithLikeC4(m.getGlobals(), m.serialize());
+
+  m.replaceViewRule('landscape', { path: [1] }, element('plain'));
+  expect(get(1)?.description).toEqual({ txt: 'Restored summary' });
+  m.replaceViewRule('landscape', { path: [2] }, { kind: 'include', expression: "a -> b with { description 'Restored detail' }" });
+  expect(get(2)?.description).toEqual({ txt: 'Restored detail' });
+  const saved = m.serialize();
+  expect(() => m.addViewRule('placement', { kind: 'include', expression: "host.first with { description '''Rich''' }" }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'rule.expression' }));
+  expect(m.serialize()).toEqual(saved);
+  await expectRulesAgreeWithLikeC4(libraryRules(saved), saved);
+});
 
 /** Every `.c4` file of a fixture workspace, keyed by its path relative to the workspace. */
 function readWorkspace(name: string): Record<string, string> {

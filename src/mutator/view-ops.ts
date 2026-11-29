@@ -11,13 +11,13 @@ import type { ViewRulePatch } from './rule-specs.js';
 import { buildMergeStyleEdits } from './style-ops.js';
 import { blockInsertEdit, type BlockPlacement } from './block-placement.js';
 import { BodyInsertions } from './body-layout.js';
-import { buildRemovalEdit, buildReplaceLinksEdit, buildReplaceTagsInPlaceEdit, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
+import { buildRemovalEdit, buildReplaceLinksEdit, buildReplaceTagsInPlaceEdit, removalEditsForRanges, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import { declarationText, indented } from './rename-ops.js';
 import { readViewOrder } from '../query/view-query.js';
 import { InvalidWriteError } from './write-checks.js';
 import { lineEndingOf } from './text-edit.js';
-import { formatViewText, type TextInput } from './text-values.js';
+import { formatNotation, formatViewText, type TextInput } from './text-values.js';
 
 export type { GenerateViewOpts };
 
@@ -400,8 +400,24 @@ export function updateViewRuleEdits(doc: ParsedDocument, rule: ViewRuleEntry, pa
         else (set as Record<string, unknown>)[key] = value;
       }
       const entries = elementStyleEntries(set);
-      if (patch.notation === null) edits.push(...removeFields(fullText, props, 'notation'));
-      else if (patch.notation !== undefined) entries.push(['notation', `'${escapeString(patch.notation)}'`]);
+      const notation = patch.notation;
+      if (notation !== undefined) {
+        const properties = props.filter((prop) => prop.$type === 'NotationProperty');
+        if (notation === null) {
+          const ranges = properties.flatMap(({ $cstNode }) => $cstNode ? [$cstNode] : []);
+          edits.push(...removalEditsForRanges(fullText, ranges, { keepLineComments: true }));
+        } else {
+          const lineEnding = lineEndingOf(fullText);
+          const values = properties.flatMap((prop) => propertyNode(prop, 'value') ?? []);
+          if (values.length === 0) entries.push(['notation', formatNotation(notation, { indent: indent + '  ', lineEnding })]);
+          for (const literal of values) {
+            const newText = formatNotation(notation, {
+              indent: getNodeIndent({ $cstNode: literal }, fullText), lineEnding, existingLiteral: literal.text,
+            });
+            edits.push(...replace(literal, newText));
+          }
+        }
+      }
       if (entries.length > 0) edits.push(...buildMergeStyleEdits(fullText, { $cstNode: cst, props }, entries, `${indent}  `));
       return edits;
     }

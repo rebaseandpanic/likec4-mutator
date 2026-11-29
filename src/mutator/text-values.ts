@@ -121,3 +121,8 @@ export function formatViewText(
     ...(key === 'title' && { viewTitle: view }),
   });
 }
+
+/** Encode notation in a style or step, using its current literal form when supplied. */
+export function formatNotation(input: TextInput, placement: TextPlacement, field = 'notation'): string {
+  return formatTextValue(input, { ...placement, field, rule: 'NotationProperty', prefix: 'notation ' });
+}

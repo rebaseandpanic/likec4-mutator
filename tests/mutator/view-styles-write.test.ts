@@ -13,6 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import type { ViewRuleSpec } from '../../src/mutator/rule-specs.js';
 import type { ViewRuleInfo } from '../../src/query/types.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
@@ -755,10 +756,57 @@ describe('rule checks (row 17)', () => {
     await expectValidViewWrite(mutator, CHECK_FILES);
   });
 
-  it('rejects a line break in a notation and in a group title', () => {
+  it('rejects multiline ordinary notation and a multiline group title', () => {
     const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
-    expectRejected(mutator, 'rule.notation', () => mutator.addViewRule('ev', style('a', { notation: 'one\ntwo' })));
+    expectRejected(mutator, 'rule.notation', () => mutator.addViewRule('ev', style('a', { notation: { txt: 'one\ntwo' } })));
     expectRejected(mutator, 'rule.title', () => mutator.addViewRule('ev', { kind: 'group', title: 'one\ntwo' }));
+    expectRejected(mutator, 'rule.title', () => mutator.addViewRule('ev', { kind: 'group', title: { md: 'Group' } as never }));
+  });
+
+  it('Style notation multiline and plain-only group title', { timeout: 120_000 }, async () => {
+    const files = {
+      'm.c4': `specification { element service deploymentNode vm }
+model {
+  a = service
+  b = service
+  a -> b
+}
+deployment {
+  vm host {
+    first = instanceOf a
+    second = instanceOf b
+  }
+}
+views {
+  view landscape { include a, b }
+  dynamic view sequenceView { a -> b }
+  deployment view placement { include * }
+}\n`,
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    const matrix = [
+      ['landscape', 'a', 'First\nSecond', 'First\nSecond', 'markdown'],
+      ['sequenceView', 'a', { md: '**Single line**' }, '**Single line**', 'markdown'],
+      ['placement', 'host.first', { txt: 'Plain text' }, 'Plain text', 'text'],
+    ] as const;
+    for (const [id, target, notation, expected] of matrix) {
+      const oldRules = m.getView(id)!.rules.map((rule) => rule.text);
+      m.addViewRule(id, style(target, { notation, style: { color: 'green' } }));
+      expect(m.getView(id)!.rules.slice(0, -1).map((rule) => rule.text)).toEqual(oldRules);
+      expect(m.getView(id)!.rules.at(-1)).toMatchObject({ kind: 'style', notation: expected });
+    }
+    const output = m.serialize();
+    const parsed = new C4Parser().parse(output['m.c4']!);
+    expect(parsed.errors).toEqual([]);
+    const computed = await computedViews(output);
+    for (const [index, [id, target, , expected, branch]] of matrix.entries()) {
+      const rule = parsed.ast.views[0].views[index].body.rules.at(-1);
+      const node = rule.props.find((prop: { $type: string }) => prop.$type === 'NotationProperty');
+      expect(node.value[branch]).toContain(expected.split('\n').at(-1));
+      expect(node.value[branch === 'markdown' ? 'text' : 'markdown']).toBeUndefined();
+      expect(computed[id]!.nodeDetails[target]).toMatchObject({ notation: expected, color: 'green' });
+    }
+    await expectValidViewWrite(m, files);
   });
 
   it('rejects a style rule inside a group', () => {

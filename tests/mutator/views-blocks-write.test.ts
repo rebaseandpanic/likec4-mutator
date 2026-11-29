@@ -13,6 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { ViewRuleSpec } from '../../src/mutator/rule-specs.js';
 import { computedViews, expectValidLikeC4, validateLikeC4 } from '../helpers/likec4-model.js';
@@ -20,6 +21,41 @@ import { expectValidViewWrite, expectViewWriteOnInvalidInput } from '../helpers/
 
 // Each accepted write is checked against several LikeC4 builds.
 const SLOW = { timeout: 120_000 };
+
+it('Shared style notation form', SLOW, async () => {
+  const source = `specification { element service }
+model { a = service b = service }
+views 'Shared' {
+  style b { color gray notation 'Neighbour' }
+  // Keep this view and its rule.
+  view systems { include * }
+}\n`;
+  const m = LikeC4Mutator.fromFiles({ 'm.c4': source });
+  const block = { file: 'm.c4', index: 0 };
+  const note = () => {
+    const files = m.serialize();
+    const parsed = new C4Parser().parse(files['m.c4']!);
+    expect(parsed.errors).toEqual([]);
+    return parsed.ast.views[0].styles[1].props.find((p: { $type: string }) => p.$type === 'NotationProperty').value;
+  };
+  m.addViewsBlockStyle(block, { kind: 'style', targets: 'a', style: { color: 'green' }, notation: 'Shared\nLegend' });
+  expect(note().markdown).toContain('Legend');
+  expect(m.listViewsBlocks()[0]!.styles[1]).toMatchObject({ notation: 'Shared\nLegend' });
+  const added = (await computedViews(m.serialize())).systems!;
+  expect(added.nodeDetails.a).toMatchObject({ notation: 'Shared\nLegend', color: 'green' });
+  m.updateViewsBlockStyle(block, { index: 1 }, { kind: 'style', notation: { txt: 'Ordinary legend' } });
+  expect(note()).toMatchObject({ text: 'Ordinary legend' });
+  m.updateViewsBlockStyle(block, { index: 1 }, { kind: 'style', notation: { md: 'Tagged legend' } });
+  expect(note().markdown).toContain('Tagged legend');
+  expect(m.listViewsBlocks()[0]!.styles[1]).toMatchObject({ notation: 'Tagged legend', style: { color: 'green' } });
+  const output = m.serialize();
+  expect(output['m.c4']).toContain("  style b { color gray notation 'Neighbour' }\n");
+  expect(output['m.c4']).toContain('  // Keep this view and its rule.\n  view systems { include * }');
+  const updated = (await computedViews(output)).systems!;
+  expect(updated.nodeDetails.a).toMatchObject({ notation: 'Tagged legend', color: 'green' });
+  expect(updated.nodeDetails.b).toEqual(added.nodeDetails.b);
+  await expectValidLikeC4(output);
+});
 
 type Files = Record<string, string>;
 
