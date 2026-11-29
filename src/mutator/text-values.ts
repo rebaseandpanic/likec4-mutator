@@ -47,6 +47,17 @@ function unpack(input: unknown, field: string): { value: string; form?: 'md' | '
   throw new InvalidWriteError(field, 'expected a string or an object with exactly one string field, md or txt');
 }
 
+export function readTextInput(input: unknown, field: string): { value: string; form?: 'md' | 'txt' } {
+  const decoded = unpack(input, field);
+  if (/[\uD800-\uDFFF]/u.test(decoded.value)) {
+    throw new InvalidWriteError(field, 'the text cannot be written as UTF-8');
+  }
+  if (decoded.form === 'txt' && LINE_BREAK.test(decoded.value)) {
+    throw new InvalidWriteError(field, 'ordinary text must be written on one line');
+  }
+  return decoded;
+}
+
 function escapeBackslashes(value: string, preserveSlash = false): string {
   return value.replace(preserveSlash ? /\\(?!\/)/g : /\\/g, '\\\\').replace(/\0/g, '\\0');
 }
@@ -63,14 +74,8 @@ function viewTitlePath(title: string, { id, folder }: ViewTitleContext): string 
  */
 export function formatTextValue(input: TextInput, options: TextValueOptions): string {
   const { field, existingLiteral, rule, prefix, indent, lineEnding = '\n', viewTitle } = options;
-  const { value, form } = unpack(input, field);
-  if (/[\uD800-\uDFFF]/u.test(value)) {
-    throw new InvalidWriteError(field, 'the text cannot be written as UTF-8');
-  }
+  const { value, form } = readTextInput(input, field);
   const multiline = LINE_BREAK.test(value);
-  if (form === 'txt' && multiline) {
-    throw new InvalidWriteError(field, 'ordinary text must be written on one line');
-  }
   const preferred = MARKDOWN_DELIMITERS.find((delimiter) => existingLiteral?.startsWith(delimiter));
   const markdown = form === 'md' || (form === undefined && (multiline || preferred !== undefined));
   const text = value.replace(/\r\n|[\r\n]/g, lineEnding);

@@ -14,6 +14,7 @@ import type { BodyOwnerNode } from './cst-helpers.js';
 import { escapeString, formatLinkUrl, formatTag, generateBody } from './codegen.js';
 import { getNodeIndent } from './indent.js';
 import { buildReplaceMetadataEditOnNode } from './metadata-ops.js';
+import type { MetadataInput } from './metadata-values.js';
 import type { TextEdit } from './text-edit.js';
 
 /** What an `extend` block contributes. */
@@ -22,7 +23,7 @@ export interface ExtendContributions {
   tags?: string[];
   links?: Array<{ url: string; label?: string }>;
   /** Metadata keys the element or relationship has nowhere yet (D86) */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 /** Options of `addElementExtend` (lc4m-15.30 US-10, D71). */

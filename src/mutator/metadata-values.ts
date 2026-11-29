@@ -1,0 +1,52 @@
+import { isLikeC4Id } from '../parser/grammar.js';
+import { formatTextValue, readTextInput, type TextInput } from './text-values.js';
+import { InvalidWriteError } from './write-checks.js';
+
+export type MetadataInputValue = TextInput | TextInput[];
+export type MetadataInput = Record<string, MetadataInputValue>;
+export type MetadataPatch = Record<string, MetadataInputValue | null>;
+
+/** Validate the shared metadata input contract before generating or patching source. */
+export function validateMetadataInput(metadata: unknown, allowUnset: boolean, field = 'metadata'): void {
+  if (metadata === undefined) return;
+  if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) {
+    throw new InvalidWriteError(field, 'expected an object of metadata entries');
+  }
+  for (const [key, value] of Object.entries(metadata)) {
+    const path = `${field}.${key}`;
+    if (!isLikeC4Id(key)) {
+      throw new InvalidWriteError(path, 'expected a metadata key accepted by the LikeC4 Id rule');
+    }
+    if (allowUnset && value === null) continue;
+    if (Array.isArray(value)) {
+      if (value.length === 0) throw new InvalidWriteError(path, 'empty array not allowed by LikeC4 grammar');
+      for (const [index, item] of value.entries()) readTextInput(item, `${path}[${index}]`);
+    } else {
+      readTextInput(value, path);
+    }
+  }
+}
+
+/** Source spelling of a previous value, with scalar and array slots kept separate. */
+export interface MetadataTextSlots {
+  scalar?: string;
+  items?: readonly (string | undefined)[];
+}
+
+export function formatMetadataValue(
+  value: MetadataInputValue,
+  indent: string,
+  field: string,
+  previous?: MetadataTextSlots,
+): string {
+  const format = (input: TextInput, field: string, indent: string, existingLiteral?: string): string =>
+    formatTextValue(input, { field, indent, existingLiteral, rule: 'MetadataAttribute', prefix: 'entry ' });
+
+  if (!Array.isArray(value)) return format(value, field, indent, previous?.scalar);
+  if (value.length === 1) return `[${format(value[0]!, `${field}[0]`, indent, previous?.items?.[0])}]`;
+
+  const itemIndent = indent + '  ';
+  const items = value.map((item, index) =>
+    itemIndent + format(item, `${field}[${index}]`, itemIndent, previous?.items?.[index]));
+  return `[\n${items.join(',\n')}\n${indent}]`;
+}

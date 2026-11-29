@@ -43,6 +43,7 @@ import type { ViewAstNode } from '../query/view-index.js';
 import type { ViewBodyPlace, ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { formatNotation } from './text-values.js';
+import { validateMetadataInput } from './metadata-values.js';
 import { isLinkUrl, viewIncludeExpression, type ElementStyle, type RelationshipStyle } from './codegen.js';
 import { containerAllows, sameWrittenParents, viewContainer, type RuleContainer, type ViewRulePatch, type ViewRuleSpec } from './rule-specs.js';
 
@@ -202,31 +203,8 @@ export function checkFile(file: string, loadedFiles: Iterable<string>, field = '
   }
 }
 
-/**
- * Metadata upserts (entries other than `null`): each key one `Id` token,
- * each value a string or a non-empty list of strings (the LikeC4 grammar has
- * no `[]`).  `null` entries — deletions — are not checked: they write no
- * text.
- *
- * @throws {InvalidWriteError} on `<field>.<key>`
- */
-export function checkMetadata(
-  metadata: Readonly<Record<string, string | readonly string[] | null>> | undefined,
-  field = 'metadata',
-): void {
-  if (metadata === undefined) return;
-  for (const [key, value] of Object.entries(metadata)) {
-    if (value === null) continue;
-    if (!isLikeC4Id(key)) {
-      throw new InvalidWriteError(`${field}.${key}`, `${quote(key)} is not a metadata key: expected ${ID_RULE}`);
-    }
-    if (Array.isArray(value) ? value.length === 0 || value.some((item) => typeof item !== 'string') : typeof value !== 'string') {
-      throw new InvalidWriteError(
-        `${field}.${key}`,
-        `${JSON.stringify(value)} is not a metadata value: a string or a non-empty list of strings (LikeC4 has no empty list)`,
-      );
-    }
-  }
+export function checkMetadata(metadata: unknown, allowUnset = false): void {
+  validateMetadataInput(metadata, allowUnset);
 }
 
 /**

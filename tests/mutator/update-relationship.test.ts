@@ -265,7 +265,10 @@ views {
     );
   });
 
-  it('throws on empty array in metadata patch', () => {
+  it.each([
+    [[], 'metadata.x'],
+    [['ok', false], 'metadata.x[1]'],
+  ])('rejects invalid metadata array patch %j on its exact field', (items, field) => {
     const simple = `specification {
   element service
 }
@@ -279,9 +282,13 @@ views {
 }
 `;
     const m = newMutator(simple);
+    const before = m.getRelationships({ sourceFqn: 'a', targetFqn: 'b' });
+    expect(before).toHaveLength(1);
     expect(() =>
-      m.updateRelationship({ source: 'a', target: 'b' }, { metadata: { x: [] } }),
-    ).toThrow(/empty array not allowed/);
+      m.updateRelationship({ source: 'a', target: 'b' }, { metadata: { x: items as string[] } }),
+    ).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
+    expect(m.serialize()['model.c4']).toBe(simple);
+    expect(m.getRelationships({ sourceFqn: 'a', targetFqn: 'b' })).toEqual(before);
   });
 
   it('combines body-creation edits when relation has no body', () => {

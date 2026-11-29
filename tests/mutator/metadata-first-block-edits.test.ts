@@ -1,5 +1,7 @@
+import { AstUtils } from 'langium';
 import { describe, it, expect } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
 
 /**
  * A metadata patch edits the first `metadata { ... }` block of a body
@@ -93,5 +95,48 @@ describe('first metadata block of an extend block', () => {
         "  x = service {\n    metadata {\n      k 'new'\n    }\n  }\n",
       ),
     );
+  });
+});
+
+describe('First occurrence, indexed forms and hidden blocks', () => {
+  it('keeps each first-block slot independent and leaves a hidden block behind an empty first block', () => {
+    const first = `metadata {
+      repeated """first""" // repeat note
+      repeated 'second'
+      slots ['old', '''existing''', 'change me']
+      toArray """previous"""
+      toScalar ["""previous"""]
+      keep 'keep me'; // untouched
+      gone 'remove me'
+    }`;
+    const hidden = "metadata { hidden 'ignored' }";
+    const m = LikeC4Mutator.fromFiles({ 'model.c4': source('element', `${first}\n    ${hidden}`) });
+    m.updateElement('x', { metadata: {
+      repeated: 'next', slots: ['ordinary', 'same form', { md: 'force form' }, 'new item'],
+      toArray: ['ordinary'], toScalar: 'ordinary', gone: null,
+    } });
+    const written = m.serialize()['model.c4']!;
+    const parsed = new C4Parser().parse(written);
+    expect(parsed.errors).toEqual([]);
+    const attrs = AstUtils.streamAllContents(parsed.ast).filter((node) => node.$type === 'MetadataAttribute').toArray();
+    expect(attrs.map((attr) => (attr as unknown as { key: string }).key)).toEqual([
+      'repeated', 'slots', 'toArray', 'toScalar', 'keep', 'hidden',
+    ]);
+    expect(attrs[0]?.$cstNode?.text).toMatch(/^repeated """/);
+    expect(attrs[1]).toMatchObject({ value: { values: [
+      { text: 'ordinary' }, { markdown: expect.any(String) }, { markdown: expect.any(String) }, { text: 'new item' },
+    ] } });
+    expect(attrs[2]).toMatchObject({ value: { values: [{ text: 'ordinary' }] } });
+    expect(attrs[3]).toMatchObject({ value: { text: 'ordinary' } });
+    expect(written).toContain('""" // repeat note');
+    expect(written).toContain("      keep 'keep me'; // untouched\n");
+    expect(written).toContain(`    ${hidden}\n`);
+    expect(m.getElement('x')?.metadata).toEqual({
+      repeated: 'next', slots: ['ordinary', 'same form', 'force form', 'new item'],
+      toArray: 'ordinary', toScalar: 'ordinary', keep: 'keep me',
+    });
+    m.updateElement('x', { metadata: { repeated: null, slots: null, toArray: null, toScalar: null, keep: null } });
+    expect(m.serialize()['model.c4']).toContain(`    }\n    ${hidden}\n`);
+    expect(m.getElement('x')?.metadata ?? {}).toEqual({});
   });
 });

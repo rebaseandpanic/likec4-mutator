@@ -250,7 +250,8 @@ import {
 import { BodyInsertions } from './body-layout.js';
 import { getNodeIndent } from './indent.js';
 import { checkBraceBalance } from './brace-balance.js';
-import { normalizedMetadataValue, type MetadataPatch } from './metadata-ops.js';
+import { normalizedMetadataValue } from './metadata-ops.js';
+import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 import { planCascade, planNavigateToCascade, type CascadePlan } from './cascade-ops.js';
 import {
   InvalidWriteError,
@@ -833,6 +834,7 @@ export class LikeC4Mutator {
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'element', this.workspace);
     checkBodyIcon(opts.bodyIcon);
+    checkMetadata(opts.metadata);
     if (parentFqn && opts.file !== undefined) {
       throw new InvalidWriteError('file', `'file' is accepted for a model-level element only; a child goes into the file of its parent '${parentFqn}'`);
     }
@@ -915,6 +917,7 @@ export class LikeC4Mutator {
    * @returns The files that changed.
    */
   updateElement(fqn: string, props: UpdateElementPatch): UpdateElementResult {
+    checkMetadata(props.metadata, true);
     checkTags(props.tags, this.workspace);
     checkStyle(props.style, 'element', this.workspace);
     if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon);
@@ -2003,7 +2006,7 @@ export class LikeC4Mutator {
       technology?: TextInput;
       tags?: string[];
       links?: Array<{ url: string; label?: string }>;
-      metadata?: Record<string, string | string[]>;
+      metadata?: MetadataInput;
       style?: RelationshipStyle;
       /** A declared relationship kind */
       kind?: string;
@@ -2021,6 +2024,7 @@ export class LikeC4Mutator {
   ): void {
     checkReferenceForm(source, 'source');
     checkReferenceForm(target, 'target');
+    checkMetadata(opts?.metadata);
     const placementKind = opts?.placement ?? 'top';
     if (placementKind !== 'top' && placementKind !== 'nested') {
       throw new InvalidWriteError('placement', `${JSON.stringify(placementKind)} is not 'top' or 'nested'`);
@@ -2180,6 +2184,7 @@ export class LikeC4Mutator {
    * @returns The files that changed.
    */
   updateRelationship(selector: RelationshipSelector, patch: UpdateRelationshipPatch): UpdateRelationshipResult {
+    checkMetadata(patch.metadata, true);
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'relationship', this.workspace);
     const { file: filename, relation } = this.selectRelationship(selector);
@@ -3678,7 +3683,7 @@ export class LikeC4Mutator {
   updateDeploymentNode(id: string, patch: UpdateDeploymentNodePatch): UpdateDeploymentNodeResult {
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'element', this.workspace);
-    checkMetadata(patch.metadata);
+    checkMetadata(patch.metadata, true);
     const declaration = nodeDeclaration(this.deployments, id, 'id');
     if (declaration.file === undefined) throw new Error(`Internal error: declaration of '${id}' has no file name`);
 
@@ -3927,7 +3932,7 @@ export class LikeC4Mutator {
   updateDeploymentInstance(id: string, patch: UpdateDeploymentInstancePatch): UpdateDeploymentInstanceResult {
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'element', this.workspace);
-    checkMetadata(patch.metadata);
+    checkMetadata(patch.metadata, true);
     const declaration = instanceDeclaration(this.deployments, id, 'id');
     if (declaration.file === undefined) throw new Error(`Internal error: declaration of '${id}' has no file name`);
     const metadataKeys = patch.metadata ? Object.keys(patch.metadata) : [];
@@ -3957,7 +3962,7 @@ export class LikeC4Mutator {
     const snapshot = this.snapshot();
     const changedFiles = this.applyEditGroups(new Map(edits.length > 0 ? [[declaration.file, edits]] : []));
     try {
-      if (patch.metadata) this.rejectUnreadMetadata(id, patch.metadata);
+      if (patch.metadata) this.rejectUnreadMetadata(id, patch.metadata, lineEndingOf(this.document(declaration.file).fullText));
     } catch (err) {
       this.restore(snapshot);
       throw err;
@@ -4081,7 +4086,7 @@ export class LikeC4Mutator {
     checkSelectorForm(selector);
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'relationship', this.workspace);
-    checkMetadata(patch.metadata);
+    checkMetadata(patch.metadata, true);
     const { relation } = selectDeploymentRelationship(
       this.deployments.relations(),
       this.listDeploymentRelationships(),
@@ -4439,11 +4444,11 @@ export class LikeC4Mutator {
    *
    * @throws {InvalidWriteError} on `metadata.<key>` for the first such key
    */
-  private rejectUnreadMetadata(id: string, patch: MetadataPatch): void {
+  private rejectUnreadMetadata(id: string, patch: MetadataPatch, lineEnding: ReturnType<typeof lineEndingOf>): void {
     const metadata = this.getDeploymentInstance(id)?.metadata ?? {};
     for (const [key, value] of Object.entries(patch)) {
       const read = Object.hasOwn(metadata, key) ? metadata[key] : undefined;
-      const expected = value === null ? undefined : normalizedMetadataValue(value);
+      const expected = value === null ? undefined : normalizedMetadataValue(value, lineEnding);
       // An upsert must read as a value: one that normalizes to nothing never does.
       const honoured = value === null ? read === undefined : expected !== undefined && JSON.stringify(read) === JSON.stringify(expected);
       if (honoured) continue;

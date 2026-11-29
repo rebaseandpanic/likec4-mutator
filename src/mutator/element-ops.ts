@@ -46,8 +46,8 @@ import {
   buildReplaceMetadataEditOnNode,
   buildStripMetadataKeysEdits,
   collectMetadataUpserts,
-  type MetadataPatch,
 } from './metadata-ops.js';
+import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 
 /**
  * Minimal structural interface of a declaration whose properties
@@ -168,7 +168,7 @@ export interface AddElementOpts {
    * Optional metadata key/value pairs.  Each value may be a string or string[].
    * Empty arrays are not accepted by the LikeC4 grammar.
    */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   /**
    * Model-level elements only: the loaded file to write into (its first
    * `model` block, else a new one at its end).  Without it the default file

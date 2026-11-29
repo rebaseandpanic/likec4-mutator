@@ -44,8 +44,8 @@ import {
 import {
   buildReplaceMetadataEditOnNode,
   collectMetadataUpserts,
-  type MetadataPatch,
 } from './metadata-ops.js';
+import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 
 /**
  * Build a TextEdit that inserts a new relationship at model level, on its
@@ -70,7 +70,7 @@ export function addRelationshipEdit(
     technology?: TextInput;
     tags?: string[];
     links?: Array<{ url: string; label?: string }>;
-    metadata?: Record<string, string | string[]>;
+    metadata?: MetadataInput;
     style?: RelationshipStyle;
     kind?: string;
     kindForm?: 'bracket' | 'dot';

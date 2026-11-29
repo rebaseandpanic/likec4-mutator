@@ -11,7 +11,7 @@
  */
 import type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
 import { checkEndpointForm, checkSelectorForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
-import type { MetadataPatch } from './mutator/metadata-ops.js';
+import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
 import type { DeploymentEndpoint, GlobalType, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
@@ -53,7 +53,7 @@ export interface AddElementMutation {
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 export interface AddRelationshipMutation {
@@ -65,7 +65,7 @@ export interface AddRelationshipMutation {
   technology?: string;
   tags?: string[];
   links?: LinkSpec[];
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   style?: RelationshipStyle;
   /** A declared relationship kind (lc4m-15.30 US-8) */
   kind?: string;
@@ -352,7 +352,7 @@ export interface AddElementExtendMutation {
   file: string;
   tags?: string[];
   links?: LinkSpec[];
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 /** `addRelationshipExtend` (lc4m-15.30 US-10): the selector of `updateRelationship`, then the block's file and contributions. */
@@ -368,7 +368,7 @@ export interface AddRelationshipExtendMutation {
   file: string;
   tags?: string[];
   links?: LinkSpec[];
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   shared?: boolean;
 }
 
@@ -504,7 +504,7 @@ export interface AddDeploymentNodeMutation {
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   file?: string;
 }
 
@@ -541,7 +541,7 @@ export interface AddDeploymentInstanceMutation {
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 export interface UpdateDeploymentInstanceMutation {
@@ -575,7 +575,7 @@ export interface AddDeploymentRelationshipMutation {
   technology?: string;
   tags?: string[];
   links?: LinkSpec[];
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   style?: RelationshipStyle;
   file?: string;
 }
@@ -617,7 +617,7 @@ export interface AddDeploymentExtendMutation {
   file: string;
   tags?: string[];
   links?: LinkSpec[];
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 export interface RemoveDeploymentExtendMutation {
@@ -905,25 +905,8 @@ function optionalLinks(obj: JsonObject, path: string): void {
   });
 }
 
-function optionalMetadata(obj: JsonObject, path: string, allowNull: boolean): void {
-  const value = obj.metadata;
-  if (value === undefined) return;
-  if (!isObject(value)) {
-    throw new MutationsFileError(
-      `${path}.metadata`,
-      `expected an object, got ${describeValue(value)}`,
-    );
-  }
-  const expected = allowNull
-    ? 'a string, an array of strings or null'
-    : 'a string or an array of strings';
-  for (const [key, entry] of Object.entries(value)) {
-    const entryPath = `${path}.metadata.${key}`;
-    if (entry === null && allowNull) continue;
-    if (typeof entry === 'string') continue;
-    if (Array.isArray(entry) && entry.every((item) => typeof item === 'string')) continue;
-    throw new MutationsFileError(entryPath, `expected ${expected}, got ${describeValue(entry)}`);
-  }
+function optionalMetadata(obj: JsonObject, path: string, allowUnset: boolean): void {
+  formChecks(obj.op as Mutation['op'], path, () => checkMetadata(obj.metadata, allowUnset));
 }
 
 const ELEMENT_STYLE_STRING_KEYS = [
@@ -1821,7 +1804,6 @@ export function validateMutation(m: JsonObject, path: string): void {
         if (m.op === 'addElementExtend') checkReferenceForm(m.fqn as string, 'fqn');
         checkTags(m.tags as string[] | undefined, undefined);
         checkLinks(m.links as LinkSpec[] | undefined);
-        checkMetadata(m.metadata as Record<string, string | string[]> | undefined);
       });
       return;
     case 'addRelationship':
@@ -2081,7 +2063,6 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkKind(m.kind as string, 'deploymentNode', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
-        checkMetadata(m.metadata as Record<string, string | string[]> | undefined);
       });
       return;
     case 'updateDeploymentNode':
@@ -2095,7 +2076,6 @@ export function validateMutation(m: JsonObject, path: string): void {
       formChecks(m.op, path, () => {
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
-        checkMetadata(m.metadata as MetadataPatch | undefined);
       });
       requirePatchField(m, path, ['title', 'summary', 'description', 'technology', 'tags', 'links', 'style', 'metadata']);
       return;
@@ -2117,7 +2097,6 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkReferenceForm(m.element as string, 'element');
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
-        checkMetadata(m.metadata as Record<string, string | string[]> | undefined);
       });
       return;
     case 'addDeploymentRelationship':
@@ -2135,7 +2114,6 @@ export function validateMutation(m: JsonObject, path: string): void {
         if (m.kind !== undefined) checkKind(m.kind as string, 'relationship', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
-        checkMetadata(m.metadata as Record<string, string | string[]> | undefined);
       });
       return;
     case 'updateDeploymentRelationship':
@@ -2150,7 +2128,6 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkSelectorForm(deploymentRelationshipSelector(m));
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
-        checkMetadata(m.metadata as MetadataPatch | undefined);
       });
       requirePatchField(m, path, ['title', 'description', 'technology', 'tags', 'links', 'metadata', 'style']);
       return;
@@ -2170,7 +2147,6 @@ export function validateMutation(m: JsonObject, path: string): void {
       formChecks('addDeploymentExtend', path, () => {
         checkReferenceForm(m.node as string, 'node');
         checkTags(m.tags as string[] | undefined, undefined);
-        checkMetadata(m.metadata as Record<string, string | string[]> | undefined);
       });
       const contributes =
         (m.tags as string[] | undefined)?.length ||

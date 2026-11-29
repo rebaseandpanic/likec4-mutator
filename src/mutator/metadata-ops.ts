@@ -8,17 +8,17 @@
  *   MetadataArray:     '[' values+=MarkdownOrString (',' values+=MarkdownOrString)* ']'
  *   MarkdownOrString:  markdown=MarkdownString | text=String
  *
- * These helpers expose a single in-memory read representation
- * (`Record<string, string | string[]>`) plus a patch type that allows `null`
- * to mean "delete this key".  Booleans read as `'true'` / `'false'` and
+ * Booleans read as `'true'` / `'false'` and
  * markdown strings read as their content, matching how LikeC4 itself exposes
  * metadata.  Writing never round-trips through the read representation:
  * attributes the patch does not touch are copied from the source verbatim.
  */
-import type { TextEdit } from './text-edit.js';
+import type { LineEnding, TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { removeIndent } from '../query/likec4-text.js';
-import { formatMetadataValue, generateMetadataBlock, validateMetadataKey } from './codegen.js';
+import { generateMetadataBlock } from './codegen.js';
+import { formatMetadataValue, validateMetadataInput, type MetadataInput, type MetadataInputValue, type MetadataPatch, type MetadataTextSlots } from './metadata-values.js';
+import { readTextInput } from './text-values.js';
 import {
   expandRangeToConsumeSurroundingNewlines,
   buildInsertBodySnippet,
@@ -43,19 +43,13 @@ function createMetadataMap(): MetadataMap {
   return Object.create(null) as MetadataMap;
 }
 
-/**
- * Patch representation: `string` / `string[]` upserts the key, `null` deletes
- * the key.  Keys absent from the patch are preserved verbatim from the
- * existing metadata block.
- */
-export type MetadataPatch = Record<string, string | string[] | null>;
-
 // ---------------------------------------------------------------------------
 // Read existing metadata block
 // ---------------------------------------------------------------------------
 
 interface MarkdownOrStringShape {
   $type?: string;
+  $cstNode?: { text?: string };
   text?: string;
   markdown?: string;
 }
@@ -74,6 +68,13 @@ interface MetadataBodyShape {
   $type?: string;
   $cstNode?: { offset: number; end: number };
   props?: MetadataAttributeShape[];
+}
+
+function metadataTextSlots(attr: MetadataAttributeShape): MetadataTextSlots {
+  const value = attr.value;
+  return value?.$type === 'MetadataArray'
+    ? { items: value.values?.map((item) => item.$cstNode?.text) }
+    : { scalar: value?.$cstNode?.text };
 }
 
 /** Content of a `MarkdownOrString` node, or undefined when the parser recovered without one. */
@@ -149,8 +150,10 @@ export function readMetadataGrouped(metaBody: MetadataBodyShape): MetadataMap {
  * each string dedented and trimmed, empty strings dropped; one value left
  * reads as a string, several as an array, none as absent (undefined).
  */
-export function normalizedMetadataValue(value: string | string[]): string | string[] | undefined {
-  const values = normalizedValues(value);
+export function normalizedMetadataValue(value: MetadataInputValue, lineEnding: LineEnding): string | string[] | undefined {
+  const text = (Array.isArray(value) ? value : [value]).map((input) =>
+    readTextInput(input, 'metadata').value.replace(/\r\n|[\r\n]/g, lineEnding));
+  const values = normalizedValues(text);
   return values.length === 0 ? undefined : values.length === 1 ? values[0] : values;
 }
 
@@ -163,8 +166,8 @@ function normalizedValues(value: string | string[]): string[] {
  * The upserts of a patch (entries whose value is not `null`), as a
  * prototype-less map that keeps keys such as `__proto__` as data.
  */
-export function collectMetadataUpserts(patch: MetadataPatch): MetadataMap {
-  const upserts = createMetadataMap();
+export function collectMetadataUpserts(patch: MetadataPatch): MetadataInput {
+  const upserts: MetadataInput = Object.create(null);
   for (const [key, value] of Object.entries(patch)) {
     if (value !== null) upserts[key] = value;
   }
@@ -225,17 +228,8 @@ export function buildReplaceMetadataEditOnNode(
   const innerIndent = indent + '  ';
   const entryIndent = innerIndent + '  ';
 
-  // Validate every upsert up-front (key syntax, non-empty arrays) so the
-  // caller sees the error before any other edits run.
+  validateMetadataInput(patch, true);
   const upserts = collectMetadataUpserts(patch);
-  for (const [key, value] of Object.entries(upserts)) {
-    validateMetadataKey(key);
-    if (Array.isArray(value) && value.length === 0) {
-      throw new Error(
-        `Invalid metadata patch for key '${key}': empty array not allowed by LikeC4 grammar`,
-      );
-    }
-  }
   const hasUpserts = Object.keys(upserts).length > 0;
   const isPatched = (key: string | undefined): boolean =>
     key !== undefined && Object.prototype.hasOwnProperty.call(patch, key);
@@ -313,11 +307,11 @@ export function buildReplaceMetadataEditOnNode(
     edits.push({
       offset: attr.$cstNode.offset,
       end: attr.$cstNode.end,
-      newText: `${key} ${formatMetadataValue(upserts[key]!, indentHere)}`,
+      newText: `${key} ${formatMetadataValue(upserts[key]!, indentHere, `metadata.${key}`, metadataTextSlots(attr))}`,
     });
   }
   if (added.length > 0) {
-    edits.push(layout.append(added.map(([key, value]) => `${key} ${formatMetadataValue(value, layout.indent)}`)));
+    edits.push(layout.append(added.map(([key, value]) => `${key} ${formatMetadataValue(value, layout.indent, `metadata.${key}`)}`)));
   }
   return edits;
 }

@@ -9,6 +9,7 @@ import { isLikeC4Id, isSingleIncludeRule, type IncludeViewType } from '../parser
 import type { ViewRuleSpec } from './rule-specs.js';
 import type { LineEnding } from './text-edit.js';
 import { formatNotation, formatTextValue, formatViewText, type TextInput } from './text-values.js';
+import { formatMetadataValue, validateMetadataInput, type MetadataInput } from './metadata-values.js';
 
 // ---------------------------------------------------------------------------
 // Element generation
@@ -76,7 +77,7 @@ export interface GenerateElementOpts {
    * strings (emitted as `key ['v1', 'v2']`).  Empty arrays are not allowed by
    * the LikeC4 grammar — supplying one will throw at codegen time.
    */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 /**
@@ -149,7 +150,7 @@ export interface BodyParts {
   /** A complete `style { ... }` block (see {@link generateStyleBlock}), or '' for none */
   style?: string;
   /** Metadata, written as a `metadata { ... }` block (see {@link generateMetadataBlock}) */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 /**
@@ -162,6 +163,7 @@ export function generateBody(indent: string, parts: BodyParts): string {
   const { tags, strings = [], textLiterals = [], bodyIcon, links, style = '', metadata } = parts;
   const innerIndent = indent + '  ';
   const writtenStrings = strings.filter((entry): entry is [string, string] => !!entry[1]);
+  const metadataBlock = metadata === undefined ? '' : generateMetadataBlock(metadata, innerIndent);
   const hasBody =
     (tags !== undefined && tags.length > 0) ||
     writtenStrings.length > 0 ||
@@ -169,7 +171,7 @@ export function generateBody(indent: string, parts: BodyParts): string {
     bodyIcon !== undefined ||
     (links !== undefined && links.length > 0) ||
     style !== '' ||
-    (metadata !== undefined && Object.keys(metadata).length > 0);
+    metadataBlock !== '';
   if (!hasBody) return '';
 
   let result = ' {\n';
@@ -189,9 +191,7 @@ export function generateBody(indent: string, parts: BodyParts): string {
     }
   }
   result += style;
-  if (metadata && Object.keys(metadata).length > 0) {
-    result += generateMetadataBlock(metadata, innerIndent);
-  }
+  result += metadataBlock;
   result += `${indent}}`;
   return result;
 }
@@ -242,7 +242,7 @@ export interface GenerateRelationshipOpts {
    * strings (emitted as `key ['v1', 'v2']`).  Empty arrays are not allowed by
    * the LikeC4 grammar — supplying one will throw at codegen time.
    */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   /** Optional visual style overrides — emitted as a `style { ... }` block */
   style?: RelationshipStyle;
 }
@@ -355,7 +355,7 @@ interface DeploymentElementOpts {
   /** Visual style — emitted as a `style { ... }` block */
   style?: ElementStyle;
   /** Metadata key/value pairs — emitted as a `metadata { ... }` block (see {@link GenerateElementOpts.metadata}) */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 export interface GenerateDeploymentNodeOpts extends DeploymentElementOpts {
@@ -427,7 +427,7 @@ export interface GenerateDeploymentRelationshipOpts {
   /** Hyperlinks — each becomes a `link <url> ['label']` statement */
   links?: Array<{ url: string; label?: string }>;
   /** Metadata key/value pairs — emitted as a `metadata { ... }` block */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   /** Visual style — emitted as a `style { ... }` block */
   style?: RelationshipStyle;
 }
@@ -466,7 +466,7 @@ export interface GenerateDeploymentExtendOpts {
   /** Links contributed to the node */
   links?: Array<{ url: string; label?: string }>;
   /** Metadata contributed to the node */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 /**
@@ -797,50 +797,6 @@ export function escapeTitle(s: string): string {
 }
 
 /**
- * A metadata string value as LikeC4 source text.  A value without line
- * breaks is a single-quoted string (see {@link escapeString}).  A value with
- * line breaks is a Markdown string (see {@link formatMarkdownString}), so its
- * lines reach LikeC4's model unchanged.
- *
- * @param indent - Indentation of the line the value starts on
- */
-export function formatMetadataString(value: string, indent: string): string {
-  return LINE_BREAK.test(value) ? formatMarkdownString(value, indent) : `'${escapeString(value)}'`;
-}
-
-/**
- * A multi-line value as a LikeC4 Markdown string: three single quotes ending
- * the current line, every line of the value on its own line one level deeper
- * than `indent` (empty lines stay empty), and the closing three quotes on a
- * line of their own at `indent`:
- *
- * ```
- * manifest '''
- *   apiVersion: v1
- *   kind: Deployment
- * '''
- * ```
- *
- * LikeC4 reads a Markdown string's content with Langium's string escapes
- * (so `\` is written `\\`) and ends it at the first three quotes in a row
- * (so a `'` followed by another `'` is written `\'`); then, like every
- * metadata value, it removes the indentation its lines have in common and
- * trims it (`removeIndent`).  The added indentation is therefore removed
- * again, and the value reads back as given when it has no leading or
- * trailing whitespace and its non-empty lines do not all start with
- * whitespace.  Lines are joined with `\n`; the mutator writes the file's
- * line ending.
- */
-export function formatMarkdownString(value: string, indent: string): string {
-  const lineIndent = indent + '  ';
-  const lines = value
-    .split(LINE_BREAK)
-    .map((line) => (line === '' ? '' : lineIndent + line.replace(/\\/g, '\\\\').replace(/'(?=')/g, "\\'")));
-  const quotes = "'''";
-  return `${quotes}\n${lines.join('\n')}\n${indent}${quotes}`;
-}
-
-/**
  * Format a tag reference as `#name`.  One leading `#` supplied by the caller is
  * stripped (so both `'ok'` and `'#ok'` produce `#ok`).
  *
@@ -897,63 +853,6 @@ export function formatLinkUrl(url: string): string {
 }
 
 /**
- * Validate a metadata key for emission as the key of a `metadata { ... }`
- * attribute and return it unchanged.  The grammar rule is
- * `MetadataAttribute: key=Id ...`, so the key must be lexed by LikeC4 as one
- * token the `Id` rule accepts (see {@link isLikeC4Id}).
- *
- * @throws {Error} when the key is not such a token — e.g. `1abc`, `-x`,
- *   `true`, or a keyword such as `title` — since the generated block would
- *   otherwise not parse
- */
-export function validateMetadataKey(key: string): string {
-  if (!isLikeC4Id(key)) {
-    throw new Error(
-      `Invalid metadata key ${JSON.stringify(key)}: a metadata key must be a LikeC4 identifier — start with a letter (or underscores followed by a letter or digit), contain only letters, digits, '_' or '-', not begin with the keyword true or false, and not be a reserved keyword such as 'title' or 'metadata'`,
-    );
-  }
-  return key;
-}
-
-/**
- * Format a single metadata value (string or string-array) for emission inside
- * a `metadata { ... }` block.  Returns just the right-hand-side text — i.e.
- * everything after the key, but excluding the leading space and trailing
- * newline.
- *
- * - Scalar string: emitted as `'value'` (escaped), or as a Markdown string
- *   when it has line breaks (see {@link formatMetadataString}); so is every
- *   array item.
- * - One-element array: emitted inline as `['value']`.
- * - Multi-element array: emitted as a multi-line bracket list.
- * - Empty array: throws.  The LikeC4 grammar does not accept `[]`.
- *
- * @param value       - Scalar string or array of strings
- * @param innerIndent - Indent of the line on which the `key` token sits
- *                      (used to align the multi-line array form one level deeper).
- */
-export function formatMetadataValue(value: string | string[], innerIndent: string): string {
-  if (typeof value === 'string') {
-    return formatMetadataString(value, innerIndent);
-  }
-  if (!Array.isArray(value)) {
-    throw new Error(
-      `Invalid metadata value: expected string or string[], got ${typeof value}`,
-    );
-  }
-  if (value.length === 0) {
-    throw new Error('empty array not allowed by LikeC4 grammar');
-  }
-  if (value.length === 1) {
-    return `[${formatMetadataString(value[0], innerIndent)}]`;
-  }
-  // Multi-line: each entry on its own line, no trailing comma after the last.
-  const itemIndent = innerIndent + '  ';
-  const items = value.map((v) => `${itemIndent}${formatMetadataString(v, itemIndent)}`).join(',\n');
-  return `[\n${items}\n${innerIndent}]`;
-}
-
-/**
  * Generate a complete `metadata { ... }` block for an element or relation,
  * including the leading indent and trailing newline.  Empty objects produce
  * an empty string (no block emitted).
@@ -963,15 +862,15 @@ export function formatMetadataValue(value: string | string[], innerIndent: strin
  * @returns Block text (with trailing newline) or '' when metadata is empty
  */
 export function generateMetadataBlock(
-  metadata: Record<string, string | string[]>,
+  metadata: MetadataInput,
   innerIndent: string,
 ): string {
+  validateMetadataInput(metadata, false);
   if (Object.keys(metadata).length === 0) return '';
   const entryIndent = innerIndent + '  ';
   let block = `${innerIndent}metadata {\n`;
   for (const [key, value] of Object.entries(metadata)) {
-    const formatted = formatMetadataValue(value, entryIndent);
-    block += `${entryIndent}${validateMetadataKey(key)} ${formatted}\n`;
+    block += `${entryIndent}${key} ${formatMetadataValue(value, entryIndent, `metadata.${key}`)}\n`;
   }
   block += `${innerIndent}}\n`;
   return block;

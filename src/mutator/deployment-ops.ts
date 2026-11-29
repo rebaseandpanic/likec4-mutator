@@ -24,7 +24,7 @@ import { BodyInsertions } from './body-layout.js';
 import type { BodyOwnerNode, CstNodeLike } from './cst-helpers.js';
 import type { ElementStyle, RelationshipStyle } from './codegen.js';
 import type { UpdateElementPatch } from './element-ops.js';
-import type { MetadataPatch } from './metadata-ops.js';
+import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 import { checkFile, checkReferenceForm, InvalidWriteError } from './write-checks.js';
 
 /** Options of `LikeC4Mutator.addDeploymentNode`. */
@@ -46,7 +46,7 @@ export interface AddDeploymentNodeOpts {
   /** Links, each a URL with an optional label */
   links?: Array<{ url: string; label?: string }>;
   /** Metadata: key → value, or a list of values */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   /** Style, as for an element */
   style?: ElementStyle;
   /**
@@ -84,7 +84,7 @@ export interface AddDeploymentInstanceOpts {
   /** Links, each a URL with an optional label */
   links?: Array<{ url: string; label?: string }>;
   /** Metadata: key → value, or a list of values */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   /** Style, as for an element */
   style?: ElementStyle;
   /**
@@ -111,7 +111,7 @@ export interface AddDeploymentRelationshipOpts {
   /** Links, each a URL with an optional label */
   links?: Array<{ url: string; label?: string }>;
   /** Metadata: key → value, or a list of values */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
   /** Style, as for a relationship */
   style?: RelationshipStyle;
   /**
@@ -172,7 +172,7 @@ export interface AddDeploymentExtendOpts {
   /** Links contributed to the node */
   links?: Array<{ url: string; label?: string }>;
   /** Metadata contributed to the node: key → value, or a list of values */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataInput;
 }
 
 /**

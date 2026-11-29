@@ -90,15 +90,22 @@ describe('array metadata — addRelationship / updateRelationship', () => {
     expect(m.validate()).toHaveLength(0);
   });
 
-  it('empty array throws at write time', () => {
+  it.each([
+    [[], 'metadata.aliases'],
+    [['ok', false], 'metadata.aliases[1]'],
+  ])('rejects invalid metadata array %j on its exact field', (aliases, field) => {
     const m = newMutator();
+    const appBefore = m.getElement('app');
     expect(() =>
       m.addElement('app', {
         name: 'broken',
         kind: 'service',
-        metadata: { aliases: [] },
+        metadata: { aliases: aliases as string[] },
       }),
-    ).toThrow(/empty array not allowed/);
+    ).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
+    expect(m.serialize()['model.c4']).toBe(baseSource);
+    expect(m.getElement('app')).toEqual(appBefore);
+    expect(m.getElement('app.broken')).toBeNull();
   });
 
   it('parsing existing .c4 with array metadata reads back as string[]', () => {
