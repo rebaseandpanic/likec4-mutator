@@ -667,17 +667,32 @@ export interface GenerateStepOpts {
   kind?: string;
   /** How the kind is written: `-[kind]->` (`bracket`, default) or `.kind` (`dot`) */
   kindForm?: 'bracket' | 'dot';
-  /** Title written after the target */
-  title?: string;
+  /** Ordinary title after the target, Markdown title in the body. */
+  title?: TextInput;
   /** Body strings, written when non-empty */
-  description?: string;
-  technology?: string;
-  notes?: string;
-  notation?: string;
+  description?: TextInput;
+  technology?: TextInput;
+  notes?: TextInput;
+  notation?: TextInput;
   /** Id of a dynamic view */
   navigateTo?: string;
   /** `color`, `line`, `head`, `tail`, written directly in the step body */
   style?: RelationshipStyle;
+}
+
+export const STEP_TEXT_FIELDS = ['title', 'description', 'technology', 'notes', 'notation'] as const;
+type StepTextKey = (typeof STEP_TEXT_FIELDS)[number];
+
+export function formatStepText(
+  key: StepTextKey,
+  input: TextInput,
+  placement: { indent: string; lineEnding?: LineEnding; existingLiteral?: string },
+  field: string = key,
+): string {
+  if (key === 'notation') return formatNotation(input, placement, field);
+  return formatTextValue(input, {
+    ...placement, field, rule: key === 'notes' ? 'NotesProperty' : 'RelationStringProperty', prefix: `${key} `,
+  });
 }
 
 /**
@@ -699,8 +714,9 @@ export interface GenerateStepOpts {
  * @throws {Error} for a backward step with a kind (D38): the grammar has no
  *   connector for both
  */
-export function generateStep(opts: GenerateStepOpts): string {
-  const { indent, source, target, direction = 'forward', kind, kindForm = 'bracket', title, style } = opts;
+
+export function generateStep(opts: GenerateStepOpts, lineEnding: LineEnding = '\n'): string {
+  const { indent, source, target, direction = 'forward', kind, kindForm = 'bracket', style } = opts;
   if (direction === 'backward' && kind) {
     throw new Error(`A backward step cannot have a relationship kind (got '${kind}'): LikeC4 has no connector for both`);
   }
@@ -709,13 +725,14 @@ export function generateStep(opts: GenerateStepOpts): string {
   else if (!kind) result = `${indent}${source} -> ${target}`;
   else if (kindForm === 'dot') result = `${indent}${source} .${kind} ${target}`;
   else result = `${indent}${source} -[${kind}]-> ${target}`;
-  if (title !== undefined) result += ` '${escapeString(title)}'`;
-
   const innerIndent = indent + '  ';
   const lines: string[] = [];
-  for (const key of ['description', 'technology', 'notes', 'notation'] as const) {
+  for (const key of STEP_TEXT_FIELDS) {
     const value = opts[key];
-    if (value) lines.push(`${innerIndent}${key} '${escapeString(value)}'\n`);
+    if (value === undefined || (value === '' && key !== 'title')) continue;
+    const literal = formatStepText(key, value, { indent: innerIndent, lineEnding });
+    if (key === 'title' && !usesMarkdown(value)) result += ` ${literal}`;
+    else lines.push(`${innerIndent}${key} ${literal}\n`);
   }
   if (opts.navigateTo) lines.push(`${innerIndent}navigateTo ${opts.navigateTo}\n`);
   for (const [key, value] of style ? relationshipStyleEntries(style) : []) lines.push(`${innerIndent}${key} ${value}\n`);
@@ -732,13 +749,13 @@ export function generateStep(opts: GenerateStepOpts): string {
  *
  * @throws {Error} when `statements` is empty: LikeC4 drops an empty block
  */
-export function generateParallel(indent: string, statements: readonly string[]): string {
-  if (statements.length === 0) throw new Error('A par block needs at least one statement: LikeC4 drops an empty block');
+export function generateParallel(indent: string, statements: readonly string[], newSteps: ReadonlyArray<(indent: string) => string> = []): string {
+  if (statements.length + newSteps.length === 0) throw new Error('A par block needs at least one statement: LikeC4 drops an empty block');
   const innerIndent = indent + '  ';
-  const body = statements
+  const moved = statements
     .flatMap((statement) => statement.split(LINE_BREAK))
-    .map((line) => (line === '' ? '' : innerIndent + line))
-    .join('\n');
+    .map((line) => (line === '' ? '' : innerIndent + line));
+  const body = [...moved, ...newSteps.map((step) => step(innerIndent))].join('\n');
   return `${indent}par {\n${body}\n${indent}}`;
 }
 

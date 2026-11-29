@@ -943,6 +943,9 @@ export interface LikeC4ComputedStep {
   target: string;
   /** The edge label: the step's title, else the title LikeC4 takes from the relationship it finds; `null` when none */
   title: string | null;
+  description?: LikeC4ModelString;
+  technology?: string;
+  notes?: LikeC4ModelString;
   /** The step's kind, else the kind of the relationship LikeC4 finds for it */
   kind?: string;
   /**
@@ -951,6 +954,29 @@ export interface LikeC4ComputedStep {
    * direction of the step (`isBackward` of {@link parsedViews})
    */
   backward: boolean;
+}
+
+/** LikeC4's parsed step of view `id` at the computed position `sequence`, without positional keys. */
+export async function parsedStepAt(files: Record<string, string>, id: string, sequence: { step: number; parallel?: number }): Promise<unknown> {
+  const computed = (await computedViews(files))[id]!.steps;
+  const index = computed.findIndex((s) => s.step === sequence.step && s.parallel === sequence.parallel);
+  expect(index, `LikeC4 computes a step ${JSON.stringify(sequence)} of '${id}'`).not.toBe(-1);
+  const flat: Array<Record<string, unknown>> = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (typeof node !== 'object' || node === null) return;
+    const n = node as Record<string, unknown>;
+    let block = false;
+    for (const key of ['steps', 'branches']) if (Array.isArray(n[key])) ((block = true), walk(n[key]));
+    for (const key of ['try', 'catch', 'finally']) {
+      const part = n[key] as { steps?: unknown } | undefined;
+      if (part?.steps) ((block = true), walk(part.steps));
+    }
+    if (!block && typeof n.source === 'string') flat.push(n);
+  };
+  walk((await parsedViews(files)).find((e) => e.view.id === id)!.view.steps);
+  const { astPath: _astPath, ...content } = flat[index]! as Record<string, unknown> & { astPath?: unknown };
+  return content;
 }
 
 /** A computed LikeC4 view, as far as the tests read it. */
@@ -1051,6 +1077,9 @@ interface ComputedEdge {
   source: string;
   target: string;
   label: string | null;
+  description?: LikeC4ModelString | null;
+  technology?: string | null;
+  notes?: LikeC4ModelString | null;
   kind?: string;
   dir?: string;
 }
@@ -1110,6 +1139,9 @@ export async function computedViews(
           source: edge.source,
           target: edge.target,
           title: edge.label,
+          ...(edge.description != null && { description: edge.description }),
+          ...(edge.technology != null && { technology: edge.technology }),
+          ...(edge.notes != null && { notes: edge.notes }),
           ...(edge.kind !== undefined && { kind: edge.kind }),
           backward: edge.dir === 'back',
         });

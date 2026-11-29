@@ -12,10 +12,12 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { AstUtils, type AstNode } from 'langium';
 import { LikeC4Mutator, type ViewStepSpec } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import type { ViewStepInfo, ViewStepStatementInfo } from '../../src/query/types.js';
-import { computedViews, expectValidLikeC4, parsedViews } from '../helpers/likec4-model.js';
+import { computedViews, expectValidLikeC4, parsedStepAt, plainText } from '../helpers/likec4-model.js';
 import { expectStepSequence, expectValidViewWrite, stepSequence, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
 
 // Each accepted write is checked against several LikeC4 builds.
@@ -107,6 +109,62 @@ function statementAt(m: LikeC4Mutator, id: string, path: number[]): ViewStepStat
   }
   return statement;
 }
+
+it('Text form on supported dynamic step placements', SLOW, async () => {
+  const m = LikeC4Mutator.fromFiles({
+    'flow.c4': `specification { element service }
+model { a = service b = service c = service }
+views {
+  dynamic view flow {
+    a -> b -> c
+  }
+}\n`,
+  });
+  m.updateViewStep('flow', { path: [0], segment: 1 }, {
+    title: { md: 'Chain title' }, description: { txt: 'Chain description' }, technology: { md: 'Chain tech' },
+    notes: 'Chain notes\nSecond line', notation: { md: 'Chain legend' },
+  });
+  m.addViewStep('flow', {
+    source: 'c', target: 'a', title: 'Standalone\nTitle', description: { md: '**Standalone description**' },
+    technology: { txt: 'Standalone tech' }, notes: { txt: 'Standalone notes' }, notation: 'Standalone\nLegend',
+  });
+  m.addViewParallel('flow', { steps: [
+    { source: 'a', target: 'c', title: { txt: 'Parallel title' }, description: 'Parallel description',
+      technology: 'Parallel tech', notes: { md: '**Parallel notes**' }, notation: { txt: 'Parallel legend' } },
+    { source: 'b', target: 'a', title: 'Other parallel step' },
+  ] });
+  const files = m.serialize();
+  const ast = new C4Parser().parse(files['flow.c4']!);
+  expect(ast.errors).toEqual([]);
+  type StepNode = AstNode & { title?: string; custom?: { props: Array<{ key: string; value: unknown }> } };
+  const sourceSteps = [...AstUtils.streamAst(ast.ast)].filter((node) => ['Step', 'StepSeries'].includes(node.$type)) as StepNode[];
+  expect(sourceSteps.flatMap((node) => node.custom?.props ?? []).filter((prop) => prop.key === 'title').map((prop) => prop.value)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ markdown: expect.stringContaining('Chain title') }),
+      expect.objectContaining({ markdown: expect.stringContaining('Standalone') }),
+    ]),
+  );
+  expect(sourceSteps.find((node) => node.title === 'Parallel title')?.custom?.props.map((p) => p.key)).toEqual(['description', 'technology', 'notes', 'notation']);
+
+  const chain = (statementAt(m, 'flow', [0]) as Extract<ViewStepStatementInfo, { type: 'chain' }>).segments[1]!;
+  const standalone = (statementAt(m, 'flow', [1]) as Extract<ViewStepStatementInfo, { type: 'step' }>).step;
+  const parallel = (statementAt(m, 'flow', [2, 0]) as Extract<ViewStepStatementInfo, { type: 'step' }>).step;
+  expect(chain.body).toMatchObject({ title: 'Chain title', notes: { md: 'Chain notes\nSecond line' }, notation: 'Chain legend' });
+  expect(standalone.body).toMatchObject({ title: 'Standalone\nTitle', description: { md: '**Standalone description**' }, notation: 'Standalone\nLegend' });
+  expect(parallel).toMatchObject({ title: 'Parallel title', body: { notes: { md: '**Parallel notes**' }, notation: 'Parallel legend' } });
+  const computed = (await computedViews(files)).flow!.steps;
+  expect(computed.map(({ source, target }) => [source, target])).toEqual([['a', 'b'], ['b', 'c'], ['c', 'a'], ['a', 'c'], ['b', 'a']]);
+  for (const [index, info, label, description, technology, notes, notation] of [
+    [1, chain, 'Chain title', 'Chain description', 'Chain tech', 'Chain notes\nSecond line', 'Chain legend'],
+    [2, standalone, 'Standalone\nTitle', '**Standalone description**', 'Standalone tech', 'Standalone notes', 'Standalone\nLegend'],
+    [3, parallel, 'Parallel title', 'Parallel description', 'Parallel tech', '**Parallel notes**', 'Parallel legend'],
+  ] as const) {
+    const edge = computed[index]!;
+    expect([edge.title, plainText(edge.description), edge.technology, plainText(edge.notes)]).toEqual([label, description, technology, notes]);
+    expect(await parsedStepAt(files, 'flow', info.sequence!)).toMatchObject({ title: label, technology, notation });
+  }
+  await expectValidLikeC4(files);
+});
 
 // ---------------------------------------------------------------------------
 // Row 73: insertion paths
@@ -202,28 +260,6 @@ function specOf(read: ViewStepInfo): ViewStepSpec {
   return spec;
 }
 
-/** LikeC4's parsed step of view `id` at the computed position `sequence`, without positional keys. */
-async function parsedStepAt(files: Record<string, string>, id: string, sequence: { step: number; parallel?: number }): Promise<unknown> {
-  const computed = (await computedViews(files))[id]!.steps;
-  const index = computed.findIndex((s) => s.step === sequence.step && s.parallel === sequence.parallel);
-  expect(index, `LikeC4 computes a step ${JSON.stringify(sequence)} of '${id}'`).not.toBe(-1);
-  const flat: Array<Record<string, unknown>> = [];
-  const walk = (node: unknown): void => {
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (typeof node !== 'object' || node === null) return;
-    const n = node as Record<string, unknown>;
-    let block = false;
-    for (const key of ['steps', 'branches']) if (Array.isArray(n[key])) ((block = true), walk(n[key]));
-    for (const key of ['try', 'catch', 'finally']) {
-      const part = n[key] as { steps?: unknown } | undefined;
-      if (part?.steps) ((block = true), walk(part.steps));
-    }
-    if (!block && typeof n.source === 'string') flat.push(n);
-  };
-  walk((await parsedViews(files)).find((e) => e.view.id === id)!.view.steps);
-  const { astPath: _astPath, ...content } = flat[index]! as Record<string, unknown> & { astPath?: unknown };
-  return content;
-}
 
 describe.each([
   { fixture: 'views-flows', file: 'flows.c4', anchor: '  dynamic view later\n' },
@@ -336,7 +372,7 @@ describe('every step field (row 75)', SLOW, () => {
     }
     // LikeC4's parsed step has the same values.
     expect(await parsedStepAt(after, 'flow', read.sequence!)).toMatchObject(parsed);
-    await expectAccepted(m, BASE, 'flow', (g) => [...g, { parallel: false, steps: [step('user', 'app.db', spec.title ?? null, { kind: 'async' })] }]);
+    await expectAccepted(m, BASE, 'flow', (g) => [...g, { parallel: false, steps: [step('user', 'app.db', typeof spec.title === 'string' ? spec.title : null, { kind: 'async' })] }]);
   });
 });
 

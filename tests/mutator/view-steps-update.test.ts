@@ -12,12 +12,93 @@
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator, type ViewStepPatch } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
-import type { ViewStepAddress } from '../../src/query/types.js';
-import { computedViews, expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import type { ViewStepAddress, ViewStepInfo } from '../../src/query/types.js';
+import { computedViews, expectValidLikeC4, parsedStepAt, plainText } from '../helpers/likec4-model.js';
 import { editedLines, expectStepSequence, expectValidViewWrite, stepSequence, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
 
 // Each accepted write is checked against several LikeC4 builds.
 const SLOW = { timeout: 120_000 };
+
+it.each([
+  ['standalone', { path: [0] }, ['a', 'b'], 'First inline', 'Fallback first'],
+  ['parallel', { path: [1, 0] }, ['b', 'c'], 'Parallel inline', 'Fallback parallel'],
+  ['chain', { path: [2], segment: 1 }, ['c', 'd'], 'Chain inline', 'Fallback chain'],
+] as Array<[string, ViewStepAddress, [string, string], string, string]>)('Markdown patches and title fallback on addressed dynamic steps (%s)', SLOW, async (placement, address, endpoints, original, fallback) => {
+  const source = `specification { element service }
+model {
+  a = service
+  b = service
+  c = service
+  d = service
+  a -> b 'Fallback first'
+  b -> c 'Fallback parallel'
+  c -> d 'Fallback chain'
+}
+views {
+  dynamic view flow {
+    a -> b 'First inline' { title """First body""" }
+    par {
+      b -> c 'Parallel inline' { title """Parallel body""" }
+      d -> a 'Parallel neighbour'
+    }
+    a -> c 'Chain neighbour' -> d 'Chain inline' { title """Chain body""" }
+  }
+}\n`;
+  const m = LikeC4Mutator.fromFiles({ 'm.c4': source });
+  const read = (): ViewStepInfo => {
+    const statement = m.getView('flow')!.steps![address.path[0]!]!;
+    if (statement.type === 'step') return statement.step;
+    if (statement.type === 'chain') return statement.segments[address.segment!]!;
+    if (statement.type === 'parallel') {
+      const child = statement.statements[address.path[1]!]!;
+      if (child.type === 'step') return child.step;
+    }
+    throw new Error('Missing step at the test address');
+  };
+  async function stepWithTitle(title: string) {
+    const files = m.serialize();
+    const parsed = new C4Parser().parse(files['m.c4']!);
+    expect(parsed.errors).toEqual([]);
+    const { sequence } = read();
+    const steps = (await computedViews(files)).flow!.steps;
+    expect(steps.map(({ source, target }) => [source, target])).toEqual([['a', 'b'], ['b', 'c'], ['d', 'a'], ['a', 'c'], ['c', 'd']]);
+    const edge = steps.find((candidate) => candidate.step === sequence?.step && candidate.parallel === sequence?.parallel)!;
+    expect([edge.source, edge.target]).toEqual(endpoints);
+    expect([edge.title, plainText(edge.description), edge.technology, plainText(edge.notes)]).toEqual([
+      title, '**Description**', 'Runtime\nDetails', 'Notes',
+    ]);
+    expect(await parsedStepAt(files, 'flow', sequence!)).toMatchObject({
+      description: { md: '**Description**' }, technology: 'Runtime\nDetails', notes: { txt: 'Notes' }, notation: 'Legend',
+    });
+  }
+  expect(read().title).toBe(original);
+  expect(read().body?.title).toContain('body');
+  m.updateViewStep('flow', address, {
+    title: `${placement}\nMarkdown`, description: { md: '**Description**' }, technology: 'Runtime\nDetails',
+    notes: { txt: 'Notes' }, notation: { md: 'Legend' },
+  });
+  expect(read().title).toBe(original);
+  expect(read().body?.title).toBe(`${placement}\nMarkdown`);
+  await stepWithTitle(`${placement}\nMarkdown`);
+  m.updateViewStep('flow', address, { title: 'Still Markdown' });
+  expect(read().text).toMatch(/title """\n\s+Still Markdown/);
+  await stepWithTitle('Still Markdown');
+  m.updateViewStep('flow', address, { title: { txt: 'Ordinary body title' } });
+  expect(read().text).toContain("title 'Ordinary body title'");
+  expect(read().title).toBe(original);
+  await stepWithTitle('Ordinary body title');
+  m.updateViewStep('flow', address, { title: null });
+  expect(read().title).toBeUndefined();
+  expect(read().body?.title).toBeUndefined();
+  expect(read().text).not.toContain(original);
+  const final = m.serialize();
+  expect(final['m.c4']).toContain("d -> a 'Parallel neighbour'\n");
+  expect(final['m.c4']).toContain("a -> c 'Chain neighbour' ->");
+  await stepWithTitle(fallback);
+  await expectValidLikeC4(final);
+  expectRejected(m, () => m.updateViewStep('flow', address, { title: { txt: 'Invalid\nordinary' } }), 'patch.title');
+});
 
 /** The write is rejected on `field` and changes nothing (BI). */
 function expectRejected(m: LikeC4Mutator, write: () => unknown, field: string): void {

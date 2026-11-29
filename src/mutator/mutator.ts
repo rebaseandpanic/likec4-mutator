@@ -109,7 +109,6 @@ import {
   generateParallel,
   generateRule,
   generateRelationship,
-  generateStep,
   viewIncludeExpression,
   type ElementStyle,
   type RelationshipStyle,
@@ -3214,7 +3213,8 @@ export class LikeC4Mutator {
     const insertion = stepInsertion(view, opts.path);
     const fields = checkViewStep(view, step, this.viewResolver(), this.workspace, 'step');
     const file = this.viewFile(view);
-    this.writeViewEdits(file, insertStepEdits(this.document(file), view, insertion, stepText(fields)), new Set(), 'step');
+    const doc = this.document(file);
+    this.writeViewEdits(file, insertStepEdits(doc, view, insertion, stepText(fields, lineEndingOf(doc.fullText))), new Set(), 'step');
     return { changedFiles: [file] };
   }
 
@@ -3442,8 +3442,9 @@ export class LikeC4Mutator {
     const insertion = topLevelInsertion(view, opts.path, new Set(moved), 'path');
     const file = this.viewFile(view);
     const doc = this.document(file);
-    const texts = [...moved.map((entry) => statementText(doc, entry)), ...fields.map((f) => generateStep({ indent: '', ...f }))];
-    const edits = insertStepEdits(doc, view, insertion, (indent) => generateParallel(indent, texts), moved.map((entry) => removeStatementEdit(doc, entry.node)));
+    const texts = moved.map((entry) => statementText(doc, entry));
+    const rendered = fields.map((step) => stepText(step, lineEndingOf(doc.fullText)));
+    const edits = insertStepEdits(doc, view, insertion, (indent) => generateParallel(indent, texts, rendered), moved.map((entry) => removeStatementEdit(doc, entry.node)));
     this.writeViewEdits(file, edits, new Set(), 'statements');
     return { changedFiles: [file] };
   }

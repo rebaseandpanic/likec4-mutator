@@ -7,10 +7,11 @@ import type { ViewAstNode, ViewDeclaration, ViewStepStatementEntry } from '../qu
 import { contributesSteps, type ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
-import { escapeString, generateStep, type GenerateStepOpts } from './codegen.js';
-import { buildRemovalEdit } from './cst-helpers.js';
+import { formatStepText, generateStep, STEP_TEXT_FIELDS, usesMarkdown, type GenerateStepOpts } from './codegen.js';
+import { buildRemovalEdit, removalEditsForRanges } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
-import type { TextEdit } from './text-edit.js';
+import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
+import type { TextInput } from './text-values.js';
 import { checkStyle, InvalidWriteError } from './write-checks.js';
 
 /**
@@ -28,12 +29,12 @@ export interface ViewStepSpec {
   kind?: string;
   /** How the kind is written: `-[kind]->` (`bracket`, default) or `.kind` (`dot`) */
   kindForm?: 'bracket' | 'dot';
-  /** Title written after the target */
-  title?: string;
-  description?: string;
-  technology?: string;
-  notes?: string;
-  notation?: string;
+  /** Ordinary title after the target, Markdown title in the body. */
+  title?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
+  notes?: TextInput;
+  notation?: TextInput;
   /** The id of a dynamic view */
   navigateTo?: string;
   color?: string;
@@ -42,7 +43,6 @@ export interface ViewStepSpec {
   tail?: string;
 }
 
-const STRING_FIELDS = ['title', 'description', 'technology', 'notes', 'notation'] as const;
 const STYLE_FIELDS = ['color', 'line', 'head', 'tail'] as const;
 
 /** Whether `fqn` is below `ancestor`. */
@@ -136,10 +136,9 @@ export function checkViewStep(
       throw new InvalidWriteError(`${field}.navigateTo`, `'${step.navigateTo}' is not a declared dynamic view; a step navigates to dynamic views only`);
     }
   }
-  for (const key of STRING_FIELDS) {
-    if (checks(key) && step[key] !== undefined && typeof step[key] !== 'string') {
-      throw new InvalidWriteError(`${field}.${key}`, `${JSON.stringify(step[key])} is not a string`);
-    }
+  for (const key of STEP_TEXT_FIELDS) {
+    const value = step[key];
+    if (checks(key) && value !== undefined) formatStepText(key, value, { indent: '' }, `${field}.${key}`);
   }
   const style = Object.fromEntries(STYLE_FIELDS.flatMap((key) => (step[key] === undefined ? [] : [[key, step[key]]])));
   checkStyle(Object.fromEntries(Object.entries(style).filter(([key]) => checks(key))), 'relationship', workspace, field);
@@ -149,7 +148,7 @@ export function checkViewStep(
     target: step.target,
     direction,
     ...(step.kind !== undefined && { kind: step.kind, kindForm }),
-    ...Object.fromEntries(STRING_FIELDS.flatMap((key) => (step[key] === undefined ? [] : [[key, step[key]]]))),
+    ...Object.fromEntries(STEP_TEXT_FIELDS.flatMap((key) => (step[key] === undefined ? [] : [[key, step[key]]]))),
     ...(step.navigateTo !== undefined && { navigateTo: step.navigateTo }),
     ...(Object.keys(style).length > 0 && { style }),
   };
@@ -248,8 +247,8 @@ export function insertStepEdits(
 }
 
 /** The text of a single step statement at `indent`. */
-export function stepText(fields: Omit<GenerateStepOpts, 'indent'>): (indent: string) => string {
-  return (indent) => generateStep({ indent, ...fields });
+export function stepText(fields: Omit<GenerateStepOpts, 'indent'>, lineEnding: LineEnding): (indent: string) => string {
+  return (indent) => generateStep({ indent, ...fields }, lineEnding);
 }
 
 /**
@@ -264,11 +263,11 @@ export interface ViewStepPatch {
   direction?: 'forward' | 'backward';
   kind?: string | null;
   kindForm?: 'bracket' | 'dot';
-  title?: string | null;
-  description?: string | null;
-  technology?: string | null;
-  notes?: string | null;
-  notation?: string | null;
+  title?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
+  notes?: TextInput | null;
+  notation?: TextInput | null;
   navigateTo?: string | null;
   color?: string | null;
   line?: string | null;
@@ -293,8 +292,7 @@ const SEGMENT_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /** Body keys of a step, as the grammar writes them. */
-const BODY_KEYS = ['description', 'technology', 'notes', 'notation', 'navigateTo', 'color', 'line', 'head', 'tail'] as const;
-type BodyKey = (typeof BODY_KEYS)[number];
+const NON_TEXT_BODY_KEYS = ['navigateTo', ...STYLE_FIELDS] as const;
 
 /** A CST node, as far as a step patch reads it. */
 interface StepCst {
@@ -342,12 +340,6 @@ function connector(backward: boolean, kind: string | undefined, form: 'bracket' 
   if (backward) return '<-';
   if (kind === undefined) return '->';
   return form === 'dot' ? `.${kind}` : `-[${kind}]->`;
-}
-
-/** The text of a body property `key` with `value`. */
-function bodyLine(key: BodyKey, value: string): string {
-  if (key === 'navigateTo' || STYLE_FIELDS.includes(key as (typeof STYLE_FIELDS)[number])) return `${key} ${value}`;
-  return `${key} '${escapeString(value)}'`;
 }
 
 /** The result of {@link updateStepEdits}: the edits and the AST nodes they replace. */
@@ -398,11 +390,14 @@ export function updateStepEdits(
     edits.push({ offset: between[0]!.offset, end: between.at(-1)!.end, newText: wanted });
   }
 
-  // The inline title: the string token after the right reference.
   const custom = segment.custom as (ViewAstNode & { props?: ViewAstNode[] }) | undefined;
+  const props = custom?.props ?? [];
   const bodyStart = custom ? span(custom).offset : span(segment).end;
   const titleToken = own.find((t) => t.offset >= span(step.right).end && t.end <= bodyStart && /^['"]/.test(t.text));
-  if (patch.title !== undefined) {
+  const bodyTitle = patch.title != null && (usesMarkdown(patch.title) || props.some((prop) => prop.key === 'title'));
+  const indent = getNodeIndent(segment, fullText);
+  const lineEnding = lineEndingOf(fullText);
+  if (patch.title !== undefined && !bodyTitle) {
     if (patch.title === null) {
       if (titleToken) {
         let start = titleToken.offset;
@@ -410,32 +405,50 @@ export function updateStepEdits(
         edits.push({ offset: start, end: titleToken.end, newText: '' });
       }
     } else {
-      const text = `'${escapeString(patch.title)}'`;
-      if (titleToken) edits.push({ offset: titleToken.offset, end: titleToken.end, newText: text });
-      else edits.push({ offset: span(step.right).end, end: span(step.right).end, newText: ` ${text}` });
+      const literal = formatStepText('title', patch.title, { indent, lineEnding }, 'patch.title');
+      const at = span(step.right).end;
+      if (titleToken) edits.push({ offset: titleToken.offset, end: titleToken.end, newText: literal });
+      else edits.push({ offset: at, end: at, newText: ' ' + literal });
     }
   }
 
-  // Body properties, per field.
-  const indent = getNodeIndent(segment, fullText);
   const added: string[] = [];
-  const props = custom?.props ?? [];
-  for (const key of BODY_KEYS) {
+  const removedProps: Array<{ offset: number; end: number }> = [];
+  const remove = (existing: ViewAstNode[]): void => {
+    for (const prop of existing) {
+      removedProps.push(span(prop));
+      removed.add(prop);
+    }
+  };
+  for (const key of STEP_TEXT_FIELDS) {
     const value = patch[key];
-    if (value === undefined) continue;
-    const existing = props.filter((p) => p.key === key);
+    if (value === undefined || (key === 'title' && value !== null && !bodyTitle)) continue;
+    const existing = props.filter((prop) => prop.key === key);
+    const field = 'patch.' + key;
     if (value === null) {
-      for (const prop of existing) {
-        const { offset, end, newText } = buildRemovalEdit(fullText, span(prop).offset, span(prop).end);
-        edits.push({ offset, end, newText });
-        removed.add(prop);
-      }
-    } else if (existing.length > 0) {
-      for (const prop of existing) replace(prop, bodyLine(key, value));
+      remove(existing);
+    } else if (existing.length === 0) {
+      added.push(key + ' ' + formatStepText(key, value, { indent: indent + '  ', lineEnding }, field));
     } else {
-      added.push(bodyLine(key, value));
+      for (const prop of existing) {
+        const token = prop.value as ViewAstNode | undefined;
+        if (!token?.$cstNode) continue;
+        const literal = formatStepText(key, value, {
+          indent: getNodeIndent(prop, fullText), lineEnding, existingLiteral: token.$cstNode.text,
+        }, field);
+        replace(token, literal);
+      }
     }
   }
+  for (const key of NON_TEXT_BODY_KEYS) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    const existing = props.filter((prop) => prop.key === key);
+    if (value === null) remove(existing);
+    else if (existing.length === 0) added.push(key + ' ' + value);
+    else for (const prop of existing) replace(prop, key + ' ' + value);
+  }
+  edits.push(...removalEditsForRanges(fullText, removedProps, { keepLineComments: true }));
   if (added.length === 0) return { edits, removed };
   if (!custom) {
     // After the title (kept or replaced), else after the right reference —
