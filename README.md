@@ -196,6 +196,10 @@ The command of an operation is the operation name in kebab-case, except the five
 | `addKind` | `add-kind` |
 | `updateKind` | `update-kind` |
 | `addTag` | `add-tag` |
+| `updateTag` | `update-tag` |
+| `addColor` | `add-color` |
+| `updateColor` | `update-color` |
+| `removeColor` | `remove-color` |
 | `renameKind` | `rename-kind` |
 | `removeKind` | `remove-kind` |
 | `renameTag` | `rename-tag` |
@@ -253,15 +257,16 @@ A command's flags are its operation's fields in kebab-case (`viewId` → `--view
 | Field | Flag | Example |
 | --- | --- | --- |
 | text | `--field <text>`, taken literally: `--title null` is the four-letter text, `--title ''` the empty text | `--title 'Payments API'` |
+| `TextInput` with explicit form | `--field-text` with a JSON object containing `md` or `txt`. Use one of `--field`, `--field-text` or the applicable `--unset-field`. | `--title-text '{"md":"**Payments**"}'`, `--label-text '{"txt":"sends"}'` |
 | a field that accepts `null` (removes the property; for `moveElement`, `parent: null` is the model level) | also `--unset-field`, which passes `null`; giving both is rejected | `update-view --id index --unset-title` |
 | a number that accepts `null` (`updateView`'s `order`) | `--field <number>`, plus `--unset-field`; a value that is not a number, or both flags, is rejected | `update-view --id index --order 3` |
-| a selector's `matchBidirectional`, where `false` differs from leaving it out | `--field true` or `--field false` | `--match-bidirectional false` |
+| Boolean value (`matchBidirectional`, relationship-kind `multiple`) | `--field true` or `--field false`. `update-kind` also accepts `--unset-multiple`. | `--match-bidirectional false`, `--multiple false` |
 | a switch that matters only when on (`cascade`, `bidirectional`, `shared`) | `--field`, without a value | `--cascade` |
 | a number (`occurrence`) | `--field <number>`, a JSON number | `--occurrence 2` |
 | `tags` | a value that is, as a whole, a JSON array of strings is that list; any other value is a comma-separated list, items trimmed and empty items dropped; `--tags ''` means not given; `--tags '[]'` is the empty list | `--tags internal,backend`, `--tags '["internal"]'` |
-| any other list (`includes`, whose items may contain commas) and every object or list of objects (`links`, `metadata`, `style`, `rule`, `step`, `address`, `position`, endpoints) | the JSON value as the flag's text | `--links '[{"url":"https://example.com"}]'` |
+| any other list (`includes`, whose items may contain commas) and every object or list of objects (`links`, `metadata`, `style`, `patch`, `rule`, `step`, `steps`, `address`, `position`, endpoints) | the JSON value as the flag's text | `--links '[{"url":"https://example.com"}]'` |
 
-A flag given twice takes its last value. A value that does not fit its encoding (invalid JSON, a wrong shape, `yes` for `true`), a missing required field, an unknown flag, or a field the library rejects fails the command with exit code 1, the reason on stderr and nothing written. A rejected field carries the detail `apply` gives, with the flag in place of the mutation path:
+Nested `TextInput` values go directly into their JSON flag, for example `--metadata '{"enabled":false,"owners":[{"md":"**Ops**"}]}'` or `--rule '{"kind":"style","targets":"*","style":{"sizing":"fixed"},"notation":{"md":"**Services**"}}'`. The ordinary scalar flags remain literal, including JSON-looking text. Tagged flags are available only on eligible scalar fields. A flag given twice takes its last value. A value that does not fit its encoding (invalid JSON, a wrong shape, `yes` for `true`), a missing required field, an unknown flag, or a field the library rejects fails the command with exit code 1, the reason on stderr and nothing written. A rejected field carries the detail `apply` gives, with the flag in place of the mutation path:
 
 ```
 Error: --rule: expected a JSON value, got "{bad" (Expected property name or '}' in JSON at position 1 (line 1 column 2))
@@ -441,7 +446,7 @@ likec4-mutator apply --dir ./c4 --mutations mutations.json --in-place
 
 The JSON file contains a `mutations` array. Each mutation has an `op` field and operation-specific parameters. Fields not listed for an op below (including inside `style` and `links` entries), and top-level keys other than `mutations`, are rejected before any `.c4` file is touched, so a misspelled field such as `tag` fails the command instead of being silently ignored.
 
-The whole file is validated before any mutation is applied: a missing required field or a value of the wrong type (e.g. `"tags": "internal"` instead of `["internal"]`) aborts with exit code 1 and an error naming its location, e.g. `mutations[2].links[0].url`. Nothing is written in that case.
+The whole file is validated before any mutation is applied: a missing required field or a value of the wrong type (e.g. `"tags": "internal"` instead of `["internal"]`) aborts with exit code 1 and an error naming its location, e.g. `mutations[2].links[0].url`. The validated operations then run in order on one workspace. Later operations can use kinds, tags and colors added earlier in the batch. If any operation is rejected, source files and the output directory are unchanged and no success lines are printed. Output is written and the result lines are printed after all operations succeed.
 
 #### addElement
 
@@ -455,7 +460,7 @@ Adds a new element inside a parent, or at model level when `parent` is absent. A
   "id": "newApi",
   "title": "New API",
   "summary": "Short description for diagram",
-  "description": "Detailed description",
+  "description": { "md": "**Detailed description**" },
   "technology": "TypeScript / Express",
   "tags": ["internal", "backend"],
   "links": [
@@ -474,7 +479,8 @@ Adds a new element inside a parent, or at model level when `parent` is absent. A
     "textSize": "md",
     "iconPosition": "top",
     "iconColor": "blue",
-    "iconSize": "sm"
+    "iconSize": "sm",
+    "sizing": "fixed"
   },
   "metadata": {
     "owner": "platform-team",
@@ -490,10 +496,11 @@ Updates properties of an existing element.  Only specified fields are changed.  
 
 | Field | Semantics |
 | --- | --- |
-| `title`, `summary`, `description`, `technology` | REPLACE.  Every declaration is rewritten (a body may repeat a property; LikeC4 reads the last one).  A summary or technology written after the title (`name = kind 'title' 'summary' 'technology'`) is what LikeC4 reads, so it is replaced there; an empty summary no longer overrides the body and is written into the body as well. |
+| `title`, `summary`, `description`, `technology` | REPLACE with `TextInput`. Markdown uses the body when the value has a positional slot. Already written body properties keep their placement. |
+| `bodyIcon` | REPLACE the body icon, or clear it with `null`. The nested icon is edited independently through `style.icon`. |
 | `tags` | REPLACE (v0.4.0 BREAKING — was append).  `[]` clears all tags written for it (kind defaults still apply, see [Specification defaults](#specification-defaults)). |
 | `links` | REPLACE.  `[]` clears all links written for it (the kind links then apply). |
-| `metadata` | MERGE.  Map a key to `null` to delete it; map to a string or `string[]` to upsert.  Keys absent from the patch are preserved verbatim (including original array formatting), and so are comments in the block: patched keys are edited in place, new keys added at the end of the block.  A value with line breaks is written as a Markdown string (see [Multi-line metadata values](#multi-line-metadata-values)). |
+| `metadata` | MERGE. Map a key to `null` to delete it or supply a [typed metadata value](#boolean-metadata-and-migrating-reads) to upsert.  Keys absent from the patch are preserved verbatim (including original array formatting), and so are comments in the block: patched keys are edited in place, new keys added at the end of the block.  A value with line breaks is written as a Markdown string (see [Multi-line metadata values](#multi-line-metadata-values)). |
 | `style` | MERGE per-field (v0.4.0 BREAKING — was full replace).  Pass a complete style object to reproduce the old replace-all behaviour.  The first `style { }` block of the body (the one LikeC4 reads) is edited in place: a patched field gets its new value wherever the block declares it, a missing field is added at the end of the block, and other fields, comments, `:` / `;` separators and indentation keep their text. |
 
 ```json
@@ -520,7 +527,7 @@ Updates fields on an existing relationship.  Required: `op`, `source`, `target`,
 
 | Field | Semantics |
 | --- | --- |
-| `label`, `description`, `technology` | REPLACE.  Every body declaration is rewritten (a body may repeat a property; LikeC4 reads the last one).  A description or technology written after the title (`a -> b 'title' 'description' 'technology'`) is what LikeC4 reads, so it is replaced there; an empty description no longer overrides the body and is written into the body as well. |
+| `label`, `description`, `technology` | REPLACE with `TextInput`. Markdown uses the body when the value has a positional slot. Already written body properties keep their placement. |
 | `tags` | REPLACE.  `[]` clears all tags written for it (kind defaults still apply, see [Specification defaults](#specification-defaults)). |
 | `links` | REPLACE.  `[]` clears all links written for it (the kind links then apply). |
 | `metadata` | MERGE with `null`-deletion (same as `updateElement`). |
@@ -592,15 +599,16 @@ Contribute through an `extend` block, as the library's `addElementExtend(fqn, { 
 ]
 ```
 
-#### addKind, updateKind, addTag
+#### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
 
-Declare a kind or a tag and change a kind's defaults, as the library's `addKind(type, name, { file, … })`, `updateKind(type, name, patch)` and `addTag(name, { file })` do (see [Specification defaults › Writing](#writing)). `type` is `element`, `relationship` or `deploymentNode`; in `updateKind` a string field set to `null` removes the default, and at least one field must be given. A rejection fails on `mutations[i].<field>` (`type`, `name`, `summary`, `title`, `tags[i]`, `links[i].url`, `file`) and nothing is written.
+Kinds use `type: "element"`, `"relationship"` or `"deploymentNode"`. `updateKind` needs at least one field. `style` is checked against the selected kind and merges per field, with `null` removing a field. Relationship kinds also have a separate `multiple` Boolean. `addTag` takes optional `color`, and `updateTag` takes `color` or `null` to clear. `addColor` and `updateColor` take `name` and a literal `value`. `removeColor` takes `name`. A rejection names `mutations[i].<field>`. See [Specification defaults](#specification-defaults).
 
 ```json
 [
-  { "op": "addTag", "name": "backend" },
-  { "op": "addKind", "type": "element", "name": "service", "title": "Service", "tags": ["backend"], "file": "spec.c4" },
-  { "op": "updateKind", "type": "relationship", "name": "async", "title": null, "technology": "Kafka" }
+  { "op": "addColor", "name": "brand", "value": "#3b82f6" },
+  { "op": "addTag", "name": "backend", "color": "brand" },
+  { "op": "addKind", "type": "element", "name": "service", "title": "Service", "tags": ["backend"], "style": { "color": "brand", "sizing": "fixed" }, "file": "spec.c4" },
+  { "op": "updateKind", "type": "relationship", "name": "async", "notation": { "md": "**Asynchronous**" }, "style": { "line": "dashed" }, "multiple": false }
 ]
 ```
 
@@ -807,24 +815,63 @@ Every deployment write of the library is an op with the same fields as its optio
 
 Which LikeC4 DSL constructs the library can read, add, update and remove — rule by rule of the LikeC4 grammar, including what is not supported yet — is listed in the [DSL coverage matrix](docs/likec4-coverage.md).
 
+### Text forms
+
+At a `MarkdownOrString` property, the library and `apply` accept `TextInput`: a string, `{ md: string }` or `{ txt: string }`. An untagged string uses Markdown if it contains a line break or replaces a Markdown value. `{ md }` forces Markdown even on one line. `{ txt }` forces ordinary quoted text and rejects line breaks. A tagged object must contain exactly one of those keys. Update fields that already support removal also accept `null`.
+
+| Placement | Fields that accept both forms |
+| --- | --- |
+| Model elements, deployment nodes and instances | Body `title`, `summary`, `description`, `technology` |
+| Model and deployment relationships | Body `title` (`label` in the mutation), `description`, `technology` |
+| Element and deployment node kinds | `title`, `summary`, `description`, `technology`, `notation` |
+| Relationship kinds | `title`, `description`, `technology`, `notation` |
+| Element, dynamic and deployment views | `title`, `description` |
+| Element and relationship predicates | The supported strings, `notes` and `notation` within the supplied `with { }` DSL. In element predicates, `summary` and `description` share the description slot and the last applicable property wins. |
+| Supported dynamic steps and chain segments | Body `title`, `description`, `technology`, `notes`, `notation` |
+| View style rules, shared `views` styles, global styles and style groups | `notation` |
+| All metadata bodies and extensions | String scalars and individual string array items |
+
+Markdown that would occupy a positional `String` slot goes into the corresponding body property. A plain edit to an existing body property keeps that placement. A dynamic step's body title takes precedence over its positional title. `title: null` on a step clears both written titles and allows its existing fallback. Rule replacements use the form in the supplied DSL.
+
+Positional `String` slots, group titles, link labels, view folders and selectors retain their existing grammar. A model element body has no `notation` property. Use its kind's notation or an applicable view style or predicate for the legend.
+
 ### Element properties
 
 | Property | Type | addElement | updateElement | DSL syntax |
 |----------|------|:----------:|:-------------:|------------|
-| title | string | yes | yes (replace) | `= kind 'Title'` |
-| summary | string | yes | yes (replace) | `summary 'text'` or `= kind 'Title' 'summary'` |
-| description | string | yes | yes (replace) | `description 'text'` |
-| technology | string | yes | yes (replace) | `technology 'text'` or `= kind 'Title' 'summary' 'technology'` |
+| title | `TextInput` | yes | yes (replace) | `= kind 'Title'` |
+| summary | `TextInput` | yes | yes (replace) | `summary 'text'` or `= kind 'Title' 'summary'` |
+| description | `TextInput` | yes | yes (replace) | `description 'text'` |
+| technology | `TextInput` | yes | yes (replace) | `technology 'text'` or `= kind 'Title' 'summary' 'technology'` |
 | tags | string[] | yes | yes (replace) | `#tagname` |
 | links | {url, label?}[] | yes | yes (replace) | `link url 'label'` |
+| bodyIcon | string (or `null` on update) | yes | yes (replace or clear) | `icon tech:go` |
 | style | ElementStyle | yes | yes (merge per-field) | `style { shape ... }` |
-| metadata | `Record<string, string \| string[]>` | yes | yes (merge, `null` deletes a key) | `metadata { key 'val' }` or `metadata { key ['v1', 'v2'] }` |
+| metadata | `MetadataInput` / `MetadataPatch` | yes | yes (merge, `null` deletes a key) | `metadata { key 'val' }` or `metadata { key ['v1', 'v2'] }` |
 
 `getElement`, `listElements` and `getRelationships` report `title`, `summary`, `description` and `technology` as LikeC4 reads them: common indentation removed and trimmed, a technology written inline (`= kind 'Title' 'summary' 'technology'`, `-> target 'label' 'description' 'technology'`) joined into one line, a Markdown string (`'''...'''`) as its content. `summary '  text  '` reads as `'text'`; a whitespace-only Markdown summary or description reads as `''`; an empty Markdown `title` or `technology` is no value.
 
+### Boolean metadata and migrating reads
+
+`MetadataInput` accepts `TextInput`, a bare Boolean or a nonempty array of `TextInput` per key. `MetadataPatch` also accepts `null` per key to remove it. This applies to every existing metadata write, including `extend` operations. Boolean array items are rejected at their index. Write `false` for a bare Boolean and `'false'` for text.
+
+The effective `metadata` of an element, relationship, deployment node, instance or deployment relationship is a `MetadataMap` (`Record<string, string | boolean | (string | boolean)[]>`). Its `declared` and applicable `extendedBy` metadata are `DeclaredMetadataMap` (`Record<string, string | boolean | string[]>`). Update TypeScript consumers to narrow before using string methods and to check each item before writing mixed effective arrays back.
+
+```typescript
+const value = mutator.getElement('app')?.metadata?.enabled;
+const entries = Array.isArray(value) ? value : value === undefined ? [] : [value];
+const flags = entries.filter((entry): entry is boolean => typeof entry === 'boolean');
+const labels = entries.filter((entry): entry is string => typeof entry === 'string');
+mutator.updateElement('app', { metadata: { enabled: false, labels: ['false', { md: 'Reviewed' }] } });
+```
+
+Effective reads group repeated attributes in source order and deduplicate values of the same type when merging bodies. LikeC4's computed model stringifies Boolean metadata before grouping. A bare `false` and a quoted `'false'` in one body compute to `['false', 'false']`. Split across a declaration and an extension, they compute to `'false'`. The library yields `[false, 'false']` in both cases.
+
+When patching an instance with inherited metadata, the library materializes unpatched inherited values in its body, preserving their order, types and representable source groupings. A mixed array can be represented by repeated attributes. For example, inherited `[false, 'false']` stays `[false, 'false']` in the library, while the computed value changes from `'false'` to `['false', 'false']` when the copy puts both values in one body. The update rolls back if a deleted key would reappear through fallback or a patched key would read differently from the normalized request.
+
 ### Multi-line metadata values
 
-A metadata value (or array item) with line breaks — YAML, JSON, any multi-line text — is written as a LikeC4 Markdown string, one level deeper than its key, wherever the library writes metadata (`addElement`, `addRelationship`, `updateElement`, `updateRelationship`):
+An untagged metadata string or string array item with line breaks is written as a LikeC4 Markdown string, one level deeper than its key:
 
 ```typescript
 mutator.updateElement('app', { metadata: { manifest: 'apiVersion: v1\nkind: Deployment' } });
@@ -839,13 +886,14 @@ mutator.updateElement('app', { metadata: { manifest: 'apiVersion: v1\nkind: Depl
     }
 ```
 
-LikeC4 (and the library) read it back as the value written.  As for any metadata value, LikeC4 removes the indentation shared by all lines and trims the value, so leading and trailing whitespace and common indentation are not kept.  Line breaks are written as the file's line ending, so in a file with CRLF line endings the value reads back with `\r\n` line breaks.  A value without line breaks stays a single-quoted string.
+LikeC4 (and the library) read it back as the value written.  As for any metadata value, LikeC4 removes the indentation shared by all lines and trims the value, so leading and trailing whitespace and common indentation are not kept.  Line breaks are written as the file's line ending, so in a file with CRLF line endings the value reads back with `\r\n` line breaks.  An untagged single-line update keeps Markdown when the existing slot is Markdown. `{ md }` and `{ txt }` select the form explicitly.
 
 ### Element style properties
 
 | Property | Values |
 |----------|--------|
-| shape | rectangle, component, person, browser, mobile, cylinder, storage, queue, bucket, document |
+| shape | rectangle, component, person, browser, mobile, cylinder, storage, queue, bucket, document, agent |
+| sizing | auto, fixed |
 | color | primary, secondary, muted, slate, blue, indigo, sky, red, gray, green, amber, or a custom color declared in a specification (`color brand #3b82f6`) |
 | icon | An icon of LikeC4's built-in library (`tech:postgresql`, `aws:lambda`), a URI (`https://…`, `/…`, `./…`, `../…`, `@alias/…`; not `file://`) or `none` |
 | opacity | Percentage from `0%` to `100%` (`40%`) |
@@ -860,16 +908,18 @@ LikeC4 (and the library) read it back as the value written.  As for any metadata
 
 Values are checked before writing (see [Rejected writes](#rejected-writes)); the keyword sets are taken from the grammar of the installed LikeC4.
 
+`sizing` applies to model element styles, element and deployment node kind styles, and deployment node and instance styles. It also applies to supported element predicates with `with { }` in views and global element or dynamic predicate groups, to element, dynamic and deployment view style rules, and to shared `views` styles, global styles and global style groups. A sizing patch can change `fixed` back to `auto`. Omitting the field preserves its value. Relationship styles reject `sizing`, and deployment views retain their rejection of predicate `with { }`.
+
 ### Relationship properties
 
 | Property | Type | addRelationship | updateRelationship | DSL syntax |
 |----------|------|:---------------:|:------------------:|------------|
-| label | string | yes | yes (replace) | `-> target 'label'` |
-| description | string | yes | yes (replace) | `description 'text'` or `-> target 'label' 'description'` |
-| technology | string | yes | yes (replace) | `technology 'text'` or `-> target 'label' 'description' 'technology'` |
+| label | `TextInput` | yes | yes (replace) | `-> target 'label'` |
+| description | `TextInput` | yes | yes (replace) | `description 'text'` or `-> target 'label' 'description'` |
+| technology | `TextInput` | yes | yes (replace) | `technology 'text'` or `-> target 'label' 'description' 'technology'` |
 | tags | string[] | yes | yes (replace) | `#tagname` |
 | links | {url, label?}[] | yes | yes (replace) | `link url 'label'` |
-| metadata | `Record<string, string \| string[]>` | yes | yes (merge, `null` deletes a key) | `metadata { key 'val' }` or `metadata { key ['v1', 'v2'] }` |
+| metadata | `MetadataInput` / `MetadataPatch` | yes | yes (merge, `null` deletes a key) | `metadata { key 'val' }` or `metadata { key ['v1', 'v2'] }` |
 | style | RelationshipStyle | yes | yes (merge per-field) | `style { line ... }` |
 
 ### Relationship forms and placement
@@ -946,10 +996,26 @@ rel.style;                       // effective; a bidirectional relationship alwa
 - **Element.** The own style is the first `style { }` block (a later property overrides an earlier one), then a body-level `icon`. The body `icon` wins over `style { icon }`, as in LikeC4.
 - **Relationship.** The effective style is the kind's `line`, `color`, `head` and `tail` overridden by the relationship's own. A bidirectional relationship gets a `tail`: the one written, else the `head`, else `'normal'`.
 - **Values.** As written: opacity as `'40%'`, a size alias as its token. Theme defaults and configured `styles.defaults` are not applied. An absent field is no value.
-- **Where kind styles appear.** The kind's style and `multiple` are reported on the element or relationship, in `fromSpecification`. `getSpecification()` keeps reporting names only.
-- **Updating an icon.** `updateElement(fqn, { style: { icon } })` on an element that has a body-level `icon` rewrites that `icon` and adds no `style { icon }`; LikeC4 would warn `Redundant as icon defined on element` about one. A `style { icon }` already next to it is left as written. An element without a body `icon` gets the icon in its style block, as before.
+- **Where kind styles appear.** The kind's style and `multiple` are reported in `fromSpecification` and in the appropriate `getSpecification()` detail array. A view override has its own rule style, separate from the model or deployment style.
+
+#### Migrating model element icons
+
+Use `bodyIcon` when creating or updating a model element's body icon. Callers that used `style.icon` to replace a body icon must migrate that write. `style.icon` now always targets the element's nested style block. Both placements can be set together.
+
+```typescript
+mutator.updateElement('app.api', { bodyIcon: 'tech:go', style: { icon: 'tech:postgresql' } });
+const api = mutator.getElement('app.api')!;
+api.bodyIcon;       // 'tech:go'
+api.styleBlockIcon; // 'tech:postgresql'
+api.ownStyle?.icon; // 'tech:go'
+mutator.updateElement('app.api', { bodyIcon: null });
+```
+
+After clearing `bodyIcon`, the nested icon applies, or the kind icon if the style block supplies none. A value of `'none'` in `bodyIcon` explicitly overrides both. The `apply` field is `bodyIcon`, with `null` on `updateElement`. The standalone flags are `--body-icon` and `update-element --unset-body-icon`. Deployment node and instance updates still address a preexisting body icon through `style.icon`.
 
 ## Specification defaults
+
+`getSpecification()` and `get-specification --json` expose the same `SpecificationInfo` or `null` for an empty specification. The existing `elementKinds`, `relationshipKinds`, `deploymentNodeKinds` (when present) and `tags` lists remain. `elementKindDetails`, `relationshipKindDetails`, `deploymentNodeKindDetails`, `tagDetails` and `colors` follow first-seen name order. They include declaration `sourceRange` and `file` when named. Kind details report the selected defaults even for unused kinds. `tagDetails[].color` contains the written reference or literal when present. `colors[].value` preserves the literal spelling. A color-only specification is included.
 
 A kind declared in a `specification` block can carry defaults, and LikeC4 applies them to every element or relationship of that kind:
 
@@ -1027,7 +1093,7 @@ mutator.updateKind('relationship', 'async', { title: null, technology: 'Kafka' }
 
 - **Where.** A new kind or tag goes to the end of the first `specification` block of `file`, else of the first file in LikeC4's document order that has a `specification` block, else of the first file with a `model` block, else of the first file; a block is created when that file has none, never a second one in a file (LikeC4 warns `Prefer one specification per document`).
 - **Names.** A name must be one LikeC4's grammar accepts for that declaration — `element model` is accepted, `element view` is not — and a kind name none of LikeC4's reserved words (`this`, `it`, `self`, `super`, `likec4lib`, `global`), which it rejects for kinds but not for tags. Element kinds, relationship kinds, deployment node kinds and tags are separate name spaces: a name is taken only by a declaration of the same type, in any loaded file.
-- **Defaults.** `title`, `summary` (not for a relationship kind, which LikeC4 gives none), `description`, `technology`, `tags` (declared) and `links`. `updateKind` edits the one declaration of the kind where it is: a string replaces the kind's value and `null` removes it; `tags` and `links` replace the written ones (`[]` removes them). The kind's style, `notation`, `multiple` and colors are kept as written.
+- **Defaults.** `title`, `summary` (element and deployment node kinds), `description`, `technology` and `notation` accept `TextInput`. `updateKind` edits the declaration where it is. A text value replaces the kind's value and `null` removes it. `tags` and `links` replace the written ones (`[]` removes them). `style` merges per field, so an omitted field stays and `null` removes a field. Element and deployment node kinds use `style { }` and include `style.multiple`. Relationship kinds write `color`, `line`, `head` and `tail` directly in the kind body, with a separate optional `multiple` (`true`, `false` or `null` on update). A `sizing` field is legal in element styles, including deployment styles and view overrides.
 - **Rejected** (`InvalidWriteError`, nothing changed): on `type`, a type other than the three; on `name`, a name the grammar does not accept, a name already declared for the type, an update of an undeclared kind or of one declared more than once; on `patch`, an empty update; on `summary`, a relationship kind summary; on `tags[i]` / `links[i].url`, an undeclared tag or an invalid link; on `file`, a file that is not loaded; on `title`, a relationship kind title change that would make an `extend a -> b` block start or stop applying to a relationship of that kind written without a title — LikeC4 matches the blocks by the title the relationship takes from its kind — with `related` listing those blocks (`construct: 'extend-block'`).
 
 `updateElement` and `updateRelationship` edit the declaration and its `extend` blocks as described below, never the specification. The patch is written as given, and the effective value afterwards follows the rules above:
@@ -1040,6 +1106,20 @@ mutator.updateKind('relationship', 'async', { title: null, technology: 'Kafka' }
 | element `summary: S` / `description: S` | `S`, `''` included when written in the body (an empty summary written after the title reads as the kind summary) |
 | element `technology: S`, relationship `description: S` / `technology: S` | `S`, `''` included (an empty relationship description written after the title reads as the kind description) |
 | `metadata` | as without kind defaults |
+
+### Palette and tag colors
+
+```typescript
+mutator.addColor('brand', '#3b82f6', { file: 'spec.c4' });
+mutator.addTag('critical', { color: 'brand' });
+mutator.updateColor('brand', 'rgba(59, 130, 246, 0.5)');
+mutator.updateTag('critical', { color: null });
+mutator.removeColor('brand'); // succeeds when the color has no other uses
+```
+
+A palette declaration takes a 3-, 6- or 8-digit hexadecimal color, `rgb(...)` or `rgba(...)`. RGB channels range from 0 to 255, and alpha from 0 to 1 or 0% to 100%. Tags accept those forms, a theme token or a declared custom token. Style `color` and `iconColor` take references, including custom tokens that resolve in the loaded workspace. `removeColor` checks every loaded file, including recoverable references in unsupported constructs. A live reference or uncheckable syntax rejects `name` and reports source locations. Color renaming and cascading color removal are outside this API.
+
+The equivalent CLI flags are `add-color --name brand --value '#3b82f6'`, `update-color --name brand --value 'rgba(59, 130, 246, 0.5)'`, `remove-color --name brand`, `add-tag --name critical --color brand` and `update-tag --name critical --unset-color`. For kinds, use `--style` JSON, `--notation` or `--notation-text`, `--unset-notation` on update, and `--multiple true|false` or `--unset-multiple` for relationship kinds.
 
 ### Renaming and removing kinds and tags
 
@@ -1126,7 +1206,7 @@ Merge rules (LikeC4 1.60.0):
 - The defaults of the element's kind come first (see [Specification defaults](#specification-defaults)), then the declaration body, then every `extend` block of exactly this element — files ordered by path the way LikeC4 orders documents (natural and segment by segment: `a/x.c4` before `a.c4`, `ext9.c4` before `ext10.c4`; independent of the order passed to `fromFiles`), then source order within a file.
 - `tags`: union without duplicates. Within one body, comma-separated groups (`#a, #b #c`) are taken last group first, as LikeC4 does (`['b', 'c', 'a']`); `declared` and `extendedBy` list them in source order.
 - `links`: concatenated; duplicates are kept.
-- `metadata`: every value of a key is collected (a key repeated inside one block too); when a key appears in more than one body, duplicate values are dropped. A key with one value maps to a string — also when written as `key ['v1']` — otherwise to an array. `declared` and `extendedBy` keep the form as written.
+- `metadata`: every value of a key is collected (a key repeated inside one block too); when a key appears in more than one body, duplicate values are dropped. A key with one value maps to its scalar, including when written as `key ['v1']`. More than one value produces an array, which can include strings and Booleans. `declared` and `extendedBy` keep the form as written.
 - Only the first `metadata { ... }` block of a body counts, as in LikeC4 — for the effective values, `declared`, `extendedBy` and relationship metadata alike. Later blocks are ignored, even when the first block is empty.
 - Values are normalized as LikeC4 does: metadata values are dedented and trimmed and empty ones dropped (`k '  x  '` reads as `'x'`, `k ''` not at all); a link label is dedented, trimmed and joined into one line, an empty label is dropped. `declared` and `extendedBy` keep strings as written.
 - `getElementSource` and `sourceRange` still refer to the declaration; each `extendedBy` entry carries the range of its block. Blocks that only declare nested elements, or nothing, are listed too.
@@ -1234,7 +1314,7 @@ Every write is also an `apply` operation with the same fields — see [Deploymen
 
 #### Deployment node kinds
 
-`getSpecification()` lists the deployment node kinds (`deploymentNode <kind>`) in `deploymentNodeKinds`, in order of first declaration. The field is present only when at least one is declared, so the result of a specification without deployment node kinds is unchanged; a specification that declares only deployment node kinds no longer reads as `null`. `getDeploymentNodeKind(kind)` returns the declaration and its defaults (`DeploymentNodeKindDefaults`), or `null` for an undeclared kind:
+`getSpecification()` lists the deployment node kinds (`deploymentNode <kind>`) in `deploymentNodeKinds`, in order of first declaration. The field is present only when at least one is declared, and the companion `deploymentNodeKindDetails` array contains their defaults. `getDeploymentNodeKind(kind)` returns the declaration and its defaults (`DeploymentNodeKindDefaults`), or `null` for an undeclared kind:
 
 ```
 specification {
@@ -1255,8 +1335,8 @@ specification {
 ```
 
 ```typescript
-mutator.getSpecification();
-// { elementKinds: ['service'], tags: ['infra'], relationshipKinds: [], deploymentNodeKinds: ['environment', 'vm'] }
+mutator.getSpecification()?.deploymentNodeKinds;
+// ['environment', 'vm']
 
 mutator.getDeploymentNodeKind('vm');
 // { kind: 'vm', file: 'spec.c4', sourceRange: {...}, title: 'Virtual machine', technology: 'Linux',
@@ -1625,7 +1705,7 @@ mutator.addDeploymentInstance('prod.eu.vm1', { element: 'shop.api', name: 'api3'
 - `tags` replace the instance's own tags. LikeC4 always appends the element's tags, so they stay in the read value: an element tagged `#public` reads `['replica', 'public']` after `tags: ['replica']`, and `['public']` after `tags: []`.
 - `links` replace the instance's own links; `links: []` removes them, and the element's links apply again.
 - `style` merges per field into the instance's own style; `style.icon` is written into the body-level `icon` when the instance has one.
-- `metadata` is patched on the effective map — the one the read reports. LikeC4 reads the instance's own map when it has one and the element's whole map otherwise, so when the instance has no own map the element's keys are first copied into it, then the patch is applied: a string or list upserts a key, `null` removes it. An own `metadata { ... }` block left without attributes is removed.
+- `metadata` is patched on the effective map — the one the read reports. LikeC4 reads the instance's own map when it has one and the element's whole map otherwise, so when the instance has no own map the element's keys are first copied into it, then the patch is applied. A typed metadata input upserts a key and `null` removes it. See [Boolean metadata and migrating reads](#boolean-metadata-and-migrating-reads) for the inherited copy behavior. An own `metadata { ... }` block left without attributes is removed.
 
 ```typescript
 // element shop.api: metadata { owner 'team-a'  tier 'gold' }; instance prod.eu.vm1.api has no own metadata
@@ -1785,7 +1865,7 @@ A view reports its own values, as LikeC4 parses the declaration:
 - `id` — the declared id; `null` for an unnamed element view (`view of app { … }`), which can be read but not addressed by writes;
 - `type` — `element`, `dynamic` or `deployment`;
 - `of`, `extends` — the reference as written (`text`) and what it resolves to (`target`: an element FQN, an element view id; `null` when it does not resolve, including `extends` of a view that is not an element view);
-- `title` — single line, an escaped slash `\/` kept, without the folder prefix LikeC4 adds (`views 'Ops' { view x { title 'T' } }` reads `title: 'T'`, `folder: 'Ops'`);
+- `title` — normalized text, an escaped slash `\/` kept, without the folder prefix LikeC4 adds (`views 'Ops' { view x { title 'T' } }` reads `title: 'T'`, `folder: 'Ops'`);
 - `description` — `{ md }` for a Markdown string, `{ txt }` for a plain string;
 - `tags` — without duplicates, in the order LikeC4's parse returns them: comma-separated groups last group first (`#next, #deprecated` reads `['deprecated', 'next']`);
 - `links` — `{ url, label? }`;
@@ -1840,7 +1920,7 @@ const { predicateGroups, styles } = mutator.getGlobals();
 - `path` — the rule's address at any depth: `[i]` at the top level of the view, `[i, j]` for rule `j` of the group at `i`, `[i, j, k]` one group deeper, and so on;
 - `kind` — `include`, `exclude`, `autoLayout`, `style`, `group`, `rank`, `globalPredicate`, `globalStyle` or `includeAncestors`, with the fields of its kind below;
 - `autoLayout` — `{ direction, rankSep?, nodeSep?, routing? }` (direction as written, e.g. `LeftRight`; `routing` `spline` or `ortho` when written); a view may have several `autoLayout` rules, LikeC4 uses the last;
-- `style` rules — `targets` (each with its `text`, `sourceRange` and `expression`, an element expression as for `items`; deployment views target nodes, instances, elements through an instance and model elements, which LikeC4 applies to their instances), `style` (the style fields as written: `color`, `shape`, `border`, `opacity` such as `'40%'`, `icon`, `iconColor`, `iconSize`, `iconPosition`, `multiple`, `size`, `padding`, `textSize`; `{}` for `style * { }`; `sizing` is kept in the text but not reported) and `notation` (single line, the first one written);
+- `style` rules — `targets` (each with its `text`, `sourceRange` and `expression`, an element expression as for `items`; deployment views target nodes, instances, elements through an instance and model elements, which LikeC4 applies to their instances), `style` (the style fields as written: `color`, `shape`, `border`, `opacity` such as `'40%'`, `icon`, `iconColor`, `iconSize`, `iconPosition`, `multiple`, `size`, `padding`, `textSize`; `{}` for `style * { }`), including `sizing`, and `notation` (the first one written);
 - `group` — `title` when written, `color`, `border`, `opacity` as written, and `rules`: its predicates, `global predicate` references and nested groups in source order, recursively, each with its own `index` and `path` (a group with props only has `rules: []`);
 - `rank` — `value` (`same`, `min`, `max`, `source`, `sink`) only when written — LikeC4 uses `same` when none is — and `targets` as for `style`;
 - `includeAncestors` — `value`, its boolean (written twice, both are reported; LikeC4 uses the last);
@@ -1873,7 +1953,7 @@ View writes are allowed while other loaded files have syntax errors. Every view 
 
 #### Adding views
 
-`addView(opts)` adds a view: `id`, `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (a single-line text), `includes`, `autoLayout`, `file` and `folder`.
+`addView(opts)` adds a view: `id`, `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `includes`, `autoLayout`, `file` and `folder`.
 
 ```typescript
 mutator.addView({
@@ -1904,7 +1984,7 @@ mutator.addView({
 
 `updateView(id, patch)` changes the own properties of the named view `id` and returns `{ changedFiles }` (the view's file, or `[]` when nothing changed):
 
-- `title`, `description` — REPLACE; `null` removes the property, `''` is written as an empty string;
+- `title`, `description` — REPLACE using `TextInput`. `null` removes the property and `''` writes an empty value.
 - `tags` — REPLACE (declared tags only; `[]` removes them); `links` — REPLACE (`{ url, label? }`; `[]` removes them);
 - `autoLayout` — replaces the view's last `autoLayout` rule in place (the one LikeC4 uses), or is appended as the last rule; `null` removes every `autoLayout` rule;
 - `order` — a non-negative safe integer, REPLACE; `null` removes it. LikeC4 reads the first `order`: it is replaced and later ones are removed. An invalid literal already written (`order -1`, `order 1.5`, with comments or a line break before it) is replaced or removed over exactly the keyword and the literal: a `;` after it is kept by a replacement and removed with it, a line the property stands alone on goes with it, a rule or `}` after it on its line is kept;
@@ -1949,14 +2029,14 @@ mutator.updateViewsBlockStyle({ file: 'views.c4', index: 0 }, { index: 0 }, { ki
 mutator.updateViewsBlock({ file: 'views.c4', index: 1 }, { folder: null });
 ```
 
-Shared styles are checked as view rules are — target lists, references, declared kinds, tags and colors, style values, single-line notation, a `global style` naming a global style or style group — with two differences: a block takes `style` and `globalStyle` only, and its references resolve as LikeC4 scopes a `views` block (an element, then a deployment node, then an instance); a target that links to a deployment node or instance is rejected, as LikeC4 drops it from the style. LikeC4 applies the shared styles before the own rules of each element and dynamic view of the block, and not to its deployment views. There is no move of a shared style: its place is set by `addViewsBlockStyle`. Rejected, with nothing changed: a file that is not loaded (`block.file`), an index out of range (`block.index`), a folder with a line break (`folder`), a kind other than `style` and `globalStyle` (`rule.kind`), the rule's values (`rule.*`, `patch.*`), an address out of range or a `text` that does not match (`address.index`, `address.text`, `before.*`).
+Shared styles are checked as view rules are — target lists, references, declared kinds, tags and colors, style values, `TextInput` notation, a `global style` naming a global style or style group — with two differences: a block takes `style` and `globalStyle` only, and its references resolve as LikeC4 scopes a `views` block (an element, then a deployment node, then an instance); a target that links to a deployment node or instance is rejected, as LikeC4 drops it from the style. LikeC4 applies the shared styles before the own rules of each element and dynamic view of the block, and not to its deployment views. There is no move of a shared style: its place is set by `addViewsBlockStyle`. Rejected, with nothing changed: a file that is not loaded (`block.file`), an index out of range (`block.index`), a folder with a line break (`folder`), a kind other than `style` and `globalStyle` (`rule.kind`), the rule's values (`rule.*`, `patch.*`), an address out of range or a `text` that does not match (`address.index`, `address.text`, `before.*`).
 
 #### Writing rules
 
 `addViewRule(id, rule, opts?)`, `replaceViewRule(id, address, rule)` and `removeViewRule(id, address)` write the rules of the named view `id` and return `{ changedFiles }`. A rule is given by its kind (every kind but `autoLayout`, which is written with `updateView`):
 
 - `{ kind: 'include' | 'exclude', expression }` — the predicates written after the keyword, as given (`'app.api, app.db'`, `'* where tag is #next'`);
-- `{ kind: 'style', targets, style?, notation? }` — `targets` one comma-separated list of element expressions (`'*'`, `'app.api'`, `'app.*'`, `'app.**'`, `'app._'`, `'element.kind = service'`, `'element.tag != #legacy'`), the style fields (`color`, `shape`, `border`, `opacity`, `icon`, `iconColor`, `iconSize`, `iconPosition`, `multiple`, `size`, `padding`, `textSize`) and a single-line notation;
+- `{ kind: 'style', targets, style?, notation? }` — `targets` one comma-separated list of element expressions (`'*'`, `'app.api'`, `'app.*'`, `'app.**'`, `'app._'`, `'element.kind = service'`, `'element.tag != #legacy'`), the style fields (`color`, `shape`, `border`, `opacity`, `icon`, `iconColor`, `iconSize`, `iconPosition`, `multiple`, `size`, `padding`, `textSize`) and `TextInput` notation. Element styles also accept `sizing: 'auto' | 'fixed'`;
 - `{ kind: 'group', title?, color?, border?, opacity?, rules? }` — a single-line title, the props and the group's rules, which may be predicates, global predicates and groups;
 - `{ kind: 'rank', value?, targets }` — `same`, `min`, `max`, `source` or `sink` (none written: LikeC4 uses `same`) and the targets as for `style`;
 - `{ kind: 'includeAncestors', value }` — a boolean;

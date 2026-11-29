@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.14.0] - 2026-11-29
+
+Kind defaults, palettes, model element body icons, Boolean metadata and Markdown editing for LikeC4 1.60.0.
+
+### Breaking changes
+
+- `updateElement` now writes `style.icon` into the element's style block. Migrate a write that replaces a body icon to `updateElement(fqn, { bodyIcon: 'tech:go' })`. Use `bodyIcon: null` to clear it and expose the style or kind fallback, and `'none'` to override the fallback. Deployment node and instance icon writes retain their existing placement rules. [Migrating model element icons](README.md#migrating-model-element-icons)
+- Metadata reads now distinguish `false` from `'false'`. A `MetadataMap` value can be a string, a Boolean or an array of either. Narrow scalar values and array items before using string methods. Declaration and extension arrays remain `string[]`. LikeC4 still stringifies Booleans in its computed model. Materializing `[false, 'false']` into an instance body can change the inherited computed value from `'false'` to `['false', 'false']` while preserving the typed library read. [Boolean metadata and migrating reads](README.md#boolean-metadata-and-migrating-reads)
+
+### Added
+
+- `getSpecification()` and `get-specification --json` report ordered kind, tag and color details with provenance and original color literals. Kind writes support notation and per-field style updates. Relationship kinds have a separate `multiple` Boolean. Element styles support `sizing: 'auto' | 'fixed'` across model, deployment, predicates and view styles. [Specification defaults](README.md#specification-defaults)
+- `addColor`, `updateColor`, `removeColor` and `updateTag` are available through the library, standalone commands and `apply`. Used colors are protected with source locations. A color created earlier in a batch is available to later operations. [Palette and tag colors](README.md#palette-and-tag-colors)
+- `TextInput` supports inferred Markdown and explicit `{ md: string }` or `{ txt: string }` in supported bodies, kind defaults, view properties, dynamic steps, style notation and metadata. Structured predicates keep their supplied DSL forms. Use `--title-text` or an equivalent opt-in flag for tagged scalar text. Ordinary text flags stay literal. Group titles, positional strings and link labels retain their grammar. Model element notation belongs to a kind or a view. [Text forms](README.md#text-forms)
+- Metadata writes accept bare Booleans and arrays of text forms. A Boolean array item is rejected at its index. `apply` reports the indexed mutation field and prints success lines only after the batch succeeds and writes its output. [Batch mutations format](README.md#batch-mutations-format)
+
 ## [0.13.0] - 2026-11-03
 
 View styling and the `global` block (lc4m-15.32.1): every view rule kind read structurally and written at any depth, the view properties `order`, `routing` and `variant`, view folders and the shared styles of `views` blocks, and the definitions of `global { }` read, written, renamed and removed, with the references inside them modelled. See [Views](README.md#views), [View folders and views blocks](README.md#view-folders-and-views-blocks), [Global block](README.md#global-block) and [Reference policy](README.md#reference-policy) in the README.
