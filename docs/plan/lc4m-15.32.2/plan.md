@@ -4,7 +4,7 @@
 
 ## Approach
 
-Use the installed grammar and CST spans to recognize and edit the written form. Extend the workspace indexes and readers for source declarations, reuse fieldwise edits and the existing atomic write boundary, and expose the new library inputs through the shared operation table. Compare successful writes with the pinned validator and compare computed properties with LikeC4 at the projection appropriate to each property. [Grammar and model evidence](spikes/grammar-compatibility.md), [LikeC4 specification syntax](https://github.com/likec4/likec4/blob/v1.60.0/skills/likec4-dsl/references/specification.md), [LikeC4 view title and folder syntax](https://github.com/likec4/likec4/blob/v1.60.0/apps/docs/src/content/docs/dsl/Views/organize.mdx).
+Use the installed grammar and CST spans to recognize and edit the written form. Extend the workspace indexes and readers for source declarations, reuse fieldwise edits and the existing atomic write boundary, and expose the new library inputs through the shared operation table. Compare successful writes with the pinned validator and compare computed properties with LikeC4 at the projection appropriate to each property. [Grammar and model evidence](spikes/grammar-compatibility.md), [LikeC4 view title and folder syntax](https://github.com/likec4/likec4/blob/v1.60.0/apps/docs/src/content/docs/dsl/Views/organize.mdx).
 
 ## Technical context
 
@@ -25,14 +25,14 @@ The repository ships a TypeScript library and a Node.js CLI. `src/parser/grammar
 | Structured text | Export `TextInput` for a string or strict single-key `{ md: string }` / `{ txt: string }`. Use exclusive keys in the TypeScript object union and check the shape at runtime. Keep existing read projections, including existing tagged view text. Keep selector strings, full DSL expressions and plain-only fields on their existing types. Retain nullability only where the operation already supports clearing text. |
 | Model element icon | Add `bodyIcon?: string` to creation and `bodyIcon?: string \| null` to update. Read optional `bodyIcon` and `styleBlockIcon` on `ElementInfo`. The standalone update takes `--body-icon <icon>` or `--unset-body-icon`; creation takes the set flag. |
 | Styles and kind notation | Add `sizing?: 'auto' \| 'fixed'` to `ElementStyle`. Add `notation?: TextInput` to kind creation and the corresponding nullable field to its update. Kind creation accepts the applicable style shape. Kind update accepts a fieldwise nullable patch of that shape. Relationship kinds take top-level `multiple?: boolean` on creation and `multiple?: boolean \| null` on update. Element and deployment kinds take `multiple` inside `style`. Keep relationship style types and grammar separate. For the kind CLI use `--style <json>`, the text controls below for `notation`, and relationship kind `--multiple <true\|false>` or update `--unset-multiple`. |
-| Specification summaries | Extend `SpecificationInfo` with ordered `elementKindDetails`, `relationshipKindDetails`, `deploymentNodeKindDetails`, `tagDetails` and `colors` arrays. Reuse the three kind defaults types and add `notation` to `KindDefaults`. Tag details include `name`, optional declared `color`, `file` when known and `sourceRange`. Color details include `name`, raw `value` and the same provenance. Keep existing name arrays and each existing kind getter's computed semantics and previously returned fields. |
+| Specification summaries | Extend `SpecificationInfo` with ordered `elementKindDetails`, `relationshipKindDetails`, `deploymentNodeKindDetails`, `tagDetails` and `colors` arrays. T003 defines how the local and workspace summaries select details. Reuse the three kind defaults types and add `notation` to `KindDefaults`. Tag details include `name`, optional declared `color`, `file` when known and `sourceRange`. Color details include `name`, raw `value` and the same provenance. Keep existing name arrays and each existing kind getter's computed semantics and previously returned fields. |
 | Palette declarations | `addTag(name, { file?, color? })`; `updateTag(name, { color: string \| null })`; `addColor(name, value, { file? })`; `updateColor(name, value)`; `removeColor(name)`. Use `SpecificationWriteResult` for declaration writes. Batch fields are `name`, `color`, `value` and `file` where applicable. Standalone controls are `add-tag --name <name> [--file <file>] [--color <color>]`, `update-tag --name <name> (--color <color> \| --unset-color)`, `add-color --name <name> --value <literal> [--file <file>]`, `update-color --name <name> --value <literal>` and `remove-color --name <name>`. The existing `get-specification --json` exposes the new structured details. |
-| Metadata | Export `MetadataInput` for create maps with values `TextInput \| boolean \| TextInput[]`; keep `MetadataPatch` for the same inputs plus per-key `null`. Widen exported `MetadataMap` for the effective value `string \| boolean \| (string \| boolean)[]` and expose `DeclaredMetadataMap` for `string \| boolean \| string[]`. Check nonempty write arrays at runtime. Keep `--metadata <json>` and existing nested JSON controls. |
+| Metadata | Export `MetadataInput` for create maps with values `TextInput \| boolean \| TextInput[]`; keep `MetadataPatch` for the same inputs plus per-key `null`. Widen exported `MetadataMap` for the effective value `string \| boolean \| (string \| boolean)[]` and expose `DeclaredMetadataMap` for `string \| boolean \| string[]`. Check nonempty write arrays at runtime. Keep `--metadata <json>` and existing nested JSON controls. T010 delivers text forms and shared validation. T011 widens the public metadata types together with the internal inherited-value writer. |
 | Standalone scalar text | Keep `--<field> <text>` literal and the existing `--unset-<field>` where available. Add opt-in `--<field>-text <json>` for a tagged object, using the actual existing flag name as the prefix, for example `--title-text '{"md":"Heading"}'` and `--label-text '{"txt":"reads"}'`. Supply at most one form per field. Existing JSON options such as `--patch`, `--rule`, `--style`, `--step` and `--steps` take the supported nested values directly. |
 
 ## Implementation tasks
 
-Code changes compile. The task gates describe expected behavior and the suggested test paths identify existing coverage and possible locations for new checks. The test specification defines the assertions and fixture paths. Assign each test file and its checks to one delivery when scheduling the work, including files shared by several changes. Check the changed field and the specific surrounding source whose preservation is required through existing public operations or generators. On valid, successful changed writes in these fixtures, call the pinned validator with layout disabled and require zero errors. Recovered-input cases use source assertions under their own gates. Successful cases involving a recoverable name can use valid but currently unsupported syntax.
+Code changes compile. The task gates describe expected behavior and the suggested test paths identify existing coverage and possible locations for new checks. The forthcoming test matrix will define the assertions, fixture paths and ownership of each test case file. Shared test helpers can be extended alongside the relevant implementation tasks in their sequential order. Check the changed field and the specific surrounding source whose preservation is required through existing public operations or generators. On valid, successful changed writes in these fixtures, call the pinned validator with layout disabled and require zero errors. Recovered-input cases use source assertions under their own gates. Successful cases involving a recoverable name can use valid but currently unsupported syntax.
 
 <a id="T001" name="T001"></a>
 
@@ -48,27 +48,27 @@ Code changes compile. The task gates describe expected behavior and the suggeste
 
 <a id="T002" name="T002"></a>
 
-### T002 — Support sizing in the shared element style pipeline
+### T002 — Activate sizing across the shared element style pipeline
 
-**Code** `src/mutator/codegen.ts`, `src/mutator/write-checks.ts`, `src/parser/grammar.ts`, `src/query/style-read.ts`.
+**Code** `src/mutator/codegen.ts`, `src/mutator/write-checks.ts`, `src/parser/grammar.ts`, `src/query/style-read.ts`, `src/query/view-query.ts`, `src/query/types.ts`, `src/mutations-file.ts`.
 
-**Suggested test paths** `tests/types/style-contract.ts`, `tests/mutator/style-merge.test.ts`, `tests/mutator/deployment-instances-write.test.ts`.
+**Suggested test paths** `tests/types/style-contract.ts`, `tests/mutator/style-merge.test.ts`, `tests/mutator/view-rules-update.test.ts`, `tests/mutator/view-styles-write.test.ts`, `tests/query/view-styles-read.test.ts`, `tests/query/views-blocks-read.test.ts`, `tests/query/globals-read.test.ts`, `tests/helpers/likec4-model.ts`.
 
-**Mechanism.** Add `SizingProperty` to the common element style AST reader, the grammar-backed validator and the generator field order. Keep the range-based merge and the relationship style field set. Reuse these paths in kind and view consumers. Defer kind field deletion and CLI shape routing to their respective tasks.
+**Mechanism.** Add `SizingProperty` to the common element-style AST reader, grammar-backed validator, generator field order and structured style validation for existing operations. Apply the same field in the current view and global consumers, including parsed element predicates, shared styles and style groups. Keep relationship style fields separate and reuse the range-based merge. Update the affected view/global read and write expectations in this delivery and include sizing in the upstream oracle for rules, predicates and globals. T004 owns kind field edits.
 
-**Gate.** Element bodies and deployment node and instance bodies support creation with `fixed`, change to `auto`, and retain sizing on an unrelated patch. The reported own and effective styles distinguish the field where it is written. The wrong keyword fails on the sizing field and relationship-style writes reject it. The standalone type admits both values only in element styles.
+**Gate.** For model and deployment bodies and the legal existing view, shared, global and element-predicate placements listed in US-2, verify read presence and both values, a change to `auto` and retention under an unrelated patch. Assert that the body and view values can differ. Existing structured style patches accept sizing and preserve their existing null-removal rules. Use an invalid keyword for rejection coverage on the sizing field and check relationship-style and deployment-predicate restrictions. Verify the view and global results against the pinned LikeC4 projections with sizing included.
 
 <a id="T003" name="T003"></a>
 
-### T003 — Index written specification details in workspace order
+### T003 — Index written specification details for local and workspace reads
 
 **Code** `src/query/workspace-index.ts`, `src/query/kind-specs.ts`, `src/query/query.ts`, `src/query/types.ts`, `src/mutator/mutator.ts`, `src/index.ts`.
 
-**Suggested test paths** `tests/query/spec-defaults-read.test.ts`, `tests/query/deployment-specification-read.test.ts`, `tests/helpers/likec4-model.ts`.
+**Suggested test paths** `tests/query/query.test.ts`, `tests/query/spec-defaults-read.test.ts`, `tests/query/deployment-specification-read.test.ts`, `tests/helpers/likec4-model.ts`.
 
-**Mechanism.** Add source declaration entries using the existing workspace document order and AST/CST ranges. Track the selected detail and all occurrences separately. Use the existing winning kind records, read notation with LikeC4's kind text normalization, and attach the per-kind style and relationship `multiple`. Populate each summary's ordered details from its names and winning records. Keep `C4Query.getSpecification()` document-local and `LikeC4Mutator.getSpecification()` workspace-wide. Define the tag and color winner here and reuse it in palette validation and regression fixtures: the first written occurrence in each document is its candidate and the last contributing document supplies the definition. Collect tag colors by AST branch and custom color literals by their CST span. Use source spelling for both, including recovered candidates.
+**Mechanism.** Build per-document candidates and all named occurrences from the AST and CST. Retain document identity so `C4Query.getSpecification()` can use only that document’s entries and known file even when given a shared index. Keep its existing name lists in local source order, including repetitions. For the workspace summary, preserve the existing unique name lists in first-seen load and source order, then look up each detail using the selected declaration from LikeC4 document order. Order the new detail arrays by first-seen names within their own summary. Within a document keep the last declaration of an element or deployment-node kind and the first declaration of a relationship kind. In the workspace, use the last contributing document. Attach kind notation, style and relationship `multiple`. For tags and colors use the first written declaration in each document and the last contributing document for a workspace winner. Read tag color branches and custom color literals from CST spans. For valid fixtures expose `ModelBuilder.computeModel()` projections `$data.specification.customColors` and `$data.specification.tags` through the oracle. Those carry LikeC4’s computed color values and assigned tag colors.
 
-**Gate.** Existing name lists and per-entity behavior are retained. Unused kinds and a color-only specification are observable. The recovery fixtures distinguish same-document first and later-document winner, including invalid source candidates and inherited-key names. Valid tag and palette cases separately check normalized values and presence in the upstream model. Assertions identify definition provenance and stable ordering when the files are loaded in an order different from LikeC4's merge order.
+**Gate.** Unused kinds and a color-only specification are observable. Check conflicting kinds, tags and colors across two loaded documents with load order different from LikeC4 merge order. Verify a local query with the shared index and the workspace summary independently for ordered names, selected field values and provenance. Include same-document duplicate, invalid source candidate and inherited-key recovery examples. Compare normalized palette and tag values and membership separately using the computed projections for valid inputs.
 
 <a id="T004" name="T004"></a>
 
@@ -88,11 +88,11 @@ Code changes compile. The task gates describe expected behavior and the suggeste
 
 **Code** `src/parser/grammar.ts`, `src/query/workspace-index.ts`, `src/mutator/specification-ops.ts`, `src/mutator/write-checks.ts`, `src/mutator/mutator.ts`, `src/index.ts`.
 
-**Suggested test paths** `tests/mutator/specification-write.test.ts`, `tests/mutator/write-value-checks.test.ts`.
+**Suggested test paths** `tests/mutator/specification-write.test.ts`, `tests/mutator/write-value-checks.test.ts`, `tests/helpers/likec4-model.ts`.
 
 **Mechanism.** Probe a single complete grammar declaration and its token spans for `CustomColorId`, tag color and color literals. Apply the pinned converted hex length check and RGB/RGBA range checks. Apply the inherited-property rule in FR-002 and distinguish literal, theme and declared custom branches when validating color values. Use T003 for lookup and duplicate refusal and the existing specification placement helpers for additions. Update the color token or optional tag-color clause in place. Scan all loaded ASTs for typed custom color references with CST locations, including AST subtrees opaque to the existing query model. Keep the palette proof independent of name text in comments and string tokens. Refuse on `name` with recoverable reference locations or syntax diagnostic locations when recovery leaves the scan unreliable. Refresh declaration and reference availability after every successful edit.
 
-**Gate.** Round-trip custom literals, tag literals/theme/custom references and palette placement in explicit/default files. Compare valid computed declarations independently of T003's source recovery fixtures. Cover converted hex edge cases, component bounds, inherited property names, undeclared tokens, injection-shaped input, duplicates, and unused removal. Referenced colors fail with typed locations spanning specification, model, deployment, view, globals and an opaque-but-recoverable use. Comment and string mentions alone allow removal. Failure leaves the declaration byte-identical.
+**Gate.** Round-trip custom literals, tag literals/theme/custom references and palette placement in explicit/default files. Using T003’s computed projections, check palette membership after add and update and compare a written RGB/RGBA spelling with the computed color values for an independently specified canonical literal. After unused removal, check that the name is absent from source details and the computed palette, with a neighbouring color still present. After clearing a tag color, check that the tag remains in the source details and computed tag map, its source color is absent, and its assigned computed color agrees with LikeC4 for an equivalent valid fixture where the tag never had a color. Cover converted hex edge cases, component bounds, inherited property names, undeclared tokens, injection-shaped input and duplicate refusal. Referenced colors fail with typed locations spanning specification, model, deployment, view, globals and an opaque-but-recoverable use. Comment and string mentions alone allow removal. Failure leaves the declaration byte-identical.
 
 <a id="T006" name="T006"></a>
 
@@ -120,15 +120,15 @@ Code changes compile. The task gates describe expected behavior and the suggeste
 
 <a id="T008" name="T008"></a>
 
-### T008 — Complete sizing and Markdown notation in view and global rule families
+### T008 — Preserve text forms in view and global rules and predicates
 
 **Code** `src/mutator/rule-specs.ts`, `src/mutator/global-ops.ts`, `src/mutator/view-ops.ts`, `src/mutator/codegen.ts`, `src/mutator/write-checks.ts`, `src/query/view-query.ts`, `src/query/globals-query.ts`.
 
 **Suggested test paths** `tests/mutator/view-styles-write.test.ts`, `tests/mutator/views-blocks-write.test.ts`, `tests/mutator/globals-rules.test.ts`, `tests/query/view-rules-read.test.ts`.
 
-**Mechanism.** Use T002's style data for view, shared and global rules, including style-group members and AST-backed reads of element `with { }`. Keep predicate text as whole DSL and use the existing placement-specific grammar probe and semantic checks. Preserve Markdown tags in applicable predicate fields and fold element-predicate `summary` and `description` into the same description slot in source order. Use T001 for notation generation and patch each existing notation occurrence using its own CST value. A whole-rule replacement uses the new rule's input. Keep view group titles plain and keep existing placement and addressing rules.
+**Mechanism.** Keep predicate text as whole DSL and use the existing placement-specific grammar probe and semantic checks. Preserve Markdown tags in applicable predicate fields and fold element-predicate `summary` and `description` into the same description slot in source order. Use T001 for notation generation and patch each existing notation occurrence using its own CST value. A whole-rule replacement uses the new rule’s input. Keep view group titles plain, keep existing placement and addressing rules, and reuse the style pipeline from T002.
 
-**Gate.** Both sizing values round-trip across the remaining legal style classes and invalid sizing fails at the field or predicate, including a relationship-style rejection. Test independent model and view style values. Verify element and relationship predicate text forms, notes, notation and the last applicable description value in view and global predicate inputs. Deployment-view `with { }` still rejects. Structured rule operations and shared/global style operations preserve or explicitly change notation form, with valid source and retained unrelated rules and placements.
+**Gate.** Verify element and relationship predicate text forms, notes, notation and the last applicable description value in view and global predicate inputs. Deployment-view `with { }` still rejects. Structured view rule, shared-style and global-style operations preserve or explicitly change notation form, with valid source and untouched neighbouring rules. Check a mixed notation and sizing patch and retention of sizing when notation alone changes.
 
 <a id="T009" name="T009"></a>
 
@@ -144,27 +144,27 @@ Code changes compile. The task gates describe expected behavior and the suggeste
 
 <a id="T010" name="T010"></a>
 
-### T010 — Keep Boolean metadata typed through body writes and contribution merges
+### T010 — Validate every metadata write and preserve metadata text forms
 
-**Code** `src/mutator/metadata-ops.ts`, `src/mutator/codegen.ts`, `src/mutator/write-checks.ts`, `src/mutator/extend-ops.ts`, `src/mutator/deployment-ops.ts`, `src/mutator/mutator.ts`, `src/query/extend-merge.ts`, `src/query/relation-extends.ts`, `src/query/deployment-query.ts`, `src/query/types.ts`, `src/index.ts`.
+**Code** `src/mutator/metadata-values.ts` (new), `src/mutator/metadata-ops.ts`, `src/mutator/codegen.ts`, `src/mutator/write-checks.ts`, `src/mutator/element-ops.ts`, `src/mutator/relationship-ops.ts`, `src/mutator/extend-ops.ts`, `src/mutator/deployment-ops.ts`, `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/index.ts`.
 
-**Suggested test paths** `tests/mutator/metadata-values.test.ts`, `tests/mutator/metadata-first-block-edits.test.ts`, `tests/mutator/metadata-multiline.test.ts`, `tests/helpers/likec4-model.ts`.
+**Suggested test paths** `tests/mutator/metadata-values.test.ts`, `tests/mutator/metadata-first-block-edits.test.ts`, `tests/mutator/metadata-multiline.test.ts`, `tests/mutator/update-relationship.test.ts`, `tests/mutator/deployment-instances-write.test.ts`, `tests/cli/cli-apply-validation.test.ts`.
 
-**Mechanism.** Separate typed source and effective reads from input shapes. Guard against interpreting an incomplete recovered attribute as a written `false` by checking the AST branch and Boolean token. Keep first-block and last-occurrence rules for declarative maps and typed grouping/merge for effective maps. Retain ordered source occurrences internally for reuse by T011. Use T001 for metadata strings, choosing existing scalar or per-index array form from the first edited occurrence. Reuse the existing attribute-level edit and extension-clear paths across logical and deployment mutations. Keep user arrays limited to text items and report the exact rejected index.
+**Mechanism.** Use one metadata input validator before generating or editing metadata. Put the shared shape checks in a leaf module used by the field validator, public generators and structured write decoder. Route logical element, relationship and extension operations and the existing deployment callers through it. Distinguish create and patch nullability, reject empty arrays on the key, and report invalid text, Boolean array members and other invalid items with the array index. Use T001 for text writes and select the previous scalar or per-index form from the first edited occurrence. Keep the existing attribute-level edit and extension-clear paths, and expose ordered source occurrences internally for T011. This delivery adds metadata text forms while retaining the current read representation. Keep the instance’s existing metadata post-write check and use the destination’s normalized decoded text when comparing a tagged patch with the read value.
 
-**Gate.** Verify round trips through creation, patch and extension across logical and deployment entity families. Bare `true` and `false` differ from quoted spellings in written AST, declared map and effective library values. In the independent computed assertion, the US-5 sample computes to `['false', 'false']` in one body and `'false'` across declaration and extension. Exercise first-block/repeated-key semantics, tagged array elements, array/scalar replacement, null removal, rejected Boolean array positions and byte preservation of unpatched entries and comments.
+**Gate.** Each existing public metadata family can write plain, inferred and tagged text at both scalar and array positions. Verify the first-occurrence form, scalar/array conversion, null removal and retention of unpatched entries and comments across blocks. Verify that a later block stays hidden when the first block is emptied. Through a logical relationship write that previously bypassed `checkMetadata` and an existing checked deployment write, reject a Boolean array item on `metadata.<key>[i]` and an empty array on `metadata.<key>`. Check field paths and unchanged bytes for both routes. Exercise the shared decoded path and the current inherited metadata update.
 
 <a id="T011" name="T011"></a>
 
-### T011 — Copy inherited instance metadata with its provenance
+### T011 — Publish typed Boolean metadata with inherited instance materialization
 
-**Code** `src/mutator/metadata-ops.ts`, `src/mutator/element-ops.ts`, `src/mutator/mutator.ts`, `src/query/extend-merge.ts`, `src/query/deployment-query.ts`.
+**Code** `src/mutator/metadata-values.ts`, `src/mutator/metadata-ops.ts`, `src/mutator/codegen.ts`, `src/mutator/element-ops.ts`, `src/mutator/mutator.ts`, `src/query/extend-merge.ts`, `src/query/relation-extends.ts`, `src/query/deployment-query.ts`, `src/query/types.ts`, `src/mutations-file.ts`, `src/index.ts`.
 
-**Suggested test paths** `tests/mutator/deployment-instances-write.test.ts`, `tests/query/deployment-instances-read.test.ts`.
+**Suggested test paths** `tests/mutator/metadata-values.test.ts`, `tests/mutator/deployment-instances-write.test.ts`, `tests/query/deployment-instances-read.test.ts`, `tests/helpers/likec4-model.ts`.
 
-**Mechanism.** In the existing instance copy-on-write branch, use T010's ordered declaration and extension occurrences to retain the provenance of each surviving typed value and its representable form. Apply the same grouping and merge rules to pick source occurrences, including retained repeats and the first representative of a deduplicated value. Build an internal instance-body edit from the contribution and patch. Preserve source arrays when they represent the retained values, and use repeated attributes when the effective array includes Boolean items. Use T001 to preserve decoded content when copying between files with different line endings. After staging, compare unpatched inherited keys with the previous typed read and check patched keys with the requested normalization. Restore the snapshot when the result fails the metadata read checks, including an unset defeated by fallback.
+**Mechanism.** Extend T010’s validator and encoder to accept bare Boolean scalars. Keep arrays limited to text input items. Distinguish the Boolean AST branch and actual Boolean token from a recovered default `false`. Preserve declarative first-block and last-occurrence behavior, and group effective values by type and source order before merging declaration and extension contributions. Widen the public read maps and replace the live inherited-instance copy branch in the same change. Build a separate internal instance-body edit from the patch and retained typed source occurrences. Copy representable string forms and arrays, and express Boolean-containing effective arrays using repeated attributes. Use T001 for cross-file text content and T010’s source occurrence data to retain ordering and the representative values of each merge. Compare the staged typed read with unpatched inherited values and normalized patch values and restore the snapshot if any check fails, including an unset defeated by fallback.
 
-**Gate.** An inherited array built from a declaration and extension preserves typed values, key and value order, and the representable string forms while a different key is patched. Validate the new source. Separately verify the upstream model now computes the new body, including the US-5 pair for which the previous inherited scalar becomes a repeated string array. Exercise failed unset and failed normalized upsert, with serialization and reads unchanged after rejection.
+**Gate.** Both bare Booleans round-trip through creation, updates and extensions across logical and deployment metadata write families. Compare each with its quoted spelling in the AST and both library read forms. Assert that LikeC4 computes `['false', 'false']` for the pair written in one body and `'false'` across a declaration and extension. The existing inherited-instance update still works. Also materialize an inherited mixed array with declared and extension values, preserving typed values, order and representable forms. Assert the computed grouping of the resulting body independently, including the US-5 transition from a scalar to a repeated string array. Reject fallback-driven unset or normalized upsert mismatches with unchanged serialization and reads.
 
 <a id="T012" name="T012"></a>
 
@@ -174,9 +174,9 @@ Code changes compile. The task gates describe expected behavior and the suggeste
 
 **Suggested test paths** `tests/cli/cli-operation-commands.test.ts`, `tests/cli/cli-apply-validation.test.ts`, `tests/cli/cli-apply-specification.test.ts`, `tests/cli/cli-read-commands.test.ts`.
 
-**Mechanism.** Extend the typed operation field table and nested validators with the contracts above. Route the new declaration operations through the shared runner and add explicit text and nullable Boolean field encodings. Register all alternative flags in the collision check. Validate required scalar input after alternative decoding when either text flag satisfies it. Connect supplied flag names to field errors and route library errors through the existing indexed batch path. Retain the one-mutator batch and output-after-success control flow, and expose the structured read summary through the existing read command.
+**Mechanism.** Extend the typed operation field table and nested validators with the contracts above. Route the new declaration operations through the shared runner and add explicit text and nullable Boolean field encodings. Reuse the metadata validation from T010 and T011 and preserve its key and item index through batch and standalone paths. Register all alternative flags in the collision check. Validate required scalar input after alternative decoding when either text flag satisfies it. Connect supplied flag names to field errors and route library errors through the existing indexed batch path. Retain the one-mutator batch and output-after-success control flow, and expose the structured read summary through the existing read command.
 
-**Gate.** The shared library contracts are reachable through the corresponding `apply` and standalone operation arguments. Equivalent requests yield the same files and results. Tagged opt-in and existing plain flags handle JSON-looking text, and mutually exclusive flags, malformed tagged values, nesting, nullability and array items produce the correct field paths. A valid batch can reference a color added earlier. A later rejected operation following a valid cross-file write exits 1, names `mutations[i].<path>`, preserves all original bytes and creates no output files or directory. The successful changed CLI fixtures pass the pinned validator.
+**Gate.** The shared library contracts are reachable through the corresponding `apply` and standalone operation arguments. Equivalent requests yield the same files and results. Tagged opt-in and existing plain flags handle JSON-looking text, and mutually exclusive flags, malformed tagged values, nesting, nullability and array items produce the correct field paths. Check `mutations[i].metadata.<key>[j]` for a rejected Boolean array item and the corresponding standalone flag path. A valid batch can reference a color added earlier. A later rejected operation following a valid cross-file write exits 1, names `mutations[i].<path>`, preserves all original bytes and creates no output files or directory. The successful changed CLI fixtures pass the pinned validator.
 
 <a id="T013" name="T013"></a>
 
@@ -192,10 +192,10 @@ Code changes compile. The task gates describe expected behavior and the suggeste
 
 | Stream | Repository | Group | Ordered tasks | Group scope |
 | --- | --- | --- | --- | --- |
-| Library and CLI | likec4-mutator | Text, style and source index foundations | T001 → T002 → T003 | Shared form handling, field vocabulary and declaration records |
+| Library and CLI | likec4-mutator | Text, style and source index foundations | T001 → T002 → T003 | Shared text handling, sizing activation and local/workspace declaration records |
 | Library and CLI | likec4-mutator | Specification writes | T004 → T005 | Kind, tag and palette mutations using the same placement and declaration index |
-| Library and CLI | likec4-mutator | Declaration and view consumers | T006 → T007 → T008 → T009 | CST editing and effective text/style reads across model, deployment and views |
-| Library and CLI | likec4-mutator | Typed metadata | T010 → T011 | Shared value representation and its inherited-instance consumer |
+| Library and CLI | likec4-mutator | Declaration and view consumers | T006 → T007 → T008 → T009 | CST text editing and effective text reads across model, deployment and views, with model-body icon controls |
+| Library and CLI | likec4-mutator | Metadata validation and typed materialization | T010 → T011 | Shared validation and text editing followed by one Boolean read/write and inherited materialization delivery |
 | Library and CLI | likec4-mutator | Public commands and release documentation | T012 → T013 | Shared entry points followed by their documentation and version checks |
 
 | Task | Required predecessors |
@@ -204,15 +204,17 @@ Code changes compile. The task gates describe expected behavior and the suggeste
 | T002 | — |
 | T003 | T002 |
 | T004 | T001, T002, T003 |
-| T005 | T002, T003 |
+| T005 | T003 |
 | T006 | T001, T002 |
 | T007 | T001 |
 | T008 | T001, T002 |
 | T009 | T001 |
 | T010 | T001 |
-| T011 | T010 |
+| T011 | T001, T010 |
 | T012 | T004, T005, T006, T007, T008, T009, T011 |
 | T013 | T012 |
+
+T005 uses the source selection and computed palette and tag projections from T003. T011 uses T001 for cross-file text encoding and T010 for metadata validation and source occurrences. T012 consumes the metadata contract delivered by T010 and T011.
 
 Use the sequential order T001 through T013. Validate the shared text, style and declaration mechanisms after T003, then the library contracts after T011. Validate the CLI equivalents and release checks after T013. Build waves keep groups together, with the wave count set once all implementation and test assignments are known.
 
@@ -221,7 +223,7 @@ Use the sequential order T001 through T013. Validate the shared text, style and 
 | Class | Gate |
 | --- | --- |
 | Source form and grammar | In Vitest, use the pinned parser and validator for all legal changed-write families. Assert the corresponding AST node, placement, token form or source range. Exercise whole-value validation, disallowed positions, ambiguous addresses and unrecoverable input with named fields. |
-| Computed values and source recovery | Assert valid effective values with LikeC4 ModelBuilder and check declared values independently. In recovered duplicate fixtures, check the source candidates and guard behavior. Exercise the metadata coercion/grouping cases in T010 and the separate materialized-instance computation in T011. |
+| Computed values and source recovery | Assert valid effective values with LikeC4 ModelBuilder and check declared values independently. In recovered duplicate fixtures, check the source candidates and guard behavior. Exercise the original-body coercion and contribution merge cases and the independent materialized-instance computation in T011. Use T003’s computed palette and tag projections for the valid writes in T005. |
 | Preservation and atomicity | Compare targeted bytes such as comments, line endings, other properties and surviving metadata entries. For rejection require unchanged serialized reads/files, including cross-file retargets and batch failures. Build CRLF bytes in fixture data. |
 | API, CLI and build | Cover the exported signatures with the existing type checks and public behavior tests. Run the configured project unit checks and `npm run lint` and `npm run build`. |
 | Mutation sensitivity | After passing unit checks, use the configured project mutation command with the saved release baseline. Confirm the run measured implementation changes and inspect the surviving mutants for uncovered behavior. |
@@ -238,15 +240,15 @@ Use the sequential order T001 through T013. Validate the shared text, style and 
 | Item | Coverage |
 | --- | --- |
 | RES-spec-1 | T011 checks typed preservation and the independent grouping of the new instance body. |
-| RES-spec-2 | T003 exercises source-order recovery separately from the valid computed tag and palette comparisons in T003 and T005. |
-| RES-spec-3 | T003 and T005 keep source and computed palette checks distinct. T010 and T011 compare metadata source branches, typed effective values, and computed grouping and merging. |
+| RES-spec-2 | T003 keeps local and workspace source recovery separate from its computed comparison for valid inputs. T005 uses the same computed projections to verify declaration changes. |
+| RES-spec-3 | T003 provides the independent computed palette and tag projections. T005 checks presence, removal and assigned fallback against them. T010 checks text forms and input errors. T011 compares metadata source branches, typed effective values and computed grouping and merging. |
 
 ## Requirements traceability
 
 | Requirement | Tasks |
 | --- | --- |
 | US-1 | T003, T004, T012 |
-| US-2 | T002, T004, T008, T012 |
+| US-2 | T002, T004, T012 |
 | US-3 | T003, T005, T012 |
 | US-4 | T006, T012, T013 |
 | US-5 | T010, T011, T012, T013 |
@@ -261,14 +263,25 @@ Use the sequential order T001 through T013. Validate the shared text, style and 
 | INV-2 | T002–T011 |
 | INV-3 | T001, T004–T012 |
 | SC-001 | T003, T004, T012 |
-| SC-002 | T002, T004, T008, T012 |
+| SC-002 | T002, T004, T012 |
 | SC-003 | T003, T005, T012 |
 | SC-004 | T006, T012, T013 |
 | SC-005 | T010, T011, T012 |
-| SC-006 | T001, T004, T006–T010, T012 |
+| SC-006 | T001, T004, T006–T012 |
 | SC-007 | T012 and the successful-write validator gates |
 | SC-008 | T013 and the unit and mutation gates |
-| FOR-PLAN · separate metadata grouping and merge fixtures | T010, T011 |
+| FOR-PLAN · separate metadata grouping and merge fixtures | T011 |
 | FOR-PLAN · relationship kind record and icon precedence | T004, T006 |
 | FOR-PLAN · rejected batch following a valid cross-file operation | T012 |
 | FOR-PLAN · view and model title projection and folder splitting | T001, T006 |
+
+## Known residuals
+
+| Item | Severity | Verification target | Follow-up |
+| --- | --- | --- | --- |
+| RES-plan-1 | BLOCKER | T011 publishes the typed metadata contract and inherited instance materialization at the same gate. Cover the existing copy path, mixed typed arrays and rollback. | Test plan review |
+| RES-plan-2 | MAJOR | T002 activates sizing across existing consumers and updates affected read and write assertions and LikeC4 projections at activation. | Test plan review |
+| RES-plan-3 | MAJOR | T010 checks key and item paths through previously bypassed and already validated writes. T012 checks indexed batch and standalone error paths. | Test plan review |
+| RES-plan-4 | MAJOR | T003 checks local and workspace specification detail selection, ordering and provenance with conflicting declarations across files. | Test plan review |
+| RES-plan-5 | MAJOR | T005 uses T003’s computed projections to verify palette removal and tag color fallback after clearing the declared color. | Test plan review |
+| RES-plan-6 | MAJOR | Check the revised task boundaries and dependencies at the sizing and notation gates in T002 and T008 and the metadata validation and typed materialization gates in T010 and T011. | Test plan review |
