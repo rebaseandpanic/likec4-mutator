@@ -391,11 +391,12 @@ export function matchRelations(
 export function extensionTitleLiteral(title: string): { literal: string; decoded: string } {
   const literal = quoteOrdinaryText(title);
   const parsed = getServices().likec4.parser.LangiumParser.parse<AstNode & { title?: string }>(
-    'extend a -> b ' + literal + ' { }', { rule: 'ExtendRelation' },
+    'extend a -> b ' + literal + ' { }', { rule: 'ExtendElementOrRelation' },
   );
   const decoded = parsed.value?.title;
   const token = GrammarUtils.findNodeForProperty(parsed.value?.$cstNode, 'title');
-  if (parsed.lexerErrors.length || parsed.parserErrors.length || token?.text !== literal || typeof decoded !== 'string') {
+  if (parsed.lexerErrors.length || parsed.parserErrors.length || parsed.value?.$type !== 'ExtendRelation' ||
+      token?.text !== literal || typeof decoded !== 'string') {
     throw new InvalidWriteError('label', 'the title cannot be represented in an ordinary relationship extension title');
   }
   return { literal, decoded: removeIndent(decoded) };
