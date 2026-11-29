@@ -389,6 +389,16 @@ function checkParsedStyleValue(
   }
 }
 
+/** Validate the icon property written directly in a model element body. */
+export function checkBodyIcon(icon: string | undefined): void {
+  if (icon === undefined) return;
+  const parsed = typeof icon === 'string' && icon !== '' && !containsComment(icon)
+    ? parseStyleProperty('element', 'icon', icon)
+    : undefined;
+  if (!parsed) throw new InvalidWriteError('bodyIcon', `${quote(icon)} is not ${expectedStyleValue('icon')}`);
+  checkParsedStyleValue(parsed, 'icon', icon, undefined, 'bodyIcon');
+}
+
 function validColorLiteral(literal: ParsedColorLiteral): boolean {
   if (literal.$type === 'HexColor') {
     const hex = String(literal.hex);

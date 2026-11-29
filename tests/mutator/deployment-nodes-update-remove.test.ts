@@ -22,6 +22,8 @@ import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { UpdateDeploymentNodePatch } from '../../src/mutator/deployment-ops.js';
 import type { MetadataPatch } from '../../src/mutator/metadata-ops.js';
+import type { TextInput } from '../../src/mutator/text-values.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import {
   buildLikeC4Model,
   expectDeploymentInstancesAgreeWithLikeC4,
@@ -298,7 +300,99 @@ deployment {
   });
 });
 
-describe('style.icon with a body icon (row 49)', () => {
+it.each(['node', 'instance'] as const)('Node and instance Markdown text and precedence (%s)', { timeout: 120_000 }, async (type) => {
+  const files = {
+    'd.c4': `specification { element service deploymentNode vm }
+model { app = service 'Application' }
+deployment {
+  prod = vm 'Old node title' 'Node header summary' {
+    title 'Hidden node title'
+    summary 'Hidden node summary'
+    description 'Ordinary node description'
+    description """Markdown node description""" // keep node comment
+    technology 'Node tech'
+    link https://example.com/node 'Node docs'
+    item = instanceOf app 'Old instance title' 'Instance header summary' {
+      title 'Hidden instance title'
+      summary 'Hidden instance summary'
+      description 'Ordinary instance description'
+      description """Markdown instance description""" // keep instance comment
+      technology 'Instance tech'
+      link https://example.com/instance 'Instance docs'
+    }
+  }
+}`,
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  const id = type === 'node' ? 'prod' : 'prod.item';
+  const change = (patch: UpdateDeploymentNodePatch) => type === 'node'
+    ? m.updateDeploymentNode(id, patch) : m.updateDeploymentInstance(id, patch);
+  const read = () => type === 'node' ? m.getDeploymentNode(id) : m.getDeploymentInstance(id);
+  const parse = () => {
+    const result = new C4Parser().parse(m.serialize()['d.c4']!);
+    expect(result.errors).toEqual([]);
+    return result.ast.deployments[0].elements;
+  };
+  const declaration = () => type === 'node' ? parse()[0] : parse()[0].body.elements[0];
+  const texts = (node: { body: { props: Array<{ $type: string; key: string; value: unknown }> } }) =>
+    node.body.props.filter((prop) => prop.$type === 'ElementStringProperty').map(({ key, value }) => ({ key, value }));
+  const expectedSummary = type === 'node' ? 'Node header summary' : 'Instance header summary';
+
+  change({ title: { md: 'Updated title' }, description: 'Updated detail', technology: { txt: 'New runtime' } });
+  expect([declaration().title, declaration().summary]).toEqual([undefined, undefined]);
+  expect(texts(declaration())).toMatchObject([
+    { key: 'title', value: { markdown: expect.stringContaining('Updated title') } },
+    { key: 'summary', value: { text: expectedSummary } },
+    { key: 'description', value: { text: 'Updated detail' } },
+    { key: 'description', value: { markdown: expect.stringContaining('Updated detail') } },
+    { key: 'technology', value: { text: 'New runtime' } },
+  ]);
+  const staged = await buildLikeC4Model(m.serialize());
+  expect(staged.errors).toEqual([]);
+  expect(staged.deployments.getters[id]).toMatchObject({
+    title: 'Updated title', summary: expectedSummary, description: 'Updated detail', technology: 'New runtime',
+  });
+  expect(read()).toMatchObject({ title: 'Updated title', summary: expectedSummary, description: 'Updated detail', technology: 'New runtime' });
+  const afterMove = m.serialize()['d.c4'];
+  expect(afterMove).toContain(`""" // keep ${type} comment`);
+  expect(afterMove).toContain(`link https://example.com/${type}`);
+  expect(afterMove.endsWith('\n}')).toBe(true);
+
+  change({ title: 'Still Markdown', summary: { md: '**Updated summary**' }, description: { txt: 'Plain detail' } });
+  expect(texts(declaration())).toMatchObject([
+    { key: 'title', value: { markdown: expect.stringContaining('Still Markdown') } },
+    { key: 'summary', value: { markdown: expect.stringContaining('**Updated summary**') } },
+    { key: 'description', value: { text: 'Plain detail' } }, { key: 'description', value: { text: 'Plain detail' } },
+    { key: 'technology', value: { text: 'New runtime' } },
+  ]);
+
+  const opts = { title: { txt: 'Created title' }, summary: { md: 'Created summary' }, description: 'First\nSecond', technology: { md: 'Created runtime' } };
+  const created = type === 'node' ? m.addDeploymentNode(null, { name: 'fresh', kind: 'vm', ...opts })
+    : m.addDeploymentInstance('prod', { name: 'fresh', element: 'app', ...opts });
+  const fresh = type === 'node' ? parse()[1] : parse()[0].body.elements[1];
+  expect(fresh.title).toBe('Created title');
+  expect(fresh.summary).toBeUndefined();
+  expect(texts(fresh)).toMatchObject([
+    { key: 'summary', value: { markdown: expect.stringContaining('Created summary') } },
+    { key: 'description', value: { markdown: expect.stringContaining('Second') } },
+    { key: 'technology', value: { markdown: expect.stringContaining('Created runtime') } },
+  ]);
+  const computed = await buildLikeC4Model(m.serialize());
+  expect(computed.errors).toEqual([]);
+  expect(computed.deployments.getters[created]).toMatchObject({
+    title: 'Created title', summary: 'Created summary', description: 'First\nSecond', technology: 'Created runtime',
+  });
+  expect(computed.deployments.getters[id]).toMatchObject({ title: 'Still Markdown', summary: '**Updated summary**', description: 'Plain detail' });
+  if (type === 'node') await expectDeploymentNodesAgreeWithLikeC4(m.serialize(), m.listDeploymentNodes());
+  else await expectDeploymentInstancesAgreeWithLikeC4(m.serialize(), m.listDeploymentInstances());
+  expectRejected(m, 'title', id, () => change({ title: { txt: 'Text\nNewline' } }));
+  const invalid = { md: 'one', txt: 'two' } as unknown as TextInput;
+  expectRejected(m, 'summary', id, () => type === 'node'
+    ? m.addDeploymentNode(null, { name: 'invalid', kind: 'vm', summary: invalid })
+    : m.addDeploymentInstance('prod', { name: 'invalid', element: 'app', summary: invalid }));
+});
+
+describe('Existing node and new instance style.icon compatibility fixtures', { timeout: 120_000 }, () => {
   it('writes the icon where LikeC4 reads it', async () => {
     const files = {
       'a.c4': `specification {
@@ -321,9 +415,41 @@ deployment {
 
     const m = LikeC4Mutator.fromFiles(files);
     m.updateDeploymentNode('a', { style: { icon: 'tech:rust' } });
+    expect(m.serialize()['a.c4']).toBe(files['a.c4'].replace('icon tech:go', 'icon tech:rust'));
     expect(node(m, 'a').style).toEqual({ icon: 'tech:rust', color: 'red' });
     expect((await buildLikeC4Model(m.serialize())).deployments.elements['a']!.style?.icon).toBe('tech:rust');
     await expectValidWrite(m);
+  });
+
+  it('patches the deployed-instance body icon and preserves its nested icon bytes', async () => {
+    const files = {
+      'a.c4': `specification { element service deploymentNode vm }
+model { app = service { style { icon tech:postgresql } } }
+deployment {
+  vm host {
+    appI = instanceOf app {
+      icon tech:go
+      style {
+        icon tech:java // still present under the instance style
+        color red
+      }
+    }
+  }
+}\n`,
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    await expectValidLikeC4(files);
+    const before = await buildLikeC4Model(files);
+    expect(before.elements.app?.style?.['icon']).toBe('tech:postgresql');
+    expect(before.deployments.elements['host.appI']?.style?.['icon']).toBe('tech:go');
+    expect(m.getDeploymentInstance('host.appI')?.style?.icon).toBe('tech:go');
+    m.updateDeploymentInstance('host.appI', { style: { icon: 'tech:rust' } });
+    expect(m.serialize()['a.c4']).toBe(files['a.c4'].replace('icon tech:go', 'icon tech:rust'));
+    const after = await buildLikeC4Model(m.serialize());
+    expect(after.errors).toEqual([]);
+    expect(after.deployments.elements['host.appI']?.style).toMatchObject({ icon: 'tech:rust', color: 'red' });
+    expect(m.getDeploymentInstance('host.appI')?.style).toMatchObject({ icon: 'tech:rust', color: 'red' });
+    await expectDeploymentInstancesAgreeWithLikeC4(m.serialize(), m.listDeploymentInstances());
   });
 });
 

@@ -63,10 +63,21 @@ const ELEMENT_SIZE_FIELDS: Readonly<Record<string, 'size' | 'padding' | 'textSiz
  * @param props - The body's properties (`body.props`)
  */
 export function readElementStyle(props: readonly unknown[] | undefined): ElementStyle | undefined {
+  return readElementStyleSource(props).ownStyle;
+}
+
+/** The two written icon placements and the style applied by the declaration. */
+export function readElementStyleSource(props: readonly unknown[] | undefined): {
+  bodyIcon?: string;
+  styleBlockIcon?: string;
+  ownStyle?: ElementStyle;
+} {
   const style = readElementStyleBlock(props);
   const iconProp = (props ?? []).find((p) => (p as StylePropNode).$type === 'IconProperty') as StylePropNode | undefined;
-  const icon = iconProp && readIcon(iconProp);
-  return nonEmpty(icon ? { ...style, icon } : style);
+  const bodyIcon = iconProp && readIcon(iconProp);
+  const styleBlockIcon = style.icon;
+  const ownStyle = nonEmpty(bodyIcon ? { ...style, icon: bodyIcon } : style);
+  return { bodyIcon, styleBlockIcon, ownStyle };
 }
 
 /**

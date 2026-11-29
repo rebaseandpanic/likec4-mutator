@@ -6,7 +6,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { buildLikeC4Model } from '../helpers/likec4-model.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import { buildLikeC4Model, plainText } from '../helpers/likec4-model.js';
 
 type Txt = { txt?: string } | string | undefined;
 const text = (v: Txt): string | undefined => (typeof v === 'object' ? v?.txt : v);
@@ -183,4 +184,77 @@ describe('Markdown body strings', () => {
     expect(expected).toBeDefined();
     expect(m.getRelationships({ sourceFqn: 'x' })[0]?.description).toBe(expected);
   });
+});
+
+it('Element Markdown text and positional precedence', { timeout: 120_000 }, async () => {
+  const source = `specification { element service }
+model {
+  a = service 'Old title' /* keep the header comment */ 'Inline summary' 'Node\\nRuntime' {
+    title 'Masked body title'
+    summary 'Masked body summary'
+    technology 'Masked runtime'
+    description 'Ordinary'
+    description """Markdown""" // keep the body comment
+  }
+  b = service 'Other element'
+}`;
+  const m = LikeC4Mutator.fromFiles({ 'm.c4': source });
+  const title = 'Platform / Cost \\/ Benefit';
+  m.updateElement('a', { title: { md: title }, description: 'New detail' });
+  const files = m.serialize();
+  const { ast, errors } = new C4Parser().parse(files['m.c4']!);
+  expect(errors).toEqual([]);
+  const [a] = ast.models[0].elements;
+  expect(a.props ?? []).toEqual([]);
+  const values = Object.fromEntries(a.body.props.map((prop: { key: string; value: unknown }) => [prop.key, prop.value]));
+  expect(values.title).toMatchObject({ markdown: expect.stringContaining(title) });
+  expect(values.summary).toMatchObject({ text: 'Inline summary' });
+  expect(values.technology).toMatchObject({ text: 'Node Runtime' });
+  const descriptions = a.body.props.filter((prop: { key: string }) => prop.key === 'description');
+  expect(descriptions.map((prop: { value: unknown }) => prop.value)).toMatchObject([
+    { text: 'New detail' }, { markdown: expect.stringContaining('New detail') },
+  ]);
+  expect(descriptions[1].value.$cstNode.text).toMatch(/^"""/);
+  expect(files['m.c4']).toContain('/* keep the header comment */');
+  expect(files['m.c4']).toContain('""" // keep the body comment');
+  expect(files['m.c4'].endsWith("  b = service 'Other element'\n}")).toBe(true);
+
+  const model = await buildLikeC4Model(files, { implicitViews: true });
+  expect(model.errors).toEqual([]);
+  expect(model.views.__a).toEqual({ title: 'Cost / Benefit', folder: 'Auto/Platform' });
+  expect(plainText(model.elements.a?.summary)).toBe('Inline summary');
+  expect(plainText(model.elements.a?.description)).toBe('New detail');
+  expect(model.elements.a).toMatchObject({ title: 'Platform / Cost / Benefit', technology: 'Node Runtime' });
+  expect(m.getElement('a')).toMatchObject({ title: 'Platform / Cost / Benefit', summary: 'Inline summary', technology: 'Node Runtime', description: 'New detail' });
+  expect(m.getElement('b')?.title).toBe('Other element');
+
+  m.updateElement('a', { title: 'Still Markdown', summary: { md: 'Markdown summary' }, technology: { md: 'Tech\nUpdated' } });
+  m.updateElement('a', { description: { txt: 'Explicit ordinary' } });
+  expect(m.serialize()['m.c4']).toMatch(/title '''\n\s+Still Markdown/);
+  expect(m.serialize()['m.c4'].match(/description 'Explicit ordinary'/g)).toHaveLength(2);
+  expect(m.getElement('a')).toMatchObject({ title: 'Still Markdown', summary: 'Markdown summary', technology: 'Tech\nUpdated', description: 'Explicit ordinary' });
+  m.addElement(null, {
+    name: 'newSvc', kind: 'service', title: 'Service\nName', summary: { md: '# Short' },
+    description: { txt: 'Ordinary details' }, technology: { md: 'First\nSecond' },
+  });
+  const created = m.serialize();
+  const createdAst = new C4Parser().parse(created['m.c4']!);
+  expect(createdAst.errors).toEqual([]);
+  const fresh = createdAst.ast.models[0].elements[2];
+  expect(fresh.props ?? []).toEqual([]);
+  expect(fresh.body.props.map(({ key, value }: { key: string; value: unknown }) => ({ key, value }))).toMatchObject([
+    { key: 'title', value: { markdown: expect.stringContaining('Name') } },
+    { key: 'summary', value: { markdown: expect.stringContaining('# Short') } },
+    { key: 'description', value: { text: 'Ordinary details' } },
+    { key: 'technology', value: { markdown: expect.stringContaining('Second') } },
+  ]);
+  const computed = await buildLikeC4Model(created);
+  expect(computed.errors).toEqual([]);
+  expect(computed.elements.newSvc).toMatchObject({
+    title: 'Service\nName', summary: { md: '# Short' }, description: { txt: 'Ordinary details' }, technology: 'First\nSecond',
+  });
+  expect(computed.elements.a).toMatchObject({ title: 'Still Markdown', summary: { md: 'Markdown summary' }, technology: 'Tech\nUpdated', description: { txt: 'Explicit ordinary' } });
+  expect(() => m.updateElement('a', { title: { txt: 'Invalid\nordinary' } }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'title' }));
+  expect(m.serialize()).toEqual(created);
 });

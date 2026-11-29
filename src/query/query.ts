@@ -13,7 +13,7 @@ import {
   type MarkdownOrString,
 } from './likec4-text.js';
 import { toSourceRange } from './source-range.js';
-import { mergeStyle, readElementStyle, readRelationshipStyle, withBidirectionalTail } from './style-read.js';
+import { mergeStyle, readElementStyleSource, readRelationshipStyle, withBidirectionalTail } from './style-read.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 
 /**
@@ -164,7 +164,7 @@ export class C4Query {
     const kindName = node.kind?.$refText ?? '';
     const kind = this.workspace.elementKind(kindName);
     const defaults = kind?.defaults;
-    const title = ownTitle || defaults?.title || entry.name;
+    const title = (ownTitle || defaults?.title || entry.name).replaceAll('\\/', '/');
     const summary = ownSummary ?? defaults?.summary;
     const description = ownDescription ?? defaults?.description;
     const technology = ownTechnology ?? defaults?.technology;
@@ -185,7 +185,7 @@ export class C4Query {
     // Styles (D74): own — the first `style { }` plus a body `icon` — and the
     // kind's style overridden by it (`MergedSpecification.toModelElement`).
     const kindStyle = kind?.style as ElementStyle | undefined;
-    const ownStyle = readElementStyle(node.body?.props as unknown[] | undefined);
+    const { ownStyle, bodyIcon, styleBlockIcon } = readElementStyleSource(node.body?.props as unknown[] | undefined);
     const style = mergeStyle(kindStyle, ownStyle);
 
     return {
@@ -199,6 +199,8 @@ export class C4Query {
       tags: effective.tags,
       links: effective.links,
       metadata: effective.metadata,
+      ...(bodyIcon !== undefined && { bodyIcon }),
+      ...(styleBlockIcon !== undefined && { styleBlockIcon }),
       ...(ownStyle && { ownStyle }),
       ...(style && { style }),
       ...(defaults && {

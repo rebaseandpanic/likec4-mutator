@@ -178,6 +178,10 @@ export interface ElementInfo {
    * defaults; absent when no field is set (D18, D74)
    */
   ownStyle?: ElementStyle;
+  /** `icon` written directly in the model element body. */
+  bodyIcon?: string;
+  /** `icon` written in the first `style` block of the model element. */
+  styleBlockIcon?: string;
   /**
    * Effective style, as LikeC4's model holds it before theme defaults: the
    * style of the element's kind ({@link ElementKindDefaults.style})

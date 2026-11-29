@@ -17,6 +17,7 @@ import type {
 import type { DeploymentResolver, DeploymentTarget } from '../query/deployment-resolver.js';
 import type { DeploymentEndpoint, DeploymentRelationshipInfo } from '../query/types.js';
 import type { TextEdit } from './text-edit.js';
+import type { TextInput } from './text-values.js';
 import { blockInsertEdit, chooseBlockPlacement, type BlockPlacement } from './block-placement.js';
 import { getNodeIndent } from './indent.js';
 import { BodyInsertions } from './body-layout.js';
@@ -32,14 +33,14 @@ export interface AddDeploymentNodeOpts {
   name: string;
   /** Deployment node kind, declared by a specification (`deploymentNode vm`) */
   kind: string;
-  /** Title, written inline after the kind (`''` is written as `''`) */
-  title?: string;
+  /** Title, written inline when ordinary text, including `''`. */
+  title?: TextInput;
   /** Summary, written in the body */
-  summary?: string;
+  summary?: TextInput;
   /** Description, written in the body */
-  description?: string;
+  description?: TextInput;
   /** Technology, written in the body (a node has no inline technology) */
-  technology?: string;
+  technology?: TextInput;
   /** Tags, declared by a specification; a leading `#` is optional */
   tags?: string[];
   /** Links, each a URL with an optional label */
@@ -70,14 +71,14 @@ export interface AddDeploymentInstanceOpts {
    * last segment of `element` as written
    */
   name?: string;
-  /** Title, written inline after the element (`''` is written as `''`) */
-  title?: string;
+  /** Title, written inline when ordinary text, including `''`. */
+  title?: TextInput;
   /** Summary, written in the body */
-  summary?: string;
+  summary?: TextInput;
   /** Description, written in the body */
-  description?: string;
+  description?: TextInput;
   /** Technology, written in the body (an instance has no inline technology) */
-  technology?: string;
+  technology?: TextInput;
   /** Tags, declared by a specification; a leading `#` is optional */
   tags?: string[];
   /** Links, each a URL with an optional label */
@@ -206,7 +207,7 @@ export type DeploymentPlacement = BlockPlacement<DeploymentBlockNode>;
  * patch, with the same semantics (strings, tags and links replace, style
  * merges per field, metadata merges with `null` deleting a key).
  */
-export type UpdateDeploymentNodePatch = UpdateElementPatch;
+export type UpdateDeploymentNodePatch = Omit<UpdateElementPatch, 'bodyIcon'>;
 
 /**
  * Patch of `LikeC4Mutator.updateDeploymentInstance`: the fields of an
@@ -214,7 +215,7 @@ export type UpdateDeploymentNodePatch = UpdateElementPatch;
  * style merges per field into its own style, and metadata is patched on the
  * instance's effective map (see the method).
  */
-export type UpdateDeploymentInstancePatch = UpdateElementPatch;
+export type UpdateDeploymentInstancePatch = Omit<UpdateElementPatch, 'bodyIcon'>;
 
 /**
  * Choose where a root deployment construct is written (D4, D11): the

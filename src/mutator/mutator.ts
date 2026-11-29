@@ -258,6 +258,7 @@ import {
   type RelatedConstruct,
   type RemovalReference,
   checkAutoLayout,
+  checkBodyIcon,
   checkColorLiteral,
   checkViewsFolder,
   checkElementName,
@@ -831,6 +832,7 @@ export class LikeC4Mutator {
     checkKind(opts.kind, 'element', this.workspace);
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'element', this.workspace);
+    checkBodyIcon(opts.bodyIcon);
     if (parentFqn && opts.file !== undefined) {
       throw new InvalidWriteError('file', `'file' is accepted for a model-level element only; a child goes into the file of its parent '${parentFqn}'`);
     }
@@ -915,6 +917,7 @@ export class LikeC4Mutator {
   updateElement(fqn: string, props: UpdateElementPatch): UpdateElementResult {
     checkTags(props.tags, this.workspace);
     checkStyle(props.style, 'element', this.workspace);
+    if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon);
     const filename = this.findFileContaining(fqn);
     if (!filename) throw new Error(`Element '${fqn}' not found in any file`);
 
@@ -3597,17 +3600,18 @@ export class LikeC4Mutator {
     this.rejectCapturedName(opts.name, 'element', 'name', `a deployment node named '${opts.name}'`);
 
     const { file: _file, ...props } = opts;
-    const snippet = (indent: string): string => generateDeploymentNode({ indent, ...props });
+    const snippet = (file: string) => (indent: string): string =>
+      generateDeploymentNode({ indent, ...props }, lineEndingOf(this.document(file).fullText));
     let filename: string;
     let edit: TextEdit;
     if (parent) {
       if (parent.file === undefined) throw new Error(`Internal error: declaration of '${parentId}' has no file name`);
       filename = parent.file;
-      edit = declarationBodyInsertEdit(this.document(filename), parent.node, snippet);
+      edit = declarationBodyInsertEdit(this.document(filename), parent.node, snippet(filename));
     } else {
       const placement = chooseDeploymentPlacement(this.documents, opts.file);
       filename = placement.file;
-      edit = deploymentInsertEdit(this.document(filename), placement, snippet);
+      edit = deploymentInsertEdit(this.document(filename), placement, snippet(filename));
     }
 
     const doc = this.document(filename);
@@ -3846,7 +3850,9 @@ export class LikeC4Mutator {
 
     const { file: _file, ...props } = opts;
     const doc = this.document(node.file);
-    const edit = declarationBodyInsertEdit(doc, node.node, (indent) => generateDeployedInstance({ indent, ...props }));
+    const edit = declarationBodyInsertEdit(doc, node.node, (indent) =>
+      generateDeployedInstance({ indent, ...props }, lineEndingOf(doc.fullText)),
+    );
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {

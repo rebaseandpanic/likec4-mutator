@@ -9,17 +9,22 @@ import type { ParsedDocument } from '../parser/types.js';
 import { buildFqnIndex, readStrictFqnRef } from '../query/fqn.js';
 import type { ExtendElementNode } from '../query/workspace-index.js';
 import type { ExtendRelationNode } from '../query/relation-extends.js';
-import type { TextEdit } from './text-edit.js';
+import { removeIndent, toSingleLine } from '../query/likec4-text.js';
+import { lineEndingOf, type TextEdit } from './text-edit.js';
+import type { TextInput } from './text-values.js';
 import { getNodeIndent } from './indent.js';
 import {
   generateElement,
   generateStyleBlock,
   generateMetadataBlock,
   elementStyleEntries,
+  ELEMENT_STRING_KEYS,
+  formatElementText,
   escapeString,
-  escapeTitle,
   formatLinkUrl,
   formatTag,
+  usesMarkdown,
+  type ElementStringKey,
   type ElementStyle,
 } from './codegen.js';
 import { BodyInsertions } from './body-layout.js';
@@ -32,6 +37,7 @@ import {
   buildReplaceLinksEdit as buildReplaceLinksEditShared,
   buildReplaceTagsInPlaceEdit,
   collectLeaves,
+  removalEditsForRanges,
   type BodyOwnerNode,
   type CstNodeLike,
 } from './cst-helpers.js';
@@ -106,8 +112,6 @@ export interface InlineAnchor {
    * like technology on deployment nodes and instances) is not a string.
    */
   strings: readonly unknown[];
-  /** Escape of a title value written as a string literal */
-  escapeTitle: (value: string) => string;
 }
 
 /** Options of {@link updateDeclarationEdits}. */
@@ -115,9 +119,11 @@ export interface DeclarationEditOptions {
   /**
    * Write `style.icon` into the body-level `icon` properties when the body
    * has any (they override the style block's icon), instead of into the
-   * style block.  Used by elements (D75), deployment nodes and instances.
+   * style block. Used by deployment nodes and instances.
    */
   styleIconInBodyIcon?: boolean;
+  /** The model element whose title feeds the implicit view path. */
+  modelName?: string;
 }
 
 /**
@@ -126,13 +132,14 @@ export interface DeclarationEditOptions {
  * specified fields are applied; absent fields are preserved.
  */
 export interface UpdateElementPatch {
-  title?: string;
-  summary?: string;
-  description?: string;
-  technology?: string;
+  title?: TextInput;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
   tags?: string[];
   links?: Array<{ url: string; label?: string }>;
   style?: ElementStyle;
+  bodyIcon?: string | null;
   metadata?: MetadataPatch;
 }
 
@@ -141,20 +148,21 @@ export interface AddElementOpts {
   name: string;
   /** Element kind reference, e.g. 'service' */
   kind: string;
-  /** Optional inline title */
-  title?: string;
+  /** Optional title, written inline when ordinary text */
+  title?: TextInput;
   /** Optional short summary shown on diagrams */
-  summary?: string;
+  summary?: TextInput;
   /** Optional description */
-  description?: string;
+  description?: TextInput;
   /** Optional technology label */
-  technology?: string;
+  technology?: TextInput;
   /** Optional tags — each tag name will be prefixed with `#` in the DSL */
   tags?: string[];
   /** Optional hyperlinks */
   links?: Array<{ url: string; label?: string }>;
   /** Optional visual style properties */
   style?: ElementStyle;
+  bodyIcon?: string;
   /**
    * Optional metadata key/value pairs.  Each value may be a string or string[].
    * Empty arrays are not accepted by the LikeC4 grammar.
@@ -193,10 +201,11 @@ export function addElementEdit(
 ): TextEdit {
   const { ast, fullText } = doc;
   const { file: _file, ...element } = opts;
+  const lineEnding = lineEndingOf(fullText);
 
   if (!parentFqn) {
     return blockInsertEdit('model', doc, placement ?? firstModelBlock(doc), (indent) =>
-      generateElement({ indent, ...element }),
+      generateElement({ indent, ...element }, lineEnding),
     );
   }
   const entry = buildFqnIndex(ast).get(parentFqn);
@@ -205,7 +214,7 @@ export function addElementEdit(
   }
   const parentNode = entry.node;
   const inserts = BodyInsertions.forDeclaration(parentNode, fullText, getNodeIndent(parentNode, fullText));
-  inserts.append(generateElement({ indent: inserts.innerIndent, ...element }) + '\n');
+  inserts.append(generateElement({ indent: inserts.innerIndent, ...element }, lineEnding) + '\n');
   const [edit] = inserts.apply([]);
   if (!edit) throw new Error('internal: no edit for the new element');
   return edit;
@@ -228,10 +237,7 @@ export function updateElementEdit(
 ): TextEdit[] {
   const entry = buildFqnIndex(doc.ast).get(fqn);
   if (!entry) throw new Error(`Element '${fqn}' not found`);
-  // A body `icon` overrides `style { icon }` in LikeC4, so a style icon goes
-  // into the body `icon` when the element has one (D75): a `style { icon }`
-  // next to it would raise `Redundant as icon defined on element`.
-  return updateDeclarationEdits(entry.node, doc, props, elementInlineAnchor(entry.node), { styleIconInBodyIcon: true });
+  return updateDeclarationEdits(entry.node, doc, props, elementInlineAnchor(entry.node), { modelName: entry.name });
 }
 
 /**
@@ -242,14 +248,12 @@ export function updateElementEdit(
 export function elementInlineAnchor(node: AstElementNode): InlineAnchor | undefined {
   const kindCst = node.kind?.$refNode;
   if (!node.$cstNode || !kindCst) return undefined;
-  return { offset: kindCst.end, strings: node.props ?? [], escapeTitle };
+  return { offset: kindCst.end, strings: node.props ?? [] };
 }
 
 /**
  * The inline anchor of a deployment node: the name token in the
- * `kind name` form, the kind reference in the `name = kind` form.  Titles
- * are written with the plain string escape.  Undefined when the kind
- * carries no token.
+ * `kind name` form, the kind reference in the `name = kind` form.
  */
 export function deploymentNodeInlineAnchor(node: AstDeploymentNode): InlineAnchor | undefined {
   const cst = node.$cstNode as CstNodeLike | undefined;
@@ -258,7 +262,7 @@ export function deploymentNodeInlineAnchor(node: AstDeploymentNode): InlineAncho
   const kindFirst = firstVisibleLeaf(cst, cst.offset)?.offset === kindCst.offset;
   const offset = kindFirst ? firstVisibleLeaf(cst, kindCst.end)?.end : kindCst.end;
   if (offset === undefined) return undefined;
-  return { offset, strings: [node.title, node.summary], escapeTitle: escapeString };
+  return { offset, strings: [node.title, node.summary] };
 }
 
 /**
@@ -269,7 +273,7 @@ export function deploymentNodeInlineAnchor(node: AstDeploymentNode): InlineAncho
 export function deployedInstanceInlineAnchor(node: AstDeployedInstance): InlineAnchor | undefined {
   const targetCst = node.target?.$cstNode;
   if (!node.$cstNode || !targetCst) return undefined;
-  return { offset: targetCst.end, strings: [node.title, node.summary], escapeTitle: escapeString };
+  return { offset: targetCst.end, strings: [node.title, node.summary] };
 }
 
 /**
@@ -280,7 +284,7 @@ export function deployedInstanceInlineAnchor(node: AstDeployedInstance): InlineA
  *
  * @param node    - The declaration's AST node
  * @param doc     - Parsed document holding it
- * @param props   - Patch (undefined fields are kept)
+ * @param patch   - Fields to write (undefined fields are kept)
  * @param anchor  - Where its inline strings are; undefined when it has none
  *                  to read (strings then go into the body only)
  * @param options - See {@link DeclarationEditOptions}
@@ -289,69 +293,29 @@ export function deployedInstanceInlineAnchor(node: AstDeployedInstance): InlineA
 export function updateDeclarationEdits(
   node: DeclarationNode,
   doc: ParsedDocument,
-  props: UpdateElementPatch,
+  patch: UpdateElementPatch,
   anchor: InlineAnchor | undefined,
   options: DeclarationEditOptions = {},
 ): TextEdit[] {
   const { fullText } = doc;
-  const edits: TextEdit[] = [];
-
-  // Handle title update.  A title can be declared inline
-  // (`name = kind 'title'`) and/or as a `title '...'` body property.  Every
-  // existing declaration is rewritten so the effective title is the new one
-  // whichever declaration takes precedence; a new inline title is only added
-  // when no declaration exists at all.
-  if (props.title !== undefined) {
-    edits.push(...buildTitleEdits(node, anchor, props.title));
+  const inserts = BodyInsertions.forDeclaration(node, fullText, getNodeIndent(node, fullText));
+  const edits = buildDeclarationTextEdits(node, fullText, patch, anchor, inserts, options.modelName);
+  if (options.modelName !== undefined && patch.bodyIcon !== undefined) {
+    if (patch.bodyIcon === null) {
+      const icons = (node.body?.props ?? []).flatMap((prop) =>
+        prop.$type === 'IconProperty' && prop.$cstNode ? [prop.$cstNode] : [],
+      );
+      edits.push(...removalEditsForRanges(fullText, icons, { keepLineComments: true }));
+    } else {
+      const existing = buildBodyIconEdits(node, fullText, patch.bodyIcon);
+      if (existing.length > 0) edits.push(...existing);
+      else inserts.addProperty(`${inserts.innerIndent}icon ${patch.bodyIcon}\n`);
+    }
   }
 
-  // Summary and technology written after the title are what LikeC4 reads
-  // (`parseBaseProps` overrides): a technology whenever written, a summary
-  // when non-empty.  They are replaced there.  An empty summary no longer
-  // overrides the body, so it goes into the body too.
-  let patch = props;
-  const [, inlineSummary, inlineTechnology] = anchor?.strings ?? [];
-  if (anchor && patch.technology !== undefined && typeof inlineTechnology === 'string') {
-    edits.push(buildInlineStringEdit(node, anchor, INLINE_TECHNOLOGY, patch.technology));
-    patch = { ...patch, technology: undefined };
-  }
-  if (anchor && patch.summary !== undefined && typeof inlineSummary === 'string' && inlineSummary !== '') {
-    edits.push(buildInlineStringEdit(node, anchor, INLINE_SUMMARY, patch.summary));
-    if (patch.summary !== '') patch = { ...patch, summary: undefined };
-  }
-
-  // For body-targeting fields, when the element has no body and the patch
-  // touches multiple body fields, emit ONE combined snippet that creates the
-  // body and includes every field (matches the strategy used in
-  // {@link relationship-ops.relationPatchEdits}).  Avoids the latent
-  // multi-edit bug where two body-creation edits could each emit `' { ... } '`
-  // at the same offset and produce two adjacent body blocks.
-  const bodyTargeting =
-    patch.summary !== undefined ||
-    patch.description !== undefined ||
-    patch.technology !== undefined ||
-    patch.tags !== undefined ||
-    patch.links !== undefined ||
-    (patch.style !== undefined && Object.keys(patch.style).length > 0) ||
-    (patch.metadata !== undefined && Object.keys(patch.metadata).length > 0);
-
-  if (bodyTargeting && !node.body?.$cstNode) {
-    const insertEdit = buildCombinedBodyInsertElement(node, fullText, patch);
-    if (insertEdit) edits.push(insertEdit);
-    return edits;
-  }
-
-  if (!node.body?.$cstNode) return edits;
-
-  // Body exists — emit per-field edits.  New lines are collected in
-  // `inserts` and placed once all edits are known.
-  const inserts = BodyInsertions.forBody(node, fullText, getNodeIndent(node, fullText));
-
-  // Handle body string properties: summary / description / technology
-  for (const key of ['summary', 'description', 'technology'] as const) {
-    const value = patch[key];
-    if (value === undefined) continue;
-    edits.push(...buildBodyPropEdits(node, key, value, inserts));
+  if (!node.body?.$cstNode) {
+    addNewBodyDecorations(patch, inserts);
+    return inserts.apply(edits);
   }
 
   // Handle tags — REPLACE semantics (v0.4.0 BREAKING change): every existing
@@ -394,58 +358,23 @@ export function updateDeclarationEdits(
   return inserts.apply(edits);
 }
 
-/**
- * When an element has no body and the patch contains body-targeting fields,
- * emit ONE combined snippet that creates the body and inserts every patched
- * field at once.  The order inside the body follows the LikeC4 grammar:
- * tags first, then string props, links, style, metadata.
- */
-function buildCombinedBodyInsertElement(
-  node: DeclarationNode,
-  fullText: string,
-  patch: UpdateElementPatch,
-): TextEdit | null {
-  const cst = node.$cstNode;
-  if (!cst) return null;
-  const indent = getNodeIndent(node, fullText);
-  const innerIndent = indent + '  ';
-
-  let body = '';
-
-  // Tags must come first per grammar.
-  if (patch.tags && patch.tags.length > 0) {
-    body += patch.tags.map((t) => `${innerIndent}${formatTag(t)}\n`).join('');
+/** Collect decorations for a declaration receiving its first body. */
+function addNewBodyDecorations(patch: UpdateElementPatch, inserts: BodyInsertions): void {
+  const { innerIndent } = inserts;
+  if (patch.tags?.length) {
+    inserts.prepend(patch.tags.map((tag) => `${innerIndent}${formatTag(tag)}\n`).join(''));
   }
-  if (patch.summary !== undefined) {
-    body += `${innerIndent}summary '${escapeString(patch.summary)}'\n`;
-  }
-  if (patch.description !== undefined) {
-    body += `${innerIndent}description '${escapeString(patch.description)}'\n`;
-  }
-  if (patch.technology !== undefined) {
-    body += `${innerIndent}technology '${escapeString(patch.technology)}'\n`;
-  }
-  if (patch.links && patch.links.length > 0) {
-    for (const lnk of patch.links) {
-      const escapedLabel = lnk.label ? ` '${escapeString(lnk.label)}'` : '';
-      body += `${innerIndent}link ${formatLinkUrl(lnk.url)}${escapedLabel}\n`;
-    }
+  for (const link of patch.links ?? []) {
+    const label = link.label ? ` '${escapeString(link.label)}'` : '';
+    inserts.addProperty(`${innerIndent}link ${formatLinkUrl(link.url)}${label}\n`);
   }
   if (patch.style && Object.keys(patch.style).length > 0) {
-    body += generateStyleBlock(patch.style, innerIndent);
+    inserts.addProperty(generateStyleBlock(patch.style, innerIndent));
   }
   if (patch.metadata) {
     const upserts = collectMetadataUpserts(patch.metadata);
-    if (Object.keys(upserts).length > 0) {
-      body += generateMetadataBlock(upserts, innerIndent);
-    }
+    if (Object.keys(upserts).length > 0) inserts.addProperty(generateMetadataBlock(upserts, innerIndent));
   }
-
-  if (body === '') return null;
-
-  const inserts = BodyInsertions.forDeclaration(node, fullText, indent);
-  inserts.addProperty(body);
-  return inserts.apply([])[0] ?? null;
 }
 
 /**
@@ -555,80 +484,99 @@ export function clearExtendContributionsEdits(
 // Private helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Build the TextEdits that set the title of a declaration.
- *
- * - The inline title string (`name = kind 'title'`) is replaced when present.
- * - The value of a `title '...'` body property is replaced when present.
- * - When neither exists, an inline title is inserted right after the anchor.
- *
- * Uses the anchor's offset (for an element, the end of the kind reference's
- * CST node) so the inline lookup is not confused when `name === kindText` (a
- * legal — if unusual — case in the grammar).
- */
-function buildTitleEdits(node: DeclarationNode, anchor: InlineAnchor | undefined, newTitle: string): TextEdit[] {
-  const newText = `'${(anchor?.escapeTitle ?? escapeTitle)(newTitle)}'`;
-  const edits: TextEdit[] = [];
+const INLINE_TEXT_KEYS = ['title', 'summary', 'technology'] as const;
 
-  let inlineInsertAt: number | null = null;
-  if (node.$cstNode && anchor) {
-    const anchorEnd = anchor.offset;
-    inlineInsertAt = anchorEnd;
-    // Look for the next quoted string leaf after the anchor (and before any `{`).
-    for (const leaf of collectLeaves(node.$cstNode)) {
-      if (leaf.offset < anchorEnd) continue;
-      if (leaf.text === '{') break;
-      if (leaf.text.startsWith("'") || leaf.text.startsWith('"')) {
-        edits.push({ offset: leaf.offset, end: leaf.end, newText });
-        inlineInsertAt = null;
-        break;
+/** Positionally written strings before the body, in semantic order. */
+function inlineTextTokens(node: DeclarationNode, anchor: InlineAnchor | undefined): CstNodeLike[] {
+  const tokens: CstNodeLike[] = [];
+  if (!node.$cstNode || !anchor) return tokens;
+  for (const leaf of collectLeaves(node.$cstNode)) {
+    if (leaf.offset < anchor.offset) continue;
+    if (leaf.text === '{') break;
+    if (leaf.text.startsWith("'") || leaf.text.startsWith('"')) tokens.push(leaf);
+  }
+  return tokens;
+}
+
+/** Text value nodes in a body, in source order. */
+function bodyTextTokens(node: DeclarationNode, key: ElementStringKey): CstNodeLike[] {
+  const tokens: CstNodeLike[] = [];
+  for (const prop of node.body?.props ?? []) {
+    if (prop.$type !== 'ElementStringProperty' || prop.key !== key || typeof prop.value !== 'object' || !prop.value) continue;
+    const literal = (prop.value as { $cstNode?: CstNodeLike }).$cstNode;
+    if (literal) tokens.push(literal);
+  }
+  return tokens;
+}
+
+/** The first inline value that moves to the body sets the cutoff for every following positional value. */
+function buildDeclarationTextEdits(
+  node: DeclarationNode,
+  source: string,
+  patch: UpdateElementPatch,
+  anchor: InlineAnchor | undefined,
+  inserts: BodyInsertions,
+  modelName?: string,
+): TextEdit[] {
+  const inlineTokens = inlineTextTokens(node, anchor);
+  const cut = INLINE_TEXT_KEYS.findIndex((key, index) => {
+    const value = patch[key];
+    return inlineTokens[index] !== undefined && value !== undefined && usesMarkdown(value);
+  });
+  const edits = cut < 0 ? [] : removalEditsForRanges(source, inlineTokens.slice(cut), { keepLineComments: true });
+  if (!node.body && node.$cstNode) {
+    // A new body is inserted at the declaration's end, including when the last inline token occupied its own line.
+    const end = node.$cstNode.end;
+    for (const edit of edits) edit.end = Math.min(edit.end, end);
+  }
+  const lineEnding = lineEndingOf(source);
+  for (const key of ELEMENT_STRING_KEYS) {
+    const index = INLINE_TEXT_KEYS.findIndex((field) => field === key);
+    const previous = inlineTokens[index];
+    const inlineValue = anchor?.strings[index];
+    const moved = cut >= 0 && index >= cut && previous !== undefined;
+    const requested = patch[key];
+    if (requested === undefined) {
+      if (moved && typeof inlineValue === 'string' && (key !== 'summary' || inlineValue !== '')) {
+        const last = bodyTextTokens(node, key).at(-1);
+        // Technology is single-line when it comes from the declaration header.
+        const normalized = key === 'technology' ? toSingleLine(inlineValue) : inlineValue;
+        const literal = key === 'technology' && normalized !== removeIndent(inlineValue)
+          ? "'" + normalized.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\r', '\\r').replaceAll('\0', '\\0') + "'"
+          : source.slice(previous.offset, previous.end);
+        if (last) edits.push({ offset: last.offset, end: last.end, newText: literal });
+        else inserts.addProperty(inserts.innerIndent + key + ' ' + literal + '\n');
+      }
+      continue;
+    }
+    const body = bodyTextTokens(node, key);
+    const format = (indent: string, existingLiteral?: string) =>
+      formatElementText(key, requested, { indent, lineEnding, modelName, existingLiteral });
+    const keepInline = !moved && previous !== undefined && (key !== 'summary' || inlineValue !== '');
+    if (keepInline) {
+      const literal = format(inserts.innerIndent);
+      edits.push({ offset: previous.offset, end: previous.end, newText: literal });
+      if (body.length === 0 && key === 'summary' && literal === "''") {
+        inserts.addProperty(inserts.innerIndent + "summary ''\n");
+      }
+    }
+    for (const token of body) {
+      edits.push({
+        offset: token.offset,
+        end: token.end,
+        newText: format(getNodeIndent({ $cstNode: token }, source), token.text),
+      });
+    }
+    if (!keepInline && body.length === 0) {
+      const literal = format(inserts.innerIndent);
+      if (anchor && key === 'title' && !usesMarkdown(requested)) {
+        edits.push({ offset: anchor.offset, end: anchor.offset, newText: ' ' + literal });
+      } else {
+        inserts.addProperty(inserts.innerIndent + key + ' ' + literal + '\n');
       }
     }
   }
-
-  // A body may declare `title` more than once; rewrite every declaration so
-  // no stale title is left behind, whichever one a reader picks.
-  let bodyTitleFound = false;
-  for (const prop of node.body?.props ?? []) {
-    if (prop.$type !== 'ElementStringProperty' || prop.key !== 'title') continue;
-    const value = prop.value;
-    const valueCst =
-      value && typeof value === 'object'
-        ? (value as { $cstNode?: { offset: number; end: number } }).$cstNode
-        : undefined;
-    if (!valueCst) continue;
-    edits.push({ offset: valueCst.offset, end: valueCst.end, newText });
-    bodyTitleFound = true;
-  }
-  if (!bodyTitleFound && inlineInsertAt !== null) {
-    // No existing title anywhere — insert an inline one after the anchor.
-    edits.push({ offset: inlineInsertAt, end: inlineInsertAt, newText: ` ${newText}` });
-  }
   return edits;
-}
-
-/** Position of the summary among the inline strings. */
-const INLINE_SUMMARY = 1;
-/** Position of the technology among the inline strings. */
-const INLINE_TECHNOLOGY = 2;
-
-/**
- * Replace the `position`-th string written after the anchor of a declaration
- * (`name = kind 'title' 'summary' 'technology'`).  The caller guarantees the
- * string is there (the anchor's strings carry its value).
- */
-function buildInlineStringEdit(node: DeclarationNode, anchor: InlineAnchor, position: number, value: string): TextEdit {
-  if (node.$cstNode) {
-    let index = 0;
-    for (const leaf of collectLeaves(node.$cstNode)) {
-      if (leaf.offset < anchor.offset) continue;
-      if (leaf.text === '{') break;
-      if (!leaf.text.startsWith("'") && !leaf.text.startsWith('"')) continue;
-      if (index === position) return { offset: leaf.offset, end: leaf.end, newText: `'${escapeString(value)}'` };
-      index++;
-    }
-  }
-  throw new Error('internal: inline string of the declaration not found');
 }
 
 /**
@@ -645,42 +593,6 @@ function buildBodyIconEdits(node: DeclarationNode, fullText: string, icon: strin
   return buildMergeStyleEdits(fullText, { $cstNode: body.$cstNode, props: icons }, [['icon', icon]], '');
 }
 
-/**
- * Build the TextEdits that set a body string property (summary / description
- * / technology).  A body may declare the property more than once and LikeC4
- * reads the last declaration, so every declaration is rewritten.  When there
- * is none, the property is inserted (creating the body when needed).
- */
-function buildBodyPropEdits(
-  node: DeclarationNode,
-  key: 'summary' | 'description' | 'technology',
-  value: string,
-  inserts: BodyInsertions,
-): TextEdit[] {
-  const newValueText = `'${escapeString(value)}'`;
-
-  const replacements: TextEdit[] = [];
-  for (const prop of node.body?.props ?? []) {
-    if (prop.$type !== 'ElementStringProperty' || prop.key !== key) continue;
-    const v = prop.value;
-    const valueCst =
-      v && typeof v === 'object' ? (v as { $cstNode?: { offset: number; end: number } }).$cstNode : undefined;
-    if (valueCst) replacements.push({ offset: valueCst.offset, end: valueCst.end, newText: newValueText });
-  }
-  if (replacements.length > 0) return replacements;
-
-  if (!node.body?.$cstNode) {
-    throw new Error(
-      'internal: buildBodyPropEdits called without body — caller should have routed via the combined-insert path',
-    );
-  }
-
-  // Body exists but property is missing — a new property line, placed before
-  // the first child element when there is one, to keep the LikeC4 grammar
-  // `(properties* tags*) children*` ordering valid.
-  inserts.addProperty(`${inserts.innerIndent}${key} ${newValueText}\n`);
-  return [];
-}
 
 /**
  * Element-scoped wrapper around the shared {@link buildReplaceLinksEditShared}

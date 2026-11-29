@@ -1,16 +1,7 @@
-/**
- * `updateElement({ style: { icon } })` on an element with a body-level
- * `icon` (lc4m-15.30 US-11, D75; rows 164 and 165 of the test matrix): the
- * body `icon` is rewritten and no `style { icon }` is written, so the write
- * introduces no `Redundant as icon defined on element` warning; a
- * `style { icon }` already there stays byte for byte.
- *
- * Expected values come from the inputs (literal texts) and from LikeC4: the
- * effective icon is LikeC4's (`expectElementStylesAgreeWithLikeC4`), and
- * the accepted-write bundle checks the warning.
- */
+/** Source placements and effective model styles of body and nested icons. */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import type { ElementInfo } from '../../src/query/types.js';
 import { buildLikeC4Model, expectAcceptedWrite, expectElementStylesAgreeWithLikeC4 } from '../helpers/likec4-model.js';
 
@@ -25,34 +16,86 @@ const reported = (element: ElementInfo) => ({
   style: element.style,
 });
 
-describe('a style icon goes into the body icon (row 164)', SLOW, () => {
-  it('rewrites the body icon and writes no style { icon }', async () => {
-    // P: a body icon next to a style icon is what LikeC4 warns about (spike 01 s4), so AWB detects a redundant write.
-    const redundant = await buildLikeC4Model({
-      'm.c4': `${SPEC}model {\n  s = system 'S' {\n    icon tech:go\n    style {\n      icon tech:java\n    }\n  }\n}\n`,
-    });
-    expect(redundant.diagnostics.some((d) => d.includes('Redundant as icon defined on element'))).toBe(true);
+function icons(files: Record<string, string>, name: string) {
+  const { ast, errors } = new C4Parser().parse(files['m.c4']!);
+  expect(errors).toEqual([]);
+  type Prop = { $type: string; value?: string; libicon?: { $refText: string }; props?: Prop[] };
+  const element = ast.models[0].elements.find((candidate: { name: string }) => candidate.name === name);
+  const props = element.body?.props as Prop[] | undefined;
+  const icon = (items: Prop[] | undefined) => {
+    const found = items?.find((p) => p.$type === 'IconProperty');
+    return found?.libicon?.$refText ?? found?.value;
+  };
+  return [icon(props), icon(props?.find((p) => p.$type === 'ElementStyleProperty')?.props)];
+}
 
-    const before = { 'm.c4': `${SPEC}model {\n  a = system 'A' {\n    icon tech:go\n    style {\n      color red\n    }\n  }\n}\n` };
+describe('Independent model icon placement', SLOW, () => {
+  it('patches the style icon and other style fields with a body icon present', async () => {
+    const before = { 'm.c4': SPEC + "model {\n  a = system 'A' {\n    icon tech:go\n    style {\n      icon tech:java\n      color red\n    }\n  }\n}\n" };
     const m = LikeC4Mutator.fromFiles(before);
-    m.updateElement('a', { style: { icon: 'tech:java' } });
+    m.updateElement('a', { style: { icon: 'tech:rust', color: 'green' } });
     const after = m.serialize();
-    expect(after).toEqual({ 'm.c4': `${SPEC}model {\n  a = system 'A' {\n    icon tech:java\n    style {\n      color red\n    }\n  }\n}\n` });
-    await expectAcceptedWrite(before, after);
-    expect(m.getElement('a')!.style?.icon).toBe('tech:java');
+    expect(after).toEqual({ 'm.c4': before['m.c4'].replace('icon tech:java', 'icon tech:rust').replace('color red', 'color green') });
+    expect(icons(after, 'a')).toEqual(['tech:go', 'tech:rust']);
+    expect(m.getElement('a')).toMatchObject({
+      bodyIcon: 'tech:go', styleBlockIcon: 'tech:rust', ownStyle: { icon: 'tech:go', color: 'green' },
+      style: { icon: 'tech:go', color: 'green' },
+    });
+    const computed = await buildLikeC4Model(after);
+    expect(computed.errors).toEqual([]);
+    expect(computed.elements.a?.style).toMatchObject({ icon: 'tech:go', color: 'green' });
     await expectElementStylesAgreeWithLikeC4(after, [reported(m.getElement('a')!)]);
   });
 
-  it('writes the other style fields into the style block as before', async () => {
-    const before = { 'm.c4': `${SPEC}model {\n  a = system 'A' {\n    icon tech:go\n  }\n}\n` };
+  it('creates a style block without changing the existing body icon', async () => {
+    const before = { 'm.c4': SPEC + "model {\n  a = system 'A' {\n    icon tech:go\n  }\n}\n" };
     const m = LikeC4Mutator.fromFiles(before);
     m.updateElement('a', { style: { icon: 'tech:java', color: 'green' } });
-    const after = m.serialize();
-    expect(after['m.c4']).toContain('    icon tech:java\n');
-    expect(after['m.c4']).not.toMatch(/style \{[^}]*icon/);
-    await expectAcceptedWrite(before, after);
-    await expectElementStylesAgreeWithLikeC4(after, [reported(m.getElement('a')!)]);
+    expect(icons(m.serialize(), 'a')).toEqual(['tech:go', 'tech:java']);
+    expect(m.getElement('a')).toMatchObject({ bodyIcon: 'tech:go', styleBlockIcon: 'tech:java', ownStyle: { icon: 'tech:go', color: 'green' } });
+    await expectElementStylesAgreeWithLikeC4(m.serialize(), [reported(m.getElement('a')!)]);
   });
+});
+
+it('Body icon lifecycle and fallback', SLOW, async () => {
+  const m = LikeC4Mutator.fromFiles({
+    'm.c4': 'specification {\n  element system { style { icon tech:postgresql } }\n}\nmodel { }\n',
+  });
+  m.addElement(null, { name: 'dual', kind: 'system', bodyIcon: 'tech:go', style: { icon: 'tech:java', color: 'red' } });
+  async function read(name: string, bodyIcon: string | undefined, nestedIcon: string | undefined, applied: string) {
+    const files = m.serialize();
+    expect(icons(files, name)).toEqual([bodyIcon, nestedIcon]);
+    const info = m.getElement(name)!;
+    expect([info.bodyIcon, info.styleBlockIcon, info.ownStyle?.icon, info.style?.icon]).toEqual([bodyIcon, nestedIcon, bodyIcon ?? nestedIcon, applied]);
+    const computed = await buildLikeC4Model(files);
+    expect(computed.errors).toEqual([]);
+    expect(computed.elements[name]?.style?.['icon']).toBe(applied);
+  }
+  await read('dual', 'tech:go', 'tech:java', 'tech:go');
+  m.updateElement('dual', { bodyIcon: 'tech:rust', style: { icon: 'tech:aws-lambda', color: 'green' }, description: { md: '**Detail**' } });
+  await read('dual', 'tech:rust', 'tech:aws-lambda', 'tech:rust');
+  expect(m.getElement('dual')).toMatchObject({ description: '**Detail**', style: { color: 'green' } });
+  m.updateElement('dual', { bodyIcon: 'none' });
+  await read('dual', 'none', 'tech:aws-lambda', 'none');
+  m.updateElement('dual', { bodyIcon: null });
+  await read('dual', undefined, 'tech:aws-lambda', 'tech:aws-lambda');
+
+  m.addElement(null, { name: 'kindFallback', kind: 'system' });
+  m.updateElement('kindFallback', { bodyIcon: 'tech:go' });
+  await read('kindFallback', 'tech:go', undefined, 'tech:go');
+  m.updateElement('kindFallback', { bodyIcon: null });
+  await read('kindFallback', undefined, undefined, 'tech:postgresql');
+
+  const before = m.serialize();
+  for (const icon of ['tech:no-such-icon', 'file:///tmp/invalid.svg']) {
+    expect(() => m.addElement(null, { name: 'invalid', kind: 'system', bodyIcon: icon }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'bodyIcon' }));
+    expect(() => m.updateElement('dual', { bodyIcon: icon, style: { color: 'blue' } }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'bodyIcon' }));
+    expect(() => m.updateElement('dual', { style: { icon } }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'style.icon' }));
+    expect(m.serialize()).toEqual(before);
+  }
 });
 
 describe('text kept as written (row 165)', SLOW, () => {
@@ -60,7 +103,7 @@ describe('text kept as written (row 165)', SLOW, () => {
     const styleBlock = '    style {\n      icon tech:java\n      color red\n    }\n';
     const before = { 'm.c4': `${SPEC}model {\n  a = system 'A' {\n    icon tech:go\n${styleBlock}  }\n}\n` };
     const m = LikeC4Mutator.fromFiles(before);
-    m.updateElement('a', { style: { icon: 'tech:aws-lambda' } });
+    m.updateElement('a', { bodyIcon: 'tech:aws-lambda' });
     const after = m.serialize();
     expect(after).toEqual({ 'm.c4': `${SPEC}model {\n  a = system 'A' {\n    icon tech:aws-lambda\n${styleBlock}  }\n}\n` });
     await expectAcceptedWrite(before, after);

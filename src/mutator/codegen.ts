@@ -8,7 +8,7 @@
 import { isLikeC4Id, isSingleIncludeRule, type IncludeViewType } from '../parser/grammar.js';
 import type { ViewRuleSpec } from './rule-specs.js';
 import type { LineEnding } from './text-edit.js';
-import { formatViewText, type TextInput } from './text-values.js';
+import { formatTextValue, formatViewText, type TextInput } from './text-values.js';
 
 // ---------------------------------------------------------------------------
 // Element generation
@@ -53,20 +53,22 @@ export interface GenerateElementOpts {
   name: string;
   /** Element kind reference, e.g. 'service' */
   kind: string;
-  /** Optional inline title */
-  title?: string;
+  /** Title, written inline when ordinary text */
+  title?: TextInput;
   /** Optional short summary shown on diagrams */
-  summary?: string;
+  summary?: TextInput;
   /** Optional body description */
-  description?: string;
+  description?: TextInput;
   /** Optional technology label */
-  technology?: string;
+  technology?: TextInput;
   /** Optional tags — each tag name is prefixed with `#` in the output */
   tags?: string[];
   /** Optional hyperlinks — each becomes a `link <url> ['label']` statement */
   links?: Array<{ url: string; label?: string }>;
   /** Optional visual style properties — emitted as a `style { ... }` block */
   style?: ElementStyle;
+  /** An icon declared directly in the body. */
+  bodyIcon?: string;
   /**
    * Optional metadata key/value pairs — emitted as a `metadata { ... }` block.
    *
@@ -83,23 +85,54 @@ export interface GenerateElementOpts {
  * If no body properties are required the element is emitted on a single line.
  * Otherwise a `{ ... }` block is produced with the appropriate inner indent.
  */
-export function generateElement(opts: GenerateElementOpts): string {
-  const { indent, name, kind, title, summary, description, technology, tags, links, style, metadata } = opts;
-
-  let result = `${indent}${name} = ${kind}`;
-  if (title) result += ` '${escapeTitle(title)}'`;
-  result += generateBody(indent, {
+export function generateElement(opts: GenerateElementOpts, lineEnding: LineEnding = '\n'): string {
+  const { indent, name, kind, tags, links, style, bodyIcon, metadata } = opts;
+  const { inline, textLiterals } = declarationTexts(opts, lineEnding, name);
+  return `${indent}${name} = ${kind}${inline}` + generateBody(indent, {
     tags,
-    strings: [
-      ['summary', summary],
-      ['description', description],
-      ['technology', technology],
-    ],
+    textLiterals,
+    bodyIcon,
     links,
     style: style && Object.keys(style).length > 0 ? generateStyleBlock(style, indent + '  ') : '',
     metadata,
   });
-  return result;
+}
+
+export const ELEMENT_STRING_KEYS = ['title', 'summary', 'description', 'technology'] as const;
+export type ElementStringKey = (typeof ELEMENT_STRING_KEYS)[number];
+
+export function usesMarkdown(input: TextInput): boolean {
+  return typeof input === 'string' ? /[\r\n]/.test(input) : input != null && Object.hasOwn(input, 'md');
+}
+
+/** Format a text value in the rule shared by model and deployment bodies. */
+export function formatElementText(
+  key: ElementStringKey,
+  value: TextInput,
+  options: { indent: string; lineEnding: LineEnding; existingLiteral?: string; modelName?: string },
+): string {
+  const { modelName, ...placement } = options;
+  return formatTextValue(value, {
+    ...placement, field: key, rule: 'ElementStringProperty', prefix: `${key} `,
+    ...(key === 'title' && modelName !== undefined && { viewTitle: { id: modelName } }),
+  });
+}
+
+function declarationTexts(
+  opts: { indent: string } & Partial<Record<ElementStringKey, TextInput>>,
+  lineEnding: LineEnding,
+  modelName?: string,
+): { inline: string; textLiterals: Array<[string, string]> } {
+  let inline = '';
+  const textLiterals: Array<[string, string]> = [];
+  for (const key of ELEMENT_STRING_KEYS) {
+    const value = opts[key];
+    if (value === undefined || (value === '' && (key !== 'title' || modelName !== undefined))) continue;
+    const literal = formatElementText(key, value, { indent: opts.indent + '  ', lineEnding, modelName });
+    if (key === 'title' && !usesMarkdown(value)) inline = ` ${literal}`;
+    else textLiterals.push([key, literal]);
+  }
+  return { inline, textLiterals };
 }
 
 /** The parts of a declaration body, in the order they are written. */
@@ -108,6 +141,9 @@ export interface BodyParts {
   tags?: string[];
   /** String properties `[key, value]`, each written when the value is non-empty */
   strings?: Array<[key: string, value: string | undefined]>;
+  /** Property names and already encoded text literals. */
+  textLiterals?: Array<[key: string, literal: string]>;
+  bodyIcon?: string;
   /** Hyperlinks, each a `link <url> ['label']` statement */
   links?: Array<{ url: string; label?: string }>;
   /** A complete `style { ... }` block (see {@link generateStyleBlock}), or '' for none */
@@ -123,12 +159,14 @@ export interface BodyParts {
  * declaration stays a single line.
  */
 export function generateBody(indent: string, parts: BodyParts): string {
-  const { tags, strings = [], links, style = '', metadata } = parts;
+  const { tags, strings = [], textLiterals = [], bodyIcon, links, style = '', metadata } = parts;
   const innerIndent = indent + '  ';
   const writtenStrings = strings.filter((entry): entry is [string, string] => !!entry[1]);
   const hasBody =
     (tags !== undefined && tags.length > 0) ||
     writtenStrings.length > 0 ||
+    textLiterals.length > 0 ||
+    bodyIcon !== undefined ||
     (links !== undefined && links.length > 0) ||
     style !== '' ||
     (metadata !== undefined && Object.keys(metadata).length > 0);
@@ -141,6 +179,8 @@ export function generateBody(indent: string, parts: BodyParts): string {
   for (const [key, value] of writtenStrings) {
     result += `${innerIndent}${key} '${escapeString(value)}'\n`;
   }
+  for (const [key, literal] of textLiterals) result += `${innerIndent}${key} ${literal}\n`;
+  if (bodyIcon !== undefined) result += `${innerIndent}icon ${bodyIcon}\n`;
   for (const lnk of links ?? []) {
     if (lnk.label) {
       result += `${innerIndent}link ${formatLinkUrl(lnk.url)} '${escapeString(lnk.label)}'\n`;
@@ -269,14 +309,14 @@ export function relationshipConnector(kind: string | undefined, kindForm: 'brack
 interface DeploymentElementOpts {
   /** Leading whitespace for the declaration line */
   indent: string;
-  /** Inline title; written whenever defined, `''` included */
-  title?: string;
+  /** Title, written inline when ordinary text, including `''`. */
+  title?: TextInput;
   /** Body summary */
-  summary?: string;
+  summary?: TextInput;
   /** Body description */
-  description?: string;
+  description?: TextInput;
   /** Body technology (the grammar has no inline technology for nodes and instances) */
-  technology?: string;
+  technology?: TextInput;
   /** Tags — each tag name is prefixed with `#` in the output */
   tags?: string[];
   /** Hyperlinks — each becomes a `link <url> ['label']` statement */
@@ -302,21 +342,16 @@ export interface GenerateDeployedInstanceOpts extends DeploymentElementOpts {
 }
 
 /** The inline title and body of a deployment node or instance declaration. */
-function deploymentElementTail(opts: DeploymentElementOpts): string {
-  const { indent, title, summary, description, technology, tags, links, style, metadata } = opts;
-  let result = title === undefined ? '' : ` '${escapeString(title)}'`;
-  result += generateBody(indent, {
+function deploymentElementTail(opts: DeploymentElementOpts, lineEnding: LineEnding): string {
+  const { indent, tags, links, style, metadata } = opts;
+  const { inline, textLiterals } = declarationTexts(opts, lineEnding);
+  return inline + generateBody(indent, {
     tags,
-    strings: [
-      ['summary', summary],
-      ['description', description],
-      ['technology', technology],
-    ],
+    textLiterals,
     links,
     style: style && Object.keys(style).length > 0 ? generateStyleBlock(style, indent + '  ') : '',
     metadata,
   });
-  return result;
 }
 
 /**
@@ -325,8 +360,8 @@ function deploymentElementTail(opts: DeploymentElementOpts): string {
  * is defined (an empty title is kept as `''`); summary, description and
  * technology go into the body.
  */
-export function generateDeploymentNode(opts: GenerateDeploymentNodeOpts): string {
-  return `${opts.indent}${opts.name} = ${opts.kind}${deploymentElementTail(opts)}`;
+export function generateDeploymentNode(opts: GenerateDeploymentNodeOpts, lineEnding: LineEnding = '\n'): string {
+  return `${opts.indent}${opts.name} = ${opts.kind}${deploymentElementTail(opts, lineEnding)}`;
 }
 
 /**
@@ -334,9 +369,9 @@ export function generateDeploymentNode(opts: GenerateDeploymentNodeOpts): string
  * { ... }`, or `instanceOf app.api ...` without a name.  Title, body and
  * strings as for {@link generateDeploymentNode}.
  */
-export function generateDeployedInstance(opts: GenerateDeployedInstanceOpts): string {
+export function generateDeployedInstance(opts: GenerateDeployedInstanceOpts, lineEnding: LineEnding = '\n'): string {
   const name = opts.name === undefined ? '' : `${opts.name} = `;
-  return `${opts.indent}${name}instanceOf ${opts.element}${deploymentElementTail(opts)}`;
+  return `${opts.indent}${name}instanceOf ${opts.element}${deploymentElementTail(opts, lineEnding)}`;
 }
 
 export interface GenerateDeploymentRelationshipOpts {
