@@ -121,7 +121,7 @@ describe('patching rules in place (row 23)', () => {
     await expectValidViewWrite(mutator, FILES, editedLines(FILES, after, 'm.c4'));
   });
 
-  it('style fields: merged per field; null removes; sizing, the comment and the separators kept', async () => {
+  it('Sizing set, clear and unrelated-patch retention', async () => {
     const { mutator, after } = patched('v', { index: 1 }, { kind: 'style', style: { color: 'amber', shape: 'cylinder', opacity: null } });
     expect(after['m.c4']).toBe(
       expected(
@@ -129,11 +129,26 @@ describe('patching rules in place (row 23)', () => {
         "      sizing fixed\n      color amber\n      notation 'API'\n      shape cylinder\n    }\n",
       ),
     );
-    expect(mutator.getView('v')!.rules[1]!.style).toEqual({ color: 'amber', shape: 'cylinder' });
+    expect(mutator.getView('v')!.rules[1]!.style).toEqual({ color: 'amber', shape: 'cylinder', sizing: 'fixed' });
     const [before, now] = [(await view(FILES, 'v')).nodeDetails['cloud.api']!, (await view(after, 'v')).nodeDetails['cloud.api']!];
     expect([before.color, before.style.opacity]).toEqual(['red', 40]);
     expect([now.color, now.shape, now.style.opacity === 40, now.style.sizing]).toEqual(['amber', 'cylinder', false, 'fixed']);
     await expectValidViewWrite(mutator, FILES);
+
+    const address = { index: 1 };
+    mutator.updateViewRule('v', address, { kind: 'style', style: { sizing: 'auto' } });
+    const set = mutator.serialize();
+    expect(set['m.c4']).toBe(after['m.c4']!.replace('sizing fixed', 'sizing auto'));
+    expect(mutator.getView('v')!.rules[1]!.style).toEqual({ color: 'amber', shape: 'cylinder', sizing: 'auto' });
+    expect((await view(set, 'v')).nodeDetails['cloud.api']?.style.sizing).toBe('auto');
+    await expectValidLikeC4(set);
+
+    mutator.updateViewRule('v', address, { kind: 'style', style: { sizing: null } });
+    const cleared = mutator.serialize();
+    expect(cleared['m.c4']).toBe(set['m.c4']!.replace('      sizing auto\r\n', ''));
+    expect(mutator.getView('v')!.rules[1]!.style).toEqual({ color: 'amber', shape: 'cylinder' });
+    expect((await view(cleared, 'v')).nodeDetails['cloud.api']).toMatchObject({ color: 'amber', shape: 'cylinder' });
+    await expectValidLikeC4(cleared);
   });
 
   it('notation: replaced, and removed with null', async () => {
@@ -376,11 +391,10 @@ views {
     ['a bad color', { kind: 'style', style: { color: 'nocolor' } }, 'patch.style.color'],
     ['a notation with a line break', { kind: 'style', notation: 'a\nb' }, 'patch.notation'],
     ['a target that does not resolve', { kind: 'style', targets: 'nothing' }, 'patch.targets'],
-    ['a sizing field', { kind: 'style', style: { sizing: 'fixed' } }, 'patch.style.sizing'],
+    ['an invalid sizing keyword', { kind: 'style', style: { sizing: 'elastic' } }, 'patch.style.sizing'],
     ['null targets', { kind: 'style', targets: null }, 'patch.targets'],
     ['a style that is not an object', { kind: 'style', style: 'red' }, 'patch.style'],
     ['a null style', { kind: 'style', style: null }, 'patch.style'],
-    ['a sizing field removed with null', { kind: 'style', style: { sizing: null } }, 'patch.style.sizing'],
   ])('style patches: %s → %s', (_, patch, field) => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
     expectRejected(mutator, field, () => mutator.updateViewRule('v', { index: 1 }, patch as unknown as ViewRulePatch));
