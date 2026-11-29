@@ -1794,11 +1794,19 @@ mutator.updateDeploymentRelationship(
 // }
 ```
 
-- **`title`** replaces the effective title. Markdown goes into the body, and a plain edit preserves existing body placement.
-- **`description`, `technology`** replace the body values. A description or technology written on the relationship line, which LikeC4 ignores, is left as it is.
+- **`title`** replaces the effective title. To replace an inline title with Markdown, the writer moves the title into the body and removes the positional suffix, including any inline description and technology that LikeC4 ignores. The effective description and technology still come from the body or kind defaults. A plain edit to a body title keeps its placement.
+- **`description`, `technology`** replace the body values. Edits that leave the inline title in place preserve any ignored inline description and technology.
 - **`tags`** replace the tags where LikeC4 reads them: on the relationship line when the line has tags, otherwise in the body. **`links`** replace the links; `[]` clears either. The kind's tags and links keep applying as LikeC4 reads them.
 - **`metadata`** merges, `null` deleting a key; **`style`** merges per field.
 - The endpoints, kind and direction are never changed.
+
+In an `apply` update, use `title` for the patch and `matchTitle` for the selector. The standalone command accepts Markdown through `--title-text`.
+
+```bash
+likec4-mutator update-deployment-relationship --dir ./c4 \
+  --source '{"id":"prod.eu.vm1"}' --target '{"id":"prod.eu.vm2"}' \
+  --match-title mirrors --title-text '{"md":"**Mirrors**\nVia rsync"}'
+```
 
 Rejected, with nothing changed:
 
