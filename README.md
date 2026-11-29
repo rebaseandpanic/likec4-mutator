@@ -822,7 +822,7 @@ At a `MarkdownOrString` property, the library and `apply` accept `TextInput`: a 
 | Placement | Fields that accept both forms |
 | --- | --- |
 | Model elements, deployment nodes and instances | Body `title`, `summary`, `description`, `technology` |
-| Model and deployment relationships | Body `title` (`label` in the mutation), `description`, `technology` |
+| Model and deployment relationships | Body `title` (`label` in logical relationship mutations and `title` in deployment relationship mutations), `description`, `technology` |
 | Element and deployment node kinds | `title`, `summary`, `description`, `technology`, `notation` |
 | Relationship kinds | `title`, `description`, `technology`, `notation` |
 | Element, dynamic and deployment views | `title`, `description` |
@@ -1602,7 +1602,7 @@ The examples below run on one workspace. `deployment.c4` declares the environmen
 
 #### Adding nodes
 
-`addDeploymentNode(parentId, opts)` adds a node under the node `parentId`, or a root node when `parentId` is `null`, and returns its id. It is written in the `name = kind` form: the title inline (an empty title is written as `''`), summary, description, technology, tags, links, style and metadata in the body — a node has no inline technology.
+`addDeploymentNode(parentId, opts)` adds a node under the node `parentId`, or a root node when `parentId` is `null`, and returns its id. It is written as `name = kind`, with a plain title inline and a Markdown title in the body. Summary, description, technology, tags, links, style and metadata go into the body. A node has no inline technology.
 
 ```typescript
 mutator.addDeploymentNode('prod.eu', {
@@ -1636,7 +1636,7 @@ mutator.addDeploymentNode(null, { name: 'stage', kind: 'environment', file: 'dep
 
 `updateDeploymentNode(id, patch)` patches a node with the semantics of `updateElement`, on the node's effective values, and returns `{ changedFiles }`:
 
-- `title`, `summary`, `description`, `technology` replace every declaration LikeC4 reads — inline (after the kind in `name = kind 'Title'`, after the name in `kind name 'Title'`) and in the body. A new title is written inline; summary, description and technology go into the body.
+- `title`, `summary`, `description` and `technology` accept `TextInput`. A new plain title goes inline. A Markdown title and the remaining properties go into the body. Edits preserve existing body placement.
 - `tags` and `links` replace; `metadata` merges, `null` deletes a key; `style` merges per field. `style.icon` is written into the body-level `icon` when the node has one (it overrides `style { icon ... }`), else into the style block.
 - The kind's defaults keep applying, as LikeC4 reads them: `tags: []` clears the node's own tags and those of its `extend` blocks, but the kind's tags stay; `links: []` clears own and `extend` links, and the kind's links apply again. A `title` equal to the node's name reads as the kind's title when the kind has one; an empty `title` (`''`) reads as `''`.
 - Patched tags, links and metadata keys are removed from every `extend <node>` block whose path is exactly `id`, in every file, so that the patched value is the effective one. Blocks of other nodes, descendants included, are not touched.
@@ -1678,7 +1678,7 @@ Rejected, with nothing changed (field `id`):
 
 #### Adding instances
 
-`addDeploymentInstance(nodeId, opts)` deploys the element `opts.element` in the node `nodeId` and returns the instance's id. The instance is written at the end of the body of the node's declaration (a declaration without a body gets one), also when the node has children in `extend` blocks: `name = instanceOf element`, or `instanceOf element` without a name, with the title inline (an empty title is written as `''`) and summary, description, technology, tags, links, style and metadata in the body — an instance has no inline technology. `file` is not accepted.
+`addDeploymentInstance(nodeId, opts)` deploys the element `opts.element` in the node `nodeId` and returns the instance's id. The instance is written at the end of the body of the node's declaration (a declaration without a body gets one), also when the node has children in `extend` blocks: `name = instanceOf element`, or `instanceOf element` without a name. A plain title goes inline. A Markdown title, summary, description, technology, tags, links, style and metadata go into the body. An instance has no inline technology. `file` is not accepted.
 
 ```typescript
 mutator.addDeploymentInstance('prod.eu.vm2', { element: 'shop.db' });
@@ -1701,7 +1701,7 @@ mutator.addDeploymentInstance('prod.eu.vm1', { element: 'shop.api', name: 'api3'
 
 `updateDeploymentInstance(id, patch)` patches an instance and returns `{ changedFiles }`. Only the instance's declaration is edited: the element it deploys and its `instanceOf` target are never changed, and instances have no `extend` blocks.
 
-- `title`, `summary`, `description`, `technology` replace the instance's own values, inline (after the element in `instanceOf shop.web 'Title' 'Summary'`) and in the body. A new title is written inline; summary, description and technology go into the body.
+- `title`, `summary`, `description` and `technology` replace the instance's own values and accept `TextInput`. A new plain title goes inline and Markdown uses the body. Edits preserve existing body placement.
 - `tags` replace the instance's own tags. LikeC4 always appends the element's tags, so they stay in the read value: an element tagged `#public` reads `['replica', 'public']` after `tags: ['replica']`, and `['public']` after `tags: []`.
 - `links` replace the instance's own links; `links: []` removes them, and the element's links apply again.
 - `style` merges per field into the instance's own style; `style.icon` is written into the body-level `icon` when the instance has one.
@@ -1749,7 +1749,7 @@ Rejected, with nothing changed (field `id`):
 
 #### Adding deployment relationships
 
-`addDeploymentRelationship(source, target, opts?)` writes a relationship at the top level of a `deployment` block, chosen like the block of a root node (see [Adding nodes](#adding-nodes)): `opts.file` when given (one of the loaded files, a block is created at its end when it has none), otherwise the first `deployment` block in LikeC4's document order. The connector is `->`, `<->` (`bidirectional: true`), `-[kind]->` or `-[kind]<->`; the title is written inline (an empty title as `''`), and description, technology, tags, links, metadata and style go into the body — LikeC4 ignores a description or technology written on the relationship line.
+`addDeploymentRelationship(source, target, opts?)` writes a relationship at the top level of a `deployment` block, chosen like the block of a root node (see [Adding nodes](#adding-nodes)): `opts.file` when given (one of the loaded files, a block is created at its end when it has none), otherwise the first `deployment` block in LikeC4's document order. The connector is `->`, `<->` (`bidirectional: true`), `-[kind]->` or `-[kind]<->`; a plain title goes inline. A Markdown title, description, technology, tags, links, metadata and style go into the body. LikeC4 ignores a description or technology written on the relationship line.
 
 Each endpoint is `{ id, element? }`, the form `listDeploymentRelationships` reports:
 
@@ -1794,7 +1794,7 @@ mutator.updateDeploymentRelationship(
 // }
 ```
 
-- **`title`** replaces the title, written inline after the target (LikeC4 reads it over a `title` in the body).
+- **`title`** replaces the effective title. Markdown goes into the body, and a plain edit preserves existing body placement.
 - **`description`, `technology`** replace the body values. A description or technology written on the relationship line, which LikeC4 ignores, is left as it is.
 - **`tags`** replace the tags where LikeC4 reads them: on the relationship line when the line has tags, otherwise in the body. **`links`** replace the links; `[]` clears either. The kind's tags and links keep applying as LikeC4 reads them.
 - **`metadata`** merges, `null` deleting a key; **`style`** merges per field.
@@ -1865,7 +1865,7 @@ A view reports its own values, as LikeC4 parses the declaration:
 - `id` — the declared id; `null` for an unnamed element view (`view of app { … }`), which can be read but not addressed by writes;
 - `type` — `element`, `dynamic` or `deployment`;
 - `of`, `extends` — the reference as written (`text`) and what it resolves to (`target`: an element FQN, an element view id; `null` when it does not resolve, including `extends` of a view that is not an element view);
-- `title` — normalized text, an escaped slash `\/` kept, without the folder prefix LikeC4 adds (`views 'Ops' { view x { title 'T' } }` reads `title: 'T'`, `folder: 'Ops'`);
+- `title` — normalized to one line, an escaped slash `\/` kept, without the folder prefix LikeC4 adds (`views 'Ops' { view x { title 'T' } }` reads `title: 'T'`, `folder: 'Ops'`);
 - `description` — `{ md }` for a Markdown string, `{ txt }` for a plain string;
 - `tags` — without duplicates, in the order LikeC4's parse returns them: comma-separated groups last group first (`#next, #deprecated` reads `['deprecated', 'next']`);
 - `links` — `{ url, label? }`;
@@ -2117,7 +2117,7 @@ mutator.updateGlobalStyle('accent', { style: { color: 'red', opacity: null } });
 
 The step writes — `addViewStep`, `updateViewStep`, `moveViewStep`, `removeViewStep` and `addViewParallel` — take the id of a dynamic view: an element or deployment view is rejected on `id`, as an id that names no view is (`apply`: `mutations[i].id`), with nothing changed.
 
-`addViewStep(id, step, opts?)` adds a step to the named dynamic view `id` and returns `{ changedFiles }`. A step is given by `source` and `target` as LikeC4 means them — the element the interaction goes from and the one it goes to — written as references; `direction: 'backward'` is written `target <- source`, so a step read with `getView` and written back keeps its meaning. Optional: `kind` (a declared relationship kind) with `kindForm` `'bracket'` (`-[kind]->`, default) or `'dot'` (`.kind`); `title` (after the target); `description`, `technology`, `notes`, `notation`, `navigateTo` (a dynamic view), `color`, `line`, `head`, `tail` (in the step's body).
+`addViewStep(id, step, opts?)` adds a step to the named dynamic view `id` and returns `{ changedFiles }`. A step is given by `source` and `target` as LikeC4 means them — the element the interaction goes from and the one it goes to — written as references; `direction: 'backward'` is written `target <- source`, so a step read with `getView` and written back keeps its meaning. Optional: `kind` (a declared relationship kind) with `kindForm` `'bracket'` (`-[kind]->`, default) or `'dot'` (`.kind`); `title` (`TextInput`, plain after the target or Markdown in the body); `description`, `technology`, `notes` and `notation` (`TextInput` in the body); `navigateTo` (a dynamic view), `color`, `line`, `head` and `tail` (in the body).
 
 ```typescript
 mutator.addViewStep('checkout', { source: 'web', target: 'api', kind: 'https', title: 'Places the order' });
