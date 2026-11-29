@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import type { Mutation } from '../../src/mutations-file.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import { buildLikeC4Model, expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -729,6 +730,11 @@ describe('Retained commands and new text/icon flags', SLOW, () => {
   const literal = '{"md":"just text"}';
   const title = { md: 'Updated **title**' };
   const label = { txt: 'Explicit label' };
+  type Property = { $type: string; value?: string; libicon?: { $refText: string }; props?: Property[] };
+  function writtenIcon(props: Property[] | undefined): string | undefined {
+    const icon = props?.find((prop) => prop.$type === 'IconProperty');
+    return icon?.libicon?.$refText ?? icon?.value;
+  }
   const routes: Array<[string[], Mutation, (m: LikeC4Mutator) => unknown, string, RegExp, string | undefined]> = [
     [['add-element', '--id', 'api', '--kind', 'service', '--title', literal, '--body-icon', 'tech:rust', '--style', '{"icon":"tech:java","sizing":"fixed"}'],
       { op: 'addElement', id: 'api', kind: 'service', title: literal, bodyIcon: 'tech:rust', style: { icon: 'tech:java', sizing: 'fixed' } },
@@ -754,18 +760,36 @@ describe('Retained commands and new text/icon flags', SLOW, () => {
     call(direct);
     expect(command.files).toEqual(direct.serialize());
     expect(command.files['model.c4']).toMatch(sourcePattern);
+    const { ast, errors } = new C4Parser().parse(command.files['model.c4']!);
+    expect(errors).toEqual([]);
     const model = await buildLikeC4Model(command.files);
     expect(model.errors).toEqual([]);
     if (fqn) {
+      const element = ast.models[0].elements.find((node: { name?: string }) => node.name === fqn);
+      const props = element?.body?.props as Property[] | undefined;
+      const block = props?.find((prop) => prop.$type === 'ElementStyleProperty');
       expect(model.elements[fqn]?.style?.icon).toBe(icon);
       if (mutation.op === 'addElement') {
+        expect(element.props).toEqual([literal]);
+        expect([writtenIcon(props), writtenIcon(block?.props)]).toEqual(['tech:rust', 'tech:java']);
         expect(model.elements[fqn]?.title).toBe(literal);
         expect(model.elements[fqn]?.style?.sizing).toBe('fixed');
       }
-      if (mutation.op === 'updateElement' && mutation.title) expect(model.elements[fqn]?.title).toBe('Updated **title**');
-      if (mutation.op === 'updateElement' && mutation.bodyIcon === null) expect(command.files['model.c4']).not.toContain('icon tech:go');
+      if (mutation.op === 'updateElement' && mutation.title) {
+        expect(props).toContainEqual(expect.objectContaining({
+          key: 'title', value: expect.objectContaining({ markdown: expect.stringContaining('Updated **title**') }),
+        }));
+        expect([writtenIcon(props), writtenIcon(block?.props)]).toEqual(['none', 'tech:rust']);
+        expect(model.elements[fqn]?.title).toBe('Updated **title**');
+      }
+      if (mutation.op === 'updateElement' && mutation.bodyIcon === null) {
+        expect([writtenIcon(props), writtenIcon(block?.props)]).toEqual([undefined, 'tech:java']);
+      }
     } else {
-      expect(model.relations[0]?.title).toBe(args.includes('--label-text') ? 'Explicit label' : literal);
+      const expected = args.includes('--label-text') ? 'Explicit label' : literal;
+      const relation = ast.models[0].elements.find((node: { $type: string }) => node.$type === 'Relation');
+      expect(relation?.title).toBe(expected);
+      expect(model.relations[0]?.title).toBe(expected);
     }
   });
 });

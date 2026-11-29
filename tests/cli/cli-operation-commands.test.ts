@@ -18,6 +18,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
+import { AstUtils, type AstNode } from 'langium';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
@@ -1106,13 +1107,24 @@ async function changedWrite(args: readonly string[], mutation: Mutation, write: 
 const changedLegend = { md: 'Legend\nDetails' } as const;
 const fixedStyle = { sizing: 'fixed' } as const;
 
+function writtenProperties(ast: AstNode, type: string, key: string): AstNode[] {
+  return AstUtils.streamAst(ast).filter((node) => node.$type === type && 'key' in node && node.key === key).toArray();
+}
+
+function expectMarkdown(ast: AstNode, type: string, key: string, text: string): void {
+  expect(writtenProperties(ast, type, key)).toContainEqual(expect.objectContaining({
+    value: expect.objectContaining({ markdown: expect.stringContaining(text) }),
+  }));
+}
+
 describe('Changed generated operation fields and nested JSON', SLOW, () => {
   it.each(['element', 'deploymentNode'] as const)('kind creation and update use tagged text and style for %s', async (type) => {
     const opts = { title: { md: 'Service title' }, description: changedLegend, notation: changedLegend, style: fixedStyle };
     const created = await changedWrite(['add-kind', '--type', type, '--name', 'extraKind', '--title-text', JSON.stringify(opts.title),
       '--description-text', JSON.stringify(opts.description), '--notation-text', JSON.stringify(opts.notation), '--style', JSON.stringify(opts.style)],
     { op: 'addKind', type, name: 'extraKind', ...opts }, (m) => m.addKind(type, 'extraKind', opts));
-    expect(created.source).toMatch(/notation (?:'''|""")[\s\S]*Legend/);
+    expectMarkdown(created.ast, 'SpecificationElementStringProperty', 'title', 'Service title');
+    expectMarkdown(created.ast, 'SpecificationElementStringProperty', 'notation', 'Legend');
     const actual = type === 'element' ? created.computed.specification.elements.extraKind : created.computed.deployments.specification.extraKind;
     expect(actual).toMatchObject({ notation: 'Legend\nDetails', style: { sizing: 'fixed' } });
     const name = type === 'element' ? 'service' : 'vm';
@@ -1120,6 +1132,8 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
     const updated = await changedWrite(['update-kind', '--type', type, '--name', name, '--notation-text', JSON.stringify(changedLegend), '--style', JSON.stringify(patch.style)],
       { op: 'updateKind', type, name, ...patch }, (m) => m.updateKind(type, name, patch));
     const definition = type === 'element' ? updated.computed.specification.elements[name] : updated.computed.deployments.specification[name];
+    expectMarkdown(updated.ast, 'SpecificationElementStringProperty', 'notation', 'Legend');
+    expect(writtenProperties(updated.ast, 'SizingProperty', 'sizing')).toContainEqual(expect.objectContaining({ value: 'fixed' }));
     expect(definition).toMatchObject({ notation: 'Legend\nDetails', style: { sizing: 'fixed' } });
   });
 
@@ -1128,7 +1142,8 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
     const result = await changedWrite(['add-kind', '--type', 'relationship', '--name', 'reads', '--multiple', 'true',
       '--notation-text', JSON.stringify(changedLegend), '--style', JSON.stringify(opts.style)],
     { op: 'addKind', type: 'relationship', name: 'reads', ...opts }, (m) => m.addKind('relationship', 'reads', opts));
-    expect(result.source).toContain('multiple true');
+    expectMarkdown(result.ast, 'SpecificationRelationshipStringProperty', 'notation', 'Legend');
+    expect(writtenProperties(result.ast, 'LineProperty', 'line')).toContainEqual(expect.objectContaining({ value: 'dotted' }));
     expect(result.computed.specification.relationships.reads).toMatchObject({ notation: 'Legend\nDetails', style: { multiple: true, line: 'dotted' } });
   });
 
@@ -1143,8 +1158,8 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
     expect(kind?.style?.multiple).toBe(multiple ?? undefined);
     expect(kind?.style?.line).toBeUndefined();
     expect(kind?.notation).toBeUndefined();
-    expect(result.source.includes('multiple false')).toBe(multiple === false);
-    expect(result.source).not.toContain('multiple true');
+    const flagsInAst = writtenProperties(result.ast, 'MultipleProperty', 'multiple');
+    expect(flagsInAst).toEqual(multiple === null ? [] : [expect.objectContaining({ value: false })]);
   });
 
   it.each([
@@ -1158,7 +1173,8 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
       : m.updateView(id, { title: mutation.title, description: mutation.description }));
     expect(result.computed.views[id]?.title).toBe('New view');
     expect(result.computed.viewDescriptions[id]).toEqual({ md: 'Legend\nDetails' });
-    expect(result.source).toMatch(/title (?:'''|""")[\s\S]*New view/);
+    expectMarkdown(result.ast, 'ViewStringProperty', 'title', 'New view');
+    expectMarkdown(result.ast, 'ViewStringProperty', 'description', 'Legend');
   });
 
   const styleRule = { kind: 'style', targets: 'app', style: fixedStyle, notation: changedLegend } as const;
@@ -1184,7 +1200,8 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
   ];
   it.each(ruleCases)('%j writes nested sizing and notation', async (args, mutation, call) => {
     const result = await changedWrite(args, mutation, call);
-    expect(result.source).toMatch(/notation (?:'''|""")[\s\S]*Legend/);
+    expectMarkdown(result.ast, 'NotationProperty', 'notation', 'Legend');
+    expect(writtenProperties(result.ast, 'SizingProperty', 'sizing')).toContainEqual(expect.objectContaining({ value: 'fixed' }));
     expect((await computedViews(result.files)).board?.nodeDetails.app).toMatchObject({ notation: 'Legend\nDetails', style: { sizing: 'fixed' } });
   });
 
@@ -1205,7 +1222,8 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
   ];
   it.each(globalCases)('%j writes global sizing and notation', async (args, mutation, call, name) => {
     const result = await changedWrite(args, mutation, call);
-    expect(result.source).toMatch(/notation (?:'''|""")[\s\S]*Legend/);
+    expectMarkdown(result.ast, 'NotationProperty', 'notation', 'Legend');
+    expect(writtenProperties(result.ast, 'SizingProperty', 'sizing')).toContainEqual(expect.objectContaining({ value: 'fixed' }));
     const globals = await parsedGlobals(result.files);
     expect(globals.merged.styles[name]).toEqual(expect.arrayContaining([
       expect.objectContaining({ notation: 'Legend\nDetails', style: expect.objectContaining({ sizing: 'fixed' }) }),
@@ -1225,7 +1243,8 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
   ];
   it.each(stepCases)('%j routes tagged step fields', async (args, mutation, call) => {
     const result = await changedWrite(args, mutation, call);
-    expect(result.source).toMatch(/notes (?:'''|""")[\s\S]*Legend/);
+    expectMarkdown(result.ast, 'NotesProperty', 'notes', 'Legend');
+    expectMarkdown(result.ast, 'RelationStringProperty', 'title', 'Return step');
     const found = (await computedViews(result.files)).flow?.steps.find((node) => node.title === 'Return step');
     expect(plainText(found?.notes)).toBe('Legend\nDetails');
     if (mutation.op === 'addViewParallel') expect(found?.parallel).toBeDefined();
@@ -1236,7 +1255,7 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
     const result = await changedWrite(['update-relationship', '--source', 'app', '--target', 'db', '--label-text', JSON.stringify(label)],
       { op: 'updateRelationship', source: 'app', target: 'db', label }, (m) => m.updateRelationship({ source: 'app', target: 'db' }, { label }));
     expect(result.computed.relations[0]?.title).toBe('New relationship');
-    expect(result.source).toMatch(/title (?:'''|""")[\s\S]*New relationship/);
+    expectMarkdown(result.ast, 'RelationStringProperty', 'title', 'New relationship');
   });
 
   it('keeps predicate text and sizing in the existing literal DSL option', async () => {
@@ -1244,6 +1263,7 @@ describe('Changed generated operation fields and nested JSON', SLOW, () => {
     const result = await changedWrite(['add-view-rule', '--id', 'board', '--rule', JSON.stringify(rule)],
       { op: 'addViewRule', id: 'board', rule }, (m) => m.addViewRule('board', rule));
     expect(result.source).toContain("notes '''**Rich notes**'''");
+    expectMarkdown(result.ast, 'NotesProperty', 'notes', '**Rich notes**');
     const view = LikeC4Mutator.fromFiles(result.files).getView('board');
     expect(view?.rules.at(-1)?.items?.[0]?.with).toMatchObject({ notes: { md: '**Rich notes**' }, notation: 'Predicate legend', style: { sizing: 'fixed' } });
     expect((await computedViews(result.files)).board?.nodeDetails.app?.style.sizing).toBe('fixed');
@@ -1365,7 +1385,11 @@ describe('Boolean and text metadata through structured options', SLOW, () => {
       const library = LikeC4Mutator.fromFiles(result.files);
       expect(read(library)).toEqual({ activeFlag: true, inactiveFlag: false, quotedFlag: 'false', snippets: ['ordinary', 'tagged\nitem'] });
       expect(getComputed(result.computed)).toEqual({ activeFlag: 'true', inactiveFlag: 'false', quotedFlag: 'false', snippets: ['ordinary', 'tagged\nitem'] });
-      if ('title' in mutation && mutation.title) expect(result.source).toMatch(/title (?:'''|""")[\s\S]*Tagged deployment/);
+      if ('title' in mutation && mutation.title) {
+        const type = mutation.op === 'addDeploymentRelationship' || mutation.op === 'updateDeploymentRelationship'
+          ? 'RelationStringProperty' : 'ElementStringProperty';
+        expectMarkdown(result.ast, type, 'title', 'Tagged deployment');
+      }
       if (mutation.op === 'updateDeploymentNode') {
         expect(result.source).not.toContain("owner 'old owner'");
         expect(result.computed.deployments.getters.standby?.title).toBe('Tagged deployment');
