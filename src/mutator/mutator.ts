@@ -2201,10 +2201,14 @@ export class LikeC4Mutator {
    * with that folder at the end of the file (D180).
    *
    * **Header.**  An element view is `view <id> of <target>`, `view <id>
-   * extends <parent>` or `view <id>`; the body holds the title, the
-   * description (single-line text), one `include` rule per `includes` item
+   * extends <parent>` or `view <id>`; the body holds the title, description,
+   * one `include` rule per `includes` item
    * (`include *` for an element view without items) and the `autoLayout`
    * directive (`TopBottom` unless `autoLayout` is `''` or `null`).
+   *
+   * **Text.** Title and description accept ordinary text and Markdown.
+   * String inputs use Markdown for multiline text and ordinary text for
+   * a single line. Use `{ md }` or `{ txt }` to select a form explicitly.
    *
    * The write is rejected, with no file changed, when:
    *  - `id` is not one identifier, is reserved, or is already declared in a
