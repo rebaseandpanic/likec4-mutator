@@ -38,7 +38,8 @@ export type DeclaredMetadataMap = Record<string, MetadataScalar | string[]>;
 interface MetadataSourceItem {
   value: MetadataScalar;
   literal?: string;
-  arrayItem?: boolean;
+  /** Identity of the original array, kept by the merge along with the representative item. */
+  sourceArray?: readonly MarkdownOrStringShape[];
 }
 
 /** The effective items plus the source of each representative retained by a merge. */
@@ -126,13 +127,13 @@ function readMetadataItems(attr: MetadataAttributeShape): MetadataSourceItem[] {
     const decoded = readWrittenBoolean(attr);
     return decoded === undefined ? [] : [{ value: decoded }];
   }
-  const arrayItem = value.$type === 'MetadataArray';
-  const slots = arrayItem ? value.values ?? [] : [value];
+  const sourceArray = value.$type === 'MetadataArray' ? value.values ?? [] : undefined;
+  const slots = sourceArray ?? [value];
   const decoded = slots.map(readMarkdownOrString);
   if (decoded.some((item) => item === undefined)) return [];
   return slots.flatMap((slot, index) => {
     const text = removeIndent(decoded[index]!);
-    return text === '' ? [] : [{ value: text, literal: slot.$cstNode?.text, arrayItem }];
+    return text === '' ? [] : [{ value: text, literal: slot.$cstNode?.text, sourceArray }];
   });
 }
 
@@ -259,10 +260,10 @@ function patchEntries(patch: MetadataPatch): MetadataEdits {
 
 function materializedEntries(key: string, values: MetadataSourceItem | MetadataSourceItem[], indent: string, lineEnding: LineEnding): string[] {
   const field = `metadata.${key}`;
+  const matchesLineEnding = (text: string) => text.replace(/\r\n|[\r\n]/g, lineEnding) === text;
   const render = (item: MetadataSourceItem, at: string) => {
     const { literal, value } = item;
     if (typeof value === 'boolean' || literal === undefined) return formatMetadataValue(value, at, field);
-    const matchesLineEnding = (text: string) => text.replace(/\r\n|[\r\n]/g, lineEnding) === text;
     const markdown = literal.startsWith("'''") || literal.startsWith('"""');
     if (!markdown && matchesLineEnding(literal)) return literal;
     if (!markdown || !matchesLineEnding(value)) {
@@ -270,14 +271,21 @@ function materializedEntries(key: string, values: MetadataSourceItem | MetadataS
     }
     return formatMetadataValue(value, at, field, { scalar: literal });
   };
-  if (!Array.isArray(values)) {
-    const literal = render(values, indent);
-    return [`${key} ${values.arrayItem ? `[${literal}]` : literal}`];
+  const items = Array.isArray(values) ? values : [values];
+  const entries: string[] = [];
+  for (let start = 0; start < items.length;) {
+    const item = items[start]!;
+    let end = start + 1;
+    if (item.sourceArray) {
+      while (items[end]?.sourceArray === item.sourceArray) end++;
+      const literal = formatMetadataArray(end - start, indent, (index, at) => render(items[start + index]!, at));
+      entries.push(`${key} ${literal}`);
+    } else {
+      entries.push(`${key} ${render(item, indent)}`);
+    }
+    start = end;
   }
-  if (values.some((item) => typeof item.value === 'boolean')) {
-    return values.map((item) => `${key} ${render(item, indent)}`);
-  }
-  return [`${key} ${formatMetadataArray(values.length, indent, (index, at) => render(values[index]!, at))}`];
+  return entries;
 }
 
 function buildMetadataEdits(

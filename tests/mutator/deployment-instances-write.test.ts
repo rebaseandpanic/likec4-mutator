@@ -602,6 +602,72 @@ describe('D9 / D14 metadata (row 60)', () => {
     expect(computed.deployments.elements[id]?.metadata).toEqual(upstream);
     expect(computed.deployments.getters[id]?.metadata).toEqual(upstream);
   });
+
+  it('keeps inherited scalar occurrences and the boundaries of source arrays', async () => {
+    const files = {
+      'model.c4': `${SPEC}model {
+  app = service {
+    metadata {
+      repeated 'first scalar'
+      repeated """second scalar"""
+      mixed false
+      mixed ['false', """first array"""]
+      mixed ['second array']
+    }
+  }
+}
+`,
+      'extension.c4': `model {
+  extend app {
+    metadata { mixed ["""first array""", 'extension array'] }
+  }
+}
+`,
+      'deployment.c4': 'deployment {\n  prod = vm {\n    api = instanceOf app\n  }\n}\n',
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    const id = 'prod.api';
+    const expected = {
+      repeated: ['first scalar', 'second scalar'],
+      mixed: [false, 'false', 'first array', 'second array', 'extension array'],
+    };
+    expect(Object.entries(instance(m, id).metadata ?? {})).toEqual(Object.entries(expected));
+    const inherited = await buildLikeC4Model(files);
+    expect(inherited.errors).toEqual([]);
+    expect(inherited.deployments.getters[id]?.metadata.mixed).toEqual(['false', 'first array', 'second array', 'extension array']);
+
+    m.updateDeploymentInstance(id, { metadata: { added: 'override' } });
+    const output = m.serialize();
+    expect(output['model.c4']).toBe(files['model.c4']);
+    expect(output['extension.c4']).toBe(files['extension.c4']);
+    const parsed = new C4Parser().parse(output['deployment.c4']!);
+    expect(parsed.errors).toEqual([]);
+    const attrs = AstUtils.streamAllContents(parsed.ast).filter((node) => node.$type === 'MetadataAttribute').toArray();
+    expect(attrs.map((attr) => (attr as unknown as { key: string }).key)).toEqual([
+      'repeated', 'repeated', 'mixed', 'mixed', 'mixed', 'mixed', 'added',
+    ]);
+    expect(attrs).toMatchObject([
+      { value: { text: 'first scalar' } },
+      { value: { markdown: expect.stringContaining('second scalar') } },
+      { boolValue: false },
+      { value: { $type: 'MetadataArray', values: [{ text: 'false' }, { markdown: expect.stringContaining('first array') }] } },
+      { value: { $type: 'MetadataArray', values: [{ text: 'second array' }] } },
+      { value: { $type: 'MetadataArray', values: [{ text: 'extension array' }] } },
+      { value: { text: 'override' } },
+    ]);
+    expect(GrammarUtils.findNodeForProperty(attrs[2]!.$cstNode, 'boolValue')?.text).toBe('false');
+    expect(Object.entries(instance(m, id).metadata ?? {})).toEqual(Object.entries({ ...expected, added: 'override' }));
+    expect(instance(m, id).declared.metadata?.mixed).toEqual(['extension array']);
+    const computed = await buildLikeC4Model(output);
+    expect(computed.errors).toEqual([]);
+    const upstream = {
+      repeated: ['first scalar', 'second scalar'],
+      mixed: ['false', 'false', 'first array', 'second array', 'extension array'],
+      added: 'override',
+    };
+    expect(computed.deployments.getters[id]?.metadata).toEqual(upstream);
+    expect(computed.deployments.elements[id]?.metadata).toEqual(upstream);
+  });
 });
 
 describe('metadata LikeC4 cannot hold, in an update', () => {
