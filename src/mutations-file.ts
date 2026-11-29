@@ -403,11 +403,36 @@ export interface UpdateKindMutation {
   links?: LinkSpec[];
 }
 
-/** `addTag` (lc4m-15.30 US-6): the library's `addTag(name, { file })`. */
+/** The library's `addTag(name, { file, color })`. */
 export interface AddTagMutation {
   op: 'addTag';
   name: string;
   file?: string;
+  color?: string;
+}
+
+export interface UpdateTagMutation {
+  op: 'updateTag';
+  name: string;
+  color: string | null;
+}
+
+export interface AddColorMutation {
+  op: 'addColor';
+  name: string;
+  value: string;
+  file?: string;
+}
+
+export interface UpdateColorMutation {
+  op: 'updateColor';
+  name: string;
+  value: string;
+}
+
+export interface RemoveColorMutation {
+  op: 'removeColor';
+  name: string;
 }
 
 /** `renameKind` (lc4m-15.30 US-7): the library's `renameKind(type, name, newName)`. */
@@ -616,6 +641,10 @@ export type Mutation =
   | AddRelationshipExtendMutation
   | UpdateKindMutation
   | AddTagMutation
+  | UpdateTagMutation
+  | AddColorMutation
+  | UpdateColorMutation
+  | RemoveColorMutation
   | RenameKindMutation
   | RemoveKindMutation
   | RenameTagMutation
@@ -1440,7 +1469,11 @@ export const MUTATION_FIELDS = {
     tags: tagList,
     links: json,
   },
-  addTag: { name: reqStr, file: str },
+  addTag: { name: reqStr, file: str, color: str },
+  updateTag: { name: reqStr, color: reqNullStr },
+  addColor: { name: reqStr, value: reqStr, file: str },
+  updateColor: { name: reqStr, value: reqStr },
+  removeColor: { name: reqStr },
   renameKind: { type: reqStr, name: reqStr, newName: reqStr },
   removeKind: { type: reqStr, name: reqStr },
   renameTag: { name: reqStr, newName: reqStr },
@@ -1745,6 +1778,20 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'addTag':
       requireString(m, 'name', path);
       optionalString(m, 'file', path);
+      optionalString(m, 'color', path);
+      return;
+    case 'updateTag':
+      requireString(m, 'name', path);
+      if (m.color !== null) requireString(m, 'color', path);
+      return;
+    case 'addColor':
+    case 'updateColor':
+      requireString(m, 'name', path);
+      requireString(m, 'value', path);
+      if (m.op === 'addColor') optionalString(m, 'file', path);
+      return;
+    case 'removeColor':
+      requireString(m, 'name', path);
       return;
     case 'renameTag':
       requireString(m, 'name', path);

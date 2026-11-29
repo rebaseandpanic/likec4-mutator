@@ -286,8 +286,24 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       return done(mutator.updateKind(type, name, patch), [`  updateKind: changed the ${type} kind '${name}'`]);
     }
     case 'addTag': {
-      const m = mutation;
-      return done(mutator.addTag(m.name, m.file !== undefined ? { file: m.file } : {}), [`  addTag: declared the tag '${m.name}'`]);
+      const { op: _op, name, ...opts } = mutation;
+      return done(mutator.addTag(name, opts), [`  addTag: declared the tag '${name}'`]);
+    }
+    case 'updateTag': {
+      const { name, color } = mutation;
+      return done(mutator.updateTag(name, { color }), [`  updateTag: changed the color of the tag '${name}'`]);
+    }
+    case 'addColor': {
+      const { name, value, file } = mutation;
+      return done(mutator.addColor(name, value, file !== undefined ? { file } : {}), [`  addColor: declared the color '${name}'`]);
+    }
+    case 'updateColor': {
+      const { name, value } = mutation;
+      return done(mutator.updateColor(name, value), [`  updateColor: changed the color '${name}'`]);
+    }
+    case 'removeColor': {
+      const { name } = mutation;
+      return done(mutator.removeColor(name), [`  removeColor: removed the color '${name}'`]);
     }
     case 'renameKind': {
       const m = mutation;

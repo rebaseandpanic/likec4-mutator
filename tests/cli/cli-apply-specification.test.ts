@@ -88,7 +88,7 @@ describe('rejected ops (row 116)', () => {
     ['a reserved element kind name', { op: 'addKind', type: 'element', name: 'self' }, 'mutations[0].name:'],
     ['a reserved relationship kind name', { op: 'addKind', type: 'relationship', name: 'self' }, 'mutations[0].name:'],
     ['a reserved deployment node kind name', { op: 'addKind', type: 'deploymentNode', name: 'self' }, 'mutations[0].name:'],
-    ['an unknown field', { op: 'addTag', name: 'edge', color: 'red' }, 'mutations[0].color'],
+    ['an unknown field', { op: 'addTag', name: 'edge', colour: 'red' }, 'mutations[0].colour'],
   ])('rejects %s and writes nothing', (_, mutation, path) => {
     const result = runApply([mutation]);
     expect(result.status).toBe(1);

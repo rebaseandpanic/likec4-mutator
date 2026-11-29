@@ -222,16 +222,21 @@ import {
   type GlobalStyleSpec,
 } from './global-ops.js';
 import {
+  customColorReferences,
   generateKind,
   generateTag,
   KIND_PATCH_KEYS,
   specificationDeclarations,
+  updateColorEdit,
   updateKindEdits,
+  updateTagColorEdits,
   type AddKindOpts,
+  type AddTagOpts,
   type KindType,
   type UpdateKindPatch,
+  type UpdateTagPatch,
 } from './specification-ops.js';
-import { isSpecificationName } from '../parser/grammar.js';
+import { isInheritedColorName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
 import {
   contributesAnything,
   generateElementExtend,
@@ -253,6 +258,7 @@ import {
   type RelatedConstruct,
   type RemovalReference,
   checkAutoLayout,
+  checkColorLiteral,
   checkViewsFolder,
   checkElementName,
   checkFile,
@@ -260,6 +266,7 @@ import {
   checkMetadata,
   checkReferenceForm,
   checkStyle,
+  checkTagColor,
   checkTags,
   checkLinks,
   checkViewId,
@@ -1421,16 +1428,76 @@ export class LikeC4Mutator {
    *
    * Rejected, with nothing changed (`InvalidWriteError`): on `name`, a name
    * LikeC4's grammar does not accept for a tag, or a tag declared in a
-   * loaded file; on `file`, a file that is not loaded.
+   * loaded file; on `file`, a file that is not loaded; on `color`, an invalid
+   * color literal or reference.
    */
-  addTag(name: string, opts: { file?: string } = {}): SpecificationWriteResult {
+  addTag(name: string, opts: AddTagOpts = {}): SpecificationWriteResult {
     if (!isSpecificationName('tag', name)) {
       throw new InvalidWriteError('name', `${JSON.stringify(name)} is not accepted by LikeC4 as the name of a tag`);
     }
     this.rejectDeclaredName('tag', name);
+    const color = opts.color === undefined ? undefined : checkTagColor(opts.color, this.workspace);
     const placement = chooseBlockPlacement('specification', this.documents, opts.file);
-    const edit = blockInsertEdit('specification', this.document(placement.file), placement, (indent) => indent + generateTag(name));
+    const edit = blockInsertEdit('specification', this.document(placement.file), placement, (indent) => indent + generateTag(name, color));
     return this.writeSpecification(new Map([[placement.file, [edit]]]), 'name');
+  }
+
+  /** Edit a tag's optional color in its declaring file; `null` clears it. */
+  updateTag(name: string, patch: UpdateTagPatch): SpecificationWriteResult {
+    const { file, node } = this.soleDeclaration('tag', name);
+    const value = patch.color === null ? null : checkTagColor(patch.color, this.workspace);
+    const edits = updateTagColorEdits(node, this.document(file), value);
+    return this.writeSpecification(new Map([[file, edits]]), 'color');
+  }
+
+  /** Add a named color to a loaded specification, using the normal placement rules. */
+  addColor(name: string, value: string, opts: { file?: string } = {}): SpecificationWriteResult {
+    this.checkColorName(name);
+    this.rejectDeclaredName('color', name);
+    const literal = checkColorLiteral(value);
+    const placement = chooseBlockPlacement('specification', this.documents, opts.file);
+    const edit = blockInsertEdit('specification', this.document(placement.file), placement, (indent) => `${indent}color ${name} ${literal}`);
+    return this.writeSpecification(new Map([[placement.file, [edit]]]), 'value');
+  }
+
+  /** Update the literal of a named color in its declaring file. */
+  updateColor(name: string, value: string): SpecificationWriteResult {
+    this.checkColorName(name);
+    const { file, node } = this.soleDeclaration('color', name);
+    const edit = updateColorEdit(node, checkColorLiteral(value));
+    if (!edit) throw new InvalidWriteError('name', `color '${name}' has no literal to update in '${file}'`);
+    return this.writeSpecification(new Map([[file, [edit]]]), 'value');
+  }
+
+  /** Remove an unused named color after checking references in all loaded sources. */
+  removeColor(name: string): SpecificationWriteResult {
+    const declaration = this.soleDeclaration('color', name);
+    const related: RelatedConstruct[] = [];
+    for (const [file, doc] of this.documents) {
+      const uses: RelatedConstruct[] = customColorReferences(doc.ast, name).map(({ offset, icon }) => ({
+        ...this.position(file, offset),
+        construct: icon ? 'icon-color-reference' : 'color-reference',
+      }));
+      for (const error of doc.errors) {
+        const position = hasPosition(error.line) && hasPosition(error.column) ? error : endOfFile(doc.fullText);
+        uses.push({ file, line: position.line, column: position.column, construct: 'syntax-diagnostic' });
+      }
+      if (doc.errors.length === 0 && checkBraceBalance(doc.fullText) !== null) {
+        uses.push({ file, ...endOfFile(doc.fullText), construct: 'syntax-diagnostic' });
+      }
+      related.push(...uses.sort((left, right) => left.line - right.line || left.column - right.column));
+    }
+    if (related.length > 0) {
+      const locations = related.map(({ file, line, column }) => `${file}:${line}:${column}`).join(', ');
+      throw new InvalidWriteError('name', `cannot prove that color '${name}' is unused. Check the references and syntax at ${locations}`, related);
+    }
+    return this.writeRemoval(declaration, true);
+  }
+
+  private checkColorName(name: string): void {
+    if (!isSpecificationName('color', name) || isInheritedColorName(name)) {
+      throw new InvalidWriteError('name', `${JSON.stringify(name)} cannot be used as a LikeC4 custom color name`);
+    }
   }
 
   /**
@@ -1532,12 +1599,13 @@ export class LikeC4Mutator {
   }
 
   /** The one declaration of `name` of `type`; throws on `name` when there is none or more than one (D94). */
-  private soleDeclaration(type: KindType | 'tag', name: string): { file: string; node: ReturnType<typeof specificationDeclarations>[number] } {
+  private soleDeclaration(type: SpecificationDeclarationType, name: string): { file: string; node: ReturnType<typeof specificationDeclarations>[number] } {
     const [declaration, ...more] = this.specificationDeclarations(type, name);
-    const subject = type === 'tag' ? `tag '${name}'` : `${type} kind '${name}'`;
+    const subject = type === 'tag' || type === 'color' ? `${type} '${name}'` : `${type} kind '${name}'`;
     if (!declaration) throw new InvalidWriteError('name', `no ${subject} is declared in a loaded file`);
     if (more.length > 0) {
-      throw new InvalidWriteError('name', `the ${subject} is declared ${more.length + 1} times; LikeC4 reports each copy as a duplicate`);
+      const related = type === 'tag' || type === 'color' ? this.paletteLocations(type, [declaration, ...more]) : undefined;
+      throw new InvalidWriteError('name', `the ${subject} is declared ${more.length + 1} times; LikeC4 reports each copy as a duplicate`, related);
     }
     return declaration;
   }
@@ -1631,24 +1699,40 @@ export class LikeC4Mutator {
     return this.writeSpecification(edits, 'newName');
   }
 
-  /** Write the removal of a kind or tag declaration; the block that held it stays. */
-  private writeRemoval(declaration: { file: string; node: ReturnType<typeof specificationDeclarations>[number] }): SpecificationWriteResult {
+  /** Write the removal of a declaration; the block that held it stays. */
+  private writeRemoval(
+    declaration: { file: string; node: ReturnType<typeof specificationDeclarations>[number] },
+    keepLineComments = false,
+  ): SpecificationWriteResult {
     const cst = declaration.node.$cstNode;
-    if (!cst) throw new Error('Internal error: a kind or tag declaration without a position');
-    const edits = removalEditsForRanges(this.document(declaration.file).fullText, [{ offset: cst.offset, end: cst.end }]);
+    if (!cst) throw new Error('Internal error: specification declaration without a position');
+    const edits = removalEditsForRanges(this.document(declaration.file).fullText, [cst], { keepLineComments });
     return this.writeSpecification(new Map([[declaration.file, edits]]), 'name');
   }
 
   /** The declarations of `name` of `type` in every loaded file, in load order. */
-  private specificationDeclarations(type: KindType | 'tag', name: string): Array<{ file: string; node: ReturnType<typeof specificationDeclarations>[number] }> {
+  private specificationDeclarations(type: SpecificationDeclarationType, name: string): Array<{ file: string; node: ReturnType<typeof specificationDeclarations>[number] }> {
     return [...this.documents].flatMap(([file, doc]) => specificationDeclarations(doc.ast, type, name).map((node) => ({ file, node })));
   }
 
   /** Throw on `field` when a loaded file declares `name` for `type` (LikeC4: `Duplicate … kind` / `Duplicate tag`, spike 01). */
-  private rejectDeclaredName(type: KindType | 'tag', name: string, field = 'name'): void {
-    const [declared] = this.specificationDeclarations(type, name);
+  private rejectDeclaredName(type: SpecificationDeclarationType, name: string, field = 'name'): void {
+    const declarations = this.specificationDeclarations(type, name);
+    const [declared] = declarations;
     if (!declared) return;
-    throw new InvalidWriteError(field,`${type === 'tag' ? 'a tag' : `${type === 'element' ? 'an' : 'a'} ${type} kind`} '${name}' is already declared in '${declared.file}'`);
+    const palette = type === 'tag' || type === 'color';
+    const subject = palette ? `a ${type}` : `${type === 'element' ? 'an' : 'a'} ${type} kind`;
+    throw new InvalidWriteError(field, `${subject} '${name}' is already declared in '${declared.file}'`,
+      palette ? this.paletteLocations(type, declarations) : undefined);
+  }
+
+  private paletteLocations(
+    type: 'tag' | 'color', declarations: Array<{ file: string; node: ReturnType<typeof specificationDeclarations>[number] }>,
+  ): RelatedConstruct[] {
+    return declarations.map(({ file, node }) => ({
+      ...this.position(file, (type === 'tag' ? node.tag : node.name)?.$cstNode?.offset ?? node.$cstNode?.offset ?? 0),
+      construct: type === 'tag' ? 'tag-declaration' : 'color-declaration',
+    }));
   }
 
   /**

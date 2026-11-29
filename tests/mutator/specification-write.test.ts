@@ -17,6 +17,7 @@
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import {
   buildLikeC4Model,
   expectAcceptedWrite,
@@ -31,6 +32,229 @@ import {
 const SLOW = { timeout: 120_000 };
 
 type Files = Record<string, string>;
+
+it('Custom palette declaration lifecycle', SLOW, async () => {
+  const files = {
+    'a.c4': 'specification {\n  element service\n  color neighbour #112233\n}\n',
+    'z.c4': "// pilotPaint remains in this comment\nmodel { a = service 'pilotPaint' }\n",
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.addColor('pilotPaint', '#a1b2c3', { file: 'z.c4' })).toEqual({ changedFiles: ['z.c4'] });
+  expect(m.addColor('accentInk', '#987', {})).toEqual({ changedFiles: ['a.c4'] });
+  const added = m.serialize();
+  const color = () => m.getSpecification()!.colors.find(({ name }) => name === 'pilotPaint');
+  for (const [name, value, file] of [['pilotPaint', '#a1b2c3', 'z.c4'], ['accentInk', '#987', 'a.c4']] as const) {
+    const detail = m.getSpecification()!.colors.find((entry) => entry.name === name)!;
+    expect(detail).toMatchObject({ name, value, file });
+    expect(added[file].slice(detail.sourceRange.offset, detail.sourceRange.end)).toBe(`color ${name} ${value}`);
+  }
+  const modelAt = async (source: Files, referenceLiteral: string) => {
+    const model = await buildLikeC4Model(source);
+    const reference = await buildLikeC4Model({ 's.c4': `specification { color pilotPaint ${referenceLiteral} }` });
+    expect(model.errors).toEqual([]);
+    expect(reference.errors).toEqual([]);
+    const known = reference.specification.customColors.pilotPaint;
+    expect(known).toBeDefined();
+    const current = model.specification.customColors.pilotPaint;
+    expect(current).toEqual(known);
+    return current;
+  };
+  const before = await modelAt(added, '#a1b2c3');
+  const changed = 'rgba(24, 96, 160, 50%)';
+  const offset = color()!.sourceRange.offset;
+  expect(m.updateColor('pilotPaint', changed)).toEqual({ changedFiles: ['z.c4'] });
+  const updated = m.serialize();
+  expect(updated['z.c4']).toBe(added['z.c4'].replace('#a1b2c3', changed));
+  expect(color()).toMatchObject({ value: changed, sourceRange: { offset } });
+  expect(updated['z.c4'].slice(offset, color()!.sourceRange.end)).toBe(`color pilotPaint ${changed}`);
+  const after = await modelAt(updated, 'rgba(24,96,160,0.5)');
+  expect(after).not.toEqual(before);
+  expect(m.removeColor('pilotPaint')).toEqual({ changedFiles: ['z.c4'] });
+  expect(color()).toBeUndefined();
+  expect(m.serialize()['z.c4'].startsWith(files['z.c4'])).toBe(true);
+  const result = await buildLikeC4Model(m.serialize());
+  expect(result.errors).toEqual([]);
+  expect(Object.keys(result.specification.customColors).sort()).toEqual(['accentInk', 'neighbour']);
+});
+
+it('Tag color alternatives and computed fallback', SLOW, async () => {
+  const prefix = 'specification { color brand rgb(18, 52, 86) tag neighbour';
+  const m = LikeC4Mutator.fromFiles({ 's.c4': `${prefix} }` });
+  m.addTag('core', { color: 'amber' });
+  const stages = [
+    ['amber', 'themeColor', 'amber'],
+    ['rgba(18, 52, 86, 50%)', 'color', 'rgba(18,52,86,0.5)'],
+    ['blue', 'themeColor', 'blue'],
+    ['brand', 'customColor', 'brand'],
+  ] as const;
+  const astTag = () => new C4Parser().parse(m.serialize()['s.c4']!).ast.specifications[0].tags[1];
+  const publicTag = () => m.getSpecification()!.tagDetails.find(({ name }) => name === 'core');
+  for (const [index, [written, branch, expected]] of stages.entries()) {
+    if (index !== 0) expect(m.updateTag('core', { color: written })).toEqual({ changedFiles: ['s.c4'] });
+    const node = astTag();
+    expect(['color', 'themeColor', 'customColor'].filter((key) => node[key] !== undefined)).toEqual([branch]);
+    const astValue = branch === 'color' ? node.color.$cstNode.text : branch === 'customColor' ? node.customColor.$refText : node.themeColor;
+    expect(astValue).toBe(written);
+    expect(publicTag()).toMatchObject({ name: 'core', file: 's.c4', color: written });
+    const computed = await buildLikeC4Model(m.serialize());
+    expect(computed.errors).toEqual([]);
+    expect(computed.specification.tags.core).toEqual({ color: expected });
+  }
+  expect(m.updateTag('core', { color: null })).toEqual({ changedFiles: ['s.c4'] });
+  expect(['color', 'themeColor', 'customColor'].filter((key) => astTag()[key] !== undefined)).toEqual([]);
+  expect(publicTag()).toMatchObject({ name: 'core', file: 's.c4' });
+  expect(publicTag()?.color).toBeUndefined();
+  const computed = await buildLikeC4Model(m.serialize());
+  const equivalent = await buildLikeC4Model({ 's.c4': `${prefix} tag core }` });
+  expect(computed.errors).toEqual([]);
+  expect(equivalent.errors).toEqual([]);
+  expect(computed.specification.tags.core).toBeDefined();
+  expect(computed.specification.tags).toEqual(equivalent.specification.tags);
+  expect(computed.specification.tags.core?.color).not.toBe('brand');
+});
+
+it('Complete palette literal validation', SLOW, async () => {
+  const m = LikeC4Mutator.fromFiles({ 's.c4': 'specification { tag core }\n' });
+  const valid = [
+    ['agent', '#abc'], ['fixed', '#a1b2c3'], ['eightDigit', '#a1b2c3dd'], ['converted', '#00123'],
+    ['channels', 'rgb(0,255,1)'], ['transparentInk', 'rgba(1,2,3,0)'], ['opaqueInk', 'rgba(1,2,3,1)'],
+    ['noAlpha', 'rgba(1,2,3,0%)'], ['allAlpha', 'rgba(1,2,3,100%)'],
+  ] as const;
+  for (const [name, value] of valid) m.addColor(name, value);
+  expect(m.getSpecification()!.colors.map(({ name, value }) => [name, value])).toEqual(valid);
+  const built = await buildLikeC4Model(m.serialize());
+  expect(built.errors).toEqual([]);
+  expect(Object.keys(built.specification.customColors).sort()).toEqual(valid.map(([name]) => name).sort());
+  const converted = new C4Parser().parse(m.serialize()['s.c4']!).ast.specifications[0].colors[3].color;
+  expect(converted).toMatchObject({ $type: 'HexColor', hex: 123 });
+  const canonical = await buildLikeC4Model({ 's.c4': 'specification { color converted #123 }' });
+  expect(canonical.errors).toEqual([]);
+  expect(built.specification.customColors.converted).toEqual(canonical.specification.customColors.converted);
+  for (const invalid of ['two names', 'color', '#name', 'candidate // comment', 'candidate\ncolor next']) {
+    expectRejected(m, () => m.addColor(invalid, '#abc'), 'name');
+  }
+  for (const invalid of [
+    '#abcd', '#0012', '#ggg', 'rgb(-1,2,3)', 'rgb(1,256,3)', 'rgb(1,2,256)',
+    'rgba(1,2,3,-0.1)', 'rgba(1,2,3,1.01)', 'rgba(1,2,3,-1%)', 'rgba(1,2,3,101%)',
+    'rgb(1,2)', 'rgba(1,2,3,1,0)', 'rgb(1,/* hidden */2,3)', '#abc // comment',
+    '#abc extra', '#abc\n  color injected #def',
+  ]) {
+    expectRejected(m, () => m.addColor('newInk', invalid), 'value');
+    expectRejected(m, () => m.updateColor('agent', invalid), 'value');
+  }
+});
+
+it('Duplicate, inherited-key and unknown palette names', SLOW, async () => {
+  const spec = 'specification {\n  tag core\n  color brand #abc\n}\n';
+  const patch = '  tag core\n  color brand #def\n';
+  for (const crossFile of [false, true]) {
+    const m = LikeC4Mutator.fromFiles(crossFile
+      ? { 'a.c4': spec, 'b.c4': `specification {\n${patch}}\n` }
+      : { 'a.c4': spec.replace('}', `${patch}}`) });
+    const tagLocations = [
+      { file: 'a.c4', line: 2, column: 7, construct: 'tag-declaration' },
+      { file: crossFile ? 'b.c4' : 'a.c4', line: crossFile ? 2 : 4, column: 7, construct: 'tag-declaration' },
+    ];
+    const colorLocations = [
+      { file: 'a.c4', line: 3, column: 9, construct: 'color-declaration' },
+      { file: crossFile ? 'b.c4' : 'a.c4', line: crossFile ? 3 : 5, column: 9, construct: 'color-declaration' },
+    ];
+    for (const write of [() => m.addTag('core'), () => m.updateTag('core', { color: 'blue' }), () => m.removeTag('core')]) {
+      expect(expectRejected(m, write, 'name').related).toEqual(tagLocations);
+    }
+    for (const write of [() => m.addColor('brand', '#fed'), () => m.updateColor('brand', '#fed'), () => m.removeColor('brand')]) {
+      expect(expectRejected(m, write, 'name').related).toEqual(colorLocations);
+    }
+  }
+  const m = LikeC4Mutator.fromFiles({ 's.c4': 'specification { tag core color constructor #abc color brand #456 element service }\n' });
+  expectRejected(m, () => m.addColor('constructor', '#abc'), 'name');
+  expectRejected(m, () => m.updateColor('constructor', '#def'), 'name');
+  expectRejected(m, () => m.updateTag('core', { color: 'constructor' }), 'color');
+  expectRejected(m, () => m.updateKind('element', 'service', { style: { color: 'constructor' } }), 'style.color');
+  expectRejected(m, () => m.updateTag('core', { color: 'missingInk' }), 'color');
+  expect(m.removeColor('constructor')).toEqual({ changedFiles: ['s.c4'] });
+  expect(m.updateTag('core', { color: 'brand' })).toEqual({ changedFiles: ['s.c4'] });
+  const computed = await buildLikeC4Model(m.serialize());
+  expect(computed.errors).toEqual([]);
+  expect(computed.specification.tags.core).toEqual({ color: 'brand' });
+});
+
+it('Color removal reports typed references', SLOW, async () => {
+  const files = {
+    's.c4': `specification {
+  color guardPaint #a1b2c3
+  tag core { color guardPaint }
+  element service { style { color guardPaint iconColor guardPaint } }
+  relationship calls { color guardPaint }
+  deploymentNode host { style { color guardPaint iconColor guardPaint } }
+}\n`,
+    'm.c4': `model {
+  a = service { style { color guardPaint iconColor guardPaint } }
+  b = service
+  a -[calls]-> b { style { color guardPaint } }
+}
+deployment {
+  host prod { style { color guardPaint iconColor guardPaint } }
+}\n`,
+    'v.c4': `views {
+  style a { color guardPaint iconColor guardPaint }
+  view landscape {
+    include a with { color guardPaint iconColor guardPaint }
+    group 'Services' {
+      color guardPaint
+      include b
+    }
+    style b { color guardPaint iconColor guardPaint }
+  }
+  dynamic view flowView {
+    a -> b 'Step' { color guardPaint }
+    style a { color guardPaint iconColor guardPaint }
+    loop {
+      a -> b 'Loop' { color guardPaint }
+    }
+  }
+  deployment view placement {
+    include prod
+    style prod { color guardPaint iconColor guardPaint }
+  }
+}\n`,
+    'g.c4': `global {
+  predicateGroup hostFilter {
+    include a with { color guardPaint iconColor guardPaint }
+  }
+  style highlighted a { color guardPaint iconColor guardPaint }
+  styleGroup contained {
+    style b { color guardPaint iconColor guardPaint }
+  }
+}\n`,
+  };
+  await expectValidLikeC4(files);
+  const m = LikeC4Mutator.fromFiles(files);
+  const expected = Object.entries(files).flatMap(([file, body]) => body.split('\n').flatMap((line, index) =>
+    /^\s*color guardPaint #/.test(line) ? [] : [...line.matchAll(/\b(color|iconColor) guardPaint\b/g)].map((match) => ({
+      file,
+      line: index + 1,
+      column: match.index + match[1]!.length + 2,
+      construct: match[1] === 'iconColor' ? 'icon-color-reference' : 'color-reference',
+    })),
+  ));
+  expect(expected).toHaveLength(30);
+  expect(expectRejected(m, () => m.removeColor('guardPaint'), 'name').related).toEqual(expected);
+});
+
+it('Unreliable palette reference scan', SLOW, async () => {
+  const files = {
+    's.c4': 'specification { element service color brand #abc }\n',
+    'm.c4': 'model {\n  §\n  a = service\n}\n',
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  const error = expectRejected(m, () => m.removeColor('brand'), 'name');
+  expect(error.related).toContainEqual({ ...at(files, 'm.c4', '§'), construct: 'syntax-diagnostic' });
+  const control = LikeC4Mutator.fromFiles({ ...files, 'm.c4': files['m.c4'].replace('  §\n', '') });
+  expect(control.removeColor('brand')).toEqual({ changedFiles: ['s.c4'] });
+  expect(control.getSpecification()?.colors).toEqual([]);
+  await expectValidLikeC4(control.serialize());
+});
 
 /** `text` with each `[from, to]` replaced; every `from` must occur in it exactly once. */
 function replaced(text: string, replacements: ReadonlyArray<readonly [string, string]>): string {

@@ -4,6 +4,7 @@
  * drift from the parser that later reads the generated text.
  */
 import { Content as LibIcons } from '@likec4/language-server/likec4lib';
+import { GrammarUtils, type AstNode } from 'langium';
 import { getServices } from './services.js';
 
 /** Minimal structural view of the Langium grammar AST nodes walked below. */
@@ -78,7 +79,7 @@ export function isLikeC4Id(name: string): boolean {
 }
 
 /** The declarations of a `specification` block a name can be given to. */
-export type SpecificationDeclarationType = 'element' | 'relationship' | 'deploymentNode' | 'tag';
+export type SpecificationDeclarationType = 'element' | 'relationship' | 'deploymentNode' | 'tag' | 'color';
 
 /** The AST property of a `specification` block holding each declaration type. */
 const SPECIFICATION_DECLARATIONS: Readonly<Record<SpecificationDeclarationType, string>> = {
@@ -86,6 +87,7 @@ const SPECIFICATION_DECLARATIONS: Readonly<Record<SpecificationDeclarationType, 
   relationship: 'relationships',
   deploymentNode: 'deploymentNodes',
   tag: 'tags',
+  color: 'colors',
 };
 
 /**
@@ -101,6 +103,7 @@ const SPECIFICATION_DECLARATIONS: Readonly<Record<SpecificationDeclarationType, 
  */
 export function isSpecificationName(type: SpecificationDeclarationType, name: string): boolean {
   if (typeof name !== 'string' || name === '') return false;
+  if (type === 'color') return parseSpecificationNode<CustomColorName>(name, 'CustomColor')?.name === name;
   if (type !== 'tag' && RESERVED_WORDS.has(name)) return false;
   const result = getServices().likec4.parser.LangiumParser.parse(`specification {\n  ${type} ${name}\n}\n`);
   if (result.parserErrors.length > 0 || result.lexerErrors.length > 0) return false;
@@ -110,6 +113,59 @@ export function isSpecificationName(type: SpecificationDeclarationType, name: st
   const own = (blocks[0]![SPECIFICATION_DECLARATIONS[type]] as Array<{ kind?: { name?: string }; tag?: { name?: string } }> | undefined) ?? [];
   if (declared.length !== 1 || own.length !== 1) return false;
   return (type === 'tag' ? own[0]!.tag?.name : own[0]!.kind?.name) === name;
+}
+
+interface CustomColorName extends AstNode {
+  name?: string;
+}
+
+interface HexColor extends AstNode {
+  $type: 'HexColor';
+  hex: number | string;
+}
+
+interface RGBAColor extends AstNode {
+  $type: 'RGBAColor';
+  red: number;
+  green: number;
+  blue: number;
+  alpha?: number | string;
+}
+
+export type ParsedColorLiteral = HexColor | RGBAColor;
+
+interface PaletteDeclaration extends AstNode {
+  color?: ParsedColorLiteral;
+  themeColor?: string;
+  customColor?: { $refText?: string };
+}
+
+function parseSpecificationNode<T extends AstNode>(source: string, rule: string): T | undefined {
+  if (containsComment(source)) return undefined;
+  const parsed = getServices().likec4.parser.LangiumParser.parse<T>(source, { rule });
+  if (parsed.lexerErrors.length > 0 || parsed.parserErrors.length > 0 || parsed.value?.$cstNode?.text !== source) return undefined;
+  return parsed.value;
+}
+
+/** Parse the entire value in a color declaration, including its literal branch and converted values. */
+export function parseColorLiteral(value: string): ParsedColorLiteral | undefined {
+  const node = parseSpecificationNode<PaletteDeclaration>(`color probeColor ${value}`, 'SpecificationColor');
+  return node?.color?.$cstNode?.text === value ? node.color : undefined;
+}
+
+/** Parse the entire tag color, including the selected reference or literal grammar branch. */
+export function parseTagColor(value: string): PaletteDeclaration | undefined {
+  const node = parseSpecificationNode<PaletteDeclaration>(`tag probeTag { color ${value} }`, 'SpecificationTag');
+  if (!node) return undefined;
+  const written = node.color?.$cstNode
+    ?? GrammarUtils.findNodeForProperty(node.$cstNode, 'themeColor')
+    ?? GrammarUtils.findNodeForProperty(node.$cstNode, 'customColor');
+  return written?.text === value ? node : undefined;
+}
+
+/** LikeC4's computed palette uses an object whose inherited keys cannot hold colors. */
+export function isInheritedColorName(name: string): boolean {
+  return Object.hasOwn(Object.prototype, name);
 }
 
 /**

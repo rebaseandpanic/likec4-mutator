@@ -17,16 +17,20 @@ import {
   deploymentIncludeUsesWith,
   grammarKeywords,
   isDeclarableName,
+  isInheritedColorName,
   isLikeC4Id,
   containsComment,
   isReferenceForm,
   libraryIconNames,
   parseAutoLayout,
+  parseColorLiteral,
   parseRuleTargets,
   parseStyleProperty,
+  parseTagColor,
   parseViewRule,
   type IncludeViewType,
   type ParsedAstNode,
+  type ParsedColorLiteral,
   type ParsedStyleProperty,
   type ViewRuleKeyword,
 } from '../parser/grammar.js';
@@ -72,7 +76,10 @@ export interface RelatedConstruct {
   file: string;
   line: number;
   column: number;
-  construct: 'deployment-path' | 'extend-block' | 'where-condition' | 'relationship' | 'kind-declaration';
+  construct:
+    | 'deployment-path' | 'extend-block' | 'where-condition' | 'relationship'
+    | 'kind-declaration' | 'tag-declaration' | 'color-declaration'
+    | 'color-reference' | 'icon-color-reference' | 'syntax-diagnostic';
 }
 
 /**
@@ -363,7 +370,7 @@ function checkParsedStyleValue(
     throw new InvalidWriteError(field, `${quote(value)} is not ${expectedStyleValue(key)}`);
   };
   const custom = property.customColor?.$refText;
-  if (custom !== undefined && workspace && !workspace.hasCustomColor(custom)) {
+  if (custom !== undefined && (isInheritedColorName(custom) || (workspace && !workspace.hasCustomColor(custom)))) {
     throw new InvalidWriteError(
       field,
       `${quote(value)} is neither a theme color (${grammarKeywords('ThemeColor').join(', ')}) nor a custom color declared by a specification of the loaded files`,
@@ -380,6 +387,41 @@ function checkParsedStyleValue(
     const opacity = Number.parseFloat(String(property.value));
     if (Number.isNaN(opacity) || opacity < 0 || opacity > 100) fail();
   }
+}
+
+function validColorLiteral(literal: ParsedColorLiteral): boolean {
+  if (literal.$type === 'HexColor') {
+    const hex = String(literal.hex);
+    return [3, 6, 8].includes(hex.length) && /^[a-fA-F0-9]+$/.test(hex);
+  }
+  if (![literal.red, literal.green, literal.blue].every((channel) => channel >= 0 && channel <= 255)) return false;
+  const { alpha } = literal;
+  if (alpha === undefined) return true;
+  if (typeof alpha === 'number') return alpha >= 0 && alpha <= 1;
+  const percent = Number.parseFloat(alpha);
+  return percent >= 0 && percent <= 100;
+}
+
+/** Validate a custom palette literal at its declaration and return its written token span. */
+export function checkColorLiteral(value: string): string {
+  const written = typeof value === 'string' ? value.trim() : '';
+  const literal = written && parseColorLiteral(written);
+  if (!literal || !validColorLiteral(literal)) {
+    throw new InvalidWriteError('value', `${quote(value)} is not a valid hex, rgb or rgba color literal`);
+  }
+  return written;
+}
+
+/** Validate exactly one of a tag color's three grammar branches. */
+export function checkTagColor(value: string, workspace: WorkspaceIndex): string {
+  const written = typeof value === 'string' ? value.trim() : '';
+  const parsed = written ? parseTagColor(written) : undefined;
+  const custom = parsed?.customColor?.$refText;
+  if (!parsed || (parsed.color && !validColorLiteral(parsed.color)) ||
+    (custom !== undefined && !workspace.hasCustomColor(custom))) {
+    throw new InvalidWriteError('color', `${quote(value)} is not a valid color literal, theme color or declared custom color`);
+  }
+  return written;
 }
 
 /**

@@ -35,6 +35,7 @@ import { relationFingerprint, type ExtendRelationNode, type RelationIdentity } f
 import { readSpecificationSource, type KindSpec, type SpecificationSource } from './kind-specs.js';
 import type { SpecificationInfo } from './types.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
+import { isInheritedColorName } from '../parser/grammar.js';
 
 /** Minimal structural view of an AST node used by this module. */
 interface AstNodeLike {
@@ -361,9 +362,9 @@ export class WorkspaceIndex {
     return this.specifications.tags.has(name);
   }
 
-  /** True when a specification declares the custom color `name`. */
+  /** True when a specification declares a custom color usable by the computed model. */
   hasCustomColor(name: string): boolean {
-    return this.specifications.colors.has(name);
+    return !isInheritedColorName(name) && this.specifications.colors.has(name);
   }
 
   /**

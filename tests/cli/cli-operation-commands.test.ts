@@ -62,6 +62,7 @@ const MODEL_A = [
 
 /** Model B of row 1: model A without `nav`. */
 const MODEL_B = MODEL_A.replace('  view nav {\n    include app with {\n      navigateTo base\n    }\n  }\n', '');
+const PALETTE = 'specification {\n  tag live { color red }\n  color accent #abcdef\n  tag plain\n}\n';
 
 /** The models of the cases, by name: a fixture directory, or files given here. */
 const MODELS = {
@@ -85,6 +86,7 @@ const MODELS = {
   },
   modelA: { 'model.c4': MODEL_A },
   modelB: { 'model.c4': MODEL_B },
+  palette: { 'palette.c4': PALETTE, 'neighbour.c4': '// Leave this file untouched.\n' },
   /** A view with a style rule, a `rank same` and a global predicate (lc4m-15.32.1 row 25) */
   rules: {
     'model.c4':
@@ -269,6 +271,8 @@ interface Case {
    * `apply` prints none, and the command prints `<operation>: done`
    */
   output?: string[];
+  /** An independent source expectation for a specification write. */
+  expected?: { file: string; edit: (source: string) => string };
 }
 
 const LINKS = [{ url: 'https://example.com/docs', label: 'Docs' }];
@@ -348,6 +352,55 @@ const CASES: Case[] = [
     mutation: { op: 'addTag', name: 'beta', file: 'spec.c4' },
     output: ["  addTag: declared the tag 'beta'"],
     call: (m) => m.addTag('beta', { file: 'spec.c4' }),
+    expected: { file: 'spec.c4', edit: (source) => source.replace(/\n}\n$/, '\n  tag beta\n}\n') },
+  },
+  {
+    model: 'palette',
+    args: ['add-tag', '--name', 'marked', '--color', 'accent'],
+    mutation: { op: 'addTag', name: 'marked', color: 'accent' },
+    output: ["  addTag: declared the tag 'marked'"],
+    call: (m) => m.addTag('marked', { color: 'accent' }),
+    expected: { file: 'palette.c4', edit: (source) => source.replace('  tag plain\n', '  tag plain\n  tag marked { color accent }\n') },
+  },
+  {
+    model: 'palette',
+    args: ['update-tag', '--name', 'live', '--color', 'accent'],
+    mutation: { op: 'updateTag', name: 'live', color: 'accent' },
+    output: ["  updateTag: changed the color of the tag 'live'"],
+    call: (m) => m.updateTag('live', { color: 'accent' }),
+    expected: { file: 'palette.c4', edit: (source) => source.replace('tag live { color red }', 'tag live { color accent }') },
+  },
+  {
+    model: 'palette',
+    args: ['update-tag', '--name', 'live', '--unset-color'],
+    mutation: { op: 'updateTag', name: 'live', color: null },
+    output: ["  updateTag: changed the color of the tag 'live'"],
+    call: (m) => m.updateTag('live', { color: null }),
+    expected: { file: 'palette.c4', edit: (source) => source.replace('tag live { color red }', 'tag live { }') },
+  },
+  {
+    model: 'palette',
+    args: ['add-color', '--name', 'ink', '--value', 'rgba(24, 96, 160, 50%)', '--file', 'palette.c4'],
+    mutation: { op: 'addColor', name: 'ink', value: 'rgba(24, 96, 160, 50%)', file: 'palette.c4' },
+    output: ["  addColor: declared the color 'ink'"],
+    call: (m) => m.addColor('ink', 'rgba(24, 96, 160, 50%)', { file: 'palette.c4' }),
+    expected: { file: 'palette.c4', edit: (source) => source.replace('  tag plain\n', '  tag plain\n  color ink rgba(24, 96, 160, 50%)\n') },
+  },
+  {
+    model: 'palette',
+    args: ['update-color', '--name', 'accent', '--value', '#ddaacc'],
+    mutation: { op: 'updateColor', name: 'accent', value: '#ddaacc' },
+    output: ["  updateColor: changed the color 'accent'"],
+    call: (m) => m.updateColor('accent', '#ddaacc'),
+    expected: { file: 'palette.c4', edit: (source) => source.replace('color accent #abcdef', 'color accent #ddaacc') },
+  },
+  {
+    model: 'palette',
+    args: ['remove-color', '--name', 'accent'],
+    mutation: { op: 'removeColor', name: 'accent' },
+    output: ["  removeColor: removed the color 'accent'"],
+    call: (m) => m.removeColor('accent'),
+    expected: { file: 'palette.c4', edit: (source) => source.replace('  color accent #abcdef\n', '') },
   },
   {
     model: 'zones',
@@ -939,7 +992,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
       (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
-    expect(generated).toHaveLength(50);
+    expect(generated).toHaveLength(54);
 
     for (const c of CASES) expect(c.args[0], c.mutation.op).toBe(kebab(c.mutation.op));
   });
@@ -954,7 +1007,49 @@ describe('row 8: each generated command writes what apply writes for the same mu
     expect(command.code).toBe(0);
     expect(command.files).not.toEqual(modelFiles(c.model));
     expect(command.files).toEqual(apply.files);
+    if (c.expected) {
+      const before = modelFiles(c.model);
+      expect(command.files).toEqual({ ...before, [c.expected.file]: c.expected.edit(before[c.expected.file]!) });
+    }
     await expectValidLikeC4(command.files);
+  });
+});
+
+describe('Generated command coverage and palette operations', () => {
+  it.each([
+    ['add-tag', ['--name <text>', '--file <text>', '--color <text>']],
+    ['update-tag', ['--name <text>', '--color <text>', '--unset-color']],
+    ['add-color', ['--name <text>', '--value <text>', '--file <text>']],
+    ['update-color', ['--name <text>', '--value <text>']],
+    ['remove-color', ['--name <text>']],
+  ] as const)('lists the fields of %s in help', async (command, flags) => {
+    const result = await run([command, '--help']);
+    expect([result.code, result.stderr]).toEqual([0, '']);
+    for (const flag of flags) expect(result.stdout).toContain(flag);
+    expect(result.stdout.includes('--unset-color')).toBe(command === 'update-tag');
+    expect(result.stdout).not.toContain('--unset-value');
+  });
+
+  it('requires one of the tag color flags', async () => {
+    for (const flags of [[], ['--color', 'blue', '--unset-color']]) {
+      const command = await runCommand('palette', ['update-tag', '--name', 'live', ...flags]);
+      expect(command.code).toBe(1);
+      expect(command.stderr).toContain('Error: --color:');
+      expect(command.files).toEqual(modelFiles('palette'));
+    }
+  });
+
+  it.each([
+    [{ op: 'addTag', name: 'newTag', color: null }, 'color'],
+    [{ op: 'addColor', name: 'ink', value: null }, 'value'],
+    [{ op: 'updateColor', name: 'accent', value: null }, 'value'],
+    [{ op: 'updateTag', name: 'live' }, 'color'],
+    [{ op: 'removeColor', name: 'accent', file: 'palette.c4' }, 'file'],
+  ] as const)('rejects the invalid palette input %j in apply', async (mutation, field) => {
+    const result = await runApply('palette', mutation);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(`mutations[0].${field}:`);
+    expect(result.files).toEqual(modelFiles('palette'));
   });
 });
 
@@ -1278,6 +1373,7 @@ describe('row 10: with --json a generated command prints only {"operation", "res
     const value = c.call(library);
     const result = value === undefined ? null : (JSON.parse(JSON.stringify(value)) as unknown);
     expect(JSON.parse(command.stdout)).toStrictEqual({ operation: c.mutation.op, result });
+    if (c.expected) expect(result).toEqual({ changedFiles: [c.expected.file] });
     // The library call with the same arguments writes the same files.
     expect(command.files).toEqual({ ...modelFiles(c.model), ...library.serialize() });
     expect(command.files).toEqual((await applyOf(c)).files);
@@ -1307,6 +1403,10 @@ const REJECTIONS: Rejection[] = [
   { model: 'zones', args: ['add-kind', '--type', 'element', '--name', 'bad name'], mutation: { op: 'addKind', type: 'element', name: 'bad name' }, field: 'name', flag: 'name' },
   ZONE_TAGS('updateKind', { type: 'element', name: 'service', tags: ['nope'] }, ['update-kind', '--type', 'element', '--name', 'service', '--tags', 'nope']),
   { model: 'zones', args: ['add-tag', '--name', '9x'], mutation: { op: 'addTag', name: '9x' }, field: 'name', flag: 'name' },
+  { model: 'palette', args: ['update-tag', '--name', 'live', '--color', 'missingInk'], mutation: { op: 'updateTag', name: 'live', color: 'missingInk' }, field: 'color', flag: 'color' },
+  { model: 'palette', args: ['add-color', '--name', 'ink', '--value', '#xxxyyy'], mutation: { op: 'addColor', name: 'ink', value: '#xxxyyy' }, field: 'value', flag: 'value' },
+  { model: 'palette', args: ['update-color', '--name', 'accent', '--value', 'rgb(256,1,2)'], mutation: { op: 'updateColor', name: 'accent', value: 'rgb(256,1,2)' }, field: 'value', flag: 'value' },
+  { model: 'palette', args: ['remove-color', '--name', 'missingInk'], mutation: { op: 'removeColor', name: 'missingInk' }, field: 'name', flag: 'name' },
   { model: 'zones', args: ['rename-kind', '--type', 'element', '--name', 'worker', '--new-name', 'a.b'], mutation: { op: 'renameKind', type: 'element', name: 'worker', newName: 'a.b' }, field: 'newName', flag: 'new-name' },
   { model: 'zones', args: ['remove-kind', '--type', 'element', '--name', 'nope'], mutation: { op: 'removeKind', type: 'element', name: 'nope' }, field: 'name', flag: 'name' },
   { model: 'zones', args: ['rename-tag', '--name', 'nope', '--new-name', 'other'], mutation: { op: 'renameTag', name: 'nope', newName: 'other' }, field: 'name', flag: 'name' },

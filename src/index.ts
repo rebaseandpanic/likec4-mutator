@@ -147,6 +147,7 @@ export type {
   UpdateRelationshipPatch,
   UpdateRelationshipResult,
 } from './mutator/mutator.js';
+export type { AddTagOpts, UpdateTagPatch } from './mutator/specification-ops.js';
 export type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
 export type { TextInput } from './mutator/text-values.js';
 export type { MetadataMap, MetadataPatch } from './mutator/metadata-ops.js';

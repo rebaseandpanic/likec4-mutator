@@ -1,4 +1,6 @@
-import { GrammarUtils, type CstNode } from 'langium';
+import { AstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
+import type { SpecificationDeclarationType } from '../parser/grammar.js';
+import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { BodyInsertions } from './body-layout.js';
 import {
@@ -18,6 +20,15 @@ export type KindType = 'element' | 'relationship' | 'deploymentNode';
 export interface KindLink {
   url: string;
   label?: string;
+}
+
+export interface AddTagOpts {
+  file?: string;
+  color?: string;
+}
+
+export interface UpdateTagPatch {
+  color: string | null;
 }
 
 /** Defaults of a new kind (lc4m-15.30 US-6). */
@@ -63,11 +74,13 @@ const KIND_STRING_KEYS = ['title', 'summary', 'description', 'technology', 'nota
 type KindStringKey = (typeof KIND_STRING_KEYS)[number];
 export const KIND_PATCH_KEYS = [...KIND_STRING_KEYS, 'tags', 'links', 'style', 'multiple'] as const;
 
-/** Structural view of a kind declaration node (`SpecificationElementKind` and its siblings). */
+/** Structural view of a named declaration in a specification. */
 export interface KindNode {
   $type?: string;
   $cstNode?: CstNodeLike & CstNode;
   kind?: { name?: string; $cstNode?: CstNodeLike };
+  tag?: { name?: string; $cstNode?: CstNodeLike };
+  name?: { name?: string; $cstNode?: CstNodeLike };
   tags?: TagsNode;
   props?: KindProperty[];
 }
@@ -86,11 +99,12 @@ interface TagsNode {
 }
 
 /** The AST property of a `specification` block holding the declarations of each type. */
-const SPECIFICATION_PROPERTY: Readonly<Record<KindType | 'tag', string>> = {
+const SPECIFICATION_PROPERTY: Readonly<Record<SpecificationDeclarationType, string>> = {
   element: 'elements',
   relationship: 'relationships',
   deploymentNode: 'deploymentNodes',
   tag: 'tags',
+  color: 'colors',
 };
 
 /** The string property node type of a kind's body. */
@@ -100,18 +114,16 @@ const STRING_PROPERTY: Readonly<Record<KindType, string>> = {
   relationship: 'SpecificationRelationshipStringProperty',
 };
 
-/** The declarations of `name` of `type` (a kind type, or `tag`) in the `specification` blocks of `ast`, in source order. */
+/** Named declarations in the specification blocks of `ast`, in source order. */
 export function specificationDeclarations(
   ast: { specifications?: unknown[] },
-  type: KindType | 'tag',
+  type: SpecificationDeclarationType,
   name: string,
 ): KindNode[] {
   const found: KindNode[] = [];
   for (const raw of ast.specifications ?? []) {
-    for (const node of ((raw as Record<string, unknown>)[SPECIFICATION_PROPERTY[type]] ?? []) as Array<
-      KindNode & { tag?: { name?: string } }
-    >) {
-      const declared = type === 'tag' ? node.tag?.name : node.kind?.name;
+    for (const node of ((raw as Record<string, unknown>)[SPECIFICATION_PROPERTY[type]] ?? []) as KindNode[]) {
+      const declared = type === 'tag' ? node.tag?.name : type === 'color' ? node.name?.name : node.kind?.name;
       if (declared === name) found.push(node);
     }
   }
@@ -159,8 +171,50 @@ function kindLinkLine(link: KindLink, indent: string): string {
 }
 
 /** The text of a new tag declaration. */
-export function generateTag(name: string): string {
-  return `tag ${name}`;
+export function generateTag(name: string, color?: string): string {
+  return color === undefined ? `tag ${name}` : `tag ${name} { color ${color} }`;
+}
+
+/** Update only the literal of a custom color declaration. */
+export function updateColorEdit(node: KindNode, value: string): TextEdit | undefined {
+  const cst = GrammarUtils.findNodeForProperty(node.$cstNode, 'color');
+  return cst ? { offset: cst.offset, end: cst.end, newText: value } : undefined;
+}
+
+/** Set or clear only a tag's optional color clause. */
+export function updateTagColorEdits(node: KindNode, doc: ParsedDocument, value: string | null): TextEdit[] {
+  const cst = node.$cstNode;
+  if (!cst) throw new Error('internal: tag declaration without a position');
+  const old = GrammarUtils.findNodeForProperty(cst, 'color')
+    ?? GrammarUtils.findNodeForProperty(cst, 'themeColor')
+    ?? GrammarUtils.findNodeForProperty(cst, 'customColor');
+  if (old) {
+    if (value !== null) return [{ offset: old.offset, end: old.end, newText: value }];
+    const keyword = GrammarUtils.findNodeForKeyword(cst, 'color');
+    if (!keyword) throw new Error('internal: tag color lacks its keyword position');
+    return removalEditsForRanges(doc.fullText, [keyword, old], { keepLineComments: true });
+  }
+  if (value === null) return [];
+  const indent = getNodeIndent(node, doc.fullText);
+  const layout = GrammarUtils.findNodeForKeyword(cst, '{')
+    ? BodyInsertions.forBlock(cst, doc.fullText, indent)
+    : BodyInsertions.forDeclaration(node, doc.fullText, indent);
+  layout.append(`${layout.innerIndent}color ${value}\n`);
+  return layout.apply([]);
+}
+
+/** Typed uses of a custom color, including those in ASTs of opaque constructs. */
+export function customColorReferences(ast: AstNode, name: string): Array<{ offset: number; icon: boolean }> {
+  const reflection = getServices().shared.AstReflection;
+  const references: Array<{ offset: number; icon: boolean }> = [];
+  for (const node of AstUtils.streamAst(ast)) {
+    for (const info of AstUtils.streamReferences(node)) {
+      if (info.reference.$refText !== name || reflection.getReferenceType(info) !== 'CustomColor') continue;
+      const cst = GrammarUtils.findNodeForProperty(node.$cstNode, info.property) ?? node.$cstNode;
+      if (cst) references.push({ offset: cst.offset, icon: node.$type === 'IconColorProperty' });
+    }
+  }
+  return references.sort((a, b) => a.offset - b.offset);
 }
 
 /**
