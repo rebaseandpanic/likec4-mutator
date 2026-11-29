@@ -67,15 +67,18 @@ interface ViewTextToken {
   $cstNode?: { text: string };
 }
 
-function viewTextTokens(source: string, id: string): Record<string, ViewTextToken> {
+interface ViewTextProperty {
+  $type: 'ViewStringProperty';
+  key: 'title' | 'description';
+  value: ViewTextToken;
+}
+
+function viewTextTokens(source: string, id: string): ViewTextProperty[] {
   const { ast, errors } = new C4Parser().parse(source);
   expect(errors).toEqual([]);
   const view = ast.views.flatMap((block: { views: unknown[] }) => block.views)
     .find((node: { name?: string }) => node.name === id);
-  return Object.fromEntries(
-    view.body.props.filter((prop: { $type: string }) => prop.$type === 'ViewStringProperty')
-      .map((prop: { key: string; value: ViewTextToken }) => [prop.key, prop.value]),
-  );
+  return view.body.props.filter((prop: { $type: string }) => prop.$type === 'ViewStringProperty');
 }
 
 async function expectViewText(
@@ -88,8 +91,8 @@ async function expectViewText(
   const files = mutator.serialize();
   const tokens = viewTextTokens(files['m.c4']!, id);
   const descriptionForm = 'md' in description ? 'markdown' : 'text';
-  expect(tokens.title?.[titleForm]).toEqual(expect.any(String));
-  expect(tokens.description?.[descriptionForm]).toEqual(expect.any(String));
+  expect(tokens.filter((prop) => prop.key === 'title').at(-1)?.value[titleForm]).toEqual(expect.any(String));
+  expect(tokens.filter((prop) => prop.key === 'description').at(-1)?.value[descriptionForm]).toEqual(expect.any(String));
   expect(mutator.getView(id)).toMatchObject({ title, description });
   const model = await buildLikeC4Model(files);
   expect(model.errors).toEqual([]);
@@ -146,7 +149,7 @@ views {
     const expected = ["C:\\temp ''' and \"\"\"", '  quoted line', '', 'Last ' + delimiter].join(eol);
     mutator.updateView('v', { description: value });
     const after = mutator.serialize()['m.c4']!;
-    const { description } = viewTextTokens(after, 'v');
+    const description = viewTextTokens(after, 'v').find((prop) => prop.key === 'description')?.value;
     const written = description!.$cstNode!.text;
     expect(written.startsWith(delimiter)).toBe(true);
     expect(written.endsWith(delimiter)).toBe(true);
@@ -176,6 +179,40 @@ views {
     const source = mutator.serialize()['m.c4']!;
     expect(source.replaceAll(eol, '')).not.toMatch(/[\r\n]/);
     await expectViewText(mutator, 'v', 'V', 'text', { md: ['A', ' ', '  B'].join(eol) });
+  });
+
+  it.each([
+    { first: 'md', last: 'txt' },
+    { first: 'txt', last: 'md' },
+  ] as const)('Unqualified patches retain each repeated view text form ($first then $last)', async ({ first, last }) => {
+    const literal = (form: 'md' | 'txt', text: string) => form === 'md' ? `"""${text}"""` : `'${text}'`;
+    const files = withViews(`  view v {
+    title ${literal(first, 'First heading')}
+    description ${literal(first, 'First details')}
+    title ${literal(last, 'Last heading')}
+    description ${literal(last, 'Last details')}
+    include *
+  }
+`);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const winningTitleForm = last === 'md' ? 'markdown' : 'text';
+    const winningDescription = (text: string) => last === 'md' ? { md: text } : { txt: text };
+    await expectViewText(mutator, 'v', 'Last heading', winningTitleForm, winningDescription('Last details'));
+
+    mutator.updateView('v', { title: 'Updated heading', description: 'Updated details' });
+
+    const properties = viewTextTokens(mutator.serialize()['m.c4']!, 'v');
+    expect(properties.map(({ key, value }) => ({
+      key,
+      text: value.text,
+      markdown: value.markdown?.trim(),
+    }))).toEqual([
+      { key: 'title', [first === 'md' ? 'markdown' : 'text']: 'Updated heading' },
+      { key: 'description', [first === 'md' ? 'markdown' : 'text']: 'Updated details' },
+      { key: 'title', [winningTitleForm]: 'Updated heading' },
+      { key: 'description', [winningTitleForm]: 'Updated details' },
+    ]);
+    await expectViewText(mutator, 'v', 'Updated heading', winningTitleForm, winningDescription('Updated details'));
   });
 
   it.each([
