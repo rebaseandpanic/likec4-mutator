@@ -13,6 +13,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import { AstUtils, type AstNode } from 'langium';
 import type { ViewRulePatch } from '../../src/mutator/rule-specs.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { computedViews, expectValidLikeC4, parsedViews, validateLikeC4, type LikeC4ComputedView } from '../helpers/likec4-model.js';
@@ -20,6 +22,72 @@ import { editedLines, expectValidViewWrite, expectViewWriteOnInvalidInput } from
 
 /** `text` with LF line breaks written as CRLF. */
 const crlf = (text: string): string => text.replace(/\n/g, '\r\n');
+
+it('Rule notation patch and sizing interaction', { timeout: 120_000 }, async () => {
+  const files = {
+    'm.c4': crlf(`specification { element service }
+model { a = service b = service }
+views {
+  view landscape {
+    include a, b
+    style a {
+      sizing fixed
+      opacity: 40%;
+      notation 'Initial ordinary'
+      notation """Initial Markdown""" // keep this comment
+    }
+    style b { notation 'Neighbour' }
+  }
+}\n`),
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  const address = { index: 1 };
+  const entries = () => {
+    const doc = new C4Parser().parse(m.serialize()['m.c4']!);
+    expect(doc.errors).toEqual([]);
+    const offset = m.getView('landscape')!.rules[1]!.sourceRange.offset;
+    const rule = AstUtils.streamAst(doc.ast).find((node) => node.$type === 'ViewRuleStyle' && node.$cstNode?.offset === offset) as
+      (AstNode & { props: Array<{ key: string; value: unknown }> }) | undefined;
+    expect(rule).toBeDefined();
+    return rule!.props;
+  };
+  const check = async (sizing: 'auto' | 'fixed', notation: string | null) => {
+    const files = m.serialize();
+    await expectValidLikeC4(files);
+    const view = (await computedViews(files)).landscape!;
+    expect(view.nodeDetails.a?.style.sizing).toBe(sizing);
+    expect(view.nodeDetails.a?.notation ?? null).toBe(notation);
+    expect(view.nodeDetails.b?.notation).toBe('Neighbour');
+    expect(files['m.c4'].replaceAll('\r\n', '')).not.toContain('\n');
+  };
+
+  m.updateViewRule('landscape', address, { kind: 'style', notation: 'Plain edit' });
+  expect(entries().filter((prop) => prop.key === 'notation').map((prop) => prop.value)).toMatchObject([
+    { text: 'Plain edit' }, { markdown: expect.stringContaining('Plain edit') },
+  ]);
+  expect(m.serialize()['m.c4']).toContain('""" // keep this comment');
+  await check('fixed', 'Plain edit');
+
+  m.updateViewRule('landscape', address, { kind: 'style', notation: { md: 'One\nTwo' }, style: { sizing: 'auto' } });
+  expect(entries().filter((prop) => prop.key === 'notation').map((prop) => prop.value)).toMatchObject([
+    { markdown: expect.stringContaining('Two') }, { markdown: expect.stringContaining('Two') },
+  ]);
+  expect(m.serialize()['m.c4']).toContain('opacity: 40%;');
+  await check('auto', 'One\r\nTwo');
+
+  m.updateViewRule('landscape', address, { kind: 'style', notation: { txt: 'Explicit ordinary' } });
+  expect(entries().filter((prop) => prop.key === 'notation').map((prop) => prop.value)).toMatchObject([
+    { text: 'Explicit ordinary' }, { text: 'Explicit ordinary' },
+  ]);
+  await check('auto', 'Explicit ordinary');
+  m.updateViewRule('landscape', address, { kind: 'style', notation: { md: 'Prior Markdown' } });
+  m.replaceViewRule('landscape', address, { kind: 'style', targets: 'a', notation: 'New rule ordinary', style: { sizing: 'fixed' } });
+  expect(entries().find((prop) => prop.key === 'notation')?.value).toMatchObject({ text: 'New rule ordinary' });
+  await check('fixed', 'New rule ordinary');
+  m.updateViewRule('landscape', address, { kind: 'style', notation: null });
+  expect(entries().some((prop) => prop.key === 'notation')).toBe(false);
+  await check('fixed', null);
+});
 
 const SOURCE = crlf(`specification {
   element e
@@ -389,7 +457,7 @@ views {
 
   it.each([
     ['a bad color', { kind: 'style', style: { color: 'nocolor' } }, 'patch.style.color'],
-    ['a notation with a line break', { kind: 'style', notation: 'a\nb' }, 'patch.notation'],
+    ['explicit ordinary notation with a line break', { kind: 'style', notation: { txt: 'a\nb' } }, 'patch.notation'],
     ['a target that does not resolve', { kind: 'style', targets: 'nothing' }, 'patch.targets'],
     ['an invalid sizing keyword', { kind: 'style', style: { sizing: 'elastic' } }, 'patch.style.sizing'],
     ['null targets', { kind: 'style', targets: null }, 'patch.targets'],
