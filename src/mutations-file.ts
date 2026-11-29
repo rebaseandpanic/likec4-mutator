@@ -12,7 +12,7 @@
 import type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
 import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
 import { readTextInput, type TextInput } from './mutator/text-values.js';
-import { checkEndpointForm, checkSelectorForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
+import { checkEndpointForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
 import type { DeploymentEndpoint, GlobalType, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
@@ -871,9 +871,9 @@ function requireEndpoint(obj: JsonObject, key: string, path: string): void {
 /**
  * The JSON path of a field named by an {@link InvalidWriteError} raised for a
  * mutation of `op` at `path`.  The library names fields after the options of
- * its calls; `apply` names the element of addElement `id`, the selector
- * `kind` / `title` of a deployment relationship `matchKind` / `matchTitle`,
- * and the parts of a step address under `address` / `from`.
+ * its calls; `apply` names the element of addElement `id` and puts the parts
+ * of a step address under `address` / `from`. Deployment selector strings
+ * are checked under `matchKind` and `matchTitle` at decoding.
  */
 export function mutationFieldPath(op: Mutation['op'], path: string, field: string): string {
   let jsonField = field;
@@ -881,10 +881,6 @@ export function mutationFieldPath(op: Mutation['op'], path: string, field: strin
   // The step writers name the parts of their own step address alone.
   if ((op === 'updateViewStep' || op === 'removeViewStep') && ['path', 'segment', 'text'].includes(field)) jsonField = `address.${field}`;
   if (op === 'moveViewStep' && ['segment', 'text'].includes(field)) jsonField = `from.${field}`;
-  if (op === 'updateDeploymentRelationship' || op === 'removeDeploymentRelationship') {
-    if (field === 'kind') jsonField = 'matchKind';
-    if (field === 'title') jsonField = 'matchTitle';
-  }
   return `${path}.${jsonField}`;
 }
 
@@ -2147,7 +2143,8 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStyle(m, path, 'relationship');
       optionalMetadata(m, path, true);
       formChecks('updateDeploymentRelationship', path, () => {
-        checkSelectorForm(deploymentRelationshipSelector(m));
+        checkEndpointForm(m.source as DeploymentEndpoint, 'source');
+        checkEndpointForm(m.target as DeploymentEndpoint, 'target');
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
       });
@@ -2158,7 +2155,10 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireEndpoint(m, 'target', path);
       optionalString(m, 'matchKind', path);
       optionalString(m, 'matchTitle', path);
-      formChecks('removeDeploymentRelationship', path, () => checkSelectorForm(deploymentRelationshipSelector(m)));
+      formChecks('removeDeploymentRelationship', path, () => {
+        checkEndpointForm(m.source as DeploymentEndpoint, 'source');
+        checkEndpointForm(m.target as DeploymentEndpoint, 'target');
+      });
       return;
     case 'addDeploymentExtend': {
       requireString(m, 'node', path);

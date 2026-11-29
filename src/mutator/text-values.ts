@@ -107,7 +107,10 @@ export function formatTextValue(input: TextInput, options: TextValueOptions): st
   const markdown = form === 'md' || (form === undefined && (multiline || preferred !== undefined));
   const text = value.replace(/\r\n|[\r\n]/g, lineEnding);
   const expected = removeIndent(text);
-  const contentIndent = `${indent}  `;
+  // LikeC4 strips only spaces and tabs. A line starting inside a block
+  // comment can have other whitespace that must stay outside the literal.
+  const markdownIndent = /^[ \t]*/.exec(indent)?.[0] ?? '';
+  const contentIndent = `${markdownIndent}  `;
   const candidates = markdown
     ? [preferred, ...MARKDOWN_DELIMITERS.filter((delimiter) => delimiter !== preferred)]
         .filter((delimiter) => delimiter !== undefined)
@@ -121,7 +124,7 @@ export function formatTextValue(input: TextInput, options: TextValueOptions): st
               if (line.length < contentIndent.length && /^[ \t]+$/.test(line)) return line;
               return contentIndent + line;
             });
-          return `${delimiter}${lineEnding}${content}${lineEnding}${indent}${delimiter}`;
+          return `${delimiter}${lineEnding}${content}${lineEnding}${markdownIndent}${delimiter}`;
         })
     : [`'${escapeBackslashes(text, viewTitle !== undefined).replaceAll("'", "\\'")}'`];
 

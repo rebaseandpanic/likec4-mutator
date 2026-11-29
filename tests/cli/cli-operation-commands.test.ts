@@ -122,6 +122,16 @@ views {
 }
 ` },
   palette: { 'palette.c4': PALETTE, 'neighbour.c4': '// Leave this file untouched.\n' },
+  commentedDeployment: { 'model.c4': `specification { deploymentNode vm }
+deployment {
+  prod = vm
+  standby = vm
+  prod -> standby {
+    /* Deployment title comment.
+  \u00a0*/ title 'Before'  // Keep this comment too.
+  }
+}
+` },
   /** A view with a style rule, a `rank same` and a global predicate (lc4m-15.32.1 row 25) */
   rules: {
     'model.c4':
@@ -1106,6 +1116,45 @@ async function changedWrite(args: readonly string[], mutation: Mutation, write: 
 
 const changedLegend = { md: 'Legend\nDetails' } as const;
 const fixedStyle = { sizing: 'fixed' } as const;
+
+describe('Deployment relationship tagged title after a block comment', SLOW, () => {
+  const source = { id: 'prod' };
+  const target = { id: 'standby' };
+  const title = { md: 'First\nSecond' };
+  const flags = ['update-deployment-relationship', '--source', JSON.stringify(source), '--target', JSON.stringify(target)];
+  const mutation = { op: 'updateDeploymentRelationship', source, target, matchTitle: 'Before', title };
+
+  it('preserves comments and accepts the tagged title through apply and the command', async () => {
+    const model = 'commentedDeployment';
+    await expectValidLikeC4(modelFiles(model));
+    const [apply, command] = await Promise.all([
+      runApply(model, mutation),
+      runCommand(model, [...flags, '--match-title', 'Before', '--title-text', JSON.stringify(title)]),
+    ]);
+    expect({ apply: [apply.code, apply.stderr], command: [command.code, command.stderr] }).toEqual({
+      apply: [0, ''], command: [0, ''],
+    });
+    expect(command.files).toEqual(apply.files);
+    const output = command.files['model.c4']!;
+    expect(output).toContain('    /* Deployment title comment.\n  \u00a0*/ title ');
+    expect(output).toContain('// Keep this comment too.\n  }\n}\n');
+    expect(output.match(/\u00a0/g)).toHaveLength(1);
+    const { ast, errors } = new C4Parser().parse(output);
+    expect(errors).toEqual([]);
+    expectMarkdown(ast, 'RelationStringProperty', 'title', 'Second');
+    expect((await buildLikeC4Model(command.files)).deployments.relations[0]?.title).toBe('First\nSecond');
+    expect(LikeC4Mutator.fromFiles(command.files).listDeploymentRelationships()[0]?.title).toBe('First\nSecond');
+  });
+
+  it('rejects a malformed batch matchTitle at the selector field without writing', async () => {
+    const model = 'commentedDeployment';
+    const result = await runApply(model, { ...mutation, matchTitle: title });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('mutations[0].matchTitle:');
+    expect(result.stdout).toBe('');
+    expect(result.files).toEqual(modelFiles(model));
+  });
+});
 
 function writtenProperties(ast: AstNode, type: string, key: string): AstNode[] {
   return AstUtils.streamAst(ast).filter((node) => node.$type === type && 'key' in node && node.key === key).toArray();
