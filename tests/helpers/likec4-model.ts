@@ -80,6 +80,7 @@ export interface LikeC4DeploymentRelation extends LikeC4ModelElement {
 
 /** A deployment node kind of the computed specification (`$data.specification.deployments`). */
 export interface LikeC4DeploymentKind extends LikeC4ModelElement {
+  notation?: string;
   style?: LikeC4ModelStyle;
 }
 

@@ -1,17 +1,15 @@
-/**
- * Writes of `specification` blocks (lc4m-15.30 US-6): new kind and tag
- * declarations, and the defaults of an existing kind with the semantics of
- * the element updates (D33): a string replaces every declaration of its key
- * and `null` removes them, `tags` and `links` replace the written ones.
- * The style, notation, `multiple` and colors of a kind are never touched.
- */
 import { GrammarUtils, type CstNode } from 'langium';
 import type { ParsedDocument } from '../parser/types.js';
 import { BodyInsertions } from './body-layout.js';
-import { escapeString, formatLinkUrl, formatTag, generateBody } from './codegen.js';
+import {
+  elementStyleEntries, escapeString, formatLinkUrl, formatTag, generateStyleBlock,
+  relationshipStyleEntries, type ElementStyle, type RelationshipStyle,
+} from './codegen.js';
 import { removalEditsForRanges, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
-import type { TextEdit } from './text-edit.js';
+import { patchStyleFields } from './style-ops.js';
+import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
+import { formatTextValue, type TextInput } from './text-values.js';
 
 /** The type of a kind: its specification keyword and its name space (D67). */
 export type KindType = 'element' | 'relationship' | 'deploymentNode';
@@ -26,14 +24,18 @@ export interface KindLink {
 export interface AddKindOpts {
   /** The loaded file whose first `specification` block takes the kind; FR-021 default when absent */
   file?: string;
-  title?: string;
+  title?: TextInput;
   /** Element and deployment node kinds only (LikeC4's grammar has no relationship kind summary) */
-  summary?: string;
-  description?: string;
-  technology?: string;
+  summary?: TextInput;
+  description?: TextInput;
+  technology?: TextInput;
+  notation?: TextInput;
   /** Declared tags, without `#` */
   tags?: string[];
   links?: KindLink[];
+  style?: ElementStyle | RelationshipStyle;
+  /** Relationship kinds only; element and deployment kinds use `style.multiple`. */
+  multiple?: boolean;
 }
 
 /**
@@ -41,17 +43,25 @@ export interface AddKindOpts {
  * `null` removes it; `tags` and `links` replace the written ones (`[]`
  * removes them).  Absent fields are kept.
  */
+type ClearableStyle<S> = { [K in keyof S]: S[K] | null };
+
 export interface UpdateKindPatch {
-  title?: string | null;
-  summary?: string | null;
-  description?: string | null;
-  technology?: string | null;
+  title?: TextInput | null;
+  summary?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
+  notation?: TextInput | null;
   tags?: string[];
   links?: KindLink[];
+  style?: ClearableStyle<ElementStyle> | ClearableStyle<RelationshipStyle>;
+  /** Relationship kinds only. `null` removes every direct declaration. */
+  multiple?: boolean | null;
 }
 
 /** The string defaults a kind can have, in the order they are written. */
-export const KIND_STRING_KEYS = ['title', 'summary', 'description', 'technology'] as const;
+const KIND_STRING_KEYS = ['title', 'summary', 'description', 'technology', 'notation'] as const;
+type KindStringKey = (typeof KIND_STRING_KEYS)[number];
+export const KIND_PATCH_KEYS = [...KIND_STRING_KEYS, 'tags', 'links', 'style', 'multiple'] as const;
 
 /** Structural view of a kind declaration node (`SpecificationElementKind` and its siblings). */
 export interface KindNode {
@@ -59,7 +69,14 @@ export interface KindNode {
   $cstNode?: CstNodeLike & CstNode;
   kind?: { name?: string; $cstNode?: CstNodeLike };
   tags?: TagsNode;
-  props?: Array<{ $type?: string; key?: string; $cstNode?: CstNodeLike & CstNode }>;
+  props?: KindProperty[];
+}
+
+interface KindProperty {
+  $type?: string;
+  key?: string;
+  $cstNode?: CstNodeLike & CstNode;
+  props?: KindProperty[];
 }
 
 /** A `prev`-linked `Tags` node of a body. */
@@ -102,12 +119,43 @@ export function specificationDeclarations(
 }
 
 /** The text of a new kind declaration on a line indented by `indent`: the keyword, the name and a body with the defaults. */
-export function generateKind(type: KindType, name: string, opts: Omit<AddKindOpts, 'file'>, indent: string): string {
-  return `${type} ${name}${generateBody(indent, {
-    ...(opts.tags !== undefined && { tags: opts.tags }),
-    strings: KIND_STRING_KEYS.map((key) => [key, opts[key]]),
-    ...(opts.links !== undefined && { links: opts.links }),
-  })}`;
+export function generateKind(type: KindType, name: string, opts: AddKindOpts, indent: string, lineEnding: LineEnding): string {
+  return `${type} ${name}${generateKindBody(type, opts, indent, lineEnding)}`;
+}
+
+function generateKindBody(type: KindType, opts: UpdateKindPatch, indent: string, lineEnding: LineEnding): string {
+  const inner = indent + '  ';
+  const lines: string[] = [];
+  if (opts.tags?.length) lines.push(`${inner}${opts.tags.map(formatTag).join(' ')}\n`);
+  for (const key of KIND_STRING_KEYS) {
+    const value = opts[key];
+    if (value) lines.push(`${inner}${key} ${kindText(type, key, value, inner, lineEnding)}\n`);
+  }
+  for (const link of opts.links ?? []) lines.push(kindLinkLine(link, inner));
+
+  const style = setStyleFields(opts.style);
+  if (type === 'relationship') {
+    for (const [key, value] of relationshipStyleEntries(style)) lines.push(`${inner}${key} ${value}\n`);
+    if (typeof opts.multiple === 'boolean') lines.push(`${inner}multiple ${opts.multiple}\n`);
+  } else if (elementStyleEntries(style).length > 0) {
+    lines.push(generateStyleBlock(style, inner));
+  }
+  return lines.length === 0 ? '' : ` {\n${lines.join('')}${indent}}`;
+}
+
+function setStyleFields(style: UpdateKindPatch['style']): ElementStyle & RelationshipStyle {
+  return Object.fromEntries(Object.entries(style ?? {}).filter(([, value]) => value != null && value !== ''));
+}
+
+function kindText(type: KindType, key: KindStringKey, value: TextInput, indent: string, lineEnding: LineEnding, literal?: string): string {
+  return formatTextValue(value, {
+    field: key, rule: STRING_PROPERTY[type], prefix: `${key} `, indent, lineEnding,
+    ...(literal !== undefined && { existingLiteral: literal }),
+  });
+}
+
+function kindLinkLine(link: KindLink, indent: string): string {
+  return `${indent}link ${formatLinkUrl(link.url)}${link.label ? ` '${escapeString(link.label)}'` : ''}\n`;
 }
 
 /** The text of a new tag declaration. */
@@ -117,22 +165,17 @@ export function generateTag(name: string): string {
 
 /**
  * The edits that write `patch` into the kind declaration `node` of `doc`
- * (D33).  A kind without a body is given one after its name.  Every other
- * line of the body — style, notation, `multiple`, other keys — is kept.
+ * (D33). A kind without a body is given one after its name.
  */
 export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocument, patch: UpdateKindPatch): TextEdit[] {
   const { fullText } = doc;
   const cst = node.$cstNode;
-  const nameCst = node.kind?.$cstNode;
-  if (!cst || !nameCst) throw new Error('internal: a kind declaration without a position');
+  if (!cst) throw new Error('internal: a kind declaration without a position');
   const indent = getNodeIndent(node, fullText);
+  const lineEnding = lineEndingOf(fullText);
 
-  if (!fullText.slice(nameCst.end, cst.end).includes('{')) {
-    const body = generateBody(indent, {
-      ...(patch.tags !== undefined && { tags: patch.tags }),
-      strings: KIND_STRING_KEYS.map((key) => [key, patch[key] ?? undefined]),
-      ...(patch.links !== undefined && { links: patch.links }),
-    });
+  if (!GrammarUtils.findNodeForKeyword(cst, '{')) {
+    const body = generateKindBody(type, patch, indent, lineEnding);
     return body === '' ? [] : [{ offset: cst.end, end: cst.end, newText: body }];
   }
 
@@ -152,10 +195,11 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
       for (const prop of existing) {
         const valueCst = GrammarUtils.findNodeForProperty(prop.$cstNode, 'value');
         if (!valueCst) throw new Error(`internal: the ${key} of a kind has no value`);
-        edits.push({ offset: valueCst.offset, end: valueCst.end, newText: `'${escapeString(value)}'` });
+        const newText = kindText(type, key, value, getNodeIndent(prop, fullText), lineEnding, valueCst.text);
+        edits.push({ offset: valueCst.offset, end: valueCst.end, newText });
       }
     } else {
-      inserts.append(`${inner}${key} '${escapeString(value)}'\n`);
+      inserts.append(`${inner}${key} ${kindText(type, key, value, inner, lineEnding)}\n`);
     }
   }
   if (patch.tags !== undefined) {
@@ -164,9 +208,30 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
   }
   if (patch.links !== undefined) {
     for (const prop of props) if (prop.$type === 'LinkProperty' && prop.$cstNode) removed.push(prop.$cstNode);
-    for (const link of patch.links) {
-      inserts.append(`${inner}link ${formatLinkUrl(link.url)}${link.label ? ` '${escapeString(link.label)}'` : ''}\n`);
+    for (const link of patch.links) inserts.append(kindLinkLine(link, inner));
+  }
+
+  const styleEntries: Array<[string, string | null]> = [];
+  for (const [key, value] of Object.entries(patch.style ?? {})) {
+    if (value !== undefined && value !== '') styleEntries.push([key, value === null ? null : String(value)]);
+  }
+  if (type === 'relationship') {
+    if (patch.multiple !== undefined) styleEntries.push(['multiple', patch.multiple === null ? null : String(patch.multiple)]);
+    const fields = patchStyleFields(props, styleEntries);
+    edits.push(...fields.edits);
+    removed.push(...fields.removed);
+    for (const line of fields.added) inserts.append(`${inner}${line}\n`);
+  } else if (styleEntries.length > 0) {
+    const block = props.find((prop) => prop.$type === 'ElementStyleProperty');
+    if (block?.$cstNode) {
+      const fields = patchStyleFields(block.props ?? [], styleEntries);
+      const styleInserts = BodyInsertions.forBlock(block.$cstNode, fullText, getNodeIndent(block, fullText));
+      for (const line of fields.added) styleInserts.append(`${styleInserts.innerIndent}${line}\n`);
+      edits.push(...styleInserts.apply([...fields.edits, ...removalEditsForRanges(fullText, fields.removed, { keepLineComments: true })]));
+    } else {
+      const style = setStyleFields(patch.style);
+      if (elementStyleEntries(style).length > 0) inserts.append(generateStyleBlock(style, inner));
     }
   }
-  return inserts.apply([...edits, ...removalEditsForRanges(fullText, removed)]);
+  return inserts.apply([...edits, ...removalEditsForRanges(fullText, removed, { keepLineComments: true })]);
 }

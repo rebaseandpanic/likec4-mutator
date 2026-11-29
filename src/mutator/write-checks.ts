@@ -72,7 +72,7 @@ export interface RelatedConstruct {
   file: string;
   line: number;
   column: number;
-  construct: 'deployment-path' | 'extend-block' | 'where-condition' | 'relationship';
+  construct: 'deployment-path' | 'extend-block' | 'where-condition' | 'relationship' | 'kind-declaration';
 }
 
 /**
@@ -390,10 +390,11 @@ function checkParsedStyleValue(
  * code generator does.
  */
 export function checkStyle(
-  style: ElementStyle | RelationshipStyle | undefined,
+  style: object | undefined,
   target: 'element' | 'relationship',
   workspace: WorkspaceIndex | undefined,
   field = 'style',
+  allowNull = false,
 ): void {
   if (!style) return;
   for (const [key, value] of Object.entries(style) as Array<[string, unknown]>) {
@@ -402,6 +403,7 @@ export function checkStyle(
     if (!STYLE_FIELDS[target].has(key)) {
       throw new InvalidWriteError(path, `unknown ${target} style field; expected one of ${[...STYLE_FIELDS[target]].join(', ')}`);
     }
+    if (allowNull && value === null) continue;
     if (key === 'multiple') {
       if (typeof value !== 'boolean') throw new InvalidWriteError(path, `${quote(value)} is not a boolean`);
       continue;

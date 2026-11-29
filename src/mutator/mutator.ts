@@ -38,6 +38,7 @@ import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnR
 import { isSameHierarchy } from '@likec4/core/utils';
 import { GrammarUtils, type CstNode } from 'langium';
 import { kindPlaces, type KindPlace } from '../query/kind-places.js';
+import { readKindSpec } from '../query/kind-specs.js';
 import {
   DocumentReferenceResolver,
   WorkspaceIndex,
@@ -223,6 +224,7 @@ import {
 import {
   generateKind,
   generateTag,
+  KIND_PATCH_KEYS,
   specificationDeclarations,
   updateKindEdits,
   type AddKindOpts,
@@ -1338,24 +1340,20 @@ export class LikeC4Mutator {
       throw new InvalidWriteError('name', `${JSON.stringify(name)} is not accepted by LikeC4 as the name of ${type === 'element' ? 'an' : 'a'} ${type} kind`);
     }
     this.rejectDeclaredName(type, name);
-    if (type === 'relationship' && opts.summary !== undefined) {
-      throw new InvalidWriteError('summary', 'a relationship kind has no summary in LikeC4');
-    }
-    checkTags(opts.tags, this.workspace);
-    checkLinks(opts.links);
+    this.checkKindDefaults(type, opts, false);
     const placement = chooseBlockPlacement('specification', this.documents, opts.file);
-    const { file: _file, ...defaults } = opts;
-    const edit = blockInsertEdit('specification', this.document(placement.file), placement, (indent) => indent + generateKind(type, name, defaults, indent));
+    const doc = this.document(placement.file);
+    const edit = blockInsertEdit('specification', doc, placement, (indent) =>
+      indent + generateKind(type, name, opts, indent, lineEndingOf(doc.fullText)),
+    );
     return this.writeSpecification(new Map([[placement.file, [edit]]]), 'name');
   }
 
   /**
-   * Change the defaults of the kind of `type` named `name` (lc4m-15.30
-   * US-6, D33): a string replaces the kind's value (every declaration of
-   * the key) and `null` removes it; `tags` and `links` replace the written
-   * ones.  The one declaration of the kind is edited in place, wherever it
-   * is; a kind written without a body is given one.  Its style, notation,
-   * `multiple` and other lines are kept as written.
+   * Change the defaults, notation and style fields of the kind in place.
+   * Supplied text replaces every occurrence and `null` clears it. Tags and
+   * links replace the written lists. Each supplied style field is patched
+   * independently, as is a relationship kind's direct `multiple`.
    *
    * Rejected, with nothing changed (`InvalidWriteError`):
    *  - on `type`: not one of the three kind types;
@@ -1375,20 +1373,45 @@ export class LikeC4Mutator {
     const [declaration, ...more] = this.specificationDeclarations(type, name);
     if (!declaration) throw new InvalidWriteError('name', `no ${type} kind '${name}' is declared in a loaded file`);
     if (more.length > 0) {
-      throw new InvalidWriteError('name', `the ${type} kind '${name}' is declared ${more.length + 1} times; LikeC4 reports each copy as a duplicate`);
+      const related: RelatedConstruct[] = [declaration, ...more].map(({ file, node }) => ({
+        ...this.position(file, node.kind?.$cstNode?.offset ?? node.$cstNode?.offset ?? 0),
+        construct: 'kind-declaration',
+      }));
+      throw new InvalidWriteError('name', `the ${type} kind '${name}' is declared ${related.length} times; LikeC4 reports each copy as a duplicate`, related);
     }
-    const keys = ['title', 'summary', 'description', 'technology', 'tags', 'links'] as const;
-    if (!keys.some((key) => patch[key] !== undefined)) {
-      throw new InvalidWriteError('patch', `nothing to change: give at least one of ${keys.join(', ')}`);
+    if (!KIND_PATCH_KEYS.some((key) => patch[key] !== undefined)) {
+      throw new InvalidWriteError('patch', `nothing to change: give at least one of ${KIND_PATCH_KEYS.join(', ')}`);
     }
-    if (type === 'relationship' && patch.summary !== undefined) {
+    this.checkKindDefaults(type, patch, true);
+    const doc = this.document(declaration.file);
+    const edits = updateKindEdits(declaration.node, type, doc, patch);
+    if (type === 'relationship' && patch.title !== undefined && edits.length > 0) {
+      const next = this.parser.parse(applyEdits(doc.fullText, withLineEnding(edits, lineEndingOf(doc.fullText))));
+      const [kind] = specificationDeclarations(next.ast, type, name);
+      if (next.errors.length === 0 && kind) {
+        this.rejectKindTitleChange(name, readKindSpec(kind, declaration.file, true).defaults.title ?? '');
+      }
+    }
+    return this.writeSpecification(new Map([[declaration.file, edits]]), 'name');
+  }
+
+  private checkKindDefaults(type: KindType, defaults: UpdateKindPatch, patch: boolean): void {
+    if (type === 'relationship' && defaults.summary !== undefined) {
       throw new InvalidWriteError('summary', 'a relationship kind has no summary in LikeC4');
     }
-    checkTags(patch.tags, this.workspace);
-    checkLinks(patch.links);
-    if (type === 'relationship' && patch.title !== undefined) this.rejectKindTitleChange(name, patch.title);
-    const edits = updateKindEdits(declaration.node, type, this.document(declaration.file), patch);
-    return this.writeSpecification(new Map([[declaration.file, edits]]), 'name');
+    const { multiple, style, tags, links } = defaults;
+    if (multiple !== undefined) {
+      if (type !== 'relationship') throw new InvalidWriteError('multiple', 'use style.multiple for element and deployment node kinds');
+      if (typeof multiple !== 'boolean' && !(patch && multiple === null)) {
+        throw new InvalidWriteError('multiple', patch ? 'expected a boolean or null' : 'expected a boolean');
+      }
+    }
+    if (style !== undefined && (style === null || typeof style !== 'object' || Array.isArray(style))) {
+      throw new InvalidWriteError('style', 'expected an object with style fields');
+    }
+    checkStyle(style, type === 'relationship' ? 'relationship' : 'element', this.workspace, 'style', patch);
+    checkTags(tags, this.workspace);
+    checkLinks(links);
   }
 
   /**
@@ -1637,8 +1660,7 @@ export class LikeC4Mutator {
    *
    * @throws {InvalidWriteError} on `title`, `related` listing the blocks
    */
-  private rejectKindTitleChange(kind: string, title: string | null): void {
-    const newTitle = title === null ? '' : removeIndent(title);
+  private rejectKindTitleChange(kind: string, newTitle: string): void {
     const blocks = this.workspace.extendRelationBlockList();
     const affected = new Set<(typeof blocks)[number]['block']>();
     for (const doc of this.documents.values()) {

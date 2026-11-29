@@ -98,19 +98,27 @@ export interface RemovalEdit extends TextEdit {
  *   those whole lines are deleted, including the terminating newline.  The
  *   newline ending the PREVIOUS line is never consumed, so a `//` comment at
  *   the end of the previous line cannot swallow the next line.  A trailing
- *   `//` comment on the construct's own last line is deleted with it.
+ *   `//` comment on the construct's own last line is deleted with it, unless
+ *   `keepLineComments` is set.
  * - Otherwise only the construct is cut out, together with the horizontal
  *   whitespace on one side of it; newlines are left untouched.  When code
  *   remains on both sides, a single space separates it.
  */
-export function buildRemovalEdit(fullText: string, offset: number, end: number): RemovalEdit {
+export function buildRemovalEdit(
+  fullText: string, offset: number, end: number, options?: { keepLineComments?: boolean },
+): RemovalEdit {
   const lineStart = fullText.lastIndexOf('\n', offset - 1) + 1;
   const newlineAfter = fullText.indexOf('\n', end);
   const lineEnd = newlineAfter === -1 ? fullText.length : newlineAfter;
   const leading = fullText.substring(lineStart, offset);
   const trailing = fullText.substring(end, lineEnd);
 
-  if (/^[ \t]*$/.test(leading) && /^[ \t]*(\/\/.*)?\r?$/.test(trailing)) {
+  if (options?.keepLineComments && /^[ \t]*$/.test(leading) && /^[ \t]*\/\//.test(trailing)) {
+    const commentStart = end + trailing.indexOf('//');
+    return { offset, end: commentStart, newText: '', wholeLines: false };
+  }
+  const removableTrailing = options?.keepLineComments ? /^[ \t]*\r?$/.test(trailing) : /^[ \t]*(\/\/.*)?\r?$/.test(trailing);
+  if (/^[ \t]*$/.test(leading) && removableTrailing) {
     if (newlineAfter !== -1) {
       return { offset: lineStart, end: newlineAfter + 1, newText: '', wholeLines: true };
     }
@@ -149,7 +157,9 @@ export function buildRemovalEdit(fullText: string, offset: number, end: number):
  * line) are joined into one span first, so that two neighbours never claim
  * the same separator.  The edits are sorted and do not overlap.
  */
-export function removalEditsForRanges(fullText: string, ranges: ReadonlyArray<{ offset: number; end: number }>): TextEdit[] {
+export function removalEditsForRanges(
+  fullText: string, ranges: ReadonlyArray<{ offset: number; end: number }>, options?: { keepLineComments?: boolean },
+): TextEdit[] {
   const sorted = [...ranges].sort((a, b) => a.offset - b.offset || b.end - a.end);
   const spans: Array<{ offset: number; end: number }> = [];
   for (const range of sorted) {
@@ -166,7 +176,7 @@ export function removalEditsForRanges(fullText: string, ranges: ReadonlyArray<{ 
     spans.push({ offset: range.offset, end: range.end });
   }
   return spans.map((span) => {
-    const { offset, end, newText } = buildRemovalEdit(fullText, span.offset, span.end);
+    const { offset, end, newText } = buildRemovalEdit(fullText, span.offset, span.end, options);
     return { offset, end, newText };
   });
 }

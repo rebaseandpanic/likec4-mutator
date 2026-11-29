@@ -39,24 +39,35 @@ export function buildMergeStyleEdits(
 ): TextEdit[] {
   const cst = block.$cstNode;
   if (!cst) return [];
-  const values = new Map(entries);
   const fields = (block.props ?? []) as StyleFieldShape[];
+  const { edits, added } = patchStyleFields(fields, entries);
+  if (added.length > 0) {
+    const kept = fields.flatMap((f) => (f.$cstNode ? [f.$cstNode] : []));
+    edits.push(blockEntryLayout(fullText, cst, kept, fallbackIndent).append(added));
+  }
+  return edits;
+}
+
+/** Replacements and removals for the written copies, and lines for new fields. */
+export function patchStyleFields(
+  fields: readonly StyleFieldShape[],
+  entries: ReadonlyArray<readonly [string, string | null]>,
+): { edits: TextEdit[]; removed: CstNodeLike[]; added: string[] } {
+  const values = new Map(entries);
   const present = new Set<string>();
   const edits: TextEdit[] = [];
+  const removed: CstNodeLike[] = [];
   for (const field of fields) {
     const key = field.key;
     if (key === undefined || !field.$cstNode) continue;
     const value = values.get(key);
     if (value === undefined) continue;
     present.add(key);
-    edits.push(valueEdit(field.$cstNode, key, value));
+    if (value === null) removed.push(field.$cstNode);
+    else edits.push(valueEdit(field.$cstNode, key, value));
   }
-  const added = entries.filter(([key]) => !present.has(key));
-  if (added.length > 0) {
-    const kept = fields.flatMap((f) => (f.$cstNode ? [f.$cstNode] : []));
-    edits.push(blockEntryLayout(fullText, cst, kept, fallbackIndent).append(added.map(([k, v]) => `${k} ${v}`)));
-  }
-  return edits;
+  const added = entries.flatMap(([key, value]) => value !== null && !present.has(key) ? [`${key} ${value}`] : []);
+  return { edits, removed, added };
 }
 
 /**
