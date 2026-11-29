@@ -2,7 +2,7 @@ import { isLikeC4Id } from '../parser/grammar.js';
 import { formatTextValue, readTextInput, type TextInput } from './text-values.js';
 import { InvalidWriteError } from './write-checks.js';
 
-export type MetadataInputValue = TextInput | TextInput[];
+export type MetadataInputValue = TextInput | boolean | TextInput[];
 export type MetadataInput = Record<string, MetadataInputValue>;
 export type MetadataPatch = Record<string, MetadataInputValue | null>;
 
@@ -21,7 +21,7 @@ export function validateMetadataInput(metadata: unknown, allowUnset: boolean, fi
     if (Array.isArray(value)) {
       if (value.length === 0) throw new InvalidWriteError(path, 'empty array not allowed by LikeC4 grammar');
       for (const [index, item] of value.entries()) readTextInput(item, `${path}[${index}]`);
-    } else {
+    } else if (typeof value !== 'boolean') {
       readTextInput(value, path);
     }
   }
@@ -39,14 +39,28 @@ export function formatMetadataValue(
   field: string,
   previous?: MetadataTextSlots,
 ): string {
+  if (typeof value === 'boolean') return String(value);
   const format = (input: TextInput, field: string, indent: string, existingLiteral?: string): string =>
     formatTextValue(input, { field, indent, existingLiteral, rule: 'MetadataAttribute', prefix: 'entry ' });
 
   if (!Array.isArray(value)) return format(value, field, indent, previous?.scalar);
-  if (value.length === 1) return `[${format(value[0]!, `${field}[0]`, indent, previous?.items?.[0])}]`;
+  return formatMetadataArray(value.length, indent, (index, itemIndent) =>
+    format(value[index]!, `${field}[${index}]`, itemIndent, previous?.items?.[index]));
+}
 
+export function formatMetadataArray(
+  length: number,
+  indent: string,
+  formatItem: (index: number, itemIndent: string) => string,
+): string {
+  if (length === 1) return `[${formatItem(0, indent)}]`;
   const itemIndent = indent + '  ';
-  const items = value.map((item, index) =>
-    itemIndent + format(item, `${field}[${index}]`, itemIndent, previous?.items?.[index]));
+  const items = Array.from({ length }, (_, index) => itemIndent + formatItem(index, itemIndent));
   return `[\n${items.join(',\n')}\n${indent}]`;
+}
+
+/** Render lines already formatted for an attribute inside the block. */
+export function formatMetadataBlock(indent: string, entries: readonly string[]): string {
+  const entryIndent = indent + '  ';
+  return `${indent}metadata {\n${entries.map((entry) => `${entryIndent}${entry}\n`).join('')}${indent}}\n`;
 }

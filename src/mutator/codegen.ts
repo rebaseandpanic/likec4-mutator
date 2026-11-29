@@ -9,7 +9,7 @@ import { isLikeC4Id, isSingleIncludeRule, type IncludeViewType } from '../parser
 import type { ViewRuleSpec } from './rule-specs.js';
 import type { LineEnding } from './text-edit.js';
 import { formatNotation, formatTextValue, formatViewText, type TextInput } from './text-values.js';
-import { formatMetadataValue, validateMetadataInput, type MetadataInput } from './metadata-values.js';
+import { formatMetadataBlock, formatMetadataValue, validateMetadataInput, type MetadataInput } from './metadata-values.js';
 
 // ---------------------------------------------------------------------------
 // Element generation
@@ -73,9 +73,7 @@ export interface GenerateElementOpts {
   /**
    * Optional metadata key/value pairs — emitted as a `metadata { ... }` block.
    *
-   * Each value may be a single string (emitted as `key 'value'`) or an array of
-   * strings (emitted as `key ['v1', 'v2']`).  Empty arrays are not allowed by
-   * the LikeC4 grammar — supplying one will throw at codegen time.
+   * Values may be plain or tagged text, Boolean scalars or nonempty text arrays.
    */
   metadata?: MetadataInput;
 }
@@ -857,7 +855,7 @@ export function formatLinkUrl(url: string): string {
  * including the leading indent and trailing newline.  Empty objects produce
  * an empty string (no block emitted).
  *
- * @param metadata    - Map of key → string | string[]
+ * @param metadata    - Metadata input keyed by LikeC4 identifier
  * @param innerIndent - Leading whitespace for the `metadata {` line
  * @returns Block text (with trailing newline) or '' when metadata is empty
  */
@@ -868,12 +866,8 @@ export function generateMetadataBlock(
   validateMetadataInput(metadata, false);
   if (Object.keys(metadata).length === 0) return '';
   const entryIndent = innerIndent + '  ';
-  let block = `${innerIndent}metadata {\n`;
-  for (const [key, value] of Object.entries(metadata)) {
-    block += `${entryIndent}${key} ${formatMetadataValue(value, entryIndent, `metadata.${key}`)}\n`;
-  }
-  block += `${innerIndent}}\n`;
-  return block;
+  return formatMetadataBlock(innerIndent, Object.entries(metadata).map(([key, value]) =>
+    `${key} ${formatMetadataValue(value, entryIndent, `metadata.${key}`)}`));
 }
 
 /** Element style fields in the order they are written. */

@@ -8,44 +8,41 @@
  *   MetadataArray:     '[' values+=MarkdownOrString (',' values+=MarkdownOrString)* ']'
  *   MarkdownOrString:  markdown=MarkdownString | text=String
  *
- * Booleans read as `'true'` / `'false'` and
- * markdown strings read as their content, matching how LikeC4 itself exposes
- * metadata.  Writing never round-trips through the read representation:
- * attributes the patch does not touch are copied from the source verbatim.
+ * Declared reads keep the source cardinality, while effective reads group
+ * values by key. Both distinguish bare Booleans from quoted text.
  */
+import { GrammarUtils, type CstNode } from 'langium';
 import type { LineEnding, TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { removeIndent } from '../query/likec4-text.js';
-import { generateMetadataBlock } from './codegen.js';
-import { formatMetadataValue, validateMetadataInput, type MetadataInput, type MetadataInputValue, type MetadataPatch, type MetadataTextSlots } from './metadata-values.js';
+import { formatMetadataArray, formatMetadataBlock, formatMetadataValue, validateMetadataInput, type MetadataInput, type MetadataInputValue, type MetadataPatch, type MetadataTextSlots } from './metadata-values.js';
 import { readTextInput } from './text-values.js';
 import {
   expandRangeToConsumeSurroundingNewlines,
-  buildInsertBodySnippet,
   buildRemovalEdit,
   blockEntryLayout,
   ownLineIndent,
   type BodyOwnerNode,
 } from './cst-helpers.js';
 
-/**
- * Read API representation: every value is either a string or string[].
- * Maps produced by this module have a `null` prototype, so every LikeC4
- * identifier — including `__proto__` and `constructor` — is an own data key.
- */
-export type MetadataMap = Record<string, string | string[]>;
+export type { MetadataPatch } from './metadata-values.js';
 
-/**
- * Create an empty prototype-less metadata map.  Assigning `__proto__` on a
- * plain `{}` would invoke the prototype setter instead of storing the key.
- */
-function createMetadataMap(): MetadataMap {
-  return Object.create(null) as MetadataMap;
+export type MetadataScalar = string | boolean;
+export type MetadataValues<T> = Record<string, T | T[]>;
+
+/** Effective metadata, including mixed arrays produced by grouping or merging. */
+export type MetadataMap = MetadataValues<MetadataScalar>;
+/** Metadata as declared, where arrays contain only strings. */
+export type DeclaredMetadataMap = Record<string, MetadataScalar | string[]>;
+
+interface MetadataSourceItem {
+  value: MetadataScalar;
+  literal?: string;
+  arrayItem?: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Read existing metadata block
-// ---------------------------------------------------------------------------
+/** The effective items plus the source of each representative retained by a merge. */
+export type MetadataSourceMap = MetadataValues<MetadataSourceItem>;
 
 interface MarkdownOrStringShape {
   $type?: string;
@@ -56,9 +53,8 @@ interface MarkdownOrStringShape {
 
 interface MetadataAttributeShape {
   $type?: string;
-  $cstNode?: { offset: number; end: number; text?: string };
+  $cstNode?: CstNode;
   key?: string;
-  boolValue?: boolean;
   value?: MarkdownOrStringShape & {
     values?: MarkdownOrStringShape[];
   };
@@ -84,63 +80,67 @@ function readMarkdownOrString(node: MarkdownOrStringShape | undefined): string |
   return undefined;
 }
 
-/** Read the value of one metadata attribute, or undefined when it is incomplete. */
-function readMetadataValue(attr: MetadataAttributeShape): string | string[] | undefined {
-  const value = attr.value;
-  if (!value) {
-    // `boolValue` is only meaningful when no `value` was parsed: Langium
-    // initialises boolean features to `false` on every attribute.
-    return typeof attr.boolValue === 'boolean' ? String(attr.boolValue) : undefined;
-  }
-  if (value.$type === 'MetadataArray') {
-    const items = (value.values ?? []).map(readMarkdownOrString);
-    if (items.length === 0 || items.some((item) => item === undefined)) return undefined;
-    return items as string[];
-  }
-  return readMarkdownOrString(value);
+function readWrittenBoolean(attr: MetadataAttributeShape): boolean | undefined {
+  const literal = GrammarUtils.findNodeForProperty(attr.$cstNode, 'boolValue')?.text;
+  if (literal === 'true') return true;
+  if (literal === 'false') return false;
+  return undefined;
 }
 
-/**
- * Extract `key → string | string[]` pairs from a parsed `MetadataBody` AST node.
- * Attributes whose value is incomplete (parser error recovery) are omitted.
- */
-export function readMetadataBlock(metaBody: MetadataBodyShape): MetadataMap {
-  const out = createMetadataMap();
+/** Extract the source cardinality and last occurrence of each complete attribute. */
+export function readMetadataBlock(metaBody: MetadataBodyShape): DeclaredMetadataMap {
+  const out: DeclaredMetadataMap = Object.create(null);
   for (const attr of metaBody.props ?? []) {
     if (!attr.key) continue;
-    const value = readMetadataValue(attr);
-    if (value !== undefined) out[attr.key] = value;
+    const value = attr.value;
+    if (value?.$type === 'MetadataArray') {
+      const items = (value.values ?? []).map(readMarkdownOrString);
+      if (items.length > 0 && items.every((item) => item !== undefined)) out[attr.key] = items;
+    } else {
+      const decoded = value ? readMarkdownOrString(value) : readWrittenBoolean(attr);
+      if (decoded !== undefined) out[attr.key] = decoded;
+    }
   }
   return out;
 }
 
-/**
- * Read a `MetadataBody` the way LikeC4 builds an element's metadata from it
- * (language-server `getMetadata`): array values are flattened, every string
- * value is dedented and trimmed (`removeIndent`), empty values are dropped,
- * every remaining value of a key repeated inside the block is kept in source
- * order, and a key with exactly one value maps to a string, otherwise to an
- * array.  So `k ['v1']` reads as `'v1'`, `k 'a'` followed by `k 'b'` as
- * `['a', 'b']`, `k ' x '` as `'x'`, and `k ''` not at all.
- *
- * {@link readMetadataBlock} instead returns the block as declared.
- */
-export function readMetadataGrouped(metaBody: MetadataBodyShape): MetadataMap {
-  const grouped = new Map<string, string[]>();
+/** Group normalized source items, keeping repeated values and their literal forms. */
+export function readMetadataOccurrences(metaBody: MetadataBodyShape): MetadataSourceMap {
+  const grouped = new Map<string, MetadataSourceItem[]>();
   for (const attr of metaBody.props ?? []) {
     if (!attr.key) continue;
-    const value = readMetadataValue(attr);
-    if (value === undefined) continue;
-    // Booleans read as 'true' / 'false', which LikeC4 does not normalize.
-    const normalized = attr.value ? normalizedValues(value) : [value as string];
-    if (normalized.length === 0) continue;
+    const items = readMetadataItems(attr);
+    if (items.length === 0) continue;
     const values = grouped.get(attr.key) ?? [];
-    values.push(...normalized);
+    values.push(...items);
     grouped.set(attr.key, values);
   }
-  const out = createMetadataMap();
-  for (const [key, values] of grouped) {
-    out[key] = values.length === 1 ? values[0]! : values;
+  const out: MetadataSourceMap = Object.create(null);
+  for (const [key, values] of grouped) out[key] = values.length === 1 ? values[0]! : values;
+  return out;
+}
+
+function readMetadataItems(attr: MetadataAttributeShape): MetadataSourceItem[] {
+  const value = attr.value;
+  if (value === undefined) {
+    const decoded = readWrittenBoolean(attr);
+    return decoded === undefined ? [] : [{ value: decoded }];
+  }
+  const arrayItem = value.$type === 'MetadataArray';
+  const slots = arrayItem ? value.values ?? [] : [value];
+  const decoded = slots.map(readMarkdownOrString);
+  if (decoded.some((item) => item === undefined)) return [];
+  return slots.flatMap((slot, index) => {
+    const text = removeIndent(decoded[index]!);
+    return text === '' ? [] : [{ value: text, literal: slot.$cstNode?.text, arrayItem }];
+  });
+}
+
+/** Group source values by key, exposing the typed scalars in source order. */
+export function readMetadataGrouped(metaBody: MetadataBodyShape): MetadataMap {
+  const out: MetadataMap = Object.create(null);
+  for (const [key, values] of Object.entries(readMetadataOccurrences(metaBody))) {
+    out[key] = Array.isArray(values) ? values.map((item) => item.value) : values.value;
   }
   return out;
 }
@@ -150,7 +150,8 @@ export function readMetadataGrouped(metaBody: MetadataBodyShape): MetadataMap {
  * each string dedented and trimmed, empty strings dropped; one value left
  * reads as a string, several as an array, none as absent (undefined).
  */
-export function normalizedMetadataValue(value: MetadataInputValue, lineEnding: LineEnding): string | string[] | undefined {
+export function normalizedMetadataValue(value: MetadataInputValue, lineEnding: LineEnding): MetadataMap[string] | undefined {
+  if (typeof value === 'boolean') return value;
   const text = (Array.isArray(value) ? value : [value]).map((input) =>
     readTextInput(input, 'metadata').value.replace(/\r\n|[\r\n]/g, lineEnding));
   const values = normalizedValues(text);
@@ -225,22 +226,75 @@ export function buildReplaceMetadataEditOnNode(
   patch: MetadataPatch,
   inserts: BodyInsertions,
 ): TextEdit[] {
-  const innerIndent = indent + '  ';
-  const entryIndent = innerIndent + '  ';
-
   validateMetadataInput(patch, true);
-  const upserts = collectMetadataUpserts(patch);
-  const hasUpserts = Object.keys(upserts).length > 0;
+  return buildMetadataEdits(bodyOwner, fullText, indent, patchEntries(patch), inserts);
+}
+
+/** Copy inherited effective values to an instance, with patch entries taking precedence. */
+export function buildMaterializedMetadataEdits(
+  bodyOwner: BodyOwnerNode,
+  fullText: string,
+  indent: string,
+  inherited: MetadataSourceMap,
+  patch: MetadataPatch,
+  inserts: BodyInsertions,
+): TextEdit[] {
+  const entries = new Map<string, RenderMetadataEntry | null>();
+  for (const [key, values] of Object.entries(inherited)) {
+    entries.set(key, (at) => materializedEntries(key, values, at));
+  }
+  for (const [key, render] of patchEntries(patch)) entries.set(key, render);
+  return buildMetadataEdits(bodyOwner, fullText, indent, entries, inserts, true);
+}
+
+type RenderMetadataEntry = (indent: string, previous?: MetadataTextSlots) => string[];
+type MetadataEdits = ReadonlyMap<string, RenderMetadataEntry | null>;
+
+function patchEntries(patch: MetadataPatch): MetadataEdits {
+  return new Map(Object.entries(patch).map(([key, value]) => [key,
+    value === null ? null : (at, previous) => [`${key} ${formatMetadataValue(value, at, `metadata.${key}`, previous)}`],
+  ]));
+}
+
+function materializedEntries(key: string, values: MetadataSourceItem | MetadataSourceItem[], indent: string): string[] {
+  const field = `metadata.${key}`;
+  const render = (item: MetadataSourceItem, at: string) => {
+    const literal = item.literal;
+    if (literal && !literal.startsWith("'''") && !literal.startsWith('"""')) return literal;
+    return formatMetadataValue(item.value, at, field, { scalar: literal });
+  };
+  if (!Array.isArray(values)) {
+    const literal = render(values, indent);
+    return [`${key} ${values.arrayItem ? `[${literal}]` : literal}`];
+  }
+  if (values.some((item) => typeof item.value === 'boolean')) {
+    return values.map((item) => `${key} ${render(item, indent)}`);
+  }
+  return [`${key} ${formatMetadataArray(values.length, indent, (index, at) => render(values[index]!, at))}`];
+}
+
+function buildMetadataEdits(
+  bodyOwner: BodyOwnerNode,
+  fullText: string,
+  indent: string,
+  patch: MetadataEdits,
+  inserts: BodyInsertions,
+  materializing = false,
+): TextEdit[] {
+  const entryIndent = indent + '    ';
+  const upserts = [...patch].filter((entry): entry is [string, RenderMetadataEntry] => entry[1] !== null);
+  const hasUpserts = upserts.length > 0;
   const isPatched = (key: string | undefined): boolean =>
-    key !== undefined && Object.prototype.hasOwnProperty.call(patch, key);
+    key !== undefined && patch.has(key);
 
   const [first, ...later] = metadataBlocks(bodyOwner);
 
   // Case 1: no existing metadata block.  Pure deletes are no-ops.
   if (!first) {
-    if (!hasUpserts) return [];
-    const edit = buildInsertBodySnippet(bodyOwner, indent, (ii) => generateMetadataBlock(upserts, ii), inserts);
-    return edit ? [edit] : [];
+    if (hasUpserts) {
+      inserts.addProperty(formatMetadataBlock(inserts.innerIndent, upserts.flatMap(([, render]) => render(entryIndent))));
+    }
+    return [];
   }
 
   const { edits, laterKeepAttributes } = stripLaterBlocks(later, fullText, isPatched);
@@ -256,19 +310,27 @@ export function buildReplaceMetadataEditOnNode(
   // patch does not mention, comments, spacing — keeps its exact text.
   const cst = first.$cstNode;
   const regenerated = new Set<string>();
+  const previousSlots = new Map<string, MetadataTextSlots>();
   const removed: MetadataAttributeShape[] = [];
-  const replaced: Array<{ attr: MetadataAttributeShape; key: string }> = [];
+  const replaced: Array<{ attr: MetadataAttributeShape; render: RenderMetadataEntry }> = [];
   for (const attr of firstAttrs) {
     const key = attr.key;
-    if (key === undefined || !isPatched(key)) continue;
-    if (patch[key] === null || regenerated.has(key)) {
+    if (key === undefined) continue;
+    const render = patch.get(key);
+    if (render === undefined) continue;
+    if (render === null || regenerated.has(key)) {
       removed.push(attr);
       continue;
     }
     regenerated.add(key);
-    replaced.push({ attr, key });
+    if (materializing) {
+      previousSlots.set(key, metadataTextSlots(attr));
+      removed.push(attr);
+    } else {
+      replaced.push({ attr, render });
+    }
   }
-  const added = Object.entries(upserts).filter(([key]) => !regenerated.has(key));
+  const added = materializing ? upserts : upserts.filter(([key]) => !regenerated.has(key));
 
   if (removed.length === firstAttrs.length && added.length === 0) {
     if (laterKeepAttributes) {
@@ -301,17 +363,17 @@ export function buildReplaceMetadataEditOnNode(
   );
 
   edits.push(...removeAttributes(removed, fullText));
-  for (const { attr, key } of replaced) {
+  for (const { attr, render } of replaced) {
     if (!attr.$cstNode) continue;
     const indentHere = ownLineIndent(fullText, attr.$cstNode.offset) ?? layout.indent;
     edits.push({
       offset: attr.$cstNode.offset,
       end: attr.$cstNode.end,
-      newText: `${key} ${formatMetadataValue(upserts[key]!, indentHere, `metadata.${key}`, metadataTextSlots(attr))}`,
+      newText: render(indentHere, metadataTextSlots(attr)).join(`\n${indentHere}`),
     });
   }
   if (added.length > 0) {
-    edits.push(layout.append(added.map(([key, value]) => `${key} ${formatMetadataValue(value, layout.indent, `metadata.${key}`)}`)));
+    edits.push(layout.append(added.flatMap(([key, render]) => render(layout.indent, previousSlots.get(key)))));
   }
   return edits;
 }

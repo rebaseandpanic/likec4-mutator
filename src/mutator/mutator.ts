@@ -62,7 +62,7 @@ import {
   type PairingStage,
 } from './rename-ops.js';
 import { relationFingerprint, relationIdentity, relationTitle, type RelationIdentity } from '../query/relation-extends.js';
-import { readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
+import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
   DeploymentEndpoint,
   DeploymentInstanceInfo,
@@ -250,7 +250,7 @@ import {
 import { BodyInsertions } from './body-layout.js';
 import { getNodeIndent } from './indent.js';
 import { checkBraceBalance } from './brace-balance.js';
-import { normalizedMetadataValue } from './metadata-ops.js';
+import { normalizedMetadataValue, type MetadataMap, type MetadataSourceMap } from './metadata-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 import { planCascade, planNavigateToCascade, type CascadePlan } from './cascade-ops.js';
 import {
@@ -3947,22 +3947,34 @@ export class LikeC4Mutator {
     }
 
     const node = declaration.node as Parameters<typeof deployedInstanceInlineAnchor>[0];
-    const effectivePatch = { ...patch };
+    let editsPatch = patch;
+    let inheritedMetadata: MetadataSourceMap | undefined;
+    let retained: MetadataMap | undefined;
     if (patch.metadata && metadataKeys.length > 0 && readContribution(declaration.node.body).metadata === undefined) {
-      // No own map: LikeC4 reads the element's.  Copy it first, so that the
-      // patch acts on the map the caller sees.
-      const inherited = this.getDeploymentInstance(id)?.metadata ?? {};
-      const changesEffective = metadataKeys.some((key) => patch.metadata![key] !== null || Object.hasOwn(inherited, key));
-      effectivePatch.metadata = changesEffective ? { ...inherited, ...patch.metadata } : {};
+      const instance = this.getDeploymentInstance(id);
+      const read = instance?.metadata ?? {};
+      const changesEffective = Object.entries(patch.metadata).some(([key, value]) => value !== null || Object.hasOwn(read, key));
+      if (!changesEffective) {
+        editsPatch = { ...patch, metadata: undefined };
+      } else if (instance?.metadata) {
+        const fqn = instance.element;
+        const modelFile = this.findFileContaining(fqn);
+        const modelBody = modelFile && buildFqnIndex(this.document(modelFile).ast).get(fqn)?.node.body;
+        const extensions = this.workspace.extendBlocks(fqn).map((block) => block.node.body);
+        inheritedMetadata = effectiveMetadataSource(modelBody, extensions);
+        retained = instance.metadata;
+      }
     }
-    const edits = updateDeclarationEdits(node, this.document(declaration.file), effectivePatch, deployedInstanceInlineAnchor(node), {
+    const doc = this.document(declaration.file);
+    const edits = updateDeclarationEdits(node, doc, editsPatch, deployedInstanceInlineAnchor(node), {
       styleIconInBodyIcon: true,
+      inheritedMetadata,
     });
 
     const snapshot = this.snapshot();
     const changedFiles = this.applyEditGroups(new Map(edits.length > 0 ? [[declaration.file, edits]] : []));
     try {
-      if (patch.metadata) this.rejectUnreadMetadata(id, patch.metadata, lineEndingOf(this.document(declaration.file).fullText));
+      if (patch.metadata) this.rejectUnreadMetadata(id, patch.metadata, lineEndingOf(doc.fullText), retained);
     } catch (err) {
       this.restore(snapshot);
       throw err;
@@ -4444,7 +4456,7 @@ export class LikeC4Mutator {
    *
    * @throws {InvalidWriteError} on `metadata.<key>` for the first such key
    */
-  private rejectUnreadMetadata(id: string, patch: MetadataPatch, lineEnding: ReturnType<typeof lineEndingOf>): void {
+  private rejectUnreadMetadata(id: string, patch: MetadataPatch, lineEnding: ReturnType<typeof lineEndingOf>, retained?: MetadataMap): void {
     const metadata = this.getDeploymentInstance(id)?.metadata ?? {};
     for (const [key, value] of Object.entries(patch)) {
       const read = Object.hasOwn(metadata, key) ? metadata[key] : undefined;
@@ -4460,6 +4472,13 @@ export class LikeC4Mutator {
           : `${JSON.stringify(value)} would ${read === undefined ? 'not be read' : `read as ${JSON.stringify(read)}`} on '${id}': LikeC4 drops values that ` +
               `are empty after trimming, and an instance's metadata override cannot be empty`,
       );
+    }
+    if (!retained) return;
+    const unpatched = Object.keys(retained).filter((key) => !Object.hasOwn(patch, key));
+    const written = Object.keys(metadata).filter((key) => !Object.hasOwn(patch, key));
+    for (const [index, key] of unpatched.entries()) {
+      if (written[index] === key && JSON.stringify(metadata[key]) === JSON.stringify(retained[key])) continue;
+      throw new InvalidWriteError(`metadata.${key}`, `copying inherited metadata to '${id}' would change its value or order`);
     }
   }
 

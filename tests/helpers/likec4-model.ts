@@ -8,6 +8,7 @@
 import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
 import { AstUtils, isReference, URI, type AstNode, type CstNode, type LangiumDocument } from 'langium';
 import { expect } from 'vitest';
+import type { MetadataMap } from '../../src/index.js';
 import { checkLikeC4 } from '../../src/validation/likec4-check.js';
 
 /** A string value of the LikeC4 model: plain, or `{ md }` / `{ txt }` for Markdown-or-string properties. */
@@ -332,7 +333,7 @@ export interface EffectiveValues {
   technology?: string;
   tags?: string[];
   links?: Array<{ url: string; label?: string }>;
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataMap;
 }
 
 /**
@@ -422,7 +423,7 @@ export async function expectRelationshipsAgreeWithLikeC4(
     technology?: string;
     tags?: readonly string[] | null;
     links?: ReadonlyArray<{ url: string; label?: string }> | null;
-    metadata?: Record<string, string | string[]>;
+    metadata?: MetadataMap;
   }): string =>
     JSON.stringify([
       r.source,

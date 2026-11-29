@@ -1,3 +1,4 @@
+import type { DeclaredMetadataMap, MetadataMap } from '../mutator/metadata-ops.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import type { LinkedTarget } from './deployment-resolver.js';
 
@@ -24,11 +25,11 @@ export interface ElementDecorations {
   links?: Array<{ url: string; label?: string }>;
   /**
    * Metadata as declared in the body's first `metadata { ... }` block (the
-   * only one LikeC4 reads): `key 'value'` reads as a string,
+   * only one LikeC4 reads): `key true` reads as a Boolean, `key 'value'` as a string,
    * `key ['v1', ...]` as an array (also with a single element); when a key
    * is repeated inside the block, the last value is reported.
    */
-  metadata?: Record<string, string | string[]>;
+  metadata?: DeclaredMetadataMap;
 }
 
 /** One `extend X { ... }` block of an element, or `extend a -> b { ... }` block of a relationship. */
@@ -163,14 +164,14 @@ export interface ElementInfo {
    */
   links?: Array<{ url: string; label?: string }>;
   /**
-   * Effective metadata, merged as LikeC4 does: every value is dedented and
+   * Effective metadata: every string value is dedented and
    * trimmed and empty values are dropped; every remaining value of a key —
    * from the declaration, then from each `extend` block in merge order — is
    * collected; when a key occurs in more than one body, duplicate values are
-   * dropped.  A key with a single value maps to a string (also when written
-   * as `key ['v1']`), otherwise to an array.
+   * dropped without equating Boolean values with their quoted spellings.
+   * A key with a single value maps to that scalar, otherwise to an array.
    */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataMap;
   /**
    * Own style: the first `style { ... }` block of the declaration — later
    * properties overriding earlier ones — then a body-level `icon`
@@ -280,7 +281,7 @@ export interface RelationshipInfo {
    * {@link ElementInfo.metadata}: the relationship's first `metadata { ... }`
    * block, then the first block of each `extend` block in merge order.
    */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataMap;
   /**
    * Own style: the first `style { ... }` block of the relationship (`line`,
    * `color`, `head`, `tail`), values as written; absent when no field is set
@@ -466,7 +467,7 @@ export interface DeploymentNodeInfo {
    * Effective metadata: the node's own, then each `extend` block in merge
    * order, normalized and merged as for {@link ElementInfo.metadata}.
    */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataMap;
   /**
    * Effective style: the style of its kind overridden field by field by the
    * node's own `style { ... }` block, read as for
@@ -540,7 +541,7 @@ export interface DeploymentInstanceInfo {
    * Metadata: the instance's own map, otherwise the element's map — an own
    * map replaces the element's whole map, keys are not merged
    */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataMap;
   /**
    * Effective style: the element's style (its kind's style overridden by its
    * own) overridden field by field by the instance's own `style { ... }`
@@ -600,7 +601,7 @@ export interface DeploymentRelationshipInfo {
   /** Links: its own, otherwise those of its kind */
   links?: Array<{ url: string; label?: string }>;
   /** Metadata: its first `metadata { ... }` block, normalized as for {@link ElementInfo.metadata} */
-  metadata?: Record<string, string | string[]>;
+  metadata?: MetadataMap;
   /**
    * Effective style: the style of its kind overridden field by field by its
    * own `style { ... }` block, values as written.  A bidirectional

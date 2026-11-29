@@ -1,3 +1,4 @@
+import type { MetadataMap, MetadataScalar } from '../mutator/metadata-ops.js';
 /**
  * `extend a -> b { ... }` blocks (`ExtendRelation`) and how LikeC4 1.60.0
  * applies them to relationships (language-server `relationFingerprint`,
@@ -137,7 +138,7 @@ export function relationIdentity(relation: { sourceFqn: string; targetFqn: strin
 export function mergeRelationContributions(own: Decorations, extensions: Decorations[]): Decorations {
   const tags = [...(own.tags ?? [])];
   const links: LinkValue[] = (own.links ?? []).map((l) => ({ ...l }));
-  const metadata = Object.create(null) as Record<string, string | string[]>;
+  const metadata: MetadataMap = Object.create(null);
   for (const [key, value] of Object.entries(own.metadata ?? {})) metadata[key] = copy(value);
 
   for (const ext of extensions) {
@@ -165,10 +166,10 @@ export function mergeRelationContributions(own: Decorations, extensions: Decorat
   return out;
 }
 
-function copy(value: string | string[]): string | string[] {
+function copy(value: MetadataScalar | MetadataScalar[]): MetadataScalar | MetadataScalar[] {
   return Array.isArray(value) ? [...value] : value;
 }
 
-function toArray(value: string | string[]): string[] {
+function toArray(value: MetadataScalar | MetadataScalar[]): MetadataScalar[] {
   return Array.isArray(value) ? value : [value];
 }

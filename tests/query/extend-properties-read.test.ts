@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import { C4Query } from '../../src/query/query.js';
-import { expectAgreesWithLikeC4 } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, expectAgreesWithLikeC4, expectSameValues } from '../helpers/likec4-model.js';
 
 /**
  * `extend X { ... }` blocks add tags, links and metadata to X.  The element
@@ -244,9 +244,15 @@ describe('effective metadata values', () => {
     ['a single-element array reads as a string', `metadata { k ['v1'] }`, undefined, { k: 'v1' }],
     ['duplicates inside one array are kept when no extend touches the key', `metadata { k ['v1', 'v1'] }`, `metadata { other 'x' }`, { k: ['v1', 'v1'], other: 'x' }],
     ['a key repeated inside one block is grouped', `metadata {\n  k 'b1'\n  k 'b2'\n}`, undefined, { k: ['b1', 'b2'] }],
-    ['booleans read as strings', `metadata { flag true }`, `metadata { flag false }`, { flag: ['true', 'false'] }],
   ])('%s', (_name, body, extend, expected) => {
     expect(metadataOf(body, extend).metadata).toEqual(expected);
+  });
+
+  it('reads typed Boolean scalars in declaration and extension order', () => {
+    const element = metadataOf('metadata { flag true }', 'metadata { flag false }');
+    expect(element.declared.metadata?.flag).toBe(true);
+    expect(element.extendedBy[0]?.metadata?.flag).toBe(false);
+    expect(element.metadata?.flag).toEqual([true, false]);
   });
 
   it('keeps the declarative form in declared', () => {
@@ -408,7 +414,7 @@ describe('agreement with the LikeC4 model builder', () => {
     await expectAgreement(files);
   });
 
-  it('reports the tags, links and metadata LikeC4 computes for the same sources', async () => {
+  it('Existing Boolean merge and upstream agreement', async () => {
     const files: Record<string, string> = {
       'base.c4': BASE.replace("tag d\n", 'tag d\n  tag e\n'),
       'ext1.c4': EXT1,
@@ -418,6 +424,18 @@ describe('agreement with the LikeC4 model builder', () => {
       'a/x.c4': `model {\n  extend app {\n    metadata { flag true }\n  }\n}\n`,
       'a.c4': `model {\n  extend app {\n    metadata { flag false }\n  }\n}\n`,
     };
-    await expectAgreement(files);
+    const element = LikeC4Mutator.fromFiles(files).getElement('app')!;
+    const computed = await buildLikeC4Model(files);
+    expect(computed.diagnostics).toEqual([]);
+    const upstream = computed.elements.app!;
+    expectSameValues({ ...element, metadata: undefined }, { ...upstream, metadata: undefined });
+    expect(element.declared.metadata).toEqual({ owner: 'team-a', port: '8080', same: 'x', arr: ['v1', 'v2'] });
+    expect(element.extendedBy.filter((block) => block.metadata && Object.hasOwn(block.metadata, 'flag'))
+      .map(({ file, metadata }) => [file, metadata?.flag])).toEqual([['a/x.c4', true], ['a.c4', false]]);
+    const unrelated = { owner: ['team-a', 'team-b'], port: ['8080', '9090'], same: 'x', arr: ['v1', 'v2', 'v3'], region: ['eu', 'us', 'ten'] };
+    expect(element.metadata).toEqual({ ...unrelated, flag: [true, false] });
+    expect(upstream.metadata).toEqual({ ...unrelated, flag: ['true', 'false'] });
+    expect(Object.keys(element.metadata!)).toEqual(['owner', 'port', 'same', 'arr', 'flag', 'region']);
+    expect(Object.keys(upstream.metadata!)).toEqual(['owner', 'port', 'same', 'arr', 'flag', 'region']);
   });
 });

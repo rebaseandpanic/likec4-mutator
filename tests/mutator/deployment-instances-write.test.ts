@@ -18,11 +18,13 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { AstUtils, GrammarUtils } from 'langium';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { AddDeploymentInstanceOpts } from '../../src/mutator/deployment-ops.js';
-import type { MetadataPatch } from '../../src/mutator/metadata-ops.js';
+import type { MetadataPatch } from '../../src/index.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import {
   buildLikeC4Model,
   expectDeploymentInstancesAgreeWithLikeC4,
@@ -426,18 +428,21 @@ describe('D9 / D14 metadata (row 60)', () => {
 `,
   };
 
-  it('patches the effective map and rejects a patched key that would not read as requested', async () => {
+  it('Existing metadata copy and empty-own-map fallback', async () => {
     // Without an own map the element's keys are copied first.
     const zones = readWorkspace('deployment-zones');
     const before = await buildLikeC4Model(zones);
     const inherited = before.deployments.getters['prod.eu.vm1.api']!.metadata;
     // P: LikeC4 has no own map for the instance and gives it the element's.
     expect(before.deployments.elements['prod.eu.vm1.api']!.metadata ?? {}).toEqual({});
-    expect(Object.keys(inherited).length).toBeGreaterThan(1);
+    expect(inherited).toEqual({ owner: 'team-a', tier: 'gold' });
     const copied = LikeC4Mutator.fromFiles(zones);
+    expect(instance(copied, 'prod.eu.vm1.api').metadata).toEqual({ owner: 'team-a', tier: 'gold' });
+    expect(instance(copied, 'prod.eu.vm1.api').declared.metadata).toBeUndefined();
     copied.updateDeploymentInstance('prod.eu.vm1.api', { metadata: { tier: 'platinum' } });
-    const expected = { ...inherited, tier: 'platinum' };
+    const expected = { owner: 'team-a', tier: 'platinum' };
     expect(instance(copied, 'prod.eu.vm1.api').metadata).toEqual(expected);
+    expect(instance(copied, 'prod.eu.vm1.api').declared.metadata).toEqual(expected);
     expect((await buildLikeC4Model(copied.serialize())).deployments.elements['prod.eu.vm1.api']!.metadata).toEqual(expected);
     await expectValidWrite(copied);
 
@@ -446,10 +451,16 @@ describe('D9 / D14 metadata (row 60)', () => {
     const emptied = LikeC4Mutator.fromFiles(EXAMPLE);
     expect(emptied.updateDeploymentInstance('prod.db', { metadata: { tier: null } })).toEqual({ changedFiles: ['b.c4'] });
     expect(instance(emptied, 'prod.db').metadata).toEqual({ region: 'eu' });
+    expect(instance(emptied, 'prod.db').declared.metadata).toBeUndefined();
     expect(emptied.serialize()['b.c4']).not.toContain('metadata');
-    expect((await buildLikeC4Model(emptied.serialize())).deployments.elements['prod.db']!.metadata ?? {}).toEqual({});
+    const fallback = (await buildLikeC4Model(emptied.serialize())).deployments;
+    expect(fallback.elements['prod.db']!.metadata ?? {}).toEqual({});
+    expect(fallback.getters['prod.db']?.metadata).toEqual({ region: 'eu' });
     await expectValidWrite(emptied);
+  });
 
+  it('Metadata fallback and normalized-upsert rollback', async () => {
+    const zones = readWorkspace('deployment-zones');
     // A deletion LikeC4 cannot express: the element's map would come back with the key.
     const inheritedOnly = LikeC4Mutator.fromFiles(EXAMPLE);
     expectRejected(inheritedOnly, 'metadata.region', () => inheritedOnly.updateDeploymentInstance('prod.other', { metadata: { region: null } }));
@@ -464,6 +475,91 @@ describe('D9 / D14 metadata (row 60)', () => {
       const m = LikeC4Mutator.fromFiles(files);
       expectRejected(m, field, () => m.updateDeploymentInstance(id, { metadata: patch }));
     }
+
+    const booleans = { ...EXAMPLE, 'a.c4': EXAMPLE['a.c4'].replace("region 'eu'", 'region false') };
+    const m = LikeC4Mutator.fromFiles(booleans);
+    expect(instance(m, 'prod.other').metadata).toEqual({ region: false });
+    expect(instance(m, 'prod.other').declared.metadata).toBeUndefined();
+    expectRejected(m, 'metadata.region', () => m.updateDeploymentInstance('prod.other', { metadata: { region: null } }));
+    expectRejected(m, 'metadata.tier', () => m.updateDeploymentInstance('prod.other', { metadata: { tier: { md: '   ' } } }));
+    expectRejected(m, 'metadata.tier', () => m.updateDeploymentInstance('prod.db', { metadata: { tier: { txt: '   ' } } }));
+    m.updateDeploymentInstance('prod.other', { metadata: { tier: { md: ' added ' } } });
+    expect(instance(m, 'prod.other').metadata).toEqual({ region: false, tier: 'added' });
+    const result = await buildLikeC4Model(m.serialize());
+    expect(result.errors).toEqual([]);
+    expect(result.deployments.getters['prod.other']?.metadata).toEqual({ region: 'false', tier: 'added' });
+  });
+
+  it('Mixed inherited metadata materialization', async () => {
+    const files = {
+      'a.c4': `${SPEC}model {
+  app = service {
+    metadata {
+      zPair false
+      bOrdinary 'source text'
+      pArray ['one', """two"""]
+    }
+  }
+}
+`,
+      'b.c4': `model {
+  extend app {
+    metadata {
+      zPair 'false'
+      aHealthy true
+      yNote """
+        first
+        second
+      """
+    }
+  }
+}
+`,
+      'deployment.c4': `deployment {
+  prod = vm {
+    api = instanceOf app
+  }
+}
+`,
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    const id = 'prod.api';
+    const expected = { zPair: [false, 'false'], bOrdinary: 'source text', pArray: ['one', 'two'], aHealthy: true, yNote: 'first\nsecond' };
+    expect(Object.entries(instance(m, id).metadata ?? {})).toEqual(Object.entries(expected));
+    expect(instance(m, id).declared.metadata).toBeUndefined();
+    const previous = await buildLikeC4Model(files);
+    expect(previous.errors).toEqual([]);
+    expect(previous.deployments.getters[id]?.metadata.zPair).toBe('false');
+    expect(previous.deployments.elements[id]?.metadata ?? {}).toEqual({});
+
+    m.updateDeploymentInstance(id, { metadata: { newKey: { md: 'new **content**' } } });
+    const output = m.serialize();
+    expect(output['a.c4']).toBe(files['a.c4']);
+    expect(output['b.c4']).toBe(files['b.c4']);
+    expect(Object.entries(instance(m, id).metadata ?? {})).toEqual(Object.entries({ ...expected, newKey: 'new **content**' }));
+    expect(instance(m, id).declared.metadata?.zPair).toBe('false');
+    expect(instance(m, id).declared.metadata?.aHealthy).toBe(true);
+    const parsed = new C4Parser().parse(output['deployment.c4']!);
+    expect(parsed.errors).toEqual([]);
+    const items = AstUtils.streamAllContents(parsed.ast).filter((node) => node.$type === 'MetadataAttribute').toArray();
+    expect(items).toMatchObject([
+      { key: 'zPair', boolValue: false },
+      { key: 'zPair', value: { text: 'false' } },
+      { key: 'bOrdinary', value: { text: 'source text' } },
+      { key: 'pArray', value: { values: [{ text: 'one' }, { markdown: expect.any(String) }] } },
+      { key: 'aHealthy', boolValue: true },
+      { key: 'yNote', value: { markdown: expect.any(String) } },
+      { key: 'newKey', value: { markdown: expect.any(String) } },
+    ]);
+    expect(GrammarUtils.findNodeForProperty(items[0]!.$cstNode, 'boolValue')?.text).toBe('false');
+    expect(GrammarUtils.findNodeForProperty(items[4]!.$cstNode, 'boolValue')?.text).toBe('true');
+    expect(items[3]?.$cstNode?.text).toContain('"""');
+    expect(items[5]?.$cstNode?.text).toMatch(/^yNote """/);
+    const computed = await buildLikeC4Model(output);
+    expect(computed.errors).toEqual([]);
+    const upstream = { ...expected, zPair: ['false', 'false'], aHealthy: 'true', newKey: 'new **content**' };
+    expect(computed.deployments.elements[id]?.metadata).toEqual(upstream);
+    expect(computed.deployments.getters[id]?.metadata).toEqual(upstream);
   });
 });
 

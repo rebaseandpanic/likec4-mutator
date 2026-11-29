@@ -150,7 +150,7 @@ export type {
 export type { AddTagOpts, UpdateTagPatch } from './mutator/specification-ops.js';
 export type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
 export type { TextInput } from './mutator/text-values.js';
-export type { MetadataMap } from './mutator/metadata-ops.js';
+export type { DeclaredMetadataMap, MetadataMap } from './mutator/metadata-ops.js';
 export type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
 
 // Codegen helpers — useful for consumers that want to preview generated text

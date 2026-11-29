@@ -16,7 +16,6 @@ import { getNodeIndent } from './indent.js';
 import {
   generateElement,
   generateStyleBlock,
-  generateMetadataBlock,
   elementStyleEntries,
   ELEMENT_STRING_KEYS,
   formatElementText,
@@ -43,9 +42,10 @@ import {
   type CstNodeLike,
 } from './cst-helpers.js';
 import {
+  buildMaterializedMetadataEdits,
   buildReplaceMetadataEditOnNode,
   buildStripMetadataKeysEdits,
-  collectMetadataUpserts,
+  type MetadataSourceMap,
 } from './metadata-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 
@@ -125,6 +125,8 @@ export interface DeclarationEditOptions {
   styleIconInBodyIcon?: boolean;
   /** The model element whose title feeds the implicit view path. */
   modelName?: string;
+  /** Source representatives for an inherited-only instance's first own map. */
+  inheritedMetadata?: MetadataSourceMap;
 }
 
 /**
@@ -164,10 +166,7 @@ export interface AddElementOpts {
   /** Optional visual style properties */
   style?: ElementStyle;
   bodyIcon?: string;
-  /**
-   * Optional metadata key/value pairs.  Each value may be a string or string[].
-   * Empty arrays are not accepted by the LikeC4 grammar.
-   */
+  /** Optional metadata with text, Boolean scalars and nonempty text arrays. */
   metadata?: MetadataInput;
   /**
    * Model-level elements only: the loaded file to write into (its first
@@ -299,8 +298,16 @@ export function updateDeclarationEdits(
   options: DeclarationEditOptions = {},
 ): TextEdit[] {
   const { fullText } = doc;
-  const inserts = BodyInsertions.forDeclaration(node, fullText, getNodeIndent(node, fullText));
+  const indent = getNodeIndent(node, fullText);
+  const inserts = BodyInsertions.forDeclaration(node, fullText, indent);
   const edits = buildDeclarationTextEdits(node, fullText, patch, anchor, inserts, options.modelName);
+  const addMetadata = () => {
+    if (!patch.metadata || Object.keys(patch.metadata).length === 0) return;
+    const metadata = options.inheritedMetadata === undefined
+      ? buildReplaceMetadataEditOnNode(node, fullText, indent, patch.metadata, inserts)
+      : buildMaterializedMetadataEdits(node, fullText, indent, options.inheritedMetadata, patch.metadata, inserts);
+    edits.push(...metadata);
+  };
   if (options.modelName !== undefined && patch.bodyIcon !== undefined) {
     if (patch.bodyIcon === null) {
       const icons = (node.body?.props ?? []).flatMap((prop) =>
@@ -316,6 +323,7 @@ export function updateDeclarationEdits(
 
   if (!node.body?.$cstNode) {
     addNewBodyDecorations(patch, inserts);
+    addMetadata();
     return inserts.apply(edits);
   }
 
@@ -349,12 +357,7 @@ export function updateDeclarationEdits(
     if (Object.keys(style).length > 0) edits.push(...buildReplaceStyleEdits(node, fullText, style, inserts));
   }
 
-  // Handle metadata — MERGE + null-deletion: each key in the patch upserts
-  // (string / string[]) or deletes (null); keys absent from the patch are
-  // preserved.  An empty patch is a no-op.
-  if (patch.metadata !== undefined && Object.keys(patch.metadata).length > 0) {
-    edits.push(...buildReplaceMetadataEdit(node, fullText, patch.metadata, inserts));
-  }
+  addMetadata();
 
   return inserts.apply(edits);
 }
@@ -371,10 +374,6 @@ function addNewBodyDecorations(patch: UpdateElementPatch, inserts: BodyInsertion
   }
   if (patch.style && Object.keys(patch.style).length > 0) {
     inserts.addProperty(generateStyleBlock(patch.style, innerIndent));
-  }
-  if (patch.metadata) {
-    const upserts = collectMetadataUpserts(patch.metadata);
-    if (Object.keys(upserts).length > 0) inserts.addProperty(generateMetadataBlock(upserts, innerIndent));
   }
 }
 
@@ -633,20 +632,6 @@ function buildReplaceStyleEdits(
     return edit ? [edit] : [];
   }
   return buildMergeStyleEdits(fullText, existingStyle, elementStyleEntries(patch), indent + '    ');
-}
-
-/**
- * Element-scoped wrapper around the shared metadata-edit helper.  Computes the
- * parent indent automatically from the element's CST position.
- */
-function buildReplaceMetadataEdit(
-  node: DeclarationNode,
-  fullText: string,
-  patch: MetadataPatch,
-  inserts: BodyInsertions,
-): TextEdit[] {
-  const indent = getNodeIndent(node, fullText);
-  return buildReplaceMetadataEditOnNode(node, fullText, indent, patch, inserts);
 }
 
 /**

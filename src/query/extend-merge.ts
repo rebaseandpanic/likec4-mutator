@@ -8,7 +8,10 @@
  * the `extend` contributions in document order and `MergedExtends.applyExtended`
  * merges them onto the declaration — the declaration always first.
  */
-import { readMetadataBlock, readMetadataGrouped, type MetadataMap } from '../mutator/metadata-ops.js';
+import {
+  readMetadataBlock, readMetadataGrouped, readMetadataOccurrences,
+  type DeclaredMetadataMap, type MetadataMap, type MetadataScalar, type MetadataSourceMap, type MetadataValues,
+} from '../mutator/metadata-ops.js';
 import { toSingleLine } from './likec4-text.js';
 
 /** Link as reported by the read API. */
@@ -18,10 +21,10 @@ export interface LinkValue {
 }
 
 /** Tags, links and metadata of one body, or the merged result. */
-export interface Decorations {
+export interface Decorations<Metadata = MetadataMap> {
   tags?: string[];
   links?: LinkValue[];
-  metadata?: MetadataMap;
+  metadata?: Metadata;
 }
 
 /**
@@ -77,8 +80,8 @@ export function readContribution(body: unknown): Decorations {
  * order, metadata of the first `metadata { ... }` block as written — the
  * last value of a repeated key, arrays kept as arrays.
  */
-export function readDeclared(body: unknown): Decorations {
-  const out: Decorations = {};
+export function readDeclared(body: unknown): Decorations<DeclaredMetadataMap> {
+  const out: Decorations<DeclaredMetadataMap> = {};
   if (!body) return out;
   const b = body as BodyLike;
 
@@ -105,6 +108,15 @@ function firstMetadataBody(body: BodyLike): Parameters<typeof readMetadataBlock>
   return (body.props ?? []).find((p) => (p as { $type?: string }).$type === 'MetadataBody') as
     | Parameters<typeof readMetadataBlock>[0]
     | undefined;
+}
+
+/** Resolve the original source representatives of an instance's inherited metadata. */
+export function effectiveMetadataSource(declaration: unknown, extensions: readonly unknown[]): MetadataSourceMap {
+  const source = (body: unknown): MetadataSourceMap => {
+    const meta = body && firstMetadataBody(body as BodyLike);
+    return meta ? readMetadataOccurrences(meta) : Object.create(null);
+  };
+  return mergeMetadataContributions(source(declaration), extensions.map(source), (item) => item.value);
 }
 
 /**
@@ -138,17 +150,15 @@ export function mergeContributions(declaration: Decorations, extensions: Decorat
   // MergedExtends.merge: accumulate every extend block of the element.
   let extTags: string[] = [];
   const extLinks: LinkValue[] = [];
-  let extMetadata = createMap();
   for (const ext of extensions) {
     if (ext.links) extLinks.push(...ext.links);
     if (ext.tags) extTags = unique([...extTags, ...ext.tags]);
-    if (ext.metadata) extMetadata = mergeMetadata(extMetadata, ext.metadata);
   }
 
   // MergedExtends.applyExtended: the declaration comes first.
   const tags = declaration.tags?.length ? unique([...declaration.tags, ...extTags]) : extTags;
   const links = declaration.links?.length ? [...declaration.links, ...extLinks] : extLinks;
-  const metadata = declaration.metadata ? mergeMetadata(declaration.metadata, extMetadata) : extMetadata;
+  const metadata = mergeMetadataContributions(declaration.metadata, extensions.map((ext) => ext.metadata), (value) => value);
 
   const out: Decorations = {};
   if (tags.length > 0) out.tags = tags;
@@ -162,16 +172,33 @@ export function mergeContributions(declaration: Decorations, extensions: Decorat
  * key present in both gets the values of both without duplicates — a string
  * when one value remains, an array otherwise.
  */
-function mergeMetadata(existing: MetadataMap, incoming: MetadataMap): MetadataMap {
-  const result = createMap();
-  for (const [key, value] of Object.entries(existing)) result[key] = copy(value);
+function mergeMetadataContributions<T>(
+  declaration: MetadataValues<T> | undefined,
+  extensions: readonly (MetadataValues<T> | undefined)[],
+  scalar: (value: T) => MetadataScalar,
+): MetadataValues<T> {
+  let extended: MetadataValues<T> = Object.create(null);
+  for (const metadata of extensions) {
+    if (metadata) extended = mergeMetadata(extended, metadata, scalar);
+  }
+  return declaration ? mergeMetadata(declaration, extended, scalar) : extended;
+}
+
+function mergeMetadata<T>(existing: MetadataValues<T>, incoming: MetadataValues<T>, scalar: (value: T) => MetadataScalar): MetadataValues<T> {
+  const result: MetadataValues<T> = Object.create(null);
+  for (const [key, value] of Object.entries(existing)) result[key] = Array.isArray(value) ? [...value] : value;
   for (const [key, incomingValue] of Object.entries(incoming)) {
     const existingValue = result[key];
     if (existingValue === undefined) {
-      result[key] = copy(incomingValue);
+      result[key] = Array.isArray(incomingValue) ? [...incomingValue] : incomingValue;
       continue;
     }
-    const merged = unique([...toArray(existingValue), ...toArray(incomingValue)]);
+    const unique = new Map<MetadataScalar, T>();
+    for (const item of [...toArray(existingValue), ...toArray(incomingValue)]) {
+      const value = scalar(item);
+      if (!unique.has(value)) unique.set(value, item);
+    }
+    const merged = [...unique.values()];
     result[key] = merged.length === 1 ? merged[0]! : merged;
   }
   return result;
@@ -214,15 +241,7 @@ function readLinks(body: BodyLike): LinkValue[] {
   return links;
 }
 
-function createMap(): MetadataMap {
-  return Object.create(null) as MetadataMap;
-}
-
-function copy(value: string | string[]): string | string[] {
-  return Array.isArray(value) ? [...value] : value;
-}
-
-function toArray(value: string | string[]): string[] {
+function toArray<T>(value: T | T[]): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
