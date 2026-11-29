@@ -191,10 +191,11 @@ it('Element Markdown text and positional precedence', { timeout: 120_000 }, asyn
 model {
   a = service 'Old title' /* keep the header comment */ 'Inline summary' 'Node\\nRuntime' {
     title 'Masked body title'
-    summary 'Masked body summary'
-    technology 'Masked runtime'
+    summary """Masked body summary""" // preserve summary
+    technology 'Masked runtime' // preserve runtime
     description 'Ordinary'
     description """Markdown""" // keep the body comment
+    child = service 'Existing child'
   }
   b = service 'Other element'
 }`;
@@ -210,6 +211,15 @@ model {
   expect(values.title).toMatchObject({ markdown: expect.stringContaining(title) });
   expect(values.summary).toMatchObject({ text: 'Inline summary' });
   expect(values.technology).toMatchObject({ text: 'Node Runtime' });
+  const peers = (key: string) => a.body.props.filter((prop: { key: string }) => prop.key === key)
+    .map((prop: { value: unknown }) => prop.value);
+  expect(peers('summary')).toMatchObject([
+    { markdown: 'Masked body summary' }, { text: 'Inline summary' },
+  ]);
+  expect(peers('technology')).toMatchObject([{ text: 'Masked runtime' }, { text: 'Node Runtime' }]);
+  expect(files['m.c4']).toContain('    summary """Masked body summary""" // preserve summary\n');
+  expect(files['m.c4']).toContain("    technology 'Masked runtime' // preserve runtime\n");
+  expect(files['m.c4']).toContain("    technology 'Node Runtime'\n    child = service 'Existing child'\n");
   const descriptions = a.body.props.filter((prop: { key: string }) => prop.key === 'description');
   expect(descriptions.map((prop: { value: unknown }) => prop.value)).toMatchObject([
     { text: 'New detail' }, { markdown: expect.stringContaining('New detail') },

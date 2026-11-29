@@ -465,9 +465,7 @@ function buildRelationTextEdits(
         const literal = key === 'technology' && normalized !== removeIndent(raw)
           ? quoteOrdinaryText(normalized)
           : source.slice(previous.offset, previous.end);
-        const last = body.at(-1);
-        if (last) edits.push({ offset: last.offset, end: last.end, newText: literal });
-        else emit(literal);
+        emit(literal);
       }
       continue;
     }

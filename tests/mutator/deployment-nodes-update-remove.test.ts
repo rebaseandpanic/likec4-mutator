@@ -307,14 +307,14 @@ model { app = service 'Application' }
 deployment {
   prod = vm 'Old node title' 'Node header summary' {
     title 'Hidden node title'
-    summary 'Hidden node summary'
+    summary """Hidden node summary""" // preserve node summary
     description 'Ordinary node description'
     description """Markdown node description""" // keep node comment
     technology 'Node tech'
     link https://example.com/node 'Node docs'
     item = instanceOf app 'Old instance title' 'Instance header summary' {
       title 'Hidden instance title'
-      summary 'Hidden instance summary'
+      summary """Hidden instance summary""" // preserve instance summary
       description 'Ordinary instance description'
       description """Markdown instance description""" // keep instance comment
       technology 'Instance tech'
@@ -337,15 +337,17 @@ deployment {
   const texts = (node: { body: { props: Array<{ $type: string; key: string; value: unknown }> } }) =>
     node.body.props.filter((prop) => prop.$type === 'ElementStringProperty').map(({ key, value }) => ({ key, value }));
   const expectedSummary = type === 'node' ? 'Node header summary' : 'Instance header summary';
+  const maskedSummary = type === 'node' ? 'Hidden node summary' : 'Hidden instance summary';
 
   change({ title: { md: 'Updated title' }, description: 'Updated detail', technology: { txt: 'New runtime' } });
   expect([declaration().title, declaration().summary]).toEqual([undefined, undefined]);
   expect(texts(declaration())).toMatchObject([
     { key: 'title', value: { markdown: expect.stringContaining('Updated title') } },
-    { key: 'summary', value: { text: expectedSummary } },
+    { key: 'summary', value: { markdown: maskedSummary } },
     { key: 'description', value: { text: 'Updated detail' } },
     { key: 'description', value: { markdown: expect.stringContaining('Updated detail') } },
     { key: 'technology', value: { text: 'New runtime' } },
+    { key: 'summary', value: { text: expectedSummary } },
   ]);
   const staged = await buildLikeC4Model(m.serialize());
   expect(staged.errors).toEqual([]);
@@ -354,6 +356,10 @@ deployment {
   });
   expect(read()).toMatchObject({ title: 'Updated title', summary: expectedSummary, description: 'Updated detail', technology: 'New runtime' });
   const afterMove = m.serialize()['d.c4'];
+  expect(afterMove).toContain(`summary """${maskedSummary}""" // preserve ${type} summary\n`);
+  if (type === 'node') {
+    expect(afterMove).toContain("    summary 'Node header summary'\n    item = instanceOf app");
+  }
   expect(afterMove).toContain(`""" // keep ${type} comment`);
   expect(afterMove).toContain(`link https://example.com/${type}`);
   expect(afterMove.endsWith('\n}')).toBe(true);
@@ -364,6 +370,7 @@ deployment {
     { key: 'summary', value: { markdown: expect.stringContaining('**Updated summary**') } },
     { key: 'description', value: { text: 'Plain detail' } }, { key: 'description', value: { text: 'Plain detail' } },
     { key: 'technology', value: { text: 'New runtime' } },
+    { key: 'summary', value: { markdown: expect.stringContaining('**Updated summary**') } },
   ]);
 
   const opts = { title: { txt: 'Created title' }, summary: { md: 'Created summary' }, description: 'First\nSecond', technology: { md: 'Created runtime' } };

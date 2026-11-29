@@ -538,14 +538,12 @@ function buildDeclarationTextEdits(
     const requested = patch[key];
     if (requested === undefined) {
       if (moved && typeof inlineValue === 'string' && (key !== 'summary' || inlineValue !== '')) {
-        const last = bodyTextTokens(node, key).at(-1);
         // Technology is single-line when it comes from the declaration header.
         const normalized = key === 'technology' ? toSingleLine(inlineValue) : inlineValue;
         const literal = key === 'technology' && normalized !== removeIndent(inlineValue)
           ? quoteOrdinaryText(normalized)
           : source.slice(previous.offset, previous.end);
-        if (last) edits.push({ offset: last.offset, end: last.end, newText: literal });
-        else inserts.addProperty(inserts.innerIndent + key + ' ' + literal + '\n');
+        inserts.addProperty(inserts.innerIndent + key + ' ' + literal + '\n');
       }
       continue;
     }

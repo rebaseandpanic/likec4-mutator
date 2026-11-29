@@ -34,7 +34,7 @@ const MATCH = { source: 'x', target: 'y' };
 it('Logical relation text forms and positional peers', { timeout: 120_000 }, async () => {
   const before = files(`x <-> y 'Original' 'Header description' 'One\\nTwo' {
     description 'Old body description'
-    technology '''Old body runtime'''
+    technology '''Old body runtime''' // preserve body runtime
   }
   y -> x 'Neighbour'`);
   const m = LikeC4Mutator.fromFiles(before);
@@ -52,6 +52,10 @@ it('Logical relation text forms and positional peers', { timeout: 120_000 }, asy
   expect(fields(rel)).toMatchObject({
     description: { markdown: expect.stringContaining('Second') }, technology: { text: 'One Two' },
   });
+  const technologies = rel.body.props.filter((prop: { key: string }) => prop.key === 'technology')
+    .map((prop: { value: unknown }) => prop.value);
+  expect(technologies).toMatchObject([{ markdown: 'Old body runtime' }, { text: 'One Two' }]);
+  expect(m.serialize()['model.c4']).toContain("    technology '''Old body runtime''' // preserve body runtime\n");
   expect(m.serialize()['model.c4']).toContain("  y -> x 'Neighbour'\n");
   expect(m.getRelationships().find((r) => r.bidirectional)).toMatchObject({ description: 'First\nSecond', technology: 'One Two' });
   await expectRelationshipsAgreeWithLikeC4(m.serialize(), m.getRelationships());
