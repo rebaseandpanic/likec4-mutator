@@ -77,6 +77,8 @@ export interface KindDefaults {
   description?: string;
   /** Default technology, normalized as {@link ElementInfo.technology} */
   technology?: string;
+  /** Default notation, normalized as a plain value */
+  notation?: string;
   /** Default tags as written, in source order */
   tags?: string[];
   /** Default links as written, in source order */
@@ -334,6 +336,28 @@ export interface SpecificationInfo {
    * their defaults are read with `LikeC4Mutator.getDeploymentNodeKind`.
    */
   deploymentNodeKinds?: string[];
+  /** Selected definitions in first-seen name order. */
+  elementKindDetails: ElementKindDefaults[];
+  relationshipKindDetails: RelationshipKindDefaults[];
+  deploymentNodeKindDetails: DeploymentNodeKindDefaults[];
+  tagDetails: SpecificationTagDetail[];
+  colors: SpecificationColorDetail[];
+}
+
+/** A written tag declaration. Color is the declared reference or literal. */
+export interface SpecificationTagDetail {
+  name: string;
+  color?: string;
+  file?: string;
+  sourceRange: SourceRange;
+}
+
+/** A written custom color declaration, with the original literal spelling. */
+export interface SpecificationColorDetail {
+  name: string;
+  value: string;
+  file?: string;
+  sourceRange: SourceRange;
 }
 
 /**

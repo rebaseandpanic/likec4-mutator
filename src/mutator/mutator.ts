@@ -63,7 +63,6 @@ import {
 import { relationFingerprint, relationIdentity, type RelationIdentity } from '../query/relation-extends.js';
 import { removeIndent } from '../query/likec4-text.js';
 import { readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
-import { specificationKinds } from '../query/kind-specs.js';
 import type {
   DeploymentEndpoint,
   DeploymentInstanceInfo,
@@ -622,32 +621,14 @@ export class LikeC4Mutator {
    * once — a duplicate LikeC4 reports — is listed once.
    *
    * `deploymentNodeKinds` is present only when at least one deployment node
-   * kind is declared.  Returns null when no file declares any element kind,
-   * tag, relationship kind or deployment node kind.
+   * kind is declared. Returns null when no file declares any kind, tag or
+   * custom color.
    */
   getSpecification(): SpecificationInfo | null {
-    const elementKinds = new Set<string>();
-    const tags = new Set<string>();
-    const relationshipKinds = new Set<string>();
-    const deploymentNodeKinds = new Set<string>();
-    for (const [file, query] of this.queries) {
-      const spec = query.getSpecification();
-      for (const kind of spec.elementKinds) elementKinds.add(kind);
-      for (const tag of spec.tags) tags.add(tag);
-      for (const kind of spec.relationshipKinds) relationshipKinds.add(kind);
-      for (const node of specificationKinds(this.documents.get(file)!.ast).deploymentNodes) {
-        deploymentNodeKinds.add(node.kind!.name!);
-      }
-    }
-    if (elementKinds.size === 0 && tags.size === 0 && relationshipKinds.size === 0 && deploymentNodeKinds.size === 0) {
-      return null;
-    }
-    return {
-      elementKinds: [...elementKinds],
-      tags: [...tags],
-      relationshipKinds: [...relationshipKinds],
-      ...(deploymentNodeKinds.size > 0 && { deploymentNodeKinds: [...deploymentNodeKinds] }),
-    };
+    const spec = this.workspace.getSpecification();
+    return spec.elementKinds.length || spec.relationshipKinds.length || spec.deploymentNodeKinds?.length || spec.tags.length || spec.colors.length
+      ? spec
+      : null;
   }
 
   /**

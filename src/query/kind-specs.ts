@@ -12,7 +12,8 @@ import { markdownAsString, markdownOrString, readMarkdownOrString, type Markdown
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import { toSourceRange } from './source-range.js';
 import { readKindElementStyle, readKindRelationshipStyle } from './style-read.js';
-import type { KindDefaults } from './types.js';
+import { GrammarUtils, type CstNode } from 'langium';
+import type { KindDefaults, SpecificationColorDetail, SpecificationTagDetail } from './types.js';
 
 /** A kind declaration as the read API reports it and as merging uses it. */
 export interface KindSpec {
@@ -59,6 +60,55 @@ export function specificationKinds(ast: { specifications?: unknown[] }): {
   return { elements, relationships, deploymentNodes };
 }
 
+interface SpecificationDeclaration {
+  $cstNode?: CstNode;
+  tag?: { name?: string };
+  name?: { name?: string };
+}
+
+/** Every named declaration of one file, without discarding duplicates. */
+export interface SpecificationSource {
+  elements: KindSpec[];
+  relationships: KindSpec[];
+  deploymentNodes: KindSpec[];
+  tags: SpecificationTagDetail[];
+  colors: SpecificationColorDetail[];
+}
+
+export function readSpecificationSource(ast: { specifications?: unknown[] }, file: string | undefined): SpecificationSource {
+  const { elements, relationships, deploymentNodes } = specificationKinds(ast);
+  const tags: SpecificationTagDetail[] = [];
+  const colors: SpecificationColorDetail[] = [];
+  const provenance = (declaration: SpecificationDeclaration) => ({
+    ...(file !== undefined && { file }),
+    sourceRange: toSourceRange(declaration.$cstNode),
+  });
+  for (const raw of ast.specifications ?? []) {
+    const spec = raw as { tags?: SpecificationDeclaration[]; colors?: SpecificationDeclaration[] };
+    for (const declaration of spec.tags ?? []) {
+      const name = declaration.tag?.name;
+      if (!name) continue;
+      const literal = GrammarUtils.findNodeForProperty(declaration.$cstNode, 'color')
+        ?? GrammarUtils.findNodeForProperty(declaration.$cstNode, 'themeColor')
+        ?? GrammarUtils.findNodeForProperty(declaration.$cstNode, 'customColor');
+      tags.push({ name, ...(literal && { color: literal.text }), ...provenance(declaration) });
+    }
+    for (const declaration of spec.colors ?? []) {
+      const name = declaration.name?.name;
+      if (!name) continue;
+      const literal = GrammarUtils.findNodeForProperty(declaration.$cstNode, 'color');
+      colors.push({ name, value: literal?.text ?? '', ...provenance(declaration) });
+    }
+  }
+  return {
+    elements: elements.map((node) => readKindSpec(node, file, false)),
+    relationships: relationships.map((node) => readKindSpec(node, file, true)),
+    deploymentNodes: deploymentNodes.map((node) => readKindSpec(node, file, false)),
+    tags,
+    colors,
+  };
+}
+
 /**
  * Read one kind declaration.
  *
@@ -80,6 +130,7 @@ export function readKindSpec(node: KindNode, file: string | undefined, relations
   const summary = relationship ? undefined : markdownOrString(body['summary']);
   const description = markdownOrString(body['description']);
   const technology = markdownAsString(body['technology']);
+  const notation = markdownAsString(body['notation']);
   const declared = readDeclared(node);
   const defaults: KindDefaults = {
     kind: node.kind!.name!,
@@ -89,6 +140,7 @@ export function readKindSpec(node: KindNode, file: string | undefined, relations
     ...(summary !== undefined && { summary }),
     ...(description !== undefined && { description }),
     ...(technology !== undefined && { technology }),
+    ...(notation !== undefined && { notation }),
     ...(declared.tags && { tags: declared.tags }),
     ...(declared.links && { links: declared.links }),
   };

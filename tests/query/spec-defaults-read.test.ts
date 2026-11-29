@@ -10,6 +10,116 @@ import { describe, it, expect } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { buildLikeC4Model, expectAgreesWithLikeC4, plainText } from '../helpers/likec4-model.js';
 
+it('Written palette and tag recovery', () => {
+  const a = `specification {
+  color paint #abcdef
+  tag rankTag { color blue }
+  color aColor #321456
+}
+`;
+  const z = `specification {
+  color paint #12
+  color paint #123456
+  color constructor #ff1177
+  tag rankTag { color missingColor }
+  tag rankTag { color red }
+  tag toString { color paint }
+}
+`;
+  const workspace = LikeC4Mutator.fromFiles({ 'z.c4': z, 'a.c4': a }).getSpecification()!;
+  const local = LikeC4Mutator.fromFiles({ 'z.c4': z }).getSpecification()!;
+
+  for (const spec of [workspace, local]) {
+    expect(spec.tagDetails.map(({ name, color, file }) => [name, color, file]))
+      .toEqual([['rankTag', 'missingColor', 'z.c4'], ['toString', 'paint', 'z.c4']]);
+    expect(spec.colors[0]).toMatchObject({ file: 'z.c4', name: 'paint', value: '#12' });
+    expect(spec.colors[1]).toMatchObject({ file: 'z.c4', name: 'constructor', value: '#ff1177' });
+    for (const [detail, source] of [
+      [spec.tagDetails[0]!, 'tag rankTag { color missingColor }'],
+      [spec.tagDetails[1]!, 'tag toString { color paint }'],
+      [spec.colors[0]!, 'color paint #12'],
+      [spec.colors[1]!, 'color constructor #ff1177'],
+    ] as const) {
+      expect(z.slice(detail.sourceRange.offset, detail.sourceRange.end)).toBe(source);
+      expect(detail.sourceRange.offset).toBe(z.indexOf(source));
+    }
+  }
+  expect(workspace.colors.map(({ name }) => name)).toEqual(['paint', 'constructor', 'aColor']);
+  expect(local.colors.map(({ name }) => name)).toEqual(['paint', 'constructor']);
+});
+
+it('Valid unused defaults and computed palette and tags', async () => {
+  const files = {
+    'spec.c4': `specification {
+  color brand rgb(18, 52, 86)
+  tag literalTag { color rgba(18, 52, 86, 50%) }
+  tag customTag { color brand }
+  tag themeTag { color blue }
+  element unused {
+    notation '''Unused **element**'''
+    style { sizing fixed color brand }
+  }
+  relationship dormant {
+    notation 'Unused relationship'
+    line dashed
+    multiple false
+  }
+  deploymentNode emptyNode {
+    notation 'Unused node'
+    style { sizing auto }
+  }
+}
+`,
+  };
+  const summary = LikeC4Mutator.fromFiles(files).getSpecification()!;
+  expect(summary.colors.map(({ name, value }) => [name, value])).toEqual([['brand', 'rgb(18, 52, 86)']]);
+  expect(summary.tagDetails.map(({ name, color }) => [name, color])).toEqual([
+    ['literalTag', 'rgba(18, 52, 86, 50%)'], ['customTag', 'brand'], ['themeTag', 'blue'],
+  ]);
+  expect(summary.elementKindDetails).toMatchObject([
+    { kind: 'unused', notation: 'Unused **element**', style: { sizing: 'fixed', color: 'brand' } },
+  ]);
+  expect(summary.relationshipKindDetails).toMatchObject([
+    { kind: 'dormant', notation: 'Unused relationship', style: { line: 'dashed' }, multiple: false },
+  ]);
+  expect(summary.deploymentNodeKindDetails).toMatchObject([
+    { kind: 'emptyNode', notation: 'Unused node', style: { sizing: 'auto' } },
+  ]);
+  const model = await buildLikeC4Model(files);
+  expect(model.errors).toEqual([]);
+  expect(Object.keys(model.elements)).toEqual([]);
+  expect(Object.keys(model.deployments.elements)).toEqual([]);
+  expect(Object.keys(model.specification.customColors)).toEqual(['brand']);
+  expect(model.specification.customColors.brand).toMatchObject({
+    elements: { fill: '#123456' }, relationships: { labelBg: '#123456' },
+  });
+  expect(model.specification.tags).toEqual({
+    literalTag: { color: 'rgba(18,52,86,0.5)' },
+    customTag: { color: 'brand' },
+    themeTag: { color: 'blue' },
+  });
+  expect(model.specification.elements.unused).toMatchObject({
+    notation: 'Unused **element**', style: { sizing: 'fixed', color: 'brand' },
+  });
+  expect(model.specification.relationships.dormant).toMatchObject({
+    notation: 'Unused relationship', style: { line: 'dashed', multiple: false },
+  });
+  expect(model.deployments.specification.emptyNode).toMatchObject({ notation: 'Unused node', style: { sizing: 'auto' } });
+
+  const onlyPalette = { 'palette.c4': 'specification { color accent rgb(171, 205, 239) }' };
+  expect(LikeC4Mutator.fromFiles({ 'empty.c4': 'specification { }' }).getSpecification()).toBeNull();
+  expect(LikeC4Mutator.fromFiles(onlyPalette).getSpecification()).toEqual({
+    elementKinds: [], relationshipKinds: [], tags: [],
+    elementKindDetails: [], relationshipKindDetails: [], deploymentNodeKindDetails: [], tagDetails: [],
+    colors: [expect.objectContaining({ name: 'accent', value: 'rgb(171, 205, 239)', file: 'palette.c4' })],
+  });
+  const palette = await buildLikeC4Model(onlyPalette);
+  expect(palette.errors).toEqual([]);
+  expect(Object.keys(palette.specification.customColors)).toEqual(['accent']);
+  expect(palette.specification.customColors.accent?.elements.fill).toBe('#abcdef');
+  expect(palette.specification.tags).toEqual({});
+});
+
 const SPEC = `specification {
   element service {
     #kindtag #shared

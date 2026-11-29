@@ -191,6 +191,11 @@ describe('getSpecification() shape', () => {
       tags: [],
       relationshipKinds: [],
       deploymentNodeKinds: ['zone', 'vm'],
+      elementKindDetails: [],
+      relationshipKindDetails: [],
+      deploymentNodeKindDetails: [expect.objectContaining({ kind: 'zone' }), expect.objectContaining({ kind: 'vm' })],
+      tagDetails: [],
+      colors: [],
     });
   });
 
@@ -198,7 +203,14 @@ describe('getSpecification() shape', () => {
     const spec = LikeC4Mutator.fromFiles({
       'spec.c4': 'specification {\n  element service\n  relationship calls\n  tag t\n}\n',
     }).getSpecification();
-    expect(spec).toEqual({ elementKinds: ['service'], tags: ['t'], relationshipKinds: ['calls'] });
+    expect(spec).toEqual({
+      elementKinds: ['service'], tags: ['t'], relationshipKinds: ['calls'],
+      elementKindDetails: [expect.objectContaining({ kind: 'service' })],
+      relationshipKindDetails: [expect.objectContaining({ kind: 'calls' })],
+      deploymentNodeKindDetails: [],
+      tagDetails: [expect.objectContaining({ name: 't' })],
+      colors: [],
+    });
     expect(spec).not.toHaveProperty('deploymentNodeKinds');
   });
 });

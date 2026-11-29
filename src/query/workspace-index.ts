@@ -32,7 +32,9 @@ import { forEachElementDeclaration, readStrictFqnRef, resolveFqnRef } from './fq
 import { removeIndent } from './likec4-text.js';
 import { relationKind } from './relation-node.js';
 import { relationFingerprint, type ExtendRelationNode, type RelationIdentity } from './relation-extends.js';
-import { readKindSpec, specificationKinds, type KindSpec } from './kind-specs.js';
+import { readSpecificationSource, type KindSpec, type SpecificationSource } from './kind-specs.js';
+import type { SpecificationInfo } from './types.js';
+import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 
 /** Minimal structural view of an AST node used by this module. */
 interface AstNodeLike {
@@ -163,6 +165,63 @@ type LocalScope = Map<string, string>;
 
 const SELF_ALIASES = ['this', 'it'] as const;
 
+interface SpecificationWinners {
+  elements: Map<string, KindSpec>;
+  relationships: Map<string, KindSpec>;
+  deploymentNodes: Map<string, KindSpec>;
+  tags: Map<string, SpecificationSource['tags'][number]>;
+  colors: Map<string, SpecificationSource['colors'][number]>;
+}
+
+const kindName = (spec: KindSpec): string => spec.defaults.kind;
+
+function selectedDeclarations<T>(values: readonly T[], nameOf: (value: T) => string, lastWins = false): Map<string, T> {
+  const result = new Map<string, T>();
+  for (const value of values) {
+    const name = nameOf(value);
+    if (lastWins || !result.has(name)) result.set(name, value);
+  }
+  return result;
+}
+
+function specificationWinners(source?: SpecificationSource): SpecificationWinners {
+  return {
+    elements: selectedDeclarations(source?.elements ?? [], kindName, true),
+    relationships: selectedDeclarations(source?.relationships ?? [], kindName),
+    deploymentNodes: selectedDeclarations(source?.deploymentNodes ?? [], kindName, true),
+    tags: selectedDeclarations(source?.tags ?? [], (tag) => tag.name),
+    colors: selectedDeclarations(source?.colors ?? [], (color) => color.name),
+  };
+}
+
+function reportKind<S extends ElementStyle | RelationshipStyle>(spec: KindSpec) {
+  return {
+    ...spec.defaults,
+    ...(spec.style && { style: spec.style as S }),
+    ...(spec.multiple !== undefined && { multiple: spec.multiple }),
+  };
+}
+
+function specificationInfo(sources: readonly SpecificationSource[], winners: SpecificationWinners, workspace: boolean): SpecificationInfo {
+  const elementKinds = sources.flatMap((source) => source.elements.map(kindName));
+  const relationshipKinds = sources.flatMap((source) => source.relationships.map(kindName));
+  const deploymentNodeKinds = sources.flatMap((source) => source.deploymentNodes.map(kindName));
+  const tags = sources.flatMap((source) => source.tags.map((tag) => tag.name));
+  const colors = sources.flatMap((source) => source.colors.map((color) => color.name));
+  const names = (list: string[]): string[] => workspace ? [...new Set(list)] : list;
+  return structuredClone({
+    elementKinds: names(elementKinds),
+    relationshipKinds: names(relationshipKinds),
+    ...(deploymentNodeKinds.length && { deploymentNodeKinds: names(deploymentNodeKinds) }),
+    tags: names(tags),
+    elementKindDetails: Array.from(new Set(elementKinds), (name) => reportKind<ElementStyle>(winners.elements.get(name)!)),
+    relationshipKindDetails: Array.from(new Set(relationshipKinds), (name) => reportKind<RelationshipStyle>(winners.relationships.get(name)!)),
+    deploymentNodeKindDetails: Array.from(new Set(deploymentNodeKinds), (name) => reportKind<ElementStyle>(winners.deploymentNodes.get(name)!)),
+    tagDetails: Array.from(new Set(tags), (name) => winners.tags.get(name)!),
+    colors: Array.from(new Set(colors), (name) => winners.colors.get(name)!),
+  });
+}
+
 /**
  * Index of every element declared across a set of documents (one LikeC4
  * project).  Elements declared inside `extend X { ... }` bodies are indexed
@@ -181,16 +240,9 @@ export class WorkspaceIndex {
   private readonly extendsOf = new Map<string, ExtendBlockRef[]>();
   /** Documents in merge order */
   private readonly ordered: IndexedDocument[];
-  /** element kind → the declaration LikeC4 uses */
-  private readonly elementKinds = new Map<string, KindSpec>();
-  /** relationship kind → the declaration LikeC4 uses */
-  private readonly relationshipKinds = new Map<string, KindSpec>();
-  /** deployment node kind → the declaration LikeC4 uses */
-  private readonly deploymentNodeKinds = new Map<string, KindSpec>();
-  /** Tags declared by a specification (`tag x`) */
-  private readonly declaredTags = new Set<string>();
-  /** Custom colors declared by a specification (`color x #hex`) */
-  private readonly declaredColors = new Set<string>();
+  /** Source occurrences and selected definitions, in the caller's load order. */
+  private readonly specificationDocuments: Array<{ doc: IndexedDocument; source: SpecificationSource; winners: SpecificationWinners }>;
+  private readonly specifications = specificationWinners();
   /** relation fingerprint → `extend a -> b` blocks, in merge order (built on first use) */
   private relationExtends: Map<string, ExtendRelationBlockRef[]> | undefined;
   private relationExtendList: Array<{ key: string; block: ExtendRelationBlockRef }> | undefined;
@@ -214,33 +266,19 @@ export class WorkspaceIndex {
       });
     }
     this.ordered = mergeOrder(docs);
-    for (const { file, ast } of this.ordered) {
-      // LikeC4 merges the specifications of all documents with
-      // `Object.assign` (a later document wins); within a document the last
-      // declaration of an element or deployment node kind wins
-      // (`Object.assign`) and the first one of a relationship kind (later
-      // ones are skipped).
-      const kinds = specificationKinds(ast);
-      const elementKinds = new Map<string, KindSpec>();
-      for (const node of kinds.elements) elementKinds.set(node.kind!.name!, readKindSpec(node, file, false));
-      for (const node of kinds.deploymentNodes) {
-        this.deploymentNodeKinds.set(node.kind!.name!, readKindSpec(node, file, false));
-      }
-      const relationshipKinds = new Map<string, KindSpec>();
-      for (const node of kinds.relationships) {
-        const name = node.kind!.name!;
-        if (!relationshipKinds.has(name)) relationshipKinds.set(name, readKindSpec(node, file, true));
-      }
-      for (const [name, spec] of elementKinds) this.elementKinds.set(name, spec);
-      for (const [name, spec] of relationshipKinds) this.relationshipKinds.set(name, spec);
-      for (const raw of ast.specifications ?? []) {
-        const spec = raw as {
-          tags?: Array<{ tag?: { name?: string } }>;
-          colors?: Array<{ name?: { name?: string } }>;
-        };
-        for (const tag of spec.tags ?? []) if (tag.tag?.name) this.declaredTags.add(tag.tag.name);
-        for (const color of spec.colors ?? []) if (color.name?.name) this.declaredColors.add(color.name.name);
-      }
+    this.specificationDocuments = docs.map((doc) => {
+      const source = readSpecificationSource(doc.ast, doc.file);
+      return { doc, source, winners: specificationWinners(source) };
+    });
+    const byDocument = new Map(this.specificationDocuments.map(({ doc, winners }) => [doc, winners]));
+    for (const doc of this.ordered) {
+      // Later contributing documents replace earlier winners.
+      const source = byDocument.get(doc)!;
+      for (const [name, spec] of source.elements) this.specifications.elements.set(name, spec);
+      for (const [name, spec] of source.relationships) this.specifications.relationships.set(name, spec);
+      for (const [name, spec] of source.deploymentNodes) this.specifications.deploymentNodes.set(name, spec);
+      for (const [name, tag] of source.tags) this.specifications.tags.set(name, tag);
+      for (const [name, color] of source.colors) this.specifications.colors.set(name, color);
     }
     for (const { file, ast } of this.ordered) {
       for (const model of ast.models ?? []) {
@@ -252,6 +290,15 @@ export class WorkspaceIndex {
         }
       }
     }
+  }
+
+  /** The project summary or, when an AST is supplied, only that document's definitions. */
+  getSpecification(ast?: WorkspaceDocumentAst): SpecificationInfo {
+    if (!ast) return specificationInfo(this.specificationDocuments.map((document) => document.source), this.specifications, true);
+    const document = this.specificationDocuments.find(({ doc }) => doc.ast === ast);
+    if (document) return specificationInfo([document.source], document.winners, false);
+    const source = readSpecificationSource(ast, undefined);
+    return specificationInfo([source], specificationWinners(source), false);
   }
 
   /**
@@ -284,7 +331,7 @@ export class WorkspaceIndex {
    * `KindDefaults`); undefined when no specification declares it.
    */
   elementKind(kind: string): KindSpec | undefined {
-    return this.elementKinds.get(kind);
+    return this.specifications.elements.get(kind);
   }
 
   /**
@@ -292,7 +339,7 @@ export class WorkspaceIndex {
    * `KindDefaults`); undefined when no specification declares it.
    */
   relationshipKind(kind: string): KindSpec | undefined {
-    return this.relationshipKinds.get(kind);
+    return this.specifications.relationships.get(kind);
   }
 
   /**
@@ -302,7 +349,7 @@ export class WorkspaceIndex {
    * declares it.
    */
   deploymentNodeKind(kind: string): KindSpec | undefined {
-    return this.deploymentNodeKinds.get(kind);
+    return this.specifications.deploymentNodes.get(kind);
   }
 
   /**
@@ -311,12 +358,12 @@ export class WorkspaceIndex {
    * (language-server `LikeC4ScopeComputation.exportSpecification`).
    */
   hasTag(name: string): boolean {
-    return this.declaredTags.has(name);
+    return this.specifications.tags.has(name);
   }
 
   /** True when a specification declares the custom color `name`. */
   hasCustomColor(name: string): boolean {
-    return this.declaredColors.has(name);
+    return this.specifications.colors.has(name);
   }
 
   /**
@@ -328,7 +375,7 @@ export class WorkspaceIndex {
   effectiveIdentity(relation: RelationIdentity): RelationIdentity {
     const resolved = this.resolvedKindIdentity(relation);
     if (resolved.title !== '' || resolved.kind === undefined) return resolved;
-    const specTitle = this.relationshipKinds.get(resolved.kind)?.defaults.title;
+    const specTitle = this.relationshipKind(resolved.kind)?.defaults.title;
     return specTitle ? { ...resolved, title: specTitle } : resolved;
   }
 
@@ -337,7 +384,7 @@ export class WorkspaceIndex {
    * (`kind.ref?.name`): undefined when no specification declares it.
    */
   private resolvedKindIdentity(identity: RelationIdentity): RelationIdentity {
-    if (identity.kind === undefined || this.relationshipKinds.has(identity.kind)) return identity;
+    if (identity.kind === undefined || this.relationshipKind(identity.kind)) return identity;
     const { kind: _unresolved, ...rest } = identity;
     return rest;
   }

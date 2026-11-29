@@ -629,6 +629,13 @@ describe('Minimal input variations', () => {
       elementKinds: [],
       tags: [],
       relationshipKinds: ['calls'],
+      elementKindDetails: [],
+      relationshipKindDetails: [{
+        kind: 'calls', file: 'model.c4', sourceRange: { offset: 16, end: 34, line: 0, column: 16 },
+      }],
+      deploymentNodeKindDetails: [],
+      tagDetails: [],
+      colors: [],
     });
   });
 });

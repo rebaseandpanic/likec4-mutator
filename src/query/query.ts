@@ -123,39 +123,7 @@ export class C4Query {
    * Extract summary information from the specification block.
    */
   getSpecification(): SpecificationInfo {
-    const elementKinds: string[] = [];
-    const tags: string[] = [];
-    const relationshipKinds: string[] = [];
-
-    for (const rawSpec of this.ast.specifications ?? []) {
-      const spec = rawSpec as {
-        elements?: Array<{ kind?: { name?: string } }>;
-        tags?: Array<{ tag?: { name?: string } }>;
-        relationships?: Array<{ kind?: { name?: string } }>;
-      };
-      // spec.elements contains SpecificationElementKind nodes
-      for (const item of spec.elements ?? []) {
-        if (item.kind?.name) {
-          elementKinds.push(item.kind.name);
-        }
-      }
-
-      // spec.tags contains SpecificationTag nodes
-      for (const item of spec.tags ?? []) {
-        if (item.tag?.name) {
-          tags.push(item.tag.name);
-        }
-      }
-
-      // spec.relationships contains SpecificationRelationshipKind nodes
-      for (const item of spec.relationships ?? []) {
-        if (item.kind?.name) {
-          relationshipKinds.push(item.kind.name);
-        }
-      }
-    }
-
-    return { elementKinds, tags, relationshipKinds };
+    return this.workspace.getSpecification(this.ast);
   }
 
   // ---------------------------------------------------------------------------

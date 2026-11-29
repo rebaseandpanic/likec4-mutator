@@ -3,8 +3,104 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { C4Parser } from '../../src/parser/parser.js';
 import { C4Query } from '../../src/query/query.js';
+import { LikeC4Mutator, WorkspaceIndex, type SourceRange, type SpecificationInfo } from '../../src/index.js';
 
 const parser = new C4Parser();
+
+it('Local and workspace kind and declaration selection', () => {
+  const z = `specification {
+  element service { title 'Z discarded' }
+  element zOnly
+  element service { title 'Z service' }
+  relationship calls { title 'Z calls' multiple false }
+  relationship zRel
+  relationship calls { title 'Z discarded' multiple true }
+  deploymentNode host { title 'Z discarded' }
+  deploymentNode zNode
+  deploymentNode host { title 'Z host' }
+  tag tier { color red }
+  tag zTag
+  color brand #123456
+  color zColor #abcdef
+}
+`;
+  const a = `specification {
+  element aOnly
+  element service { title 'A service' }
+  relationship aRel
+  relationship calls { title 'A calls' }
+  deploymentNode aNode
+  deploymentNode host { title 'A host' }
+  tag aTag
+  tag tier { color blue }
+  color aColor #abcdef
+  color brand #654321
+}
+`;
+  const zAst = parser.parse(z).ast;
+  const aAst = parser.parse(a).ast;
+  const index = new WorkspaceIndex([{ ast: zAst, file: 'z.c4' }, { ast: aAst, file: 'a.c4' }]);
+  const localZ = new C4Query(zAst, index).getSpecification();
+  const localA = new C4Query(aAst, index).getSpecification();
+  const project = LikeC4Mutator.fromFiles({ 'z.c4': z, 'a.c4': a }).getSpecification()!;
+  const legacy = (spec: SpecificationInfo) => [spec.elementKinds, spec.relationshipKinds, spec.deploymentNodeKinds, spec.tags];
+  const details = (spec: SpecificationInfo) => [
+    spec.elementKindDetails.map((kind) => kind.kind), spec.relationshipKindDetails.map((kind) => kind.kind),
+    spec.deploymentNodeKindDetails.map((kind) => kind.kind), spec.tagDetails.map((tag) => tag.name),
+    spec.colors.map((color) => color.name),
+  ];
+  expect(legacy(localZ)).toEqual([
+    ['service', 'zOnly', 'service'], ['calls', 'zRel', 'calls'], ['host', 'zNode', 'host'], ['tier', 'zTag'],
+  ]);
+  expect(legacy(localA)).toEqual([['aOnly', 'service'], ['aRel', 'calls'], ['aNode', 'host'], ['aTag', 'tier']]);
+  expect(legacy(project)).toEqual([
+    ['service', 'zOnly', 'aOnly'], ['calls', 'zRel', 'aRel'], ['host', 'zNode', 'aNode'], ['tier', 'zTag', 'aTag'],
+  ]);
+  expect(details(localZ)).toEqual([['service', 'zOnly'], ['calls', 'zRel'], ['host', 'zNode'], ['tier', 'zTag'], ['brand', 'zColor']]);
+  expect(details(localA)).toEqual([['aOnly', 'service'], ['aRel', 'calls'], ['aNode', 'host'], ['aTag', 'tier'], ['aColor', 'brand']]);
+  expect(details(project)).toEqual([
+    ['service', 'zOnly', 'aOnly'], ['calls', 'zRel', 'aRel'], ['host', 'zNode', 'aNode'],
+    ['tier', 'zTag', 'aTag'], ['brand', 'zColor', 'aColor'],
+  ]);
+
+  function expectRange(definition: { sourceRange: SourceRange; file?: string }, file: 'z.c4' | 'a.c4', text: string) {
+    const source = file === 'z.c4' ? z : a;
+    const offset = source.indexOf(text);
+    expect(offset).toBeGreaterThanOrEqual(0);
+    expect(definition.file).toBe(file);
+    expect(definition.sourceRange).toEqual({
+      offset,
+      end: offset + text.length,
+      line: source.slice(0, offset).split('\n').length - 1,
+      column: 2,
+    });
+  }
+  for (const summary of [project, localZ]) {
+    expect(summary.elementKindDetails[0]).toMatchObject({ title: 'Z service' });
+    expect(summary.relationshipKindDetails[0]).toMatchObject({ title: 'Z calls', multiple: false });
+    expect(summary.deploymentNodeKindDetails[0]).toMatchObject({ title: 'Z host' });
+    expect(summary.tagDetails[0]).toMatchObject({ color: 'red' });
+    expect(summary.colors[0]).toMatchObject({ value: '#123456' });
+    expectRange(summary.elementKindDetails[0]!, 'z.c4', "element service { title 'Z service' }");
+    expectRange(summary.relationshipKindDetails[0]!, 'z.c4', "relationship calls { title 'Z calls' multiple false }");
+    expectRange(summary.deploymentNodeKindDetails[0]!, 'z.c4', "deploymentNode host { title 'Z host' }");
+    expectRange(summary.tagDetails[0]!, 'z.c4', 'tag tier { color red }');
+    expectRange(summary.colors[0]!, 'z.c4', 'color brand #123456');
+  }
+  expect(localA.elementKindDetails[1]).toMatchObject({ title: 'A service' });
+  expect(localA.relationshipKindDetails[1]).toMatchObject({ title: 'A calls' });
+  expect(localA.deploymentNodeKindDetails[1]).toMatchObject({ title: 'A host' });
+  expect(localA.tagDetails[1]).toMatchObject({ color: 'blue' });
+  expect(localA.colors[1]).toMatchObject({ value: '#654321' });
+  expectRange(localA.elementKindDetails[1]!, 'a.c4', "element service { title 'A service' }");
+  expectRange(localA.relationshipKindDetails[1]!, 'a.c4', "relationship calls { title 'A calls' }");
+  expectRange(localA.deploymentNodeKindDetails[1]!, 'a.c4', "deploymentNode host { title 'A host' }");
+  expectRange(localA.tagDetails[1]!, 'a.c4', 'tag tier { color blue }');
+  expectRange(localA.colors[1]!, 'a.c4', 'color brand #654321');
+  const unnamed = new C4Query(aAst).getSpecification().tagDetails[1]!;
+  expect(unnamed).not.toHaveProperty('file');
+  expect(unnamed.sourceRange).toEqual(localA.tagDetails[1]!.sourceRange);
+});
 
 function readFixture(dir: string, file: string): string {
   return readFileSync(resolve(import.meta.dirname, '..', 'fixtures', dir, file), 'utf-8');

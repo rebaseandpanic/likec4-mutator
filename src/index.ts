@@ -31,6 +31,8 @@ export type {
   RelationshipInfo,
   SourceRange,
   SpecificationInfo,
+  SpecificationColorDetail,
+  SpecificationTagDetail,
   GlobalDefinitionInfo,
   GlobalPredicateGroupInfo,
   GlobalStyleGroupInfo,

@@ -126,6 +126,13 @@ export interface LikeC4ModelResult {
   views: Record<string, { title: string | null; folder: string }>;
   /** Source form and normalized content of the description on each computed view. */
   viewDescriptions: Record<string, LikeC4ModelString | null>;
+  /** Pinned ModelBuilder's specification, including unused kinds and palette. */
+  specification: {
+    elements: Record<string, { notation?: string; style?: LikeC4ModelStyle }>;
+    relationships: Record<string, { notation?: string; style?: LikeC4ModelStyle }>;
+    customColors: Record<string, { elements: { fill: string }; relationships: { labelBg: string } }>;
+    tags: Record<string, { color: string }>;
+  };
   /** The computed deployment model. */
   deployments: LikeC4DeploymentModel;
 }
@@ -239,7 +246,16 @@ export async function buildLikeC4Model(
       deployments.relationGetters[relation.id] = getterValues(relation as unknown as DeploymentGetterSource);
     }
   }
-  return { diagnostics, errors, elements, relations, views, viewDescriptions, deployments };
+  const specification = model?.$data.specification as LikeC4ModelResult['specification'] | undefined;
+  return {
+    diagnostics, errors, elements, relations, views, viewDescriptions, deployments,
+    specification: {
+      elements: specification?.elements ?? {},
+      relationships: specification?.relationships ?? {},
+      customColors: specification?.customColors ?? {},
+      tags: specification?.tags ?? {},
+    },
+  };
 }
 
 /** The getters of a LikeC4 deployment node, instance or relation model that {@link getterValues} reads. */

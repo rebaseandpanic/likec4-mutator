@@ -361,7 +361,7 @@ describe('Multi-file reparse round-trip', () => {
   });
 });
 
-describe('Multi-file: getSpecification', () => {
+describe('Multi-file specification summary and unique names', () => {
   // LikeC4 merges the specification blocks of every document of a project
   // into one name-keyed specification; a name declared twice is a duplicate
   // (reported by LikeC4) and appears once in the merged view.
@@ -392,6 +392,21 @@ model {
       elementKinds: ['system', 'service', 'database'],
       tags: ['deprecated', 'internal'],
       relationshipKinds: ['calls', 'async'],
+      elementKindDetails: [
+        expect.objectContaining({ kind: 'system', file: 'kinds.c4' }),
+        expect.objectContaining({ kind: 'service', file: 'kinds.c4' }),
+        expect.objectContaining({ kind: 'database', file: 'more.c4' }),
+      ],
+      relationshipKindDetails: [
+        expect.objectContaining({ kind: 'calls', file: 'kinds.c4' }),
+        expect.objectContaining({ kind: 'async', file: 'more.c4' }),
+      ],
+      deploymentNodeKindDetails: [],
+      tagDetails: [
+        expect.objectContaining({ name: 'deprecated', file: 'more.c4' }),
+        expect.objectContaining({ name: 'internal', file: 'tags.c4' }),
+      ],
+      colors: [],
     });
   });
 
@@ -414,6 +429,14 @@ model {
       elementKinds: ['service', 'queue'],
       tags: ['internal'],
       relationshipKinds: [],
+      elementKindDetails: [
+        expect.objectContaining({ kind: 'service', file: 'b.c4' }),
+        expect.objectContaining({ kind: 'queue', file: 'b.c4' }),
+      ],
+      relationshipKindDetails: [],
+      deploymentNodeKindDetails: [],
+      tagDetails: [expect.objectContaining({ name: 'internal', file: 'b.c4' })],
+      colors: [],
     });
   });
 });
