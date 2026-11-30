@@ -2145,11 +2145,10 @@ describe("row 11: a rejected generated command names the flag with apply's detai
       expect(command.code).toBe(1);
       expect(command.stdout).toBe('');
       expect(command.files).toEqual(modelFiles(r.model));
+      expect(command.stderr).toBe(translated(apply.stderr, r.field, r.flag));
       if (r.model === 'palette' && r.field === 'value') {
         expect(apply.stderr).toContain('mutations[0].value:');
         expect(command.stderr).toContain('--value:');
-      } else {
-        expect(command.stderr).toBe(translated(apply.stderr, r.field, r.flag));
       }
     },
   );
