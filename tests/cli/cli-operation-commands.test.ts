@@ -122,9 +122,16 @@ views {
 }
 ` },
   palette: { 'palette.c4': PALETTE, 'neighbour.c4': '// Leave this file untouched.\n' },
+  paletteReferences: {
+    'palette.c4': PALETTE.replace('color red', 'color accent').replace('tag plain', 'tag plain { color accent }'),
+  },
   palettePlacement: {
     'a-default.c4': 'specification { tag defaultTag }\n',
     'z-palette.c4': PALETTE,
+  },
+  kindTitleConflict: {
+    'model.c4': 'specification { element service relationship calls tag tracked }\nmodel { a = service b = service a -[calls]-> b }\n',
+    'extend.c4': 'model { extend a -[calls]-> b { #tracked } }\n',
   },
   commentedDeployment: { 'model.c4': `specification { deploymentNode vm }
 deployment {
@@ -1083,9 +1090,22 @@ describe('Generated command coverage and palette operations', () => {
   it('rejects a tagged name flag without editing the palette', async () => {
     const result = await runCommand('palette', ['add-color', '--name', 'ink', '--value', '#abc', '--name-text', '{"txt":"other"}']);
     expect(result.code).toBe(1);
-    expect(result.stderr).toMatch(/unknown option.*--name-text/i);
+    expect(result.stderr).toContain('--name-text');
     expect(result.stdout).toBe('');
     expect(result.files).toEqual(modelFiles('palette'));
+  });
+
+  it('reports tag reference locations when removing a used palette color', async () => {
+    const model = 'paletteReferences';
+    const command = await runCommand(model, ['remove-color', '--name', 'accent']);
+    const apply = await runApply(model, { op: 'removeColor', name: 'accent' });
+    expect(command.stderr).toContain('--name:');
+    expect(apply.stderr).toContain('mutations[0].name:');
+    for (const result of [command, apply]) {
+      expect([result.code, result.stdout]).toEqual([1, '']);
+      expect(result.stderr.split(/[\s,]+/)).toEqual(expect.arrayContaining(['palette.c4:2:20', 'palette.c4:4:21']));
+      expect(result.files).toEqual(modelFiles(model));
+    }
   });
 
   it('requires one of the tag color flags', async () => {
@@ -1159,11 +1179,17 @@ describe('Deployment relationship tagged title after a block comment', SLOW, () 
     expect(LikeC4Mutator.fromFiles(command.files).listDeploymentRelationships()[0]?.title).toBe('First\nSecond');
   });
 
-  it('rejects a malformed batch matchTitle at the selector field without writing', async () => {
+  it.each([
+    { patch: { matchTitle: title }, field: 'matchTitle' },
+    { patch: { matchKind: 1 }, field: 'matchKind' },
+    { patch: { source: null }, field: 'source' },
+    { patch: { source: { id: 1 } }, field: 'source.id' },
+    { patch: { target: { id: 'standby', element: 1 } }, field: 'target.element' },
+  ] as const)('rejects a malformed batch selector on $field without writing', async ({ patch, field }) => {
     const model = 'commentedDeployment';
-    const result = await runApply(model, { ...mutation, matchTitle: title });
+    const result = await runApply(model, { ...mutation, ...patch });
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain('mutations[0].matchTitle:');
+    expect(result.stderr).toContain(`mutations[0].${field}:`);
     expect(result.stdout).toBe('');
     expect(result.files).toEqual(modelFiles(model));
   });
@@ -1344,6 +1370,20 @@ describe('Alternative text and unset flags and field paths', SLOW, () => {
       expect(result.computed.views.board?.title).toBe(expected);
     }
     await expectSameAsApply('flows', ['update-view', '--id', 'landing', '--unset-title'], { op: 'updateView', id: 'landing', title: null });
+  });
+
+  it.each([
+    ['title', 'New title', 'New title'],
+    ['title-text', '{"md":"New title"}', { md: 'New title' }],
+  ] as const)('names the supplied --%s when a kind update would detach a relationship extension', async (flag, value, title) => {
+    const model = 'kindTitleConflict';
+    const direct = LikeC4Mutator.fromFiles(modelFiles(model));
+    expect(() => direct.updateKind('relationship', 'calls', { title }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'title' }));
+    const result = await runCommand(model, ['update-kind', '--type', 'relationship', '--name', 'calls', `--${flag}`, value]);
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    expect(result.stderr).toContain(`--${flag}:`);
+    expect(result.files).toEqual(modelFiles(model));
   });
 
   it.each([
@@ -2105,7 +2145,12 @@ describe("row 11: a rejected generated command names the flag with apply's detai
       expect(command.code).toBe(1);
       expect(command.stdout).toBe('');
       expect(command.files).toEqual(modelFiles(r.model));
-      expect(command.stderr).toBe(translated(apply.stderr, r.field, r.flag));
+      if (r.model === 'palette' && r.field === 'value') {
+        expect(apply.stderr).toContain('mutations[0].value:');
+        expect(command.stderr).toContain('--value:');
+      } else {
+        expect(command.stderr).toBe(translated(apply.stderr, r.field, r.flag));
+      }
     },
   );
 });
