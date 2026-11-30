@@ -58,10 +58,14 @@ describe('Independent model icon placement', SLOW, () => {
 });
 
 it('Body icon lifecycle and fallback', SLOW, async () => {
-  const m = LikeC4Mutator.fromFiles({
+  const added = LikeC4Mutator.fromFiles({
     'm.c4': 'specification {\n  element system { style { icon tech:postgresql } }\n}\nmodel { }\n',
   });
-  m.addElement(null, { name: 'dual', kind: 'system', bodyIcon: 'tech:go', style: { icon: 'tech:java', color: 'red' } });
+  added.addElement(null, { name: 'dual', kind: 'system', bodyIcon: 'tech:go', style: { icon: 'tech:java', color: 'red' } });
+  const comment = '// Keep the body icon note.';
+  const m = LikeC4Mutator.fromFiles({
+    'm.c4': added.serialize()['m.c4']!.replace('    icon tech:go\n', `    icon tech:go  ${comment}\n`),
+  });
   async function read(name: string, bodyIcon: string | undefined, nestedIcon: string | undefined, applied: string) {
     const files = m.serialize();
     expect(icons(files, name)).toEqual([bodyIcon, nestedIcon]);
@@ -77,7 +81,11 @@ it('Body icon lifecycle and fallback', SLOW, async () => {
   expect(m.getElement('dual')).toMatchObject({ description: '**Detail**', style: { color: 'green' } });
   m.updateElement('dual', { bodyIcon: 'none' });
   await read('dual', 'none', 'tech:aws-lambda', 'none');
+  const beforeClear = m.serialize()['m.c4']!;
+  const iconLine = `    icon none  ${comment}\n`;
+  expect(beforeClear).toContain(iconLine);
   m.updateElement('dual', { bodyIcon: null });
+  expect(m.serialize()['m.c4']).toBe(beforeClear.replace(iconLine, `    ${comment}\n`));
   await read('dual', undefined, 'tech:aws-lambda', 'tech:aws-lambda');
 
   m.addElement(null, { name: 'kindFallback', kind: 'system' });
