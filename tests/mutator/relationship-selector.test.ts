@@ -54,6 +54,7 @@ it('Body-only title selection and precise addressing', { timeout: 120_000 }, asy
     title '''
       Normalized
     '''
+    description 'Written after the title'
   }`;
   const source = `${SPEC}model {
   x = service
@@ -80,16 +81,21 @@ ${body}
     expect(ambiguous).toBeInstanceOf(RelationshipAmbiguityError);
     expect((ambiguous as RelationshipAmbiguityError).candidates).toEqual([
       { ...position, kind: 'sync', title: 'Normalized', bidirectional: false },
-      { ...position, line: line + 5, kind: 'sync', title: 'Normalized', bidirectional: false },
+      { ...position, line: line + 6, kind: 'sync', title: 'Normalized', bidirectional: false },
     ]);
     expectRejected(current, 'source', () => write(current, { ...normalized, matchTitle: ' Normalized ' }));
   }
   const edit = LikeC4Mutator.fromFiles(files);
   edit.updateRelationship({ ...normalized, position }, { label: { md: 'Adapted title' } });
-  edit.updateRelationship({ ...selector, matchTitle: 'Adapted title' }, { technology: { txt: 'HTTP' } });
-  expect(edit.getRelationships().find((r) => r.title === 'Adapted title')).toMatchObject({ kind: 'sync', technology: 'HTTP' });
-  expect(edit.serialize()['m.c4']).toContain("  x -[sync]-> y 'Normalized'\n");
-  await expectValidLikeC4(edit.serialize());
+  expect(edit.updateRelationship({ ...selector, matchTitle: 'Adapted title' }, { technology: { txt: 'HTTP' } }).changedFiles)
+    .toEqual(['m.c4']);
+  expect(edit.getRelationships().find((r) => r.title === 'Adapted title')).toMatchObject({
+    kind: 'sync', description: 'Written after the title', technology: 'HTTP',
+  });
+  const edited = edit.serialize();
+  expectOnlyChanged('updateRelationship', source, edited['m.c4'], line, position.column, body.trimStart());
+  expect(edited['m.c4']).toContain("    description 'Written after the title'\n");
+  await expectValidLikeC4(edited);
 
   const remove = LikeC4Mutator.fromFiles(files);
   remove.removeRelationship({ ...normalized, position });
