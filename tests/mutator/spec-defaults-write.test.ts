@@ -241,6 +241,7 @@ it('Relationship kind direct style and multiplicity', SLOW, async () => {
   const initial = { line: 'dashed', color: 'blue', head: 'diamond', tail: 'dot' } as const;
   const changed = { line: 'dotted', color: 'red', head: 'open', tail: 'crow' } as const;
   const m = LikeC4Mutator.fromFiles({ 's.c4': 'specification { element service }\n' });
+  refused(m, 'multiple', () => m.addKind('relationship', 'calls', { multiple: null as unknown as boolean }));
   m.addKind('relationship', 'calls', { style: initial, multiple: true });
   const direct = (source: string) => kindNode(source, 'relationship', 'calls').props.map((p) => p.$cstNode?.text).sort();
   expect(direct(m.serialize()['s.c4']!)).toEqual([...styleLines(initial), 'multiple true'].sort());
@@ -281,6 +282,10 @@ it('Relationship kind direct style and multiplicity', SLOW, async () => {
     used.updateKind('relationship', 'calls', { style: { [key]: removed } });
   }
   await verifyMultiple(false);
+  refused(used, 'multiple', () => used.updateKind('relationship', 'calls', { multiple: 'false' as unknown as boolean }));
+  for (const style of [null, [], 'dotted']) {
+    refused(used, 'style', () => used.updateKind('relationship', 'calls', { style: style as unknown as RelationshipStyle }));
+  }
   used.updateKind('relationship', 'calls', { multiple: null });
   await verifyMultiple(undefined);
   refused(used, 'style.sizing', () => used.updateKind('relationship', 'calls', { style: { sizing: 'fixed' } }));
