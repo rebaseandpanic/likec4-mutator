@@ -16,16 +16,19 @@ deployment {
 }
 `;
 const PATHS = [
-  [{ owner: [] }, 'owner'],
-  [{ owner: ['ok', false] }, 'owner[1]'],
-  [{ 'invalid key': 'valid' }, 'invalid key'],
-  [{ owner: ['ok', { md: 'bad', txt: 'also bad' }] }, 'owner[1]'],
-  [{ owner: ['ok', { txt: 'a\nb' }] }, 'owner[1]'],
-  [{ owner: ['ok', 5] }, 'owner[1]'],
+  [[], 'metadata'],
+  [null, 'metadata'],
+  ['owner', 'metadata'],
+  [{ owner: [] }, 'metadata.owner'],
+  [{ owner: ['ok', false] }, 'metadata.owner[1]'],
+  [{ 'invalid key': 'valid' }, 'metadata.invalid key'],
+  [{ owner: ['ok', { md: 'bad', txt: 'also bad' }] }, 'metadata.owner[1]'],
+  [{ owner: ['ok', { txt: 'a\nb' }] }, 'metadata.owner[1]'],
+  [{ owner: ['ok', 5] }, 'metadata.owner[1]'],
 ] as const;
 
 describe('Typed validation paths across library and decoder routes', () => {
-  it.each(PATHS)('rejects %j on the exact field before writing', (input, key) => {
+  it.each(PATHS)('rejects %j on the exact field before writing', (input, field) => {
     const metadata = input as unknown as MetadataInput;
     const m = LikeC4Mutator.fromFiles({ 'model.c4': SOURCE });
     const originalElement = m.getElement('a');
@@ -42,7 +45,7 @@ describe('Typed validation paths across library and decoder routes', () => {
       () => generateElement({ indent: '', name: 'newElement', kind: 'service', metadata }),
     ];
     for (const call of calls) {
-      expect(call).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: `metadata.${key}` }));
+      expect(call).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
       expect(m.serialize()['model.c4']).toBe(SOURCE);
       expect(m.getElement('a')).toEqual(originalElement);
       expect(m.getRelationships()).toEqual(originalRelations);
@@ -50,7 +53,7 @@ describe('Typed validation paths across library and decoder routes', () => {
     }
   });
 
-  it.each(PATHS)('keeps the operation, key and item path of %j in the decoder', (metadata, key) => {
+  it.each(PATHS)('keeps the operation, key and item path of %j in the decoder', (metadata, field) => {
     const ops = [
       { op: 'addElement', id: 'newElement', kind: 'service' },
       { op: 'updateElement', fqn: 'a' },
@@ -60,7 +63,7 @@ describe('Typed validation paths across library and decoder routes', () => {
     for (const op of ops) {
       expect(() => parseMutationsFile({ mutations: [
         { op: 'addElement', id: 'validControl', kind: 'service' }, { ...op, metadata },
-      ] })).toThrow(expect.objectContaining({ name: 'MutationsFileError', path: `mutations[1].metadata.${key}` }));
+      ] })).toThrow(expect.objectContaining({ name: 'MutationsFileError', path: `mutations[1].${field}` }));
     }
   });
 
