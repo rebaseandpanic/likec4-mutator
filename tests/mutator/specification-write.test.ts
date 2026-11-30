@@ -153,7 +153,7 @@ it('Complete palette literal validation', SLOW, async () => {
     expectRejected(m, () => m.addColor(invalid, '#abc'), 'name');
   }
   for (const invalid of [
-    '#abcd', '#0012', '#ggg', 'rgb(-1,2,3)', 'rgb(1,256,3)', 'rgb(1,2,256)',
+    '#abcd', '#0012', '#ggg', '#gabcde', '#abcdeg', 'rgb(-1,2,3)', 'rgb(1,256,3)', 'rgb(1,2,256)',
     'rgba(1,2,3,-0.1)', 'rgba(1,2,3,1.01)', 'rgba(1,2,3,-1%)', 'rgba(1,2,3,101%)',
     'rgb(1,2)', 'rgba(1,2,3,1,0)', 'rgb(1,/* hidden */2,3)', '#abc // comment',
     '#abc extra', '#abc\n  color injected #def',
@@ -161,6 +161,9 @@ it('Complete palette literal validation', SLOW, async () => {
     expectRejected(m, () => m.addColor('newInk', invalid), 'value');
     expectRejected(m, () => m.updateColor('agent', invalid), 'value');
   }
+  const numeric = 123456 as unknown as string;
+  expectRejected(m, () => m.addColor('newInk', numeric), 'value');
+  expectRejected(m, () => m.updateTag('core', { color: numeric }), 'color');
 });
 
 it('Duplicate, inherited-key and unknown palette names', SLOW, async () => {
