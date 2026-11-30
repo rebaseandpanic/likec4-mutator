@@ -573,7 +573,10 @@ describe('D9 / D14 metadata (row 60)', () => {
     expect(previous.deployments.getters[id]?.metadata.zPair).toBe('false');
     expect(previous.deployments.elements[id]?.metadata ?? {}).toEqual({});
 
-    m.updateDeploymentInstance(id, { metadata: { newKey: { md: 'new **content**' } } });
+    expect(m.updateDeploymentInstance(id, { metadata: { missingKey: null } })).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual(files);
+    expect(m.updateDeploymentInstance(id, { metadata: { missingKey: null, newKey: { md: 'new **content**' } } }))
+      .toEqual({ changedFiles: ['deployment.c4'] });
     const output = m.serialize();
     expect(output['a.c4']).toBe(files['a.c4']);
     expect(output['b.c4']).toBe(files['b.c4']);
