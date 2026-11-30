@@ -122,6 +122,10 @@ views {
 }
 ` },
   palette: { 'palette.c4': PALETTE, 'neighbour.c4': '// Leave this file untouched.\n' },
+  palettePlacement: {
+    'a-default.c4': 'specification { tag defaultTag }\n',
+    'z-palette.c4': PALETTE,
+  },
   commentedDeployment: { 'model.c4': `specification { deploymentNode vm }
 deployment {
   prod = vm
@@ -424,12 +428,12 @@ const CASES: Case[] = [
     expected: { file: 'palette.c4', edit: (source) => source.replace('tag live { color red }', 'tag live { }') },
   },
   {
-    model: 'palette',
-    args: ['add-color', '--name', 'ink', '--value', 'rgba(24, 96, 160, 50%)', '--file', 'palette.c4'],
-    mutation: { op: 'addColor', name: 'ink', value: 'rgba(24, 96, 160, 50%)', file: 'palette.c4' },
+    model: 'palettePlacement',
+    args: ['add-color', '--name', 'ink', '--value', 'rgba(24, 96, 160, 50%)', '--file', 'z-palette.c4'],
+    mutation: { op: 'addColor', name: 'ink', value: 'rgba(24, 96, 160, 50%)', file: 'z-palette.c4' },
     output: ["  addColor: declared the color 'ink'"],
-    call: (m) => m.addColor('ink', 'rgba(24, 96, 160, 50%)', { file: 'palette.c4' }),
-    expected: { file: 'palette.c4', edit: (source) => source.replace('  tag plain\n', '  tag plain\n  color ink rgba(24, 96, 160, 50%)\n') },
+    call: (m) => m.addColor('ink', 'rgba(24, 96, 160, 50%)', { file: 'z-palette.c4' }),
+    expected: { file: 'z-palette.c4', edit: (source) => source.replace('  tag plain\n', '  tag plain\n  color ink rgba(24, 96, 160, 50%)\n') },
   },
   {
     model: 'palette',
