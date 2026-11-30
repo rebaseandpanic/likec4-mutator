@@ -219,6 +219,7 @@ views {
     { value: {}, kind: 'missing key' },
     { value: { md: 'a', txt: 'b' }, kind: 'ambiguous' },
     { value: { md: 'a', extra: true }, kind: 'extra key' },
+    { value: { text: 'value' }, kind: 'unknown tag' },
     { value: { txt: 12 }, kind: 'wrong type' },
     { value: ['text'], kind: 'array' },
     { value: { txt: 'first\r\nsecond' }, kind: 'ordinary multiline' },
