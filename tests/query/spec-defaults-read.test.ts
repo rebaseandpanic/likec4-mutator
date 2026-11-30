@@ -7,10 +7,13 @@
  * model.
  */
 import { describe, it, expect } from 'vitest';
+import { WorkspaceIndex } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import { buildLikeC4Model, expectAgreesWithLikeC4, plainText } from '../helpers/likec4-model.js';
 
 it('Written palette and tag recovery', () => {
+  const localKind = 'element recovered { style { sizing fixed color paint } }';
   const a = `specification {
   color paint #abcdef
   tag rankTag { color blue }
@@ -24,28 +27,43 @@ it('Written palette and tag recovery', () => {
   tag rankTag { color missingColor }
   tag rankTag { color red }
   tag toString { color paint }
+  ${localKind}
 }
 `;
   const workspace = LikeC4Mutator.fromFiles({ 'z.c4': z, 'a.c4': a }).getSpecification()!;
   const local = LikeC4Mutator.fromFiles({ 'z.c4': z }).getSpecification()!;
+  const parser = new C4Parser();
+  const index = new WorkspaceIndex([{ ast: parser.parse(a).ast, file: 'a.c4' }]);
+  const detached = index.getSpecification(parser.parse(z).ast);
+  const indexed = index.getSpecification();
+  expect(indexed.tagDetails[0]).toMatchObject({ name: 'rankTag', color: 'blue', file: 'a.c4' });
+  expect(indexed.colors.map(({ name, value }) => [name, value])).toEqual([['paint', '#abcdef'], ['aColor', '#321456']]);
+  expect(indexed.elementKindDetails).toEqual([]);
 
-  for (const spec of [workspace, local]) {
+  for (const [spec, file] of [[workspace, 'z.c4'], [local, 'z.c4'], [detached, undefined]] as const) {
     expect(spec.tagDetails.map(({ name, color, file }) => [name, color, file]))
-      .toEqual([['rankTag', 'missingColor', 'z.c4'], ['toString', 'paint', 'z.c4']]);
-    expect(spec.colors[0]).toMatchObject({ file: 'z.c4', name: 'paint', value: '#12' });
-    expect(spec.colors[1]).toMatchObject({ file: 'z.c4', name: 'constructor', value: '#ff1177' });
+      .toEqual([['rankTag', 'missingColor', file], ['toString', 'paint', file]]);
+    expect(spec.colors[0]).toMatchObject({ name: 'paint', value: '#12' });
+    expect(spec.colors[1]).toMatchObject({ name: 'constructor', value: '#ff1177' });
     for (const [detail, source] of [
       [spec.tagDetails[0]!, 'tag rankTag { color missingColor }'],
       [spec.tagDetails[1]!, 'tag toString { color paint }'],
       [spec.colors[0]!, 'color paint #12'],
       [spec.colors[1]!, 'color constructor #ff1177'],
     ] as const) {
+      expect(detail.file).toBe(file);
       expect(z.slice(detail.sourceRange.offset, detail.sourceRange.end)).toBe(source);
       expect(detail.sourceRange.offset).toBe(z.indexOf(source));
     }
   }
   expect(workspace.colors.map(({ name }) => name)).toEqual(['paint', 'constructor', 'aColor']);
   expect(local.colors.map(({ name }) => name)).toEqual(['paint', 'constructor']);
+  expect(detached.colors.map(({ name }) => name)).toEqual(['paint', 'constructor']);
+  expect(detached.elementKindDetails).toMatchObject([{ kind: 'recovered', style: { sizing: 'fixed', color: 'paint' } }]);
+  const detail = detached.elementKindDetails[0]!;
+  expect(detail.file).toBeUndefined();
+  expect(z.slice(detail.sourceRange.offset, detail.sourceRange.end)).toBe(localKind);
+  expect(detail.sourceRange.offset).toBe(z.indexOf(localKind));
 });
 
 it('Valid unused defaults and computed palette and tags', async () => {
@@ -64,6 +82,7 @@ it('Valid unused defaults and computed palette and tags', async () => {
     line dashed
     multiple false
   }
+  relationship ordinary
   deploymentNode emptyNode {
     notation 'Unused node'
     style { sizing auto }
@@ -81,7 +100,9 @@ it('Valid unused defaults and computed palette and tags', async () => {
   ]);
   expect(summary.relationshipKindDetails).toMatchObject([
     { kind: 'dormant', notation: 'Unused relationship', style: { line: 'dashed' }, multiple: false },
+    { kind: 'ordinary' },
   ]);
+  expect(summary.relationshipKindDetails[1]).not.toHaveProperty('multiple');
   expect(summary.deploymentNodeKindDetails).toMatchObject([
     { kind: 'emptyNode', notation: 'Unused node', style: { sizing: 'auto' } },
   ]);
