@@ -172,13 +172,16 @@ views {
   ])('Markdown preserves a short interior whitespace-only line ($fileEnding, $form)', async ({ eol, form }) => {
     const files = { 'm.c4': FILES['m.c4']!.replaceAll('\n', eol) };
     const mutator = LikeC4Mutator.fromFiles(files);
-    const input = '  A\n \n    B';
+    const input = ['  A', ' ', '  x ', ' '.repeat(5), ' '.repeat(8), '    B'].join('\n');
 
     mutator.updateView('v', { description: form === 'tagged' ? { md: input } : input });
 
     const source = mutator.serialize()['m.c4']!;
     expect(source.replaceAll(eol, '')).not.toMatch(/[\r\n]/);
-    await expectViewText(mutator, 'v', 'V', 'text', { md: ['A', ' ', '  B'].join(eol) });
+    const description = viewTextTokens(source, 'v').find((prop) => prop.key === 'description')!.value;
+    expect(description.markdown?.split(eol).slice(1, -1))
+      .toEqual(['      A', ' ', '      x ', ' '.repeat(3), ' '.repeat(12), '        B']);
+    await expectViewText(mutator, 'v', 'V', 'text', { md: ['A', ' ', 'x ', ' '.repeat(3), ' '.repeat(6), '  B'].join(eol) });
   });
 
   it.each([
