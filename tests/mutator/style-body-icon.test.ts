@@ -88,6 +88,9 @@ it('Body icon lifecycle and fallback', SLOW, async () => {
   expect(m.serialize()['m.c4']).toBe(beforeClear.replace(iconLine, `    ${comment}\n`));
   await read('dual', undefined, 'tech:aws-lambda', 'tech:aws-lambda');
 
+  m.addElement(null, { name: 'bodyOnly', kind: 'system', bodyIcon: 'none' });
+  await read('bodyOnly', 'none', undefined, 'none');
+
   m.addElement(null, { name: 'kindFallback', kind: 'system' });
   m.updateElement('kindFallback', { bodyIcon: 'tech:go' });
   await read('kindFallback', 'tech:go', undefined, 'tech:go');
