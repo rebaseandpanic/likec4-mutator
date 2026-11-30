@@ -69,18 +69,30 @@ it('Custom palette declaration lifecycle', SLOW, async () => {
   expect(updated['z.c4'].slice(offset, color()!.sourceRange.end)).toBe(`color pilotPaint ${changed}`);
   const after = await modelAt(updated, 'rgba(24,96,160,0.5)');
   expect(after).not.toEqual(before);
-  expect(m.removeColor('pilotPaint')).toEqual({ changedFiles: ['z.c4'] });
-  expect(color()).toBeUndefined();
-  expect(m.serialize()['z.c4'].startsWith(files['z.c4'])).toBe(true);
-  const result = await buildLikeC4Model(m.serialize());
+  const declaration = `  color pilotPaint ${changed}`;
+  const comment = '// Keep the palette note.';
+  expect(updated['z.c4']).toContain(declaration + '\n');
+  const removal = LikeC4Mutator.fromFiles({
+    ...updated,
+    'z.c4': updated['z.c4'].replace(declaration + '\n', `${declaration}  ${comment}\n`),
+  });
+  expect(removal.removeColor('pilotPaint')).toEqual({ changedFiles: ['z.c4'] });
+  expect(removal.getSpecification()!.colors.find(({ name }) => name === 'pilotPaint')).toBeUndefined();
+  const removed = removal.serialize();
+  expect(removed).toEqual({ ...updated, 'z.c4': updated['z.c4'].replace(declaration + '\n', `  ${comment}\n`) });
+  const result = await buildLikeC4Model(removed);
   expect(result.errors).toEqual([]);
   expect(Object.keys(result.specification.customColors).sort()).toEqual(['accentInk', 'neighbour']);
 });
 
 it('Tag color alternatives and computed fallback', SLOW, async () => {
   const prefix = 'specification { color brand rgb(18, 52, 86) tag neighbour';
-  const m = LikeC4Mutator.fromFiles({ 's.c4': `${prefix} }` });
-  m.addTag('core', { color: 'amber' });
+  const added = LikeC4Mutator.fromFiles({ 's.c4': `${prefix} }` });
+  added.addTag('core', { color: 'amber' });
+  const comment = '// Keep the tag note.';
+  const m = LikeC4Mutator.fromFiles({
+    's.c4': added.serialize()['s.c4']!.replace('tag core { color amber }', `tag core {\n    color amber  ${comment}\n  }`),
+  });
   const stages = [
     ['amber', 'themeColor', 'amber'],
     ['rgba(18, 52, 86, 50%)', 'color', 'rgba(18,52,86,0.5)'],
@@ -100,7 +112,14 @@ it('Tag color alternatives and computed fallback', SLOW, async () => {
     expect(computed.errors).toEqual([]);
     expect(computed.specification.tags.core).toEqual({ color: expected });
   }
+  const beforeClear = m.serialize()['s.c4']!;
+  const colorLine = `    color brand  ${comment}\n`;
+  expect(beforeClear).toContain(colorLine);
   expect(m.updateTag('core', { color: null })).toEqual({ changedFiles: ['s.c4'] });
+  const cleared = { 's.c4': beforeClear.replace(colorLine, `    ${comment}\n`) };
+  expect(m.serialize()).toEqual(cleared);
+  expect(m.updateTag('core', { color: null })).toEqual({ changedFiles: [] });
+  expect(m.serialize()).toEqual(cleared);
   expect(['color', 'themeColor', 'customColor'].filter((key) => astTag()[key] !== undefined)).toEqual([]);
   expect(publicTag()).toMatchObject({ name: 'core', file: 's.c4' });
   expect(publicTag()?.color).toBeUndefined();
