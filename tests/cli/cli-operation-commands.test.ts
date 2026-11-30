@@ -1077,6 +1077,15 @@ describe('Generated command coverage and palette operations', () => {
     for (const flag of flags) expect(result.stdout).toContain(flag);
     expect(result.stdout.includes('--unset-color')).toBe(command === 'update-tag');
     expect(result.stdout).not.toContain('--unset-value');
+    expect(result.stdout).not.toContain('--name-text');
+  });
+
+  it('rejects a tagged name flag without editing the palette', async () => {
+    const result = await runCommand('palette', ['add-color', '--name', 'ink', '--value', '#abc', '--name-text', '{"txt":"other"}']);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/unknown option.*--name-text/i);
+    expect(result.stdout).toBe('');
+    expect(result.files).toEqual(modelFiles('palette'));
   });
 
   it('requires one of the tag color flags', async () => {
