@@ -194,6 +194,14 @@ describe('T001 upstream hierarchical oracle and legacy sequence baseline', () =>
       expect(observed.variant, id).toBe(variant);
       expectFlowTree(observed.parsed, parsed, `${id}: parsed flow`);
       expectFlowTree(observed.computed, computed, `${id}: computed flow`);
+      expect(observed.edgeEndpoints, `${id}: computed edges in order`).toEqual([
+        ['app.web', 'app.api'],
+        ['app.api', 'app.db'],
+        ['app.db', 'app.api'],
+        ['app.api', 'ext'],
+        ['app.web', 'app.db'],
+        ['app.db', 'ext'],
+      ]);
       expect(observed.diagnostics, id).toEqual([]);
       expect(stepsOf(files, id)[1]).toMatchObject({
         type: 'opaque', path: [1], text: "try { } finally 'Suppressed' { ext -> app.db }",

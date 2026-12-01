@@ -995,6 +995,7 @@ export async function observeDynamicFlow(files: Record<string, string>, id: stri
     variant,
     parsed: parsed.steps.map(projectParsedFlow),
     computed: projectComputedFlow(flow, new Map(edges.map((edge) => [edge.id, edge]))),
+    edgeEndpoints: edges.map(({ source, target }) => [source, target] as const),
     diagnostics: documents.flatMap((document) => (document.diagnostics ?? []).map(({ severity, range, message }) => ({
       file: fileName(document),
       severity,
