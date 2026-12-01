@@ -23,6 +23,7 @@ import {
   expectViewsAgreeWithLikeC4,
   linkedViewReferences,
   validateLikeC4,
+  type LikeC4FlowNode,
   type LinkedViewReference,
   type ReportedView,
 } from './likec4-model.js';
@@ -256,6 +257,20 @@ export async function expectStepSequence(
   edit: (groups: SequenceGroup[]) => SequenceGroup[],
 ): Promise<void> {
   expect(await stepSequence(after, id)).toEqual(edit(await stepSequence(before, id)));
+}
+
+/** Check every parent, child order and title, and the specified leaf properties. */
+export function expectFlowTree<Leaf extends { source: string; target: string }>(
+  actual: readonly LikeC4FlowNode<{ source: string; target: string }>[],
+  expected: readonly LikeC4FlowNode<Leaf>[],
+  name: string,
+): void {
+  const match = (nodes: readonly LikeC4FlowNode<Leaf>[]): unknown[] => nodes.map((node) =>
+    node.type === 'step'
+      ? { type: 'step', step: expect.objectContaining<object>(node.step) }
+      : { ...node, children: match(node.children) },
+  );
+  expect(actual, name).toEqual(match(expected));
 }
 
 /**

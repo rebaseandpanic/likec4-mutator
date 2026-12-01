@@ -5,6 +5,7 @@
  * workspace.  Used to compare what the library reports against what LikeC4
  * computes from the same sources.
  */
+import { stepGuards, type ComputedEdge as UpstreamComputedEdge, type DynamicViewFlow, type Step } from '@likec4/core/types';
 import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
 import { AstUtils, isReference, URI, type AstNode, type CstNode, type LangiumDocument } from 'langium';
 import { expect } from 'vitest';
@@ -930,6 +931,78 @@ export async function parsedGlobals(files: Record<string, string>): Promise<Pars
 /** The file name of a workspace document, as given to the helpers. */
 function fileName(document: LangiumDocument): string {
   return document.uri.path.slice(SOURCES.length);
+}
+
+/** An ordered LikeC4 flow tree, with the leaf data from the observed model stage. */
+export type LikeC4FlowNode<Leaf> =
+  | { type: 'step'; step: Leaf }
+  | { type: DynamicViewFlow.SubFlowType | 'series'; title?: string; children: LikeC4FlowNode<Leaf>[] };
+
+type ParsedFlowLeaf = Omit<Step, 'astPath'>;
+
+function projectParsedFlow(step: Step.Any): LikeC4FlowNode<ParsedFlowLeaf> {
+  if (stepGuards.isStep(step)) {
+    const { astPath: _astPath, ...leaf } = step;
+    return { type: 'step', step: leaf };
+  }
+  switch (step._type) {
+    case 'alt':
+      return {
+        type: 'alt', title: step.title,
+        children: step.branches.map((branch) => ({
+          type: `alt-${branch._type}`, title: branch.title, children: branch.steps.map(projectParsedFlow),
+        })),
+      };
+    case 'try':
+      return {
+        type: 'try',
+        children: ([['try-block', step.try], ['try-catch', step.catch], ['try-finally', step.finally]] as const)
+          .flatMap(([type, part]) => part ? [{ type, title: part.title, children: part.steps.map(projectParsedFlow) }] : []),
+      };
+    case 'series':
+      return { type: 'series', children: step.steps.map(projectParsedFlow) };
+    default:
+      return { type: step._type, title: step.title, children: step.steps.map(projectParsedFlow) };
+  }
+}
+
+function projectComputedFlow(
+  nodes: readonly DynamicViewFlow.AnyStep[],
+  edges: ReadonlyMap<string, UpstreamComputedEdge>,
+): LikeC4FlowNode<UpstreamComputedEdge>[] {
+  return nodes.map((node) => {
+    if (typeof node !== 'string') {
+      return { type: node._type, title: node.title, children: projectComputedFlow(node.flow, edges) };
+    }
+    const edge = edges.get(node);
+    if (!edge) throw new Error(`LikeC4 computed flow references missing edge ${node}`);
+    return { type: 'step', step: edge };
+  });
+}
+
+/** Observe both model stages for either display variant. The computed tree uses LikeC4's own flow edge IDs. */
+export async function observeDynamicFlow(files: Record<string, string>, id: string) {
+  const { services, documents } = await buildWorkspace(files);
+  const parsed = documents
+    .flatMap((document) => services.likec4.ModelParser.parse(document).c4Views)
+    .find((view) => view.id === id);
+  if (!parsed || !('steps' in parsed)) throw new Error(`LikeC4 did not parse dynamic view '${id}'`);
+
+  const view = (await services.likec4.ModelBuilder.computeModel())?.findView(id);
+  if (!view?.isDynamicView()) throw new Error(`LikeC4 did not compute dynamic view '${id}'`);
+  const { edges, flow, variant } = view.$view;
+  return {
+    variant,
+    parsed: parsed.steps.map(projectParsedFlow),
+    computed: projectComputedFlow(flow, new Map(edges.map((edge) => [edge.id, edge]))),
+    diagnostics: documents.flatMap((document) => (document.diagnostics ?? []).map(({ severity, range, message }) => ({
+      file: fileName(document),
+      severity,
+      offset: document.textDocument.offsetAt(range.start),
+      end: document.textDocument.offsetAt(range.end),
+      message,
+    }))),
+  };
 }
 
 /** One step of a computed dynamic view, taken from its computed edge. */

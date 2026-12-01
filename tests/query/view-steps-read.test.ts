@@ -25,9 +25,12 @@ import {
   expectStepsAgreeWithLikeC4,
   expectValidLikeC4,
   linkedViewReferences,
+  observeDynamicFlow,
   parsedViews,
+  type LikeC4FlowNode,
   type ReportedViewSteps,
 } from '../helpers/likec4-model.js';
+import { expectFlowTree } from '../helpers/view-writes.js';
 
 /** Every `.c4` file of a fixture workspace, keyed by its path relative to the workspace. */
 function readWorkspace(name: string): Record<string, string> {
@@ -96,6 +99,139 @@ const MODEL = `model {
 /** One document with a dynamic view `d` whose body is `body`. */
 const dynamic = (body: string, extraViews = '') => ({
   'a.c4': `${SPEC}${MODEL}views {\n${extraViews}  dynamic view d {\n${body}\n  }\n}\n`,
+});
+
+describe('T001 upstream hierarchical oracle and legacy sequence baseline', () => {
+  type Leaf = { source: string; target: string; title?: string; label?: string | null; kind?: string; technology?: string; isBackward?: boolean };
+  type Node = LikeC4FlowNode<Leaf>;
+  const step = (source: string, target: string, properties: Omit<Leaf, 'source' | 'target'> = {}): Node =>
+    ({ type: 'step', step: { source, target, ...properties } });
+
+  const tries = `
+    try { } finally 'Suppressed' { ext -> app.db }
+    try 'Work' { app.web -> app.db 'Writes' }
+    finally 'Cleanup' { app.db -> ext 'Closes' }`;
+
+  it.each(['diagram', 'sequence'] as const)('keeps upstream parentage and leaf order in the %s variant', async (variant) => {
+    const files = dynamic(`    variant ${variant}
+    alt 'Select' {
+      when 'First' {
+        app.web -> app.api 'Starts'
+        parallel '' { app.api -> app.db -[async]-> app.api 'Returns' { technology 'HTTPS' } }
+      }
+      when 'Second' { app.api -> ext 'Ends' }
+    }${tries}`, `  dynamic view shifted {
+    variant ${variant}
+    alt 'Select' {
+      when 'First' { app.web -> app.api 'Starts' }
+      when 'Second' {
+        parallel '' { app.api -> app.db -[async]-> app.api 'Returns' { technology 'HTTPS' } }
+        app.api -> ext 'Ends'
+      }
+    }${tries}
+  }
+`);
+
+    const parsedPar: Node = {
+      type: 'par', title: '', children: [{
+        type: 'series', children: [
+          step('app.api', 'app.db'),
+          step('app.db', 'app.api', { title: 'Returns', kind: 'async', technology: 'HTTPS', isBackward: true }),
+        ],
+      }],
+    };
+    const computedPar: Node = {
+      type: 'par', children: [
+        step('app.api', 'app.db', { label: null }),
+        step('app.db', 'app.api', { label: 'Returns', kind: 'async', technology: 'HTTPS' }),
+      ],
+    };
+    const parsedFirst = step('app.web', 'app.api', { title: 'Starts' });
+    const parsedLast = step('app.api', 'ext', { title: 'Ends' });
+    const computedFirst = step('app.web', 'app.api', { label: 'Starts' });
+    const computedLast = step('app.api', 'ext', { label: 'Ends' });
+    const alternative = (first: Node[], second: Node[]): Node => ({
+      type: 'alt', title: 'Select', children: [
+        { type: 'alt-when', title: 'First', children: first },
+        { type: 'alt-when', title: 'Second', children: second },
+      ],
+    });
+    const parsedTry: Node = {
+      type: 'try', children: [
+        { type: 'try-block', title: 'Work', children: [step('app.web', 'app.db', { title: 'Writes' })] },
+        { type: 'try-finally', title: 'Cleanup', children: [step('app.db', 'ext', { title: 'Closes' })] },
+      ],
+    };
+    const computedTry: Node = {
+      type: 'try', children: [
+        { type: 'try-block', title: 'Work', children: [step('app.web', 'app.db', { label: 'Writes' })] },
+        { type: 'try-finally', title: 'Cleanup', children: [step('app.db', 'ext', { label: 'Closes' })] },
+      ],
+    };
+
+    for (const { id, parsed, computed } of [
+      {
+        id: 'd',
+        parsed: [alternative([parsedFirst, parsedPar], [parsedLast]), parsedTry],
+        computed: [alternative([computedFirst, computedPar], [computedLast]), computedTry],
+      },
+      {
+        id: 'shifted',
+        parsed: [alternative([parsedFirst], [parsedPar, parsedLast]), parsedTry],
+        computed: [alternative([computedFirst], [computedPar, computedLast]), computedTry],
+      },
+    ]) {
+      const observed = await observeDynamicFlow(files, id);
+      expect(observed.variant, id).toBe(variant);
+      expectFlowTree(observed.parsed, parsed, `${id}: parsed flow`);
+      expectFlowTree(observed.computed, computed, `${id}: computed flow`);
+      expect(observed.diagnostics, id).toEqual([]);
+      expect(stepsOf(files, id)[1]).toMatchObject({
+        type: 'opaque', path: [1], text: "try { } finally 'Suppressed' { ext -> app.db }",
+      });
+    }
+  });
+
+  it('keeps diagnosed parallel nesting in the upstream tree and preserves the legacy sequence', async () => {
+    const files = dynamic(`    app.web -> app.api
+    app.api -> app.db
+    par 'Outer' {
+      parallel 'Diagnosed' { app.db -> ext }
+      app.api -> ext
+    }
+    ext -> app.web`);
+    const expected: Node[] = [
+      step('app.web', 'app.api'),
+      step('app.api', 'app.db'),
+      { type: 'par', title: 'Outer', children: [
+        { type: 'par', title: 'Diagnosed', children: [step('app.db', 'ext')] },
+        step('app.api', 'ext'),
+      ] },
+      step('ext', 'app.web'),
+    ];
+    const observed = await observeDynamicFlow(files, 'd');
+    expectFlowTree(observed.parsed, expected, 'diagnosed parallel parsed flow');
+    expectFlowTree(observed.computed, expected, 'diagnosed parallel computed flow');
+
+    const source = files['a.c4'];
+    const offset = source.indexOf("parallel 'Diagnosed'");
+    expect(observed.diagnostics.map(({ file, severity, offset, end }) => ({ file, severity, offset, end }))).toEqual([
+      { file: 'a.c4', severity: 1, offset, end: offset + 'parallel'.length },
+    ]);
+
+    const computed = (await computedViews(files)).d!;
+    expect(computed.steps.map(({ step, parallel }) => [step, parallel])).toEqual([
+      [1, undefined], [2, undefined], [3, 1], [3, 2], [4, undefined],
+    ]);
+    const [first, second, outer, last] = stepsOf(files, 'd');
+    expect(first).toMatchObject({ type: 'step', step: { sequence: { step: 1 } } });
+    expect(second).toMatchObject({ type: 'step', step: { sequence: { step: 2 } } });
+    expect(outer).toMatchObject({ type: 'parallel', statements: [
+      { type: 'parallel', statements: [{ type: 'step', step: { sequence: { step: 1, parallel: 1 } } }] },
+      { type: 'step', step: { sequence: { step: 3, parallel: 2 } } },
+    ] });
+    expect(last).toMatchObject({ type: 'step', step: { sequence: { step: 4 } } });
+  });
 });
 
 describe('steps equal LikeC4 parsed steps (row 16)', () => {
