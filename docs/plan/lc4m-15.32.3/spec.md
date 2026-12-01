@@ -1,6 +1,6 @@
 # Complex dynamic flows
 
-**Date** 2026-12-01 · **Status** Draft · **Issue** lc4m-15.32.3 · **Target** LikeC4 Mutator 0.15.0
+**Date** 2026-12-01 · **Status** Ready for planning · **Issue** lc4m-15.32.3 · **Target** LikeC4 Mutator 0.15.0
 
 **Type** Feature · **Baseline** LikeC4 1.60.0 and Langium 4.4.0
 
@@ -137,7 +137,7 @@ The product has no server, retained session, network call or persistent schema. 
 4. JSON batch decoding, commands and read output.
 5. Compatibility, computed-model parity, documentation and release preparation.
 
-## Implementation questions for the plan
+## FOR-PLAN backlog
 
 - Extend the LikeC4 oracle to compare the flow hierarchy independently of the flat edge list, including empty primary bodies and a finally without catch.
 - Locate the individual source spans of try parts and preserve literal values when statements change indentation.
