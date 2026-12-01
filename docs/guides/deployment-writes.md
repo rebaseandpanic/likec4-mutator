@@ -1,0 +1,262 @@
+# Deployment writes
+
+[Documentation](../README.md)
+
+Deployment writes address nodes and instances by their deployment id, as the reads do. A rejected write throws an `InvalidWriteError` naming the option (see [Rejected writes](write-behavior.md#rejected-writes)) and changes no file.
+
+The examples below run on one workspace. `deployment.c4` declares the environment `prod` with the zone `prod.eu` and the hosts `prod.eu.vm1` (instances `api` and `api2` of `shop.api`, and `db` of `shop.db`) and `prod.eu.vm2` (instance `web` of `shop.web`), relationships between them, and a deployment view whose rules name `prod.eu.vm1` and elements inside it. `ext/eu.c4` and `ext/eu-extra.c4` extend `prod.eu` — the first with the tag `#internal`, the metadata key `owner`, the host `vm3` and the relationship `vm3.web -> vm1.api 'proxies'`, the second with the tag `#edge`. The logical model declares `shop.web`, `shop.api` with its child `shop.api.handler`, and `shop.db`.
+
+## Adding nodes
+
+`addDeploymentNode(parentId, opts)` adds a node under the node `parentId`, or a root node when `parentId` is `null`, and returns its id. It is written as `name = kind`, with a plain title inline and a Markdown title in the body. Summary, description, technology, tags, links, style and metadata go into the body. A node has no inline technology.
+
+```typescript
+mutator.addDeploymentNode('prod.eu', {
+  name: 'vm4',
+  kind: 'host',
+  title: 'VM 4',
+  technology: 'KVM',
+  tags: ['primary'],
+  style: { color: 'blue' },
+});
+// 'prod.eu.vm4', written at the end of the body of `eu`:
+//   vm4 = host 'VM 4' {
+//     #primary
+//     technology 'KVM'
+//     style {
+//       color blue
+//     }
+//   }
+
+mutator.addDeploymentNode(null, { name: 'stage', kind: 'environment', file: 'deployment.c4' });
+// 'stage', written at the end of the first deployment block of deployment.c4:
+//   stage = environment
+```
+
+- **A child node** goes at the end of the body of its parent's declaration; a declaration without a body gets one. Children the parent has in `extend` blocks do not change this place. `file` is not accepted for a child node.
+- **A root node** goes into a `deployment` block. With `file` (one of the loaded files; no file is created): the first `deployment` block of that file, else a new block at the end of that file. Without `file`: the first `deployment` block of the first file in LikeC4's document order that has one; else a new block at the end of the first file (in that order) with a `model` block; else of the first file.
+- **Rejected**, with nothing changed: a `name` that is not one identifier or is reserved, or whose id is already used by a node or instance of a loaded file — children declared in `extend` blocks included (`name`); a `kind` no specification declares as a deployment node kind (`kind`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); a `parentId` that is not declared, is an instance or is declared more than once (`parent`, naming the declarations); `file` on a child node, or a `file` that is not loaded (`file`).
+- **References stay as they are.** A new node can change how LikeC4 links a reference that is already written: with `prod { inner { x } y }`, `prod.x` links to `prod.inner.x`, the only `x` below `prod`, until `prod.y.x` exists. The write is rejected on `name` when a reference that resolved before — a deployment relationship endpoint, an `instanceOf` target, an `extend` target, a deployment view rule or a reference of the logical model — would then resolve to another target or not at all.
+
+## Updating nodes
+
+`updateDeploymentNode(id, patch)` patches a node with the semantics of `updateElement`, on the node's effective values, and returns `{ changedFiles }`:
+
+- `title`, `summary`, `description` and `technology` accept `TextInput`. A new plain title goes inline. A Markdown title and the remaining properties go into the body. Edits preserve existing body placement.
+- `tags` and `links` replace; `metadata` merges, `null` deletes a key; `style` merges per field. `style.icon` is written into the body-level `icon` when the node has one (it overrides `style { icon ... }`), else into the style block.
+- The kind's defaults keep applying, as LikeC4 reads them: `tags: []` clears the node's own tags and those of its `extend` blocks, but the kind's tags stay; `links: []` clears own and `extend` links, and the kind's links apply again. A `title` equal to the node's name reads as the kind's title when the kind has one; an empty `title` (`''`) reads as `''`.
+- Patched tags, links and metadata keys are removed from every `extend <node>` block whose path is exactly `id`, in every file, so that the patched value is the effective one. Blocks of other nodes, descendants included, are not touched.
+- The kind is not changed. A node declared in an `extend` block is addressed by its id like any other.
+
+```typescript
+mutator.updateDeploymentNode('prod.eu', { title: 'Europe', tags: ['primary'], metadata: { owner: null } });
+// { changedFiles: ['deployment.c4', 'ext/eu-extra.c4', 'ext/eu.c4'] }
+// the tags of both extend blocks of prod.eu and the owner key of ext/eu.c4 are removed
+```
+
+Rejected, with nothing changed: an `id` no node has, that is an instance or that is declared more than once (`id`, naming the declarations); an undeclared tag or an invalid style value; a `tags`, `links` or `metadata` update while any loaded file has syntax errors (field `tags`, `links` or `metadata`: an `extend` block could hide in that file); the other fields can still be updated then.
+
+## Removing nodes
+
+`removeDeploymentNode(id, { cascade? })` removes a node with its whole subtree — child nodes, instances and the relationships declared in them — and returns `{ removedRelationships }` (with `cascade: true` also `cascaded`). Removed with it, in every file:
+
+- every `extend <node>` block of the node or of a node of its subtree, with what is declared in it;
+- every deployment relationship whose source or target is in the subtree — a node or instance of it, or an element stepped into through an instance of it.
+
+`removedRelationships` lists each removed relationship as `listDeploymentRelationships()` reported it before the call: `{ source, target, title? }`, endpoints as `{ id, element? }`.
+
+```typescript
+mutator.removeDeploymentNode('prod.eu.vm3'); // declared in the extend block of ext/eu.c4
+// { removedRelationships: [{ source: { id: 'prod.eu.vm3.web' }, target: { id: 'prod.eu.vm1.api' }, title: 'proxies' }] }
+
+mutator.removeDeploymentNode('prod.eu.vm1');
+// rejected on id (ReferencedRemovalError): the deployment view refers to prod.eu.vm1 and to elements inside it
+mutator.removeDeploymentNode('prod.eu.vm1', { cascade: true });
+// removes those view items too, unless one is the view's last include
+```
+
+Rejected, with nothing changed (field `id`):
+
+- an `id` no node has, that is an instance or that is declared more than once;
+- without `cascade`, a rule of a deployment view (`include`, `exclude`, a relationship predicate, `style`) refers to the node or anything in its subtree — a `ReferencedRemovalError` lists the references; with `cascade` the item or target is removed (an emptied rule too), unless that removes a deployment view's last `include`;
+- in both modes, an id of the subtree written in text the parser could not recover (a whole identifier or any dotted segment);
+- the removal would change what a surviving reference links to. A name can become unique: with `vm n` at the root and `prod { a { n } b { n } c { -> n } }`, `-> n` links to the root `n` while `n` is ambiguous below `prod`; removing `prod.b` would make it link to `prod.a.n`.
+
+## Adding instances
+
+`addDeploymentInstance(nodeId, opts)` deploys the element `opts.element` in the node `nodeId` and returns the instance's id. The instance is written at the end of the body of the node's declaration (a declaration without a body gets one), also when the node has children in `extend` blocks: `name = instanceOf element`, or `instanceOf element` without a name. A plain title goes inline. A Markdown title, summary, description, technology, tags, links, style and metadata go into the body. An instance has no inline technology. `file` is not accepted.
+
+```typescript
+mutator.addDeploymentInstance('prod.eu.vm2', { element: 'shop.db' });
+// 'prod.eu.vm2.db', written at the end of the body of `vm2`:
+//   instanceOf shop.db
+
+mutator.addDeploymentInstance('prod.eu.vm1', { element: 'shop.api', name: 'api3', title: 'API 3', tags: ['replica'] });
+// 'prod.eu.vm1.api3':
+//   api3 = instanceOf shop.api 'API 3' {
+//     #replica
+//   }
+```
+
+- **`element`** is written as given and resolved as LikeC4 links `instanceOf` from the node: in the model blocks of the node's file and among the root elements, then each further segment among the unique descendants of the previous one. Nodes and instances are never candidates, so `instanceOf vm1` does not name the instance `vm1`.
+- **Without `name`** the instance is unnamed, and LikeC4 names it after the last segment of `element` as written (`instanceOf shop.db` is `db`). That id must be free; when a node or instance already has it, give a `name`.
+- **Rejected**, with nothing changed: a `name` that is not one identifier or is reserved, or an id — given or implicit — already used by a node or instance of a loaded file, children declared in `extend` blocks included (`name`); an `element` that is not identifiers joined by `.`, or does not resolve to exactly one element (`element`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); a `nodeId` that is not declared, is an instance or is declared more than once (`node`, naming the declarations); any `file` (`file`).
+- **References stay as they are**, as for [nodes](#adding-nodes): the write is rejected on `name` when a reference that resolved before would then resolve to another target or not at all. With `n1 { instanceOf app.db }` and a top-level `n2.web -> db`, `db` links to the only instance named `db`; an unnamed `instanceOf app.db` in another node would make it ambiguous, while `db2 = instanceOf app.db` is accepted. A rule of a deployment view that names an instance by its name alone is protected the same way.
+
+## Updating instances
+
+`updateDeploymentInstance(id, patch)` patches an instance and returns `{ changedFiles }`. Only the instance's declaration is edited: the element it deploys and its `instanceOf` target are never changed, and instances have no `extend` blocks.
+
+- `title`, `summary`, `description` and `technology` replace the instance's own values and accept `TextInput`. A new plain title goes inline and Markdown uses the body. Edits preserve existing body placement.
+- `tags` replace the instance's own tags. LikeC4 always appends the element's tags, so they stay in the read value: an element tagged `#public` reads `['replica', 'public']` after `tags: ['replica']`, and `['public']` after `tags: []`.
+- `links` replace the instance's own links; `links: []` removes them, and the element's links apply again.
+- `style` merges per field into the instance's own style; `style.icon` is written into the body-level `icon` when the instance has one.
+- `metadata` is patched on the effective map — the one the read reports. LikeC4 reads the instance's own map when it has one and the element's whole map otherwise, so when the instance has no own map the element's keys are first copied into it, then the patch is applied. A typed metadata input upserts a key and `null` removes it. See [Boolean metadata and migrating reads](text-and-metadata.md#boolean-metadata-and-migrating-reads) for the inherited copy behavior. An own `metadata { ... }` block left without attributes is removed.
+
+```typescript
+// element shop.api: metadata { owner 'team-a'  tier 'gold' }; instance prod.eu.vm1.api has no own metadata
+mutator.updateDeploymentInstance('prod.eu.vm1.api', { metadata: { tier: 'platinum' } });
+// written into the instance: metadata { owner 'team-a'  tier 'platinum' }
+// effective: { owner: 'team-a', tier: 'platinum' }
+```
+
+LikeC4 cannot express an empty own map: an empty `metadata { }`, or values that are empty after trimming, count as absent and the element's map applies again. So a metadata patch is accepted only when every patched key reads as requested afterwards — an upserted key with its value, a `null` key absent — and is otherwise rejected on `metadata.<key>`. Keys of the element the patch does not name can come back:
+
+```typescript
+// element app.db: metadata { region 'eu' }; instance prod.db: metadata { tier 'gold' }
+mutator.updateDeploymentInstance('prod.db', { metadata: { tier: null } });
+// accepted: the own block is removed, effective { region: 'eu' }
+
+// element app.db: metadata { region 'eu' }; instance prod.other has no own metadata
+mutator.updateDeploymentInstance('prod.other', { metadata: { region: null } });
+// rejected on metadata.region: without an own map LikeC4 reads the element's, where region is 'eu'
+```
+
+Rejected, with nothing changed: an `id` no instance has, that is a node or that is declared more than once (`id`, naming the declarations); an undeclared tag or an invalid style value; a metadata key that would not read as requested (`metadata.<key>`); a `tags`, `links` or `metadata` update while any loaded file has syntax errors (field `tags`, `links` or `metadata`: the element values the instance inherits could hide in that file); the other fields can still be updated then.
+
+## Removing instances
+
+`removeDeploymentInstance(id, { cascade? })` removes an instance with the relationships declared in its body, and every deployment relationship in any file whose source or target is the instance or an element stepped into through it (`prod.eu.vm1.api.handler`). The element it deploys is not touched. It returns `{ removedRelationships }`, listed as for [removing nodes](#removing-nodes), and with `cascade: true` also `cascaded`, the references the cascade removed.
+
+```typescript
+mutator.removeDeploymentInstance('prod.eu.vm1.db');
+// { removedRelationships: [
+//   { source: { id: 'prod.eu.vm1.api' }, target: { id: 'prod.eu.vm1.db' }, title: 'queries' },
+//   { source: { id: 'prod.eu.vm1.api2' }, target: { id: 'prod.eu.vm1.db' }, title: 'replicates' },
+// ] }
+```
+
+Rejected, with nothing changed (field `id`):
+
+- an `id` no instance has, that is a node or that is declared more than once — two unnamed instances of one element in one node share an id, and the error names both;
+- without `cascade`, a rule of a deployment view refers to the instance or to an element through it (`style prod.eu.vm1.api.handler`) — a `ReferencedRemovalError` lists the references; with `cascade` the item or target is removed (an emptied rule too), unless that removes a deployment view's last `include`;
+- in both modes, the instance's id written in text the parser could not recover (a whole identifier or any dotted segment);
+- the removal would change what a surviving reference links to. With `outer { n = instanceOf app.db  prod { a { n = ... }  b { n = ... }  c { -> n } } }`, `-> n` links to `outer.n` while `n` is ambiguous below `prod`; removing `outer.prod.b.n` would make it link to `outer.prod.a.n`. A removal that only makes an ambiguous reference resolve — one that did not resolve before — is accepted.
+
+## Adding deployment relationships
+
+`addDeploymentRelationship(source, target, opts?)` writes a relationship at the top level of a `deployment` block, chosen like the block of a root node (see [Adding nodes](#adding-nodes)): `opts.file` when given (one of the loaded files, a block is created at its end when it has none), otherwise the first `deployment` block in LikeC4's document order. The connector is `->`, `<->` (`bidirectional: true`), `-[kind]->` or `-[kind]<->`; a plain title goes inline. A Markdown title, description, technology, tags, links, metadata and style go into the body. LikeC4 ignores a description or technology written on the relationship line.
+
+Each endpoint is `{ id, element? }`, the form `listDeploymentRelationships` reports:
+
+- **`id`** is written as given and must resolve, from the place it is written and the way LikeC4 links deployment references, to a node or an instance: the full id (`prod.eu.vm1`) or a shorter reference LikeC4 links there (`vm1` where that name is unique). A logical element (`shop.api`) is not an endpoint.
+- **`element`** steps into the element the instance deploys. It is the FQN of an element below that element (as reads report it), and it is written as the path from the instance's element: with `api = instanceOf shop.api`, `{ id: 'prod.eu.vm1.api', element: 'shop.api.handler' }` is written `prod.eu.vm1.api.handler`.
+
+```typescript
+mutator.addDeploymentRelationship({ id: 'prod.eu.vm2.web' }, { id: 'prod.eu.vm1.db' }, {
+  kind: 'calls',
+  title: 'reads',
+  technology: 'SQL',
+  tags: ['internal'],
+});
+// at the end of the first deployment block:
+//   prod.eu.vm2.web -[calls]-> prod.eu.vm1.db 'reads' {
+//     #internal
+//     technology 'SQL'
+//   }
+
+mutator.addDeploymentRelationship({ id: 'vm2' }, { id: 'prod.eu.vm1.api', element: 'shop.api.handler' }, { bidirectional: true });
+//   vm2 <-> prod.eu.vm1.api.handler
+```
+
+Rejected, with nothing changed:
+
+- an `id` that is not a reference, does not resolve to one node or instance from the insertion point (an unknown or ambiguous name, a logical element, a name visible only in another file's `deployment` blocks), or itself steps into an element — `source.id` / `target.id`;
+- an `element` that is not an FQN, is given for a node, is not below the instance's element, or is not reached by the written path — `source.element` / `target.element`;
+- endpoints that are the same node or instance, or a node and something below it (LikeC4: `Invalid parent-child relationship`; only the `id` parts count, so two elements of one instance are rejected too) — `target`;
+- an undeclared `kind`, an undeclared tag, an invalid style value, metadata LikeC4 cannot hold, a `file` that is not loaded — `kind`, `tags[i]`, `style.<field>`, `metadata.<key>`, `file`.
+
+## Updating deployment relationships
+
+`updateDeploymentRelationship(selector, patch)` changes one deployment relationship and returns `{ changedFiles }`. The selector is `{ source, target, kind?, title? }`: the endpoints exactly as `listDeploymentRelationships` reports them (`{ id, element? }`, the element part being the FQN), narrowed when needed by the reported kind and title (the own title, else the kind's). A bidirectional relationship matches its endpoints in either order.
+
+```typescript
+mutator.updateDeploymentRelationship(
+  { source: { id: 'prod.eu.vm1' }, target: { id: 'prod.eu.vm2' }, title: 'mirrors' }, // matches `prod.eu.vm2 -[syncs]<-> prod.eu.vm1`
+  { title: 'Mirrors', technology: 'rsync', tags: ['public'] },
+);
+// prod.eu.vm2 -[syncs]<-> prod.eu.vm1 'Mirrors' #public {
+//   technology 'rsync'
+// }
+```
+
+- **`title`** replaces the effective title. To replace an inline title with Markdown, the writer moves the title into the body and removes the positional suffix, including any inline description and technology that LikeC4 ignores. The effective description and technology still come from the body or kind defaults. A plain edit to a body title keeps its placement.
+- **`description`, `technology`** replace the body values. Edits that leave the inline title in place preserve any ignored inline description and technology.
+- **`tags`** replace the tags where LikeC4 reads them: on the relationship line when the line has tags, otherwise in the body. **`links`** replace the links; `[]` clears either. The kind's tags and links keep applying as LikeC4 reads them.
+- **`metadata`** merges, `null` deleting a key; **`style`** merges per field.
+- The endpoints, kind and direction are never changed.
+
+In an `apply` update, use `title` for the patch and `matchTitle` for the selector. The standalone command accepts Markdown through `--title-text`.
+
+```bash
+likec4-mutator update-deployment-relationship --dir ./c4 \
+  --source '{"id":"prod.eu.vm1"}' --target '{"id":"prod.eu.vm2"}' \
+  --match-title mirrors --title-text '{"md":"**Mirrors**\nVia rsync"}'
+```
+
+Rejected, with nothing changed:
+
+- no relationship matches, or several do — `source`; the error names the candidates. Relationships with the same endpoints, kind and title cannot be told apart by a selector: change one of them by other means first;
+- a malformed endpoint — `source.id`, `source.element`, `target.id`, `target.element`;
+- an undeclared tag, an invalid style value, metadata LikeC4 cannot hold — `tags[i]`, `style.<field>`, `metadata.<key>`;
+- a `tags`, `links` or `metadata` update while a loaded file has syntax errors (`validate()` is not empty) — that field. A title, description, technology or style update is still accepted.
+
+## Removing deployment relationships
+
+`removeDeploymentRelationship(selector)` removes the one relationship the selector picks — the same selector as for [updating](#updating-deployment-relationships) — wherever it is declared: at the top level of a `deployment` block, in a node or instance body, or in an `extend` block. Nothing else changes. It returns `{ removedRelationships }` with that relationship, as for [removing nodes](#removing-nodes).
+
+```typescript
+mutator.removeDeploymentRelationship({ source: { id: 'prod.eu.vm1.api' }, target: { id: 'prod.eu.vm1.db' } });
+// { removedRelationships: [{ source: { id: 'prod.eu.vm1.api' }, target: { id: 'prod.eu.vm1.db' }, title: 'queries' }] }
+```
+
+Rejected, with nothing changed: no relationship matches, or several do — `source`, naming the candidates; a malformed endpoint — `source.id`, `source.element`, `target.id`, `target.element`.
+
+## Extend blocks of nodes
+
+`addDeploymentExtend(nodeId, { file, tags?, links?, metadata? })` adds an `extend <node>` block that contributes tags, links and metadata to a deployment node. `file` is required and must be loaded: the block goes into its first `deployment` block, or a new block at its end. The target is written as the node's id, which LikeC4 resolves as a strict path; strings and style are never written (the grammar allows none in an `extend` body). The node's reads then include the contribution and list the block in `extendedBy`.
+
+```typescript
+mutator.addDeploymentExtend('prod.eu', { file: 'ops.c4', tags: ['public'], metadata: { region: 'west' } });
+// in ops.c4:
+//   deployment {
+//     extend prod.eu {
+//       #public
+//       metadata {
+//         region 'west'
+//       }
+//     }
+//   }
+```
+
+Rejected, with nothing changed: a node that is not declared, is declared more than once or is an instance (LikeC4: `ExtendDeployment allows only DeploymentNode`) — `node`; nothing to contribute (no tag, link or metadata key) — `tags`; an undeclared tag or metadata LikeC4 cannot hold — `tags[i]`, `metadata.<key>`; a missing or unloaded `file` — `file`.
+
+`removeDeploymentExtend({ node, file, occurrence? })` removes one block, selected by the node id written after `extend` and its file; when the file holds several blocks of the node, `occurrence` picks one, counted from 1 in source order. What is declared in the block goes with it, following the rules of [removing nodes](#removing-nodes): the nodes and instances declared there with their subtrees and the `extend` blocks of those subtrees, the relationships declared there, and every relationship whose endpoint resolves into what was declared there. It returns `{ removedRelationships }`.
+
+```typescript
+mutator.removeDeploymentExtend({ node: 'prod.eu', file: 'ext/eu.c4' });
+// removes `extend prod.eu { ... host vm3 { ... } vm3.web -> vm1.api 'proxies' }`
+// { removedRelationships: [{ source: { id: 'prod.eu.vm3.web' }, target: { id: 'prod.eu.vm1.api' }, title: 'proxies' }] }
+```
+
+Rejected, with nothing changed: a malformed node or a file without such a block — `node`; an unloaded file — `file`; several blocks without `occurrence`, or an `occurrence` that is not a whole number from 1 or exceeds the blocks — `occurrence` (the error lists the blocks); a deployment view rule that refers to something declared in the block, or a removal that would change what a surviving reference links to — `node`.

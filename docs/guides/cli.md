@@ -1,0 +1,269 @@
+# CLI
+
+[Documentation](../README.md)
+
+The CLI exposes the library's reads and writes. Use an operation command for a single write, or [`apply`](#apply) to run several operations with the same fields and checks. [Read commands](#read-commands) return the library's values. `validate` checks a model the way `likec4 validate` does.
+
+## Files
+
+Every command loads the files LikeC4 reads — `.c4`, `.likec4` and `.like-c4` (the extensions come from LikeC4's language metadata) — from the whole `--dir` tree, subdirectories included, as one model: references between files of different extensions resolve, and a write chooses its default file among all of them alike. A write command writes every loaded file back under its own relative path and extension, unchanged files byte-identical, to `--output` when given. A single-operation command writes in place without `--output`; `apply` keeps requiring `--output` or `--in-place`. A directory without such files is an empty model: `validate` fails on it with exit code 1 (`No LikeC4 files (.c4, .likec4, .like-c4) found in <dir>`), a read command succeeds with an empty result, and a write is rejected by the check of its field (no file to write to, an undeclared kind).
+
+## Operation commands
+
+The command of an operation is the operation name in kebab-case, except the five commands that existed before the others (`add-element`, `add-relationship`, `update-element`, `remove-element`, `remove-relationship`), which keep their names, flags and output.
+
+| `apply` operation | Command |
+| --- | --- |
+| `addElement` | `add-element` |
+| `updateElement` | `update-element` |
+| `removeElement` | `remove-element` |
+| `renameElement` | `rename-element` |
+| `moveElement` | `move-element` |
+| `addKind` | `add-kind` |
+| `updateKind` | `update-kind` |
+| `addTag` | `add-tag` |
+| `updateTag` | `update-tag` |
+| `addColor` | `add-color` |
+| `updateColor` | `update-color` |
+| `removeColor` | `remove-color` |
+| `renameKind` | `rename-kind` |
+| `removeKind` | `remove-kind` |
+| `renameTag` | `rename-tag` |
+| `removeTag` | `remove-tag` |
+| `addElementExtend` | `add-element-extend` |
+| `addRelationshipExtend` | `add-relationship-extend` |
+| `addRelationship` | `add-relationship` |
+| `updateRelationship` | `update-relationship` |
+| `removeRelationship` | `remove-relationship` |
+| `addView` | `add-view` |
+| `updateView` | `update-view` |
+| `removeView` | `remove-view` |
+| `addViewRule` | `add-view-rule` |
+| `updateViewRule` | `update-view-rule` |
+| `moveViewRule` | `move-view-rule` |
+| `replaceViewRule` | `replace-view-rule` |
+| `removeViewRule` | `remove-view-rule` |
+| `updateViewsBlock` | `update-views-block` |
+| `addViewsBlockStyle` | `add-views-block-style` |
+| `updateViewsBlockStyle` | `update-views-block-style` |
+| `removeViewsBlockStyle` | `remove-views-block-style` |
+| `addGlobalPredicateGroup` | `add-global-predicate-group` |
+| `addGlobalDynamicPredicateGroup` | `add-global-dynamic-predicate-group` |
+| `addGlobalStyle` | `add-global-style` |
+| `addGlobalStyleGroup` | `add-global-style-group` |
+| `updateGlobalStyle` | `update-global-style` |
+| `addGlobalRule` | `add-global-rule` |
+| `updateGlobalRule` | `update-global-rule` |
+| `removeGlobalRule` | `remove-global-rule` |
+| `renameGlobal` | `rename-global` |
+| `removeGlobal` | `remove-global` |
+| `addViewStep` | `add-view-step` |
+| `updateViewStep` | `update-view-step` |
+| `moveViewStep` | `move-view-step` |
+| `removeViewStep` | `remove-view-step` |
+| `addViewParallel` | `add-view-parallel` |
+| `addDeploymentNode` | `add-deployment-node` |
+| `updateDeploymentNode` | `update-deployment-node` |
+| `removeDeploymentNode` | `remove-deployment-node` |
+| `addDeploymentInstance` | `add-deployment-instance` |
+| `updateDeploymentInstance` | `update-deployment-instance` |
+| `removeDeploymentInstance` | `remove-deployment-instance` |
+| `addDeploymentRelationship` | `add-deployment-relationship` |
+| `updateDeploymentRelationship` | `update-deployment-relationship` |
+| `removeDeploymentRelationship` | `remove-deployment-relationship` |
+| `addDeploymentExtend` | `add-deployment-extend` |
+| `removeDeploymentExtend` | `remove-deployment-extend` |
+
+The fields of each operation are described in [Batch mutations format](batch-mutations.md#batch-mutations-format); `likec4-mutator <command> --help` lists the flags of a command.
+
+### Flags
+
+A command's flags are its operation's fields in kebab-case (`viewId` → `--view-id`, `matchKind` → `--match-kind`), plus `--dir`, `--output` and `--json`. A value is encoded by the kind of the field:
+
+| Field | Flag | Example |
+| --- | --- | --- |
+| text | `--field <text>`, taken literally: `--title null` is the four-letter text, `--title ''` the empty text | `--title 'Payments API'` |
+| `TextInput` with explicit form | `--field-text` with a JSON object containing `md` or `txt`. Use one of `--field`, `--field-text` or the applicable `--unset-field`. | `--title-text '{"md":"**Payments**"}'`, `--label-text '{"txt":"sends"}'` |
+| a field that accepts `null` (removes the property; for `moveElement`, `parent: null` is the model level) | also `--unset-field`, which passes `null`; giving both is rejected | `update-view --id index --unset-title` |
+| a number that accepts `null` (`updateView`'s `order`) | `--field <number>`, plus `--unset-field`; a value that is not a number, or both flags, is rejected | `update-view --id index --order 3` |
+| Boolean value (`matchBidirectional`, relationship-kind `multiple`) | `--field true` or `--field false`. `update-kind` also accepts `--unset-multiple`. | `--match-bidirectional false`, `--multiple false` |
+| a switch that matters only when on (`cascade`, `bidirectional`, `shared`) | `--field`, without a value | `--cascade` |
+| a number (`occurrence`) | `--field <number>`, a JSON number | `--occurrence 2` |
+| `tags` | a value that is, as a whole, a JSON array of strings is that list; any other value is a comma-separated list, items trimmed and empty items dropped; `--tags ''` means not given; `--tags '[]'` is the empty list | `--tags internal,backend`, `--tags '["internal"]'` |
+| any other list (`includes`, whose items may contain commas) and every object or list of objects (`links`, `metadata`, `style`, `patch`, `rule`, `step`, `steps`, `address`, `position`, endpoints) | the JSON value as the flag's text | `--links '[{"url":"https://example.com"}]'` |
+
+Nested `TextInput` values go directly into their JSON flag, for example `--metadata '{"enabled":false,"owners":[{"md":"**Ops**"}]}'` or `--rule '{"kind":"style","targets":"*","style":{"sizing":"fixed"},"notation":{"md":"**Services**"}}'`. The ordinary scalar flags remain literal, including JSON-looking text. Tagged flags are available only on eligible scalar fields. A flag given twice takes its last value. A value that does not fit its encoding (invalid JSON, a wrong shape, `yes` for `true`), a missing required field, an unknown flag, or a field the library rejects fails the command with exit code 1, the reason on stderr and nothing written. A rejected field carries the detail `apply` gives, with the flag in place of the mutation path:
+
+```
+Error: --rule: expected a JSON value, got "{bad" (Expected property name or '}' in JSON at position 1 (line 1 column 2))
+Error: --title: cannot be given together with --unset-title
+Error: --tags[1]: tag 'nope' is not declared by a specification of the loaded files (`specification { tag nope }`)
+Error: --match-bidirectional: expected true or false, got "yes"
+```
+
+### Output
+
+Text output of a command is every line `apply` prints for its operation (cascade lines and emptied-`par` lines included), without `apply`'s summary line; when `apply` prints none, one line `<operation>: done`. The five older commands keep their own lines (`Created element 'app.api'`, ...); `remove-element --cascade` lists the removed constructs after them, in the form `apply` uses.
+
+```bash
+$ likec4-mutator rename-element --dir ./c4 --fqn app.api --new-name gateway
+  renameElement: renamed 'app.api' to 'app.gateway'
+$ likec4-mutator add-view-rule --dir ./c4 --id index --rule '{"kind":"exclude","expression":"db"}'
+addViewRule: done
+```
+
+With `--json`, stdout carries only `{"operation": <the apply operation name>, "result": <the library method's value, or null when it returns nothing>}`:
+
+```bash
+$ likec4-mutator update-view --dir ./c4 --id index --title Overview --json
+{
+  "operation": "updateView",
+  "result": {
+    "changedFiles": [
+      "model.c4"
+    ]
+  }
+}
+```
+
+A rejection prints its reason on stderr and nothing on stdout, with or without `--json`.
+
+## Read commands
+
+Each public read of the library has a command (`serialize` aside); `get-element` has two modes. Flags are the method's parameters in kebab-case. The output is readable text, or with `--json` the value the method returns, unchanged.
+
+| Command | Library method | Flags |
+| --- | --- | --- |
+| `list-elements` | `listElements` | `--kind`, `--parent` (the `parentFqn` filter) |
+| `get-element` | `getElement` | `--fqn` |
+| `get-element --source` | `getElementSource` | `--fqn` |
+| `get-relationships` | `getRelationships` | `--source-fqn`, `--target-fqn` |
+| `get-specification` | `getSpecification` | — |
+| `list-views` | `listViews` | `--type`, `--file` |
+| `list-views-blocks` | `listViewsBlocks` | `--file` |
+| `get-globals` | `getGlobals` | — |
+| `get-view` | `getView` | `--id` |
+| `list-deployment-nodes` | `listDeploymentNodes` | `--kind`, `--parent-id` |
+| `get-deployment-node` | `getDeploymentNode` | `--id` |
+| `get-deployment-node-kind` | `getDeploymentNodeKind` | `--kind` |
+| `list-deployment-instances` | `listDeploymentInstances` | `--node-id`, `--element` |
+| `get-deployment-instance` | `getDeploymentInstance` | `--id` |
+| `list-deployment-relationships` | `listDeploymentRelationships` | `--source`, `--target`, `--kind` |
+
+A `get-*` command whose construct does not exist exits 1 with the reason on stderr (`View 'nope' not found`) and nothing on stdout. `get-specification` of a model without a specification succeeds (`--json` prints `null`), and so does an empty list. `get-element --source` prints the raw DSL text of the element; with `--json`, that text as a JSON string. An unnamed view is listed by `list-views` and cannot be addressed by `get-view`.
+
+```bash
+likec4-mutator list-elements --dir ./c4 --kind service
+likec4-mutator get-element --dir ./c4 --fqn app.api --json
+likec4-mutator get-element --dir ./c4 --fqn app.api --source
+likec4-mutator list-views --dir ./c4 --type dynamic --json
+```
+
+## validate
+
+Check the loaded files as `likec4 validate` (LikeC4 1.60.0) does, with LikeC4's own language services, and report what it reports (see [`validateModel`](library.md#semantic-validation)): syntax errors, unresolved references, duplicate names, undeclared kinds and tags, invalid relationships, and the computation and layout of the views. Warnings are not errors.
+
+```bash
+likec4-mutator validate --dir ./c4
+likec4-mutator validate --dir ./c4 --no-layout
+likec4-mutator validate --dir ./c4 --json
+```
+
+Each error is a line on stderr: `file:line:column: message` (1-based line and column, LikeC4's message), or the message alone for an error without a location (an exception escaping the computation and layout of the views). The exit code is 1 when there is any error; otherwise 0, with `All files are valid (N file(s) checked)` on stdout.
+
+```
+bad.likec4:2:7: Could not resolve reference to ElementKind named 'nokind'.
+```
+
+`--json` prints only the array of records on stdout (`[]` when valid), and stderr stays empty; a located record has `file`, `line` and `column`, an unlocated one only `origin` and `message`:
+
+```json
+[
+  {
+    "origin": "language-services",
+    "message": "Could not resolve reference to ElementKind named 'nokind'.",
+    "file": "bad.likec4",
+    "line": 2,
+    "column": 7
+  }
+]
+```
+
+`--no-layout` skips the computation and layout of the views; only the language-service errors are reported. When the check itself cannot run, the command prints `Error: <reason>` on stderr and exits 1.
+
+**Parity scope.** The verdict equals `likec4 validate` for the files this command loaded. LikeC4's own directory walk skips some directories (`node_modules`, `.git`, `.svn`, `.yarn`, `.pnpm`) and applies a project configuration (`likec4.config.json`); this command loads the whole `--dir` tree and reads no project configuration. Manual layouts are not read, so layout drift is never reported. A tree with such directories, a project configuration or manual layouts can therefore get a different verdict from `likec4 validate`.
+
+## add-element
+
+Add a new element, at the model level or as a child of `--parent`. `--kind` and `--id` are required; every other field of [addElement](batch-mutations.md#addelement) has its flag.
+
+```bash
+likec4-mutator add-element --dir ./c4 \
+  --parent app \
+  --kind service \
+  --id myApi \
+  --title 'My API' \
+  --summary 'Short label shown on diagrams' \
+  --description 'REST API' \
+  --technology 'TypeScript' \
+  --tags internal,backend \
+  --links '[{"url":"https://docs.example.com/api"}]' \
+  --output ./out
+```
+
+## add-relationship
+
+Add a relationship between two elements; `--source` and `--target` are required, and every other field of [addRelationship](batch-mutations.md#addrelationship) (kind, direction, placement, file, style, ...) has its flag.
+
+```bash
+likec4-mutator add-relationship --dir ./c4 \
+  --source app.myApi \
+  --target app.db \
+  --label 'reads/writes' \
+  --technology JDBC \
+  --output ./out
+```
+
+## update-element
+
+Update properties of an existing element. Only the flags you provide are changed; all other properties are left intact. `--tags` replaces all tags of the element, including those added by `extend` blocks (see [`extend` blocks](model.md#extend-blocks)). Every loaded file is written to the output directory.
+
+```bash
+likec4-mutator update-element --dir ./c4 --fqn app.api \
+  --title 'New Title' \
+  --description 'New description' \
+  --technology 'Go' \
+  --summary 'Updated summary' \
+  --tags deprecated,legacy \
+  --output ./out
+```
+
+## remove-element
+
+Remove an element (and its entire body block) from the model. A removal that other constructs refer to fails, naming them; `--cascade` removes them too, and lists them after the removal line (see [removeElement](batch-mutations.md#removeelement)).
+
+```bash
+likec4-mutator remove-element --dir ./c4 --fqn app.api --output ./out
+likec4-mutator remove-element --dir ./c4 --fqn app.api --cascade
+```
+
+## remove-relationship
+
+Remove a relationship matched by source and target FQN (searched across all files), together with `extend a -> b` blocks that applied only to it. When several relationships match, the command fails listing them; select one with the selector flags of [removeRelationship](batch-mutations.md#removerelationship) (`--match-kind`, `--match-title`, `--match-bidirectional`, `--position`).
+
+```bash
+likec4-mutator remove-relationship --dir ./c4 --source app.api --target app.db --output ./out
+likec4-mutator remove-relationship --dir ./c4 --source app.api --target app.db --match-bidirectional true
+```
+
+## apply
+
+Run a [batch of mutations](batch-mutations.md#batch-mutations-format) from a JSON file. Choose `--output` to write a copy or `--in-place` to overwrite source files. See the batch guide for validation and file-writing guarantees.
+
+```bash
+# Write to a separate output directory
+likec4-mutator apply --dir ./c4 --mutations mutations.json --output ./out
+
+# Overwrite source files in-place
+likec4-mutator apply --dir ./c4 --mutations mutations.json --in-place
+```

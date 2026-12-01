@@ -1,0 +1,167 @@
+# Library API
+
+[Documentation](../README.md)
+
+```typescript
+import { LikeC4Mutator } from 'likec4-mutator';
+
+const mutator = LikeC4Mutator.fromFiles({
+  'model.c4': `
+specification {
+  element service
+  element database
+  tag internal
+  tag critical
+  tag deprecated
+}
+model {
+  app = service 'My App' {
+    api = service 'API'
+  }
+}
+views {
+  view index {
+    include *
+  }
+}
+`});
+
+// Query
+const el = mutator.getElement('app');
+const all = mutator.listElements({ kind: 'service' });
+const rels = mutator.getRelationships({ sourceFqn: 'app' });
+const source = mutator.getElementSource('app');
+const spec = mutator.getSpecification();
+const views = mutator.listViews();
+const blocks = mutator.listViewsBlocks();
+const globals = mutator.getGlobals();
+
+// Add element (all properties)
+mutator.addElement('app', {
+  name: 'db',
+  kind: 'database',
+  title: 'PostgreSQL',
+  summary: 'Primary data store',
+  description: 'Main database for user and transaction data',
+  technology: 'PostgreSQL 16',
+  tags: ['internal', 'critical'],
+  links: [
+    { url: 'https://docs.example.com/db', label: 'DB Docs' },
+    { url: 'https://github.com/example/db' },
+  ],
+  style: {
+    shape: 'cylinder',
+    color: 'blue',
+    icon: 'tech:postgresql',
+    opacity: '80%',
+    border: 'dashed',
+  },
+  metadata: {
+    owner: 'platform-team',
+    env: 'production',
+    keywords: ['internal', 'critical'], // array values are supported
+  },
+});
+
+// Add relationship (all properties)
+mutator.addRelationship('app.api', 'app.db', 'reads/writes', {
+  description: 'Queries the main database',
+  technology: 'JDBC',
+  tags: ['internal'],
+  links: [{ url: 'https://docs.example.com/db', label: 'DB Docs' }],
+  metadata: { sla: '99.9%' },
+  style: { line: 'dashed', color: 'red', head: 'diamond', tail: 'none' },
+});
+
+// Add view
+mutator.addView({
+  id: 'appView',
+  type: 'element',    // 'element' | 'dynamic' | 'deployment'
+  target: 'app',
+  title: 'App Overview',
+  includes: ['*'],     // one `include` rule per item; a leading `include` keyword is stripped
+});
+
+// Update element (only specified fields are changed).  tags / links / metadata
+// apply to the effective values, including `extend` blocks — see "`extend` blocks".
+const { changedFiles } = mutator.updateElement('app.db', {
+  title: 'Updated Title',             // REPLACE
+  summary: 'Updated summary',         // REPLACE
+  description: 'Updated description', // REPLACE
+  technology: 'PostgreSQL 17',        // REPLACE
+  tags: ['deprecated'],               // REPLACE (v0.4.0 BREAKING — was append). Empty [] clears own and extend tags.
+  links: [{ url: 'https://new.link' }], // REPLACE.  Empty [] clears own and extend links.
+  metadata: {                         // MERGE + null-deletion
+    team: 'backend',                  //   upsert (string)
+    keywords: ['core', 'critical'],   //   upsert (array)
+    deprecated: null,                 //   delete the key
+  },
+  style: { color: 'red' },            // MERGE per-field (v0.4.0 BREAKING — was full replace)
+});
+
+// Update an existing relationship (=> { changedFiles })
+mutator.updateRelationship(
+  { source: 'app.api', target: 'app.db' },
+  {
+    label: 'persists',
+    description: 'Reads and writes user data',
+    technology: 'JDBC',
+    tags: ['internal'],                                  // REPLACE
+    links: [{ url: 'https://docs.example.com/db' }],     // REPLACE
+    metadata: { sla: '99.9%', owner: null },             // MERGE + null-delete
+    style: { line: 'dashed', color: 'red' },             // MERGE per-field
+  },
+);
+
+// Remove
+mutator.removeRelationship('app.api', 'app.db'); // => { changedFiles }
+mutator.removeElement('app.db'); // rejected while other constructs refer to it — see "Removing referenced elements"
+// or: mutator.removeElement('app.db', { cascade: true }); // removes the referring view items, steps and instances too
+
+// Rename (=> { fqn, changedFiles }); every reference to the element and its subtree is rewritten — see "Renaming elements"
+mutator.renameElement('app.api', 'gateway');
+// Move (=> { fqn, changedFiles }) under a new parent, or to the top level of a file — see "Moving elements"
+mutator.moveElement('app.gateway', { parent: null, file: 'model.c4' });
+
+// Validate & serialize
+const errors = mutator.validate(); // syntax only, synchronous: [] = valid
+const records = await mutator.validateModel(); // as `likec4 validate` does: [] = valid
+const files = mutator.serialize(); // { 'model.c4': '...' }
+```
+
+## Semantic validation
+
+`validate()` is a synchronous syntax check. `validateModel(options?)` checks the loaded files as `likec4 validate` of LikeC4 1.60.0 does, with LikeC4's own language services, and resolves to what it reports, as `ValidationRecord[]` (the type is exported):
+
+```typescript
+interface ValidationRecord {
+  origin: 'language-services' | 'views';
+  message: string;
+  file?: string;   // located records: the file name as loaded
+  line?: number;   // 1-based
+  column?: number; // 1-based
+}
+```
+
+- Every diagnostic of error severity — syntax errors, unresolved references, duplicate names, undeclared kinds and tags, invalid relationships — is a located record (`origin: 'language-services'`) with LikeC4's message and the position of the diagnostic's start. Warnings are not reported.
+- Unless `{ layout: false }` is given, the views are computed and laid out; an exception escaping that step is an unlocated record (`origin: 'views'`) with the exception's message only. A view LikeC4 fails to lay out without failing the step is logged by LikeC4 and is not an error, as for the command. Console output LikeC4 writes during the check is discarded. Manual layouts are not read, so layout drift is never reported.
+- The result is empty when LikeC4 accepts the files; language-service records come first, in document order.
+- The sources are copied when the method is called: mutations made while the check runs do not change its result, and concurrent calls, on one instance or on several, are independent.
+- The promise rejects when the check cannot run (LikeC4's services cannot be built); that is not a record.
+
+```typescript
+const records = await mutator.validateModel({ layout: false });
+for (const r of records) {
+  console.error(r.file ? `${r.file}:${r.line}:${r.column}: ${r.message}` : r.message);
+}
+```
+
+The deployment model (`deployment { ... }`: nodes, instances, their relationships and `extend <node>` blocks) has its own read and write methods — see [Deployment model](deployment.md#deployment-model). So have views — their rules, the steps of dynamic views and their removal; see [Views](views.md#views).
+
+## How it works
+
+1. **Parse** — `.c4` source → AST + CST via `@likec4/language-server` (Langium standalone, no LSP)
+2. **Query** — find elements by FQN, walk AST, build index
+3. **Mutate** — compute text edits from CST positions (`$cstNode.offset`/`end`)
+4. **Apply** — splice edits into source text (end → start to preserve offsets)
+5. **Reparse** — verify result is valid `.c4`

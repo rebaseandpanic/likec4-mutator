@@ -1,0 +1,71 @@
+# Text and metadata
+
+[Documentation](../README.md)
+
+## Text forms
+
+At a `MarkdownOrString` property, the library and `apply` accept `TextInput`: a string, `{ md: string }` or `{ txt: string }`. An untagged string uses Markdown if it contains a line break or replaces a Markdown value. `{ md }` forces Markdown even on one line. `{ txt }` forces ordinary quoted text and rejects line breaks. A tagged object must contain exactly one of those keys. Update fields that already support removal also accept `null`.
+
+| Placement | Fields that accept both forms |
+| --- | --- |
+| Model elements, deployment nodes and instances | Body `title`, `summary`, `description`, `technology` |
+| Model and deployment relationships | Body `title` (`label` in logical relationship mutations and `title` in deployment relationship mutations), `description`, `technology` |
+| Element and deployment node kinds | `title`, `summary`, `description`, `technology`, `notation` |
+| Relationship kinds | `title`, `description`, `technology`, `notation` |
+| Element, dynamic and deployment views | `title`, `description` |
+| Element and relationship predicates | The supported strings, `notes` and `notation` within the supplied `with { }` DSL. In element predicates, `summary` and `description` share the description slot and the last applicable property wins. |
+| Supported dynamic steps and chain segments | Body `title`, `description`, `technology`, `notes`, `notation` |
+| View style rules, shared `views` styles, global styles and style groups | `notation` |
+| All metadata bodies and extensions | String scalars and individual string array items |
+
+Markdown that would occupy a positional `String` slot goes into the corresponding body property. A plain edit to an existing body property keeps that placement. A dynamic step's body title takes precedence over its positional title. `title: null` on a step clears both written titles and allows its existing fallback. Rule replacements use the form in the supplied DSL.
+
+Positional `String` slots, group titles, link labels, view folders and selectors retain their existing grammar. A model element body has no `notation` property. Use its kind's notation or an applicable view style or predicate for the legend.
+
+## Boolean metadata and migrating reads
+
+`MetadataInput` accepts `TextInput`, a bare Boolean or a nonempty array of `TextInput` per key. `MetadataPatch` also accepts `null` per key to remove it. This applies to every existing metadata write, including `extend` operations. Boolean array items are rejected at their index. Write `false` for a bare Boolean and `'false'` for text.
+
+The effective `metadata` of an element, relationship, deployment node, instance or deployment relationship is a `MetadataMap` (`Record<string, string | boolean | (string | boolean)[]>`). Its `declared` and applicable `extendedBy` metadata are `DeclaredMetadataMap` (`Record<string, string | boolean | string[]>`). Update TypeScript consumers to narrow before using string methods and to check each item before writing mixed effective arrays back.
+
+```typescript
+const value = mutator.getElement('app')?.metadata?.enabled;
+const entries = Array.isArray(value) ? value : value === undefined ? [] : [value];
+const flags = entries.filter((entry): entry is boolean => typeof entry === 'boolean');
+const labels = entries.filter((entry): entry is string => typeof entry === 'string');
+mutator.updateElement('app', { metadata: { enabled: false, labels: ['false', { md: 'Reviewed' }] } });
+```
+
+Effective reads group repeated attributes in source order and deduplicate values of the same type when merging bodies. LikeC4's computed model stringifies Boolean metadata before grouping. A bare `false` and a quoted `'false'` in one body compute to `['false', 'false']`. Split across a declaration and an extension, they compute to `'false'`. The library yields `[false, 'false']` in both cases.
+
+When patching an instance with inherited metadata, the library materializes unpatched inherited values in its body, preserving their order, types and representable source groupings. A mixed array can be represented by repeated attributes. For example, inherited `[false, 'false']` stays `[false, 'false']` in the library, while the computed value changes from `'false'` to `['false', 'false']` when the copy puts both values in one body. The update rolls back if a deleted key would reappear through fallback or a patched key would read differently from the normalized request.
+
+## Multi-line metadata values
+
+An untagged metadata string or string array item with line breaks is written as a LikeC4 Markdown string, one level deeper than its key:
+
+```typescript
+mutator.updateElement('app', { metadata: { manifest: 'apiVersion: v1\nkind: Deployment' } });
+```
+
+```
+    metadata {
+      manifest '''
+        apiVersion: v1
+        kind: Deployment
+      '''
+    }
+```
+
+LikeC4 (and the library) read it back as the value written.  As for any metadata value, LikeC4 removes the indentation shared by all lines and trims the value, so leading and trailing whitespace and common indentation are not kept.  Line breaks are written as the file's line ending, so in a file with CRLF line endings the value reads back with `\r\n` line breaks.  An untagged single-line update keeps Markdown when the existing slot is Markdown. `{ md }` and `{ txt }` select the form explicitly.
+
+## Slashes in titles
+
+In a view title, and in an element title that names an implicit view, LikeC4 reads `/` as a folder separator and `\/` as a literal slash.  Title values (`addView({ title })`, `addElement` / `updateElement` `title`) use the same notation: `\/` is written as is and every other backslash is escaped, so LikeC4 reads the title given.
+
+```typescript
+mutator.addView({ id: 'costs', type: 'element', target: 'app', title: 'Cost \\/ Benefit' }); // view "Cost / Benefit", no folder
+mutator.addView({ id: 'prod', type: 'element', target: 'app', title: 'Deployment / Prod' });  // view "Prod" in folder "Deployment"
+```
+
+`getElement().title` reports such a title with `/` (`'Cost / Benefit'`), as LikeC4's model does; write `\/` again when passing it back as a title that should not create a folder.

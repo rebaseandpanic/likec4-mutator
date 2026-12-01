@@ -1,0 +1,374 @@
+# Batch mutations format
+
+[Documentation](../README.md)
+
+The JSON file contains a `mutations` array. Each mutation has an `op` field and operation-specific parameters. Fields not listed for an op below (including inside `style` and `links` entries), and top-level keys other than `mutations`, are rejected before any `.c4` file is touched, so a misspelled field such as `tag` fails the command instead of being silently ignored.
+
+The whole JSON file is validated before any mutation runs. A missing required field or a value of the wrong type, such as `"tags": "internal"` instead of `["internal"]`, aborts with exit code 1 and an error naming its location, such as `mutations[2].links[0].url`.
+
+The validated operations run in order on one workspace. Later operations can use kinds, tags and colors added earlier in the batch. If an operation is rejected, source files and the output directory are unchanged and no success lines are printed. Once every operation succeeds, the command writes the files one at a time and prints the result lines after the writes finish. An I/O error can leave some files already written.
+
+## Operations
+
+### addElement
+
+Adds a new element inside a parent, or at model level when `parent` is absent. All fields except `op`, `kind`, `id` are optional. Without `title`, LikeC4 shows the kind's title, else the name. `file` (a loaded file name, exactly as loaded) chooses the file of a model-level element — its first `model` block, else a new one at its end; without it the default file is used (see [Placement and file choice](write-behavior.md#placement-and-file-choice)). `file` together with `parent` fails on `mutations[i].file`: a child goes into the file of its parent.
+
+```json
+{
+  "op": "addElement",
+  "parent": "app",
+  "kind": "service",
+  "id": "newApi",
+  "title": "New API",
+  "summary": "Short description for diagram",
+  "description": { "md": "**Detailed description**" },
+  "technology": "TypeScript / Express",
+  "tags": ["internal", "backend"],
+  "links": [
+    { "url": "https://github.com/example/api", "label": "Repository" },
+    { "url": "https://docs.example.com/api" }
+  ],
+  "style": {
+    "shape": "rectangle",
+    "color": "blue",
+    "icon": "tech:typescript",
+    "opacity": "80%",
+    "border": "solid",
+    "multiple": false,
+    "size": "md",
+    "padding": "sm",
+    "textSize": "md",
+    "iconPosition": "top",
+    "iconColor": "blue",
+    "iconSize": "sm",
+    "sizing": "fixed"
+  },
+  "metadata": {
+    "owner": "platform-team",
+    "version": "v2",
+    "keywords": ["internal", "critical"]
+  }
+}
+```
+
+### updateElement
+
+Updates properties of an existing element.  Only specified fields are changed.  `tags`, `links` and `metadata` apply to the effective values, including contributions of `extend` blocks (see [`extend` blocks](model.md#extend-blocks)).
+
+| Field | Semantics |
+| --- | --- |
+| `title`, `summary`, `description`, `technology` | REPLACE with `TextInput`. Markdown uses the body when the value has a positional slot. Already written body properties keep their placement. |
+| `bodyIcon` | REPLACE the body icon, or clear it with `null`. The nested icon is edited independently through `style.icon`. |
+| `tags` | REPLACE (v0.4.0 BREAKING — was append).  `[]` clears all tags written for it (kind defaults still apply, see [Specification defaults](specification.md#specification-defaults)). |
+| `links` | REPLACE.  `[]` clears all links written for it (the kind links then apply). |
+| `metadata` | MERGE. Map a key to `null` to delete it or supply a [typed metadata value](text-and-metadata.md#boolean-metadata-and-migrating-reads) to upsert.  Keys absent from the patch are preserved verbatim (including original array formatting), and so are comments in the block: patched keys are edited in place, new keys added at the end of the block.  A value with line breaks is written as a Markdown string (see [Multi-line metadata values](text-and-metadata.md#multi-line-metadata-values)). |
+| `style` | MERGE per-field (v0.4.0 BREAKING — was full replace).  Pass a complete style object to reproduce the old replace-all behaviour.  The first `style { }` block of the body (the one LikeC4 reads) is edited in place: a patched field gets its new value wherever the block declares it, a missing field is added at the end of the block, and other fields, comments, `:` / `;` separators and indentation keep their text. |
+
+```json
+{
+  "op": "updateElement",
+  "fqn": "app.api",
+  "title": "Updated Title",
+  "description": "Updated description",
+  "technology": "Go / Fiber",
+  "tags": ["deprecated"],
+  "links": [{ "url": "https://migration.example.com", "label": "Migration Guide" }],
+  "metadata": {
+    "team": "backend",
+    "keywords": ["internal", "critical"],
+    "deprecatedKey": null
+  },
+  "style": { "color": "red", "border": "dashed" }
+}
+```
+
+### updateRelationship
+
+Updates fields on an existing relationship.  Required: `op`, `source`, `target`, plus at least one update field.  The selector fields are the same as for [removeRelationship](#removerelationship): when more than one relation matches `source`/`target`, supply `matchKind`, `matchTitle`, `matchBidirectional` and, for relationships nothing else tells apart, `position`.  `label`, `tags`, `links` and `metadata` also apply to `extend a -> b { ... }` blocks of the relationship (see [Relationships](model.md#relationship-extensions)).
+
+| Field | Semantics |
+| --- | --- |
+| `label`, `description`, `technology` | REPLACE with `TextInput`. Markdown uses the body when the value has a positional slot. Already written body properties keep their placement. |
+| `tags` | REPLACE.  `[]` clears all tags written for it (kind defaults still apply, see [Specification defaults](specification.md#specification-defaults)). |
+| `links` | REPLACE.  `[]` clears all links written for it (the kind links then apply). |
+| `metadata` | MERGE with `null`-deletion (same as `updateElement`). |
+| `style` | MERGE per-field, in place (same as `updateElement`). |
+
+```json
+{
+  "op": "updateRelationship",
+  "source": "app.api",
+  "target": "app.db",
+  "matchTitle": "reads/writes",
+  "label": "persists",
+  "description": "Reads and writes user data",
+  "technology": "JDBC",
+  "tags": ["internal"],
+  "links": [{ "url": "https://docs.example.com/db" }],
+  "metadata": { "sla": "99.9%", "deprecatedOwner": null },
+  "style": { "line": "dashed", "color": "red" }
+}
+```
+
+### removeElement
+
+Removes an element and all its children. With `"cascade": true` the constructs that refer into the removed subtree are removed too, as the library's `removeElement(fqn, { cascade: true })` does (see [Removing referenced elements](write-behavior.md#removing-referenced-elements)); without it such a reference fails on `mutations[i].fqn` and nothing is written.
+
+```json
+{
+  "op": "removeElement",
+  "fqn": "app.oldService",
+  "cascade": true
+}
+```
+
+The four remove ops (`removeElement`, `removeDeploymentNode`, `removeDeploymentInstance`, `removeView`) take `cascade` (a boolean). A cascade prints one more line listing the references it removed, as `file:line:column (role)` at their positions before the op.
+
+### renameElement
+
+Renames an element and rewrites the references to it and to its subtree, as the library's `renameElement(fqn, newName)` does (see [Renaming elements](write-behavior.md#renaming-elements)). A rejection fails on `mutations[i].newName` or `mutations[i].fqn` and nothing is written.
+
+```json
+{
+  "op": "renameElement",
+  "fqn": "app.api",
+  "newName": "gateway"
+}
+```
+
+### moveElement
+
+Moves an element under `parent` (an element FQN), or with `"parent": null` to the top level of `file` (a loaded file; the element's current file when absent), as the library's `moveElement(fqn, { parent, file })` does (see [Moving elements](write-behavior.md#moving-elements)). `parent` is required, a string or `null`. A rejection fails on `mutations[i].fqn`, `.parent` or `.file` and nothing is written.
+
+```json
+{
+  "op": "moveElement",
+  "fqn": "app.api",
+  "parent": null,
+  "file": "core.c4"
+}
+```
+
+### addElementExtend, addRelationshipExtend
+
+Contribute through an `extend` block, as the library's `addElementExtend(fqn, { file, … })` and `addRelationshipExtend(selector, { file, … })` do (see [Creating blocks](model.md#creating-blocks)). `addRelationshipExtend` takes the selector fields of `updateRelationship` (`source`, `target`, `matchKind`, `matchTitle`, `matchBidirectional`, `position`) and `shared`. A rejection fails on `mutations[i].<field>` and nothing is written.
+
+```json
+[
+  { "op": "addElementExtend", "fqn": "app", "file": "ext/ops.c4", "tags": ["internal"] },
+  { "op": "addRelationshipExtend", "source": "app.api", "target": "app.db", "matchTitle": "reads", "file": "ext/ops.c4", "metadata": { "runbook": "db-1" } }
+]
+```
+
+### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
+
+Kinds use `type: "element"`, `"relationship"` or `"deploymentNode"`. `updateKind` needs at least one field. `style` is checked against the selected kind and merges per field, with `null` removing a field. Relationship kinds also have a separate `multiple` Boolean. `addTag` takes optional `color`, and `updateTag` takes `color` or `null` to clear. `addColor` and `updateColor` take `name` and a literal `value`. `removeColor` takes `name`. A rejection names `mutations[i].<field>`. See [Specification defaults](specification.md#specification-defaults).
+
+```json
+[
+  { "op": "addColor", "name": "brand", "value": "#3b82f6" },
+  { "op": "addTag", "name": "backend", "color": "brand" },
+  { "op": "addKind", "type": "element", "name": "service", "title": "Service", "tags": ["backend"], "style": { "color": "brand", "sizing": "fixed" }, "file": "spec.c4" },
+  { "op": "updateKind", "type": "relationship", "name": "async", "notation": { "md": "**Asynchronous**" }, "style": { "line": "dashed" }, "multiple": false }
+]
+```
+
+### renameKind, removeKind, renameTag, removeTag
+
+Rename or remove a kind or a tag, as the library's `renameKind(type, name, newName)`, `removeKind(type, name)`, `renameTag(name, newName)` and `removeTag(name)` do (see [Renaming and removing kinds and tags](specification.md#renaming-and-removing-kinds-and-tags)). Tag names are written without `#`. A rejection fails on `mutations[i].<field>` (`type`, `name`, `newName`) and nothing is written; the removal of a used kind or tag fails on `mutations[i].name`, naming its uses.
+
+```json
+[
+  { "op": "renameKind", "type": "element", "name": "vm", "newName": "machine" },
+  { "op": "renameTag", "name": "hot", "newName": "warm" },
+  { "op": "removeKind", "type": "relationship", "name": "legacy" },
+  { "op": "removeTag", "name": "unused" }
+]
+```
+
+### addRelationship
+
+Adds a relationship between two elements. All fields except `op`, `source`, `target` are optional. It is written at the end of the first `model` block of the first file, in LikeC4's document order, that has one; else in a new `model` block at the end of the first file. The fields `kind`, `kindForm` (`bracket` or `dot`), `bidirectional`, `placement` (`top` or `nested`), `file` and `shared` are those of the library (see [Relationship forms and placement](model.md#relationship-forms-and-placement)); a rejection fails on `mutations[i].<field>` and nothing is written.
+
+```json
+[
+  { "op": "addRelationship", "source": "app.api", "target": "app.db", "label": "reads", "kind": "calls", "bidirectional": true },
+  { "op": "addRelationship", "source": "app.api", "target": "app.db", "label": "writes", "placement": "nested", "kind": "calls", "kindForm": "dot" },
+  { "op": "addRelationship", "source": "app", "target": "ext", "label": "uses", "file": "model/app.c4", "shared": true }
+]
+```
+
+```json
+{
+  "op": "addRelationship",
+  "source": "app.api",
+  "target": "app.db",
+  "label": "reads/writes",
+  "description": "Queries user data",
+  "technology": "JDBC",
+  "tags": ["internal"],
+  "links": [{ "url": "https://docs.example.com/db", "label": "DB Docs" }],
+  "metadata": { "sla": "99.9%", "owners": ["platform", "data"] },
+  "style": {
+    "line": "dashed",
+    "color": "red",
+    "head": "diamond",
+    "tail": "none"
+  }
+}
+```
+
+### removeRelationship
+
+Removes a relationship between two elements (matched by absolute source and target FQN, across all files; the reference text as written is accepted as a fallback).  Exactly one relationship must match; extend blocks that applied only to it are removed with it.
+
+| Selector field | Semantics |
+| --- | --- |
+| `source`, `target` | Required.  A bidirectional relationship (`<->`) matches them in either order. |
+| `matchKind` | The relationship kind as written (`-[kind]->` or `.kind`). |
+| `matchTitle` | The inline title as written (not the kind's default title). |
+| `matchBidirectional` | `true`: only `<->` relationships; `false`: only one-way ones. |
+| `position` | `{ "file", "line", "column" }`, 1-based: where the relationship's declaration starts.  Inside a mutations file it refers to the sources after the preceding mutations. |
+
+More than one match fails with the path of the mutation's `source` and lists every candidate as `file:line:column` (with its kind, title and direction); pass one of them back as `position` to select it.  No match fails on `source` (on `position` when one is given).  Nothing is written in either case.
+
+```json
+{
+  "op": "removeRelationship",
+  "source": "app.api",
+  "target": "app.oldService",
+  "matchTitle": "legacy sync",
+  "position": { "file": "model.c4", "line": 42, "column": 3 }
+}
+```
+
+### addView
+
+Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `op`, `id`, `type`; `target`, `extends`, `title`, `description`, `includes`, `autoLayout` (a string, or `null` for none), `file` and `folder` (a string, or `null` for a block without folder) are optional, with the meaning and checks of the library's `addView` (see [Adding views](views.md#adding-views)).
+
+```json
+{
+  "op": "addView",
+  "id": "apiView",
+  "type": "element",
+  "target": "app.api",
+  "title": "API Overview",
+  "includes": ["*", "app.db", "app.api -> app.db"]
+}
+```
+
+`includes` is an array of strings; each item becomes one `include` rule of the view, in order. An item is what follows the keyword: one or more comma-separated predicates, as LikeC4 accepts them after `include` (`"*"`, `"app.db"`, `"app.*, app.api -> app.db"`). One leading `include` keyword followed by whitespace is stripped, so `"include *"` writes `include *`, not `include include *` (`"include*"` is not stripped and is rejected); surrounding whitespace is trimmed. Each item must form exactly one `include` rule of the view's type: an item that is empty or only `include`, that LikeC4 cannot parse, or that would add anything beyond that rule (another rule such as `"* exclude x"` or `"*\n autoLayout LeftRight"`, a view property, or another view) is rejected before any file is touched (exit code 1, path `mutations[i].includes[j]`). Without `includes` (or with `[]`) an element view gets `include *` and other view types get no include rule. The library's `addView({ includes })` handles items the same way and throws on such an item.
+
+### View operations
+
+Every view write of the library is an op with the same fields as its arguments — `id`, then its options (see [Views › Writing](views.md#writing-views) for what each write does and rejects):
+
+| op | fields besides `op` and `id` |
+| --- | --- |
+| `updateView` | `title`, `description`, `autoLayout` (a string, or `null` to remove), `tags`, `links`, `order` (a number or `null`), `routing`, `variant` (`null` removes), `folder` (a string, or `null` for a block without folder; see [View folders and views blocks](views.md#view-folders-and-views-blocks)) |
+| `addViewRule` | `rule` (a rule of any kind but `autoLayout`, see [Writing rules](view-rules.md#writing-rules): only the fields of its kind), `before` or `into` `{ index?, path?, text? }` |
+| `replaceViewRule` | `address` `{ index?, path?, text? }`, `rule` |
+| `updateViewRule` | `address`, `patch` (see [Writing rules](view-rules.md#writing-rules): `kind` and only the fields of that kind; `null` removes) |
+| `moveViewRule` | `from` `{ index?, path?, text? }`, `to` (a boundary path) |
+| `removeViewRule` | `address` |
+| `removeView` | `cascade` (boolean) |
+| `addViewStep` | `step` `{ source, target, direction?, kind?, kindForm?, title?, description?, technology?, notes?, notation?, navigateTo?, color?, line?, head?, tail? }`, `path` |
+| `updateViewStep` | `address` `{ path, segment?, text? }`, `patch` (the step fields; `null` removes `kind`, `title`, a body string, `navigateTo` or a style field) |
+| `moveViewStep` | `from` (a step address), `to` (a path) |
+| `removeViewStep` | `address` |
+| `addViewParallel` | `path`, `statements` (top-level paths), `steps`; at least one of the last two |
+
+The `views` block ops address a block instead of a view: `block` `{ file, index }` in place of `id` (see [View folders and views blocks](views.md#view-folders-and-views-blocks)):
+
+| op | fields besides `op` and `block` |
+| --- | --- |
+| `updateViewsBlock` | `folder` (a string, or `null` to remove) |
+| `addViewsBlockStyle` | `rule` (a `style` or `globalStyle` rule), `before` `{ index, text? }` |
+| `updateViewsBlockStyle` | `address` `{ index, text? }`, `patch` (a `style` or `globalStyle` patch) |
+| `removeViewsBlockStyle` | `address` |
+
+The global ops name a definition by `name` (see [Global block](view-rules.md#global-block)); `file` is optional:
+
+| op | fields besides `op` |
+| --- | --- |
+| `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup` | `name`, `predicates` (`include` / `exclude` rules), `file` |
+| `addGlobalStyle` | `name`, `targets`, `style`, `notation`, `file` |
+| `addGlobalStyleGroup` | `name`, `styles` (`style` rules), `file` |
+| `updateGlobalStyle` | `name`, `patch` `{ targets?, style?, notation? }` |
+| `addGlobalRule` | `type`, `name`, `rule`, `before` `{ index, text? }` |
+| `updateGlobalRule` | `type`, `name`, `address` `{ index, text? }`, `rule` (a whole predicate, or a `style` patch in a style group) |
+| `removeGlobalRule` | `type`, `name`, `address` |
+| `renameGlobal` | `type`, `name`, `newName` |
+| `removeGlobal` | `type`, `name`, `cascade` (boolean) |
+
+```json
+{ "op": "addViewStep", "id": "checkout", "step": { "source": "web", "target": "api", "title": "Pays" }, "path": [2, 0] }
+```
+
+The whole file is checked before any file is touched: unknown fields (also inside `rule`, `address`, `before`, `step`, `patch`, `links`), values of the wrong type and missing required fields are rejected with their full JSON path, such as `mutations[1].address.path[0]`. The checks that need the loaded files — references, declared kinds, tags and colors, the `par` block rules — run when the op is applied; a rejected op exits 1, names `mutations[i].<path>` and writes nothing. `moveViewStep` and `removeViewStep` print the `par` blocks they removed.
+
+### Deployment operations
+
+Every deployment write of the library is an op with the same fields as its options (see [Deployment model › Writing](deployment-writes.md#deployment-writes) for what each write does and rejects). The arguments the library takes before its options are fields too:
+
+| Op | Fields besides the library options | Library call |
+|---|---|---|
+| `addDeploymentNode` | `parent` (optional: without it the node is a root node) | `addDeploymentNode(parent ?? null, opts)` |
+| `updateDeploymentNode` | `id` | `updateDeploymentNode(id, patch)` |
+| `removeDeploymentNode` | `id`, `cascade` | `removeDeploymentNode(id, { cascade })` |
+| `addDeploymentInstance` | `node` | `addDeploymentInstance(node, opts)` |
+| `updateDeploymentInstance` | `id` | `updateDeploymentInstance(id, patch)` |
+| `removeDeploymentInstance` | `id`, `cascade` | `removeDeploymentInstance(id, { cascade })` |
+| `addDeploymentRelationship` | `source`, `target` | `addDeploymentRelationship(source, target, opts)` |
+| `updateDeploymentRelationship` | `source`, `target`, `matchKind`, `matchTitle` | `updateDeploymentRelationship({ source, target, kind: matchKind, title: matchTitle }, patch)` |
+| `removeDeploymentRelationship` | `source`, `target`, `matchKind`, `matchTitle` | `removeDeploymentRelationship({ source, target, kind: matchKind, title: matchTitle })` |
+| `addDeploymentExtend` | `node` | `addDeploymentExtend(node, { file, tags, links, metadata })` |
+| `removeDeploymentExtend` | — | `removeDeploymentExtend({ node, file, occurrence })` |
+
+- `source` and `target` are endpoint objects `{ "id": ..., "element": ... }`: `id` is the deployment id of a node or instance, `element` (optional) the FQN of an element inside the instance's element. Other keys of an endpoint are rejected (`mutations[i].source.x`).
+- The selector of a deployment relationship names its kind and title `matchKind` and `matchTitle`, as in `updateRelationship`, because `title` of `updateDeploymentRelationship` is the new title. Both ops use the same selector.
+- An update needs at least one patch field; `addDeploymentExtend` needs at least one tag, link or metadata key. Otherwise the op is rejected at `mutations[i]`.
+- `occurrence` is a whole number from 1; `bidirectional` is a boolean. `addDeploymentInstance` has no `file` field (an instance is written in its node).
+- A value the library rejects is reported at the same path as its option: `mutations[i].metadata.<key>`, `mutations[i].file`, `mutations[i].source.id`, `mutations[i].target.element`, `mutations[i].occurrence`; a selector that matches no relationship or several at `mutations[i].source`.
+
+```json
+{
+  "mutations": [
+    { "op": "addDeploymentNode", "parent": "prod", "name": "vm3", "kind": "vm", "title": "VM 3" },
+    { "op": "addDeploymentInstance", "node": "prod.vm3", "element": "app.api", "name": "api" },
+    {
+      "op": "addDeploymentRelationship",
+      "source": { "id": "prod.vm3.api", "element": "app.api.handler" },
+      "target": { "id": "prod.vm2.db" },
+      "kind": "calls",
+      "title": "writes"
+    },
+    {
+      "op": "updateDeploymentRelationship",
+      "source": { "id": "prod.vm1.api" },
+      "target": { "id": "prod.vm2.db" },
+      "matchTitle": "reads",
+      "title": "queries"
+    },
+    { "op": "addDeploymentExtend", "node": "prod.vm1", "file": "deployment.c4", "tags": ["internal"] },
+    { "op": "removeDeploymentExtend", "node": "prod.vm2", "file": "deployment.c4", "occurrence": 1 }
+  ]
+}
+```
+
+## Full batch example
+
+```json
+{
+  "mutations": [
+    { "op": "addElement", "parent": "app", "kind": "service", "id": "gateway", "title": "API Gateway", "description": "Routes requests", "technology": "nginx" },
+    { "op": "addRelationship", "source": "app.gateway", "target": "app.api", "label": "proxies" },
+    { "op": "updateElement", "fqn": "app.api", "technology": "Go / Fiber" },
+    { "op": "updateRelationship", "source": "app.gateway", "target": "app.api", "matchTitle": "proxies", "metadata": { "sla": "99.9%" } },
+    { "op": "addView", "id": "gatewayView", "type": "element", "target": "app.gateway", "title": "Gateway" },
+    { "op": "removeRelationship", "source": "app.api", "target": "app.legacy" },
+    { "op": "removeElement", "fqn": "app.legacy" }
+  ]
+}
+```

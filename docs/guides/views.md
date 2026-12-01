@@ -1,0 +1,148 @@
+# Views
+
+[Documentation](../README.md)
+
+## Reading views
+
+`listViews(opts?)` lists every view declaration of every file — element, dynamic and deployment views — in LikeC4 document order, then source order; `opts.type` keeps one view type, `opts.file` the views of one file (exact file name).  `getView(id)` returns the view declared with that id, or `null`.
+
+```typescript
+const views = mutator.listViews({ type: 'dynamic' });
+const view = mutator.getView('index');
+// { id: 'index', type: 'element', title: 'Landscape', tags: ['next'], folder: 'Overview',
+//   file: 'views.c4', sourceRange: { ... }, inModel: true, rules: [ ... ] }
+```
+
+A view reports its own values, as LikeC4 parses the declaration:
+
+- `id` — the declared id; `null` for an unnamed element view (`view of app { … }`), which can be read but not addressed by writes;
+- `type` — `element`, `dynamic` or `deployment`;
+- `of`, `extends` — the reference as written (`text`) and what it resolves to (`target`: an element FQN, an element view id; `null` when it does not resolve, including `extends` of a view that is not an element view);
+- `title` — normalized to one line, an escaped slash `\/` kept, without the folder prefix LikeC4 adds (`views 'Ops' { view x { title 'T' } }` reads `title: 'T'`, `folder: 'Ops'`);
+- `description` — `{ md }` for a Markdown string, `{ txt }` for a plain string;
+- `tags` — without duplicates, in the order LikeC4's parse returns them: comma-separated groups last group first (`#next, #deprecated` reads `['deprecated', 'next']`);
+- `links` — `{ url, label? }`;
+- `folder` — the folder string of the enclosing `views` block;
+- `file`, `sourceRange` — where the declaration is written;
+- `inModel` — `false` for a declaration without a body (`view v`): LikeC4 builds no view from it;
+- `order` — `{ value?, inModel }`: `value` is the numeric literal as written after the keyword (`3`, `-1`, `1.5`; absent when none is written), `inModel` whether LikeC4 applies it — a negative or non-integer `order` is a LikeC4 error that drops the property (with a comment between `order` and `-1`, LikeC4 applies `1`);
+- `routing` — the view's own `routing` property, `spline` or `ortho`; when it is absent, LikeC4 uses the routing of the last `autoLayout` rule, which is reported on that rule (both written: LikeC4 uses the property and warns);
+- `variant` — a dynamic view's `variant`, `diagram` or `sequence`;
+- `rules` — [view rules](view-rules.md#reading-view-rules); `steps` — [dynamic view steps](dynamic-view-steps.md#reading-steps), for dynamic views only.
+
+`order`, `routing` and `variant` are read from their first occurrence, as LikeC4 reads them; a view that `extends` another reports only its own.
+
+Absent fields mean the view declares none.  Values a view gets through `extends` from its parent, the element title LikeC4 shows for an untitled `view of X`, and the default title of `index` are not applied.  Views LikeC4 generates — an `index` when none is declared, implicit views — are not listed.  An id declared more than once (a LikeC4 error) is listed once per declaration; `getView` reports its first declaration in LikeC4 document order.
+
+Reads are best effort on files with syntax errors: views the parser recovers are listed.
+
+### `views` blocks
+
+`listViewsBlocks(opts?)` lists the `views` blocks of every file, in LikeC4 document order, then source order; `opts.file` keeps the blocks of one file (exact file name).  A block is addressed by its `file` and its `index` among the `views` blocks of that file.  Each block reports:
+
+- `file`, `index`, `sourceRange`;
+- `folder` — as LikeC4 reads it, on one line; absent when none is written or it is blank (`views '' { … }`);
+- `styles` — the shared styles (`style` and `global style` rules) in source order, with the fields of view rules (see [Reading view rules](view-rules.md#reading-view-rules)) and paths `[i]`; their references resolve as LikeC4 scopes a `views` block — an element in the document scope, then a deployment node, then an instance (`target` in the `{ model }` / `{ deployment }` shape).  LikeC4 applies them before the own rules of each element and dynamic view of the block, and not to its deployment views; they are not listed among the rules of the views.  A target that links to a deployment node or instance is reported, but LikeC4 drops it from the style;
+- `views` — the ids of the views the block declares, in source order (`null` for an unnamed view).
+
+```typescript
+mutator.listViewsBlocks({ file: 'views.c4' });
+// [{ file: 'views.c4', index: 0, folder: 'Overview', styles: [ ... ], views: ['index', 'flow'], sourceRange: { ... } }]
+```
+
+## Writing views
+
+View writes address a view by its id; an unnamed view cannot be addressed. A rejected write throws an `InvalidWriteError` naming the option (see [Rejected writes](write-behavior.md#rejected-writes)) and changes no file. That includes an edit the edited file would not parse after (for example while it already has syntax errors): it is refused on the input that addresses the text — `id` for `updateView` and `removeView`, `file` for `addView`, `rule.expression` / `address` for the rule writes, `step`, `patch`, `to`, `address` or `statements` for the step writes.
+
+View writes are allowed while other loaded files have syntax errors. Every view write that adds or removes text other than view properties — all but `updateView` without `folder` — resolves the references of the loaded files again, view rules, steps, `navigateTo`, `extends` and `of` included, and is rejected when one that survives the write would then link to something else or no longer resolve; references inside the text a write removes do not survive it. The error names the option that writes the text: `id` (`addView`, `removeView`), `folder` (`updateView`), `rule.expression` or `address` (rule writes), `step`, `patch`, `to`, `address` or `statements` (step writes).
+
+### Adding views
+
+`addView(opts)` adds a view: `id`, `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `includes`, `autoLayout`, `file` and `folder`.
+
+```typescript
+mutator.addView({
+  id: 'appDetails',
+  type: 'element',
+  extends: 'appView',
+  title: 'App details',
+  description: 'The services of the app',
+  includes: ['app.db'],
+  file: 'views.c4',
+});
+// written at the end of the first views block of views.c4:
+//   view appDetails extends appView {
+//     title 'App details'
+//     description 'The services of the app'
+//     include app.db
+//     autoLayout TopBottom
+//   }
+```
+
+- **Placement.** With `file` (one of the loaded files; no file is created): the first `views` block of that file, else a new `views` block at its end. Without `file`: the first `views` block of the first file in LikeC4's document order that has one; else a new block at the end of the first file (in that order) with a `model` block; else of the first file. With `folder`, the view goes into the block of that folder of the file so chosen (see [View folders and views blocks](#view-folders-and-views-blocks)).
+- **Includes** are checked as LikeC4 reads them in the new view: each item forms one `include` rule; its references resolve in the chosen file with the scope of the `of` element, or of the `extends` parent's `of` element (a name unique in the document, the frame's descendants, qualified names; in a deployment view deployment nodes and instances — a logical element is not accepted in an `include`); kinds, tags, relationship kinds and custom colors are declared, library icons exist, an icon URI does not start with `file://`, an opacity lies within 0%..100%, a `with` body gives its icon once; a `navigateTo` names a declared view (from a relation's `with`, a dynamic view). Rejected as well are the items LikeC4 drops without an error: a relation predicate in a dynamic view, `with` on a wildcard, `element.kind` or `element.tag` in a dynamic view, `with` on `element.kind` / `element.tag`, and `with` in a deployment view.
+- **`extends`** needs an element view without `target`; the parent must be declared once, as an element view with a body (LikeC4 makes no view of `view p`), and its own `extends` chain must not lead back to the new view: LikeC4 drops the views of an `extends` cycle without an error.
+- **Rejected**, with nothing changed: a bad or already declared `id` (`id`); a `target` that is not a reference or does not resolve (`target`); `extends` with `target`, on a dynamic or deployment view, or naming no element view with a body, or closing a cycle (`extends`); a `file` that is not loaded (`file`); an `includes` item as above (`includes[i]`); a bad `autoLayout` (`autoLayout`); a `folder` with a line break (`folder`).
+- A `navigateTo` or `extends` already written with the new id resolves once the view exists; that is not a change.
+
+### Updating views
+
+`updateView(id, patch)` changes the own properties of the named view `id` and returns `{ changedFiles }` (the view's file, or `[]` when nothing changed):
+
+- `title`, `description` — REPLACE using `TextInput`. `null` removes the property and `''` writes an empty value.
+- `tags` — REPLACE (declared tags only; `[]` removes them); `links` — REPLACE (`{ url, label? }`; `[]` removes them);
+- `autoLayout` — replaces the view's last `autoLayout` rule in place (the one LikeC4 uses), or is appended as the last rule; `null` removes every `autoLayout` rule;
+- `order` — a non-negative safe integer, REPLACE; `null` removes it. LikeC4 reads the first `order`: it is replaced and later ones are removed. An invalid literal already written (`order -1`, `order 1.5`, with comments or a line break before it) is replaced or removed over exactly the keyword and the literal: a `;` after it is kept by a replacement and removed with it, a line the property stands alone on goes with it, a rule or `}` after it on its line is kept;
+- `routing` — `spline` or `ortho`, REPLACE; `null` removes it. Written next to an `autoLayout` routing, LikeC4 uses the property (and warns); the `autoLayout` routing is written with `autoLayout`;
+- `variant` — a dynamic view's `diagram` or `sequence`, REPLACE; `null` removes it;
+- `folder` — moves the declaration into the `views` block of that folder in the same file (see [View folders and views blocks](#view-folders-and-views-blocks)).
+
+```typescript
+mutator.updateView('appView', { title: 'App', tags: ['next'], autoLayout: 'LeftRight' });
+// { changedFiles: ['views.c4'] }
+```
+
+Properties go where the grammar puts them: tags first in the body, then the other properties, before any rule or step; a view declared without a body (`view v`) gets one, and LikeC4 then makes it a view. Other text and comments of the body are kept. The update is allowed while another loaded file has syntax errors; an edit that would leave the view's own file unparsable is refused, on `id`. Rejected, with nothing changed: an `id` that names no view, an unnamed view or a view declared more than once (`id`); an undeclared tag (`tags[i]`); an invalid link URL (`links[i].url`); an invalid `autoLayout`, `''` included (`autoLayout`); an `order` that is negative, not an integer or not a safe integer (`order`); another `routing` (`routing`); another `variant`, or a `variant` of an element or deployment view (`variant`); a `folder` with a line break, or a move that would change what a reference links to (`folder`).
+
+### View folders and views blocks
+
+LikeC4 takes a view's folder from its `views` block: `views 'Ops' { view a { … } }` is the view `a` in the folder `Ops`, and LikeC4 shows its title as `Ops / <title or id>`. A folder that is absent, `''` or blank is no folder. So a view changes folder by moving: `updateView(id, { folder })` moves the view's declaration — its text as written, with the comments directly above it, re-indented — to the end of the first `views` block of the same file whose folder is `folder` as LikeC4 reads both, or into a new `views '<folder>' { … }` block at the end of the file when there is none. `null`, `''` and a blank folder choose the first block without folder, or a new `views { … }` block. Views never move to another file.
+
+```typescript
+// views.c4: views { view index { … } }  views 'Ops' { view runtime { … } }
+mutator.updateView('runtime', { folder: 'Team' });
+// views { view index { … } }  views 'Ops' { }  views 'Team' { view runtime { … } }
+mutator.addView({ id: 'flow', type: 'dynamic', folder: 'Ops' });
+// … views 'Ops' { view flow { … } } …
+```
+
+- The block a view leaves stays, emptied or not; a view whose block already has that folder is not moved (`changedFiles: []`).
+- The folder is written as a single-quoted string, escaped (`views 'It\'s' {`); a folder with a line break is rejected (`folder`).
+- References inside the moved declaration keep what they link to — it stays in the same document — and the move is checked like the other view writes (rejected on `folder` otherwise).
+- The view gets the shared styles of its new block (`views { style … }`) and loses those of the old one; LikeC4 applies them before its own rules.
+- `addView({ folder })` writes the new view into the first block of the chosen file with that folder, or a new block at its end; without `folder`, into the first `views` block of the file, whatever its folder.
+
+A block itself is written by its address `{ file, index }` — `index` its position among the `views` blocks of that file, as `listViewsBlocks` reports it. Each write returns `{ changedFiles }`:
+
+- `updateViewsBlock(block, { folder })` sets the block's folder, replacing the written string or writing it after the keyword (`views 'Ops' {`); `null`, `''` or a blank folder remove it (`views {`). Every view of the block then reads that folder; a folder equal to the block's changes nothing.
+- `addViewsBlockStyle(block, rule, opts?)` adds a shared style: a `style` or `globalStyle` rule as for [Writing rules](view-rules.md#writing-rules), written right after the block's last shared style (before its first view when it has none), or before the shared style at `opts.before` `{ index, text? }`.
+- `updateViewsBlockStyle(block, address, patch)` patches the shared style at `address` `{ index, text? }` in place, as `updateViewRule` patches a view rule; `removeViewsBlockStyle(block, address)` removes it with its lines.
+
+```typescript
+mutator.addViewsBlockStyle({ file: 'views.c4', index: 0 }, { kind: 'style', targets: 'app.db', style: { shape: 'cylinder' } });
+mutator.updateViewsBlockStyle({ file: 'views.c4', index: 0 }, { index: 0 }, { kind: 'style', style: { color: 'amber' } });
+mutator.updateViewsBlock({ file: 'views.c4', index: 1 }, { folder: null });
+```
+
+Shared styles are checked as view rules are — target lists, references, declared kinds, tags and colors, style values, `TextInput` notation, a `global style` naming a global style or style group — with two differences: a block takes `style` and `globalStyle` only, and its references resolve as LikeC4 scopes a `views` block (an element, then a deployment node, then an instance); a target that links to a deployment node or instance is rejected, as LikeC4 drops it from the style. LikeC4 applies the shared styles before the own rules of each element and dynamic view of the block, and not to its deployment views. There is no move of a shared style: its place is set by `addViewsBlockStyle`. Rejected, with nothing changed: a file that is not loaded (`block.file`), an index out of range (`block.index`), a folder with a line break (`folder`), a kind other than `style` and `globalStyle` (`rule.kind`), the rule's values (`rule.*`, `patch.*`), an address out of range or a `text` that does not match (`address.index`, `address.text`, `before.*`).
+
+### Removing views
+
+`removeView(id, { cascade? })` removes the declaration of the named view `id` and returns `{ changedFiles }` — with `cascade: true` also `cascaded`, the references the cascade removed (see [Removing referenced elements](write-behavior.md#removing-referenced-elements) for the shapes). A manual layout snapshot of the view (a file kept by LikeC4's layout tooling) is not touched.
+
+References to the view from outside its declaration follow the reference policy:
+- a `navigateTo` in an element predicate's `with` (any view, or a global predicate group), or in a relation predicate's `with`, a dynamic step, the body of a relationship or a deployment relationship (a dynamic view) rejects the removal by default; with `cascade: true` the `navigateTo` property is removed, and a predicate's `with { … }` it leaves empty goes with it (a step or relationship body keeps its braces);
+- `extends` of an element view rejects the removal in both modes, listing every view of the `extends` chain;
+- a `navigateTo` in an opaque flow block (`opt`, `alt`, …), and the view id written there or in text the parser could not recover, reject it in both modes.
+
+A rejection is a `ReferencedRemovalError` on `id` listing each reference with its file, line, column, role, whether `cascade` removes it, and the view it is written in (or `global: { type, name }`, the definition). References inside the removed declaration itself (a view that navigates to itself) go with it and do not block. A view declared more than once, or not at all, is a plain `InvalidWriteError` on `id`.

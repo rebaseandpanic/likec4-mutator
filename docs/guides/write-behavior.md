@@ -1,0 +1,219 @@
+# Write behavior
+
+[Documentation](../README.md)
+
+## Line endings
+
+Text the library writes into a file uses that file's line ending — the one of its first line break (`\r\n` or `\n`; `\n` when the file has none).  Text kept from the file is never changed, so a file that already mixes line endings stays mixed.
+
+## Placement and file choice
+
+The library writes only the files it was given. A `file` option must equal a loaded file name exactly; no file is created, and a `file` that is not loaded is rejected on `file`. LikeC4's document order, used below, orders files by path, naturally and segment by segment (`a/x.c4` before `a.c4`, `ext9.c4` before `ext10.c4`). It is not the order the files were loaded in.
+
+| Write | With `file` | Without `file` |
+| --- | --- | --- |
+| model-level `addElement`, top-level `addRelationship` | the first `model` block of that file, else a new one at its end | the default file for a `model` block |
+| `addKind`, `addTag` | the first `specification` block of that file, else a new one | the default file for a `specification` block |
+| `addView` | the first `views` block of that file, else a new one; with `folder`, the first block of that file with the folder, else a new one | the default file for a `views` block; with `folder`, the block of that folder in it, else a new one |
+| `updateView` with `folder` | — | the first `views` block of the view's own file with that folder, else a new one at its end; a view never changes file |
+| `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup`, `addGlobalStyle`, `addGlobalStyleGroup` | the first `global` block of that file, else a new one | the default file for a `global` block |
+| root `addDeploymentNode`, `addDeploymentRelationship` | the first `deployment` block of that file, else a new one | the default file for a `deployment` block |
+| `addElementExtend`, `addRelationshipExtend` | the first `model` block of that file, else a new one; an existing block of the same target in that file is extended instead | rejected: `file` is required |
+| `addDeploymentExtend` | the first `deployment` block of that file, else a new one | rejected: `file` is required |
+| child element, child deployment node, deployment instance, `addRelationship` with `placement: 'nested'` | rejected: the parent's (the source's) declaration decides the file | the end of the body of the parent's (the source's) declaration; a declaration without a body gets one, keeping its form and inline strings |
+| `moveElement` to the top level (`parent: null`) | the first `model` block of that file, else a new one | the element's current file |
+| `moveElement` under a parent | rejected | the end of the body of the parent's declaration |
+
+- **The default file** is the first file in LikeC4's document order that has a block of the kind being written. Without one, it is the first file with a `model` block, else the first file, and a new block goes at its end.
+- **Moves.** A top-level element may move to another file. A move that changes neither the parent nor the file is rejected. Moving text into another file is rejected when it holds a relative `icon` or `link` (`./…`, `../…`), which LikeC4 resolves against the file it is written in (see [Moving elements](#moving-elements)).
+- **Updates, renames and removals** edit each construct where it is written, in every file, together with its `extend` blocks. `updateKind` edits the kind's one declaration, wherever it is.
+
+## Reference policy
+
+`removeElement`, `removeDeploymentNode`, `removeDeploymentInstance` and `removeView` share one policy for the references into what they remove: a subtree of elements, of deployment nodes or one instance, or a view. What the removed construct owns goes with it in both modes. Every other reference rejects the removal by default; with `cascade: true` it is removed where the table allows it.
+
+| Reference into the removed construct | Default | `cascade: true` |
+| --- | --- | --- |
+| model relationship endpoint, at any level and in an `extend` body | removed (owned) | removed |
+| `extend <element>` target; `extend a -> b` endpoint; an `extend a -> b` block left matching no relationship | removed (owned) | removed |
+| deployment relationship endpoint in a removed deployment subtree | removed (owned) | removed |
+| `extend <node>` target in a removed node subtree | removed (owned) | removed |
+| `instanceOf` of an element in the removed subtree | rejected | the instance is removed, as `removeDeploymentInstance` with `cascade` removes it |
+| deployment relationship endpoint that steps through an instance into the removed element subtree | rejected | the relationship is removed |
+| view `of` | rejected | rejected |
+| view `extends` (`removeView`) | rejected | rejected |
+| include or exclude item — an element, a selector, a relation predicate, an `element.*` expression with a reference — in an element, dynamic or deployment view, at the top level or in a `group` | rejected | the item is removed with its `with { … }` and `where`; an emptied rule and an emptied `group` too |
+| `navigateTo` (`removeView`) in an element's or a relation's `with`, a step, a model or deployment relationship body | rejected | the property is removed; an emptied predicate `with { }` too |
+| dynamic step endpoint: a single step, a chain segment, a step in `par` / `parallel` | rejected | the step statement is removed; an emptied `par` / `parallel` too |
+| style rule target, in a view or in the `views` block; `rank` target | rejected | the target is removed; the rule when it was its last target |
+| a reference in an opaque flow block (`opt`, `loop`, `alt` with `if` / `when` / `else`, `try` / `catch` / `finally`, `break`) | rejected | rejected |
+| a reference in a project import | rejected | rejected |
+
+`where` conditions are not references: they name kinds, tags and metadata only.
+
+**A view's last content.** A cascade that would remove a view's last content-producing statement is rejected, naming the view: the last `include` of an element or deployment view, or the last step or `include` of a dynamic view; a `global predicate` that names a non-empty predicate group (or, in a dynamic view, a non-empty dynamic predicate group) counts as content too. Without it LikeC4 would show other content. Content the view takes from `extends` does not count, nor does a `global predicate` to an empty or absent group, so such a cascade is rejected on purpose, also when the view would still inherit content.
+
+**Errors.** A rejection is a `ReferencedRemovalError`, an `InvalidWriteError` on the removed target's field (`fqn` or `id`). Its `references` lists every reference with its position, its role, whether `cascade` removes it, and the view it is written in. With `cascade: true` the result lists every reference the cascade removed in `cascaded`. The shapes are under [Removing referenced elements](#removing-referenced-elements).
+
+### References inside `global { }`
+
+Every reference class the library models in views is modelled inside `global { }` too — LikeC4 resolves a name there as an element, then a deployment node, then an instance. Each operation keeps its own policy and modes; the references inside globals join what it already handles:
+
+| Reference inside `global { }` | Operation | Default | `cascade: true` |
+| --- | --- | --- | --- |
+| element (predicate items, style targets, `where` / `with` subjects) | `renameElement`, `moveElement` | rewritten like references in views | — |
+| element | `removeElement` | rejected, listing them | the predicate item or style target is removed; an emptied rule goes with it |
+| deployment node or instance | `removeDeploymentNode`, `removeDeploymentInstance` | rejected, listing them | the item or target is removed |
+| deployment node or instance declared in the removed `extend` block | `removeDeploymentExtend` | rejected (no cascade mode) | — |
+| `navigateTo` in a `with { }` of a global predicate | `removeView` | rejected, listing it | the `navigateTo` is removed; a `with { }` it empties goes with it |
+| kind and tag (`element.kind`, `element.tag`, `where kind is …`, `where tag is …`, negated and participant forms) | `renameKind`, `renameTag` | rewritten, with the protections of views | — |
+| kind and tag | `removeKind`, `removeTag` | rejected while used, the use named as a modelled place | — |
+
+A listed reference inside a definition carries `global: { type, name }` instead of a `view`. A cascade that would leave a global definition empty — its last predicate, the last target of a global style, the last `style` rule of a style group — is rejected in both modes: LikeC4 drops an empty definition silently. An addition (`addElement`, `addDeploymentNode`, `addDeploymentInstance`, `addView`) whose name is written inside `global { }` is not rejected for that: like a reference in a view, it is accepted unless it would change what a reference links to.
+
+### References to global definitions
+
+A `global predicate <name>` or `global style <name>` reference — in a view rule at any depth, or in the shared styles of a `views` block — follows the same policy as other references:
+
+- **Rename.** `renameGlobal(type, name, newName)` rewrites the definition's name and every reference that resolves to it, in every loaded file, in one write; a reference with the same text that resolves elsewhere — a definition of the other namespace, or none — is left as it is. The new name is one identifier free in its namespace (`newName`); an unknown definition or a name defined twice in its namespace is rejected (`name`). The write is atomic: when a file would not parse after its edit, or any surviving reference would link elsewhere, no file changes (`newName`).
+
+- **Remove.** `removeGlobal(type, name, { cascade? })` removes a definition. While a reference resolves to it, the removal is rejected with a `ReferencedRemovalError` on `name` listing every reference — `role: 'global-reference'`, `cascadable: true`, and the `view` it is written in, or `viewsBlock: { file, index }` for a shared style of a `views` block (with views, without views, or with only deployment views). With `cascade: true` every referring rule and shared style is removed, and a `group` it empties goes with it; the result lists them in `cascaded`. A view that would lose its last content is protected in both modes (see [A view's last content](#reference-policy)). The removal is atomic over every file.
+
+```typescript
+mutator.renameGlobal('predicateGroup', 'services', 'backends');
+// predicateGroup backends { … } and every `global predicate services` that named it, in every file
+```
+
+### Where the library does not resolve references
+
+The library resolves the references of the model, the deployment model, the views and `global` blocks. It does not resolve:
+
+- imports;
+- the flow blocks of a dynamic view other than `par` / `parallel`: `opt`, `loop`, `alt`, `try` / `catch` / `finally`, `break`;
+- text the parser could not recover.
+
+A name written in such a place is compared as text, outside comments and string values. It blocks a write, which is then rejected naming the file and line:
+
+- **remove, rename, move**: when it is the affected name — of the removed, renamed or moved element and everything below it, node, instance, view, kind or tag — as a whole identifier or any dotted segment (`x.api` blocks removing `app.api`). This holds in both modes.
+- **new names**: when it is the new name as a bare identifier or the leading segment of a dotted name. New names are those of an added element, deployment node, instance or view, the new name of a rename, and the names of a moved subtree at their new place. A kind or tag addition is not checked.
+
+A longer identifier that only contains the name does not block. The rule errs on the safe side: a move checks every name of the moved subtree, so `opt { other.api -> x }` blocks moving `app.api`, although it names another element.
+
+### Every write keeps resolved references
+
+Every write that adds, removes, renames or moves an element, a deployment node or instance, or a view resolves again every reference of the table above. That covers relationship endpoints, `extend` targets, `instanceOf`, deployment endpoints, view `of` and `extends`, rule items, steps, `navigateTo`, style and `rank` targets. The write is rejected when a reference that resolved before would then resolve to another target, become ambiguous or stop resolving. What the write removes or rewrites on purpose is the exception. The field is the one that introduces the name: `name` for `addElement`, `addDeploymentNode` and `addDeploymentInstance`, `id` for `addView`. References that did not resolve before the write are neither rewritten nor checked.
+
+## Removing referenced elements
+
+`removeElement(fqn, { cascade? })` removes the element with its subtree and what it owns, in both modes: the relationships with an endpoint in the subtree (and those declared in it), the `extend` blocks of the subtree, and the `extend a -> b` blocks that lose an endpoint or their relationship. Every other reference into the subtree follows the [reference policy](#reference-policy):
+
+- an `instanceOf` of an element in the subtree rejects the removal; with `cascade` the instance goes, with its deployment relationships and its deployment-view items;
+- a view `of` the subtree rejects it in both modes, and so do the views that `extends` such a view;
+- a name of the subtree written where the library does not resolve references, as a whole identifier or any dotted segment (`x.api` blocks removing `app.api`), rejects it in both modes;
+- view items, steps, style and `rank` targets, the items and targets of global definitions, and deployment relationships through an instance are removed by the cascade, unless a view would lose its last content or a global definition would be left empty.
+
+A rejection is a `ReferencedRemovalError` (an `InvalidWriteError` on `fqn`) whose `references` lists every reference: `{ file, line, column, role, cascadable, view?, viewsBlock?, global? }`, 1-based, `role` naming the place (`instance-of`, `predicate-item`, `step-endpoint`, `style-target`, `rank-target`, `view-of`, `view-extends`, `opaque-flow`, `global-or-import`, `unrecovered`, …), `cascadable` whether `cascade` removes it, `view` the view it is written in. With `cascade: true` the result has `cascaded`: every reference the cascade removed, `{ file, line, column, role }`, at its position before the write; without `cascade` the result has no such key. When the cascade removes deployment relationships with the instances it removes (or one that steps through an instance into the subtree), the result also has `removedDeploymentRelationships`, listed as `removeDeploymentInstance` reports them (`{ source, target, title? }`, endpoints `{ id, element? }`). Nothing is written on a rejection.
+
+## Renaming elements
+
+`renameElement(fqn, newName)` replaces the name of the element's declaration (`api = service` and `service api` alike) and rewrites, in every loaded file, each reference whose target the rename changes: the element, everything below it, and an instance declared without a name (`instanceOf app.api`), which LikeC4 names after the element — its id changes with the name, and so do the deployment paths through it (`prod.vm.api.handler`). It returns `{ fqn, changedFiles }` with the new FQN.
+
+Each rewritten reference keeps the shortest change that still links to the new target at its place:
+
+1. its text, when that still resolves there (`handler` inside the renamed element's body stays `handler`);
+2. else its text with the segments that name the renamed element (or such an instance) replaced, a selector suffix kept (`app.api.*` → `app.gateway.*`, `api -> db` → `gateway -> db`);
+3. else the full FQN (or deployment id) of the new target;
+4. else the rename is rejected.
+
+The targets of `extend app.api { … }` blocks are rewritten too. References that did not resolve before the call are left as they are; every other reference must still link to what it linked to before.
+
+The element keeps its own values and those of its kind. An element without a title of its own, whose kind has none either, shows its name as its title, and that title follows the new name; the old name is not written as a title. Manual layouts are not read or updated (see [Moving elements](#moving-elements)).
+
+Rejected, with nothing changed (`InvalidWriteError`):
+
+| Field | When |
+| --- | --- |
+| `fqn` | no element `fqn` is declared; a construct the library does not resolve — an import, an opaque flow block of a dynamic view (`opt`, `loop`, `alt`, `try` / `catch` / `finally`, `break`), text the parser could not recover — writes the old name as an identifier or any dotted segment, or holds a reference into the renamed subtree |
+| `newName` | not a valid element name (see [Rejected writes](#rejected-writes)); an element with the new FQN is already declared; such a construct writes the new name as a bare identifier or the leading segment of a dotted name (`opt { gateway -> other }` blocks renaming to `gateway`); an instance declared without a name would get the id of another node or instance of its node, `extend` blocks of the node in any file included (LikeC4: `Duplicate node name` / `Duplicate instance name`); a reference cannot be written so that it links to its new target; another reference would link to something else |
+
+## Moving elements
+
+`moveElement(fqn, { parent, file? })` moves the element's declaration — with its whole body and the comment lines directly above it (no blank line between), plus a comment ending its last line — to the end of the body of `parent` (a body is created when the parent has none), or, with `parent: null`, to the end of the first `model` block of `file` (a block is created when the file has none). Without `file`, a move to the top level stays in the element's current file. The text is indented for its new place and written with the new file's line ending; a file the element leaves keeps its `model` block, even when it is empty.
+
+A comment moves with the declaration only when it is a whole-line comment (`// …` or `/* … */`, possibly over several lines) directly above it, with no blank line or code in between; a comment that ends another declaration's line (`db = service /* database */`) stays with that declaration. The lines inside a multi-line string value (`'…'` or `'''…'''` over several lines) are written as they are, not re-indented, so the value does not change. It returns `{ fqn, changedFiles }` with the new FQN.
+
+The element and everything below it get new FQNs. Every reference to them, in every file, and every reference written in the moved text, is written so that it links to the same element as before from its place: its text when that still resolves there (a relationship between two children of the moved element usually keeps `api -> db`), else the text with the segments up to the moved element written as its new path (`app.api.handler` → `core.api.handler`), else the full FQN; else the move is rejected. The targets of `extend` blocks of the subtree follow. References that did not resolve before are left as they are.
+
+What LikeC4 derives from the hierarchy changes with a move, as it would by hand: with `app.api` moved to the top level, `include app.*` no longer shows `api`, and wildcards in scoped views, `x.**`, `x._` and implicit relationships follow the new tree. The explicit relationships, the element's properties and every written reference keep their targets. A move is not rejected because such derived view contents change.
+
+**Manual layouts.** The library reads and writes `.c4` sources only. A manual layout that LikeC4's tooling saved for a view (a `.likec4.snap` file) is neither read nor updated by a rename, a move or a removal.
+
+Rejected, with nothing changed (`InvalidWriteError`):
+
+| Field | When |
+| --- | --- |
+| `fqn` | no element `fqn` is declared; a construct the library does not resolve — an import, an opaque flow block of a dynamic view, text the parser could not recover — writes the name of the element or of anything below it as an identifier or any dotted segment, or holds a reference into the subtree. The rule is on the safe side: `opt { other.api -> x }` blocks moving `app.api` even though it names another element. |
+| `parent` | no element `parent` is declared; `parent` is the element or lies below it; the move changes neither the parent nor the file; an element with the new FQN exists; a relationship or a dynamic step would join an element and its ancestor (LikeC4: `Invalid parent-child relationship`); a deployment path through an instance (`prod.vm.app.api`) would name an element outside the instance's element — the error's `related` lists those paths (`{ file, line, column, construct: 'deployment-path' }`); a reference cannot be written so that it links to its target; another reference would link to something else; the moved text, going to another file, holds an `icon` or a `link` starting with `./` or `../` (LikeC4 resolves those against the file they are written in) |
+| `file` | given with a parent; not a loaded file; the element's own file for an element already at the top level; and, for a move to the top level with `file`, every reason listed under `parent` after the first two |
+
+## Rejected writes
+
+Every write call checks the values it introduces before anything changes. A rejected call throws an `InvalidWriteError` (exported): `field` names the offending option in the terms of the call (`name`, `kind`, `id`, `target`, `source`, `autoLayout`, `tags[1]`, `style.color`, `includes[0]`), `detail` says what is wrong, and no file changes. `apply` reports the same as `mutations[i].<field>` (the element name of `addElement` is its `id`) with exit code 1 and writes nothing; the CLI commands report it with the flag in place of the mutation path (`--id`, `--tags[1]`, `--style.color`).
+
+| Value | Accepted |
+| --- | --- |
+| element `name` (`addElement`), `newName` (`renameElement`), view `id` (`addView`) | One LikeC4 identifier (letters, digits, `_`, `-`; not starting with a digit or `-`; no `.`; not a keyword such as `title`), not a reserved word (`this`, `it`, `self`, `super`, `likec4lib`, `global`), and not used yet: no element of a loaded file has the same FQN (a sibling in the parent's body or in an `extend` of the parent, or another root element), no view of any type has the same id. |
+| node `name` (`addDeploymentNode`), instance `name` (`addDeploymentInstance`) | One LikeC4 identifier, not a reserved word, and an id (the parent's id + `.` + name; for an unnamed instance the last segment of `element`) no node or instance of a loaded file has — children declared in `extend` blocks included. |
+| `kind` (`addElement`, `addDeploymentNode`) | One identifier. |
+| `element` (`addDeploymentInstance`), endpoint `id` and `element` (deployment relationships), `node` (`addDeploymentExtend`, `removeDeploymentExtend`) | Identifiers joined by `.`. |
+| `occurrence` (`removeDeploymentExtend`) | A whole number from 1. |
+| relationship `source` / `target` (`addRelationship`), view `target` (`addView`) | Identifiers joined by `.` (`app.api`). |
+| `autoLayout` (`addView`) | A direction (`TopBottom`, `LeftRight`, `BottomTop`, `RightLeft`), optionally followed by a whole-number rankSep and nodeSep (`LeftRight 120 40`). |
+| `includes` items (`addView`) | Exactly one `include` rule of the view's type, whose references, kinds, tags and `with` values LikeC4 resolves in the new view, and no item LikeC4 drops (see [Adding views](views.md#adding-views)). |
+| style values (`addElement`, `updateElement`, `addRelationship`, `updateRelationship` and the add / update writes of deployment nodes, instances and relationships) | See [Element style properties](model.md#element-style-properties) and [Relationship style properties](model.md#relationship-style-properties); a field the style type does not have is rejected. |
+
+A value that would add other DSL than the property asked for (`autoLayout: 'LeftRight\n exclude a'`, `style: { color: 'red\n shape cylinder' }`) is rejected by these checks, and so is a style value with a comment (`// ...`, `/* ... */`) or a separator (`color: 'red;'`): a style value is written in place of the existing one, where `red // x` would comment out a field that follows on the same line. Only what LikeC4 lexes as a comment counts: `//` inside a URI (`icon: 'https://example.com/a.svg'`) is accepted. `autoLayout` and `includes` items are written on lines of their own, so a trailing comment there (`'* // every element'`) is accepted and ends with the line.
+
+Writes LikeC4 would reject are refused the same way:
+
+| Call | Rejected when |
+| --- | --- |
+| `addElement` | `kind` is not declared as an element kind by a specification (`element service`); a tag is not declared (`tag internal`); the new name would change what an existing reference links to, or is written where the library does not resolve references (field `name`, see [Reference policy](#reference-policy)). |
+| `updateElement`, `updateRelationship`, `updateDeploymentRelationship` | a tag of `tags` is not declared. |
+| `addRelationship` | `source` or `target` does not resolve to an element (LikeC4: `Could not resolve reference`); they resolve to the same element or to a parent and its descendant (LikeC4: `Invalid parent-child relationship`); a tag or `kind` is not declared; `kindForm: 'dot'` without a kind or with `bidirectional`; `file` with `placement: 'nested'`, or a file that is not loaded; an `extend a -> b` block with the new relationship's identity without `shared` (field `shared`, see [Relationship forms and placement](model.md#relationship-forms-and-placement)); the edited file would not parse, as when it already has a syntax error (field `file`, or `source` for `placement: 'nested'`). |
+| `addView` | an element view's `target` does not resolve to an element; an `includes` item LikeC4 would not accept, resolve or would drop; `extends` with `target`, on a dynamic or deployment view, to no element view with a body, or closing an `extends` cycle (see [Adding views](views.md#adding-views)); the new `id` is written where the library does not resolve references (field `id`, see [Reference policy](#reference-policy)). |
+| `updateView` | `id` names no view, an unnamed view or a view declared more than once; a tag is not declared; a link URL or `autoLayout` is invalid; an `order` that is not a non-negative safe integer, another `routing` or `variant`, a `variant` outside dynamic views; a `folder` with a line break, or a folder move that would change what a reference links to (see [Updating views](views.md#updating-views)). |
+| `addViewRule`, `replaceViewRule`, `updateViewRule`, `moveViewRule`, `removeViewRule` | `id` as for `updateView`; the address names no rule, its `index` and `path` disagree or its `text` does not match; the place has no such rule kind (`autoLayout` is written with `updateView`); the targets, values, names or expressions are not what LikeC4 resolves at that place and keeps; a move into the moved rule itself (see [Writing rules](view-rules.md#writing-rules)). |
+| `updateViewsBlock`, `addViewsBlockStyle`, `updateViewsBlockStyle`, `removeViewsBlockStyle` | the block address names no `views` block of a loaded file (`block.file`, `block.index`); a folder with a line break; a kind other than `style` and `globalStyle`; a style rule's values, resolved in the scope of a `views` block; a shared-style address out of range or a `text` that does not match (see [View folders and views blocks](views.md#view-folders-and-views-blocks)). |
+| `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup`, `addGlobalStyle`, `addGlobalStyleGroup` | a name that is not one identifier or is used in its namespace; an empty definition; a rule kind the group type does not take; a rule's or the style's values in the global scope; a `file` that is not loaded (see [Global block](view-rules.md#global-block)). |
+| `updateGlobalStyle`, `addGlobalRule`, `updateGlobalRule`, `removeGlobalRule` | `type` or `name` names no definition, or one defined more than once in its namespace; a rule address out of range; a rule kind or value the group does not take; the last rule of a group (`removeGlobalRule`) (see [Global block](view-rules.md#global-block)). |
+| `renameGlobal`, `removeGlobal` | `type` or `name` as above; a `newName` that is not one identifier or is used in its namespace, or an edit a file would not parse (`newName`); a reference to the definition that the mode does not remove, or a view that would lose its last content (`ReferencedRemovalError` on `name`, see [References to global definitions](#references-to-global-definitions)). |
+| `addViewStep`, `updateViewStep` | `id` as for `updateView`, or a view that is not a dynamic view; an endpoint does not resolve in the view's document; a parent and its descendant; an undeclared kind, or a kind on a backward step; an endpoint or direction change of a chain segment; an invalid path or style value (see [Dynamic view steps](dynamic-view-steps.md#writing-steps)). |
+| `moveViewStep`, `removeViewStep`, `addViewParallel` | `id` as for `updateView`, or a view that is not a dynamic view; a path that does not exist, a chain segment, a destination inside the moved statement, a nested `par`; a `par` block left giving LikeC4 no step (see [Dynamic view steps](dynamic-view-steps.md#writing-steps)). |
+| `removeView` | `id` names no view or a view declared more than once (`InvalidWriteError`); a reference to the view that the mode does not remove (`ReferencedRemovalError`, see [Removing views](views.md#removing-views)). |
+| every view write | the edited file would not parse; a surviving reference would link to something else (see [Views › Writing](views.md#writing-views)). |
+| `addDeploymentNode` | `kind` is not declared as a deployment node kind (`deploymentNode vm`); a tag is not declared; the new node would change what an existing reference links to, or its name is written where the library does not resolve references (field `name`, see [Adding nodes](deployment-writes.md#adding-nodes) and [Reference policy](#reference-policy)). |
+| `addDeploymentInstance` | `element` does not resolve to one element as LikeC4 links `instanceOf` (LikeC4: `Could not resolve reference`); a tag is not declared; the new instance would change what an existing reference links to, or its id is written where the library does not resolve references (field `name`, see [Adding instances](deployment-writes.md#adding-instances) and [Reference policy](#reference-policy)). |
+| `addElementExtend`, `addRelationshipExtend` | see [Creating blocks](model.md#creating-blocks). |
+| `addKind`, `updateKind`, `addTag` | see [Specification defaults › Writing](specification.md#writing). |
+| `renameElement` | see [Renaming elements](#renaming-elements). |
+| `moveElement` | see [Moving elements](#moving-elements). |
+| `renameKind`, `renameTag`, `removeKind`, `removeTag` | see [Renaming and removing kinds and tags](specification.md#renaming-and-removing-kinds-and-tags). |
+| `removeElement` | `fqn` is not a declared element, or an edit would leave a file that does not parse (`InvalidWriteError`); a reference into the subtree that the mode does not remove (`ReferencedRemovalError`, see [Removing referenced elements](#removing-referenced-elements)). Field `fqn`. |
+| `updateDeploymentNode` | `id` is not one declared node; a tag is not declared; `tags`, `links` or `metadata` while a loaded file has syntax errors (see [Updating nodes](deployment-writes.md#updating-nodes)). |
+| `updateDeploymentInstance` | `id` is not one declared instance; a tag is not declared; a patched metadata key would not read as requested, as LikeC4 cannot hold an empty own map (`metadata.<key>`); `tags`, `links` or `metadata` while a loaded file has syntax errors (see [Updating instances](deployment-writes.md#updating-instances)). |
+| `removeDeploymentNode`, `removeDeploymentInstance` | `id` is not one declared node (instance); the removal would change what a surviving reference links to (`InvalidWriteError`, field `id`); a reference into the subtree that the mode does not remove (`ReferencedRemovalError`, see [Removing referenced elements](#removing-referenced-elements)). |
+| `addDeploymentRelationship` | an endpoint does not resolve to a node or instance, or its element part to an element of that instance (LikeC4: `DeploymentRelation target '…' not resolved`); the endpoints are one node or instance, or a parent and its descendant (LikeC4: `Invalid parent-child relationship`); `kind` is not declared as a relationship kind; a tag is not declared (fields `source.id`, `source.element`, `target.id`, `target.element`, `target`, `kind`, `tags[i]`; see [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships)). |
+| `updateDeploymentRelationship`, `removeDeploymentRelationship` | the selector matches no relationship or several (field `source`, naming the candidates); `tags`, `links` or `metadata` of an update while a loaded file has syntax errors. |
+| `addDeploymentExtend` | `node` is not one declared node, or is an instance (LikeC4: `ExtendDeployment allows only DeploymentNode`); nothing to contribute (`tags`); a tag is not declared; `file` is missing or not loaded. |
+| `removeDeploymentExtend` | the file has no such block, or a rule of a deployment view refers to something declared in it, or the removal would change what a surviving reference links to (`node`); several blocks of the node in the file and no valid `occurrence` (`occurrence`). |
+
+Where new text goes is described in [Placement and file choice](#placement-and-file-choice).
+
+Endpoints of `addRelationship` are resolved the way LikeC4 links them from the first `model` block of the chosen or default file: a name is looked up among the children of that block and the names unique below it, then the names unique across the file's model blocks, then the root elements of every loaded file; each further segment among the unique descendants of the previous one. So `addRelationship('app.gateway', 'app.cache')` is rejected when `cache` is declared only inside `app.gateway`: LikeC4 links `app.cache` to `app.gateway.cache`, a child of the source. `this` / `it` do not resolve at model level.
+
+A new element can change how LikeC4 links references that are already written: with `app = service { api = service }`, a model-level `api -> other` links `api` to `app.api`, the only element of that name; once `other.api` exists, `api` is ambiguous and LikeC4 reports `Could not resolve reference`. A new direct child can also shadow a unique descendant (`app.api` linking to `app.inner.api` would link to a new `app.api`). `addElement` therefore resolves every reference of every loaded file again with the new element in place — view rules, dynamic steps, `navigateTo` and style and `rank` targets included — and is rejected, with nothing changed, when one that resolved before then resolves to another element or not at all. `addView`, `addDeploymentNode` and `addDeploymentInstance` do the same (see [Every write keeps resolved references](#every-write-keeps-resolved-references)). References that did not resolve before the call are not considered.
+
+**Only what the call introduces is checked.** Problems already in the files — undeclared tags or kinds, dangling references, duplicates — are neither reported nor a reason to reject a valid write, so a workspace with unrelated LikeC4 errors still accepts valid edits. `validate()` still reports syntax errors only; [`validateModel()`](library.md#semantic-validation) reports what `likec4 validate` reports.
+
+**Only the loaded files are known.** Declarations and elements of files that were not passed to `fromFiles` (or are outside `--dir`) are invisible: a kind, tag, custom color or endpoint declared only there is rejected, as the library cannot tell it from a typo. Load every file of the project (the CLI loads the whole `--dir` tree).

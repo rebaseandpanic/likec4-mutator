@@ -6,19 +6,19 @@ Kind defaults, palettes, model element body icons, Boolean metadata and Markdown
 
 ### Breaking changes
 
-- `updateElement` now writes `style.icon` into the element's style block. Migrate a write that replaces a body icon to `updateElement(fqn, { bodyIcon: 'tech:go' })`. Use `bodyIcon: null` to clear it and expose the style or kind fallback, and `'none'` to override the fallback. Deployment node and instance icon writes retain their existing placement rules. [Migrating model element icons](README.md#migrating-model-element-icons)
-- Metadata reads now distinguish `false` from `'false'`. A `MetadataMap` value can be a string, a Boolean or an array of either. Narrow scalar values and array items before using string methods. Declaration and extension arrays remain `string[]`. LikeC4 still stringifies Booleans in its computed model. Materializing `[false, 'false']` into an instance body can change the inherited computed value from `'false'` to `['false', 'false']` while preserving the typed library read. [Boolean metadata and migrating reads](README.md#boolean-metadata-and-migrating-reads)
+- `updateElement` now writes `style.icon` into the element's style block. Migrate a write that replaces a body icon to `updateElement(fqn, { bodyIcon: 'tech:go' })`. Use `bodyIcon: null` to clear it and expose the style or kind fallback, and `'none'` to override the fallback. Deployment node and instance icon writes retain their existing placement rules. [Migrating model element icons](docs/guides/model.md#migrating-model-element-icons)
+- Metadata reads now distinguish `false` from `'false'`. A `MetadataMap` value can be a string, a Boolean or an array of either. Narrow scalar values and array items before using string methods. Declaration and extension arrays remain `string[]`. LikeC4 still stringifies Booleans in its computed model. Materializing `[false, 'false']` into an instance body can change the inherited computed value from `'false'` to `['false', 'false']` while preserving the typed library read. [Boolean metadata and migrating reads](docs/guides/text-and-metadata.md#boolean-metadata-and-migrating-reads)
 
 ### Added
 
-- `getSpecification()` and `get-specification --json` report ordered kind, tag and color details with provenance and original color literals. Kind writes support notation and per-field style updates. Relationship kinds have a separate `multiple` Boolean. Element styles support `sizing: 'auto' | 'fixed'` across model, deployment, predicates and view styles. [Specification defaults](README.md#specification-defaults)
-- `addColor`, `updateColor`, `removeColor` and `updateTag` are available through the library, standalone commands and `apply`. Used colors are protected with source locations. A color created earlier in a batch is available to later operations. [Palette and tag colors](README.md#palette-and-tag-colors)
-- `TextInput` supports inferred Markdown and explicit `{ md: string }` or `{ txt: string }` in supported bodies, kind defaults, view properties, dynamic steps, style notation and metadata. Structured predicates keep their supplied DSL forms. Use `--title-text` or an equivalent opt-in flag for tagged scalar text. Ordinary text flags stay literal. Group titles, positional strings and link labels retain their grammar. Model element notation belongs to a kind or a view. [Text forms](README.md#text-forms)
-- Metadata writes accept bare Booleans and arrays of text forms. A Boolean array item is rejected at its index. `apply` reports the indexed mutation field and prints success lines only after the batch succeeds and writes its output. [Batch mutations format](README.md#batch-mutations-format)
+- `getSpecification()` and `get-specification --json` report ordered kind, tag and color details with provenance and original color literals. Kind writes support notation and per-field style updates. Relationship kinds have a separate `multiple` Boolean. Element styles support `sizing: 'auto' | 'fixed'` across model, deployment, predicates and view styles. [Specification defaults](docs/guides/specification.md#specification-defaults)
+- `addColor`, `updateColor`, `removeColor` and `updateTag` are available through the library, standalone commands and `apply`. Used colors are protected with source locations. A color created earlier in a batch is available to later operations. [Palette and tag colors](docs/guides/specification.md#palette-and-tag-colors)
+- `TextInput` supports inferred Markdown and explicit `{ md: string }` or `{ txt: string }` in supported bodies, kind defaults, view properties, dynamic steps, style notation and metadata. Structured predicates keep their supplied DSL forms. Use `--title-text` or an equivalent opt-in flag for tagged scalar text. Ordinary text flags stay literal. Group titles, positional strings and link labels retain their grammar. Model element notation belongs to a kind or a view. [Text forms](docs/guides/text-and-metadata.md#text-forms)
+- Metadata writes accept bare Booleans and arrays of text forms. A Boolean array item is rejected at its index. `apply` reports the indexed mutation field and prints success lines only after the batch succeeds and writes its output. [Batch mutations format](docs/guides/batch-mutations.md#batch-mutations-format)
 
 ## [0.13.0] - 2026-11-03
 
-View styling and the `global` block (lc4m-15.32.1): every view rule kind read structurally and written at any depth, the view properties `order`, `routing` and `variant`, view folders and the shared styles of `views` blocks, and the definitions of `global { }` read, written, renamed and removed, with the references inside them modelled. See [Views](README.md#views), [View folders and views blocks](README.md#view-folders-and-views-blocks), [Global block](README.md#global-block) and [Reference policy](README.md#reference-policy) in the README.
+View styling and the `global` block (lc4m-15.32.1): every view rule kind read structurally and written at any depth, the view properties `order`, `routing` and `variant`, view folders and the shared styles of `views` blocks, and the definitions of `global { }` read, written, renamed and removed, with the references inside them modelled. See [Views](docs/guides/views.md#views), [View folders and views blocks](docs/guides/views.md#view-folders-and-views-blocks), [Global block](docs/guides/view-rules.md#global-block) and [Reference policy](docs/guides/write-behavior.md#reference-policy).
 
 ### Changed
 Existing reads and writes keep their behaviour except for the following.
@@ -52,7 +52,7 @@ Existing reads and writes keep their behaviour except for the following.
 
 ## [0.12.0] - 2026-10-24
 
-CLI parity with `apply`, semantic validation like `likec4 validate`, and `.likec4` / `.like-c4` files in the CLI (lc4m-15.31, lc4m-28). See [CLI](README.md#cli) and [Semantic validation](README.md#semantic-validation) in the README.
+CLI parity with `apply`, semantic validation like `likec4 validate`, and `.likec4` / `.like-c4` files in the CLI (lc4m-15.31, lc4m-28). See [CLI](docs/guides/cli.md#cli) and [Semantic validation](docs/guides/library.md#semantic-validation).
 
 ### Changed
 Existing CLI invocations keep their behaviour except for the following.
@@ -99,7 +99,7 @@ The first published release of the 0.11.0 changes below: the 0.11.0 tag was crea
 
 ## [0.11.0] - 2026-10-19
 
-References, placement and the specification (lc4m-15.30): one reference policy for every removal, element rename and move, file choice for every creating write, kind and tag writes, relationship kinds, direction and nesting, a relationship selector, `extend` block creation and style reads. See [Placement and file choice](README.md#placement-and-file-choice), [Reference policy](README.md#reference-policy), [Renaming elements](README.md#renaming-elements), [Moving elements](README.md#moving-elements), [Specification defaults](README.md#specification-defaults), [Relationship forms and placement](README.md#relationship-forms-and-placement), [Selecting a relationship](README.md#selecting-a-relationship) and [Reading styles](README.md#reading-styles) in the README.
+References, placement and the specification (lc4m-15.30): one reference policy for every removal, element rename and move, file choice for every creating write, kind and tag writes, relationship kinds, direction and nesting, a relationship selector, `extend` block creation and style reads. See [Placement and file choice](docs/guides/write-behavior.md#placement-and-file-choice), [Reference policy](docs/guides/write-behavior.md#reference-policy), [Renaming elements](docs/guides/write-behavior.md#renaming-elements), [Moving elements](docs/guides/write-behavior.md#moving-elements), [Specification defaults](docs/guides/specification.md#specification-defaults), [Relationship forms and placement](docs/guides/model.md#relationship-forms-and-placement), [Selecting a relationship](docs/guides/model.md#selecting-a-relationship) and [Reading styles](docs/guides/model.md#reading-styles).
 
 ### Changed
 - **Removals follow one reference policy.** `removeElement`, `removeDeploymentNode`, `removeDeploymentInstance` and `removeView` remove what the removed construct owns and reject every other reference. Rejected now, with nothing written, where references were left dangling before:
@@ -157,7 +157,7 @@ References, placement and the specification (lc4m-15.30): one reference policy f
 
 ## [0.10.0] - 2026-10-16
 
-Read and edit views (lc4m-15.29): list views with their properties, rules and dynamic view steps; update and remove views; add, replace and remove rules; add, update, move and remove steps and `par` blocks. See [Views](README.md#views) in the README.
+Read and edit views (lc4m-15.29): list views with their properties, rules and dynamic view steps; update and remove views; add, replace and remove rules; add, update, move and remove steps and `par` blocks. See [Views](docs/guides/views.md#views).
 
 ### Breaking
 - `addView` checks its `includes` items as LikeC4 reads them in the new view, as the new rule writes do; before, an item was only checked to form exactly one `include` rule. Rejected now, on `includes[i]`, with nothing written:
@@ -179,7 +179,7 @@ Read and edit views (lc4m-15.29): list views with their properties, rules and dy
 
 ## [0.9.0] - 2026-10-12
 
-Read and write the deployment model (lc4m-15.28): deployment node kinds, nodes, instances, deployment relationships and `extend <node>` blocks. See [Deployment model](README.md#deployment-model) in the README.
+Read and write the deployment model (lc4m-15.28): deployment node kinds, nodes, instances, deployment relationships and `extend <node>` blocks. See [Deployment model](docs/guides/deployment.md#deployment-model).
 
 ### Breaking
 - `removeElement` is rejected (`InvalidWriteError` on `fqn`, nothing changed) while the deployment model refers to the element or an element of its subtree: as the element of an instance (`instanceOf api`) or as the element part of a deployment relationship endpoint that steps into an instance's element (`prod.vm1.api.handler`). The error lists the instances and endpoints. Before, the element was removed and LikeC4 then reported `Could not resolve reference`.
