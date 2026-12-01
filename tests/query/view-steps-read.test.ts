@@ -251,13 +251,13 @@ describe('T001 upstream hierarchical oracle and legacy sequence baseline', () =>
       [1, undefined], [2, undefined], [3, 1], [3, 2], [4, undefined],
     ]);
     const [first, second, outer, last] = stepsOf(files, 'd');
-    expect(first).toMatchObject({ type: 'step', step: { sequence: { step: 1 } } });
-    expect(second).toMatchObject({ type: 'step', step: { sequence: { step: 2 } } });
+    expect([single(first).sequence, single(second).sequence, single(last).sequence]).toStrictEqual([
+      { step: 1 }, { step: 2 }, { step: 4 },
+    ]);
     expect(outer).toMatchObject({ type: 'parallel', statements: [
       { type: 'parallel', statements: [{ type: 'step', step: { sequence: { step: 1, parallel: 1 } } }] },
       { type: 'step', step: { sequence: { step: 3, parallel: 2 } } },
     ] });
-    expect(last).toMatchObject({ type: 'step', step: { sequence: { step: 4 } } });
   });
 });
 
