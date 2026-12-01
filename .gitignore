@@ -383,6 +383,10 @@ dist/
 # Local agent instructions (not part of the project)
 CLAUDE.md
 CLAUDE_*.md
+/DEV_GUIDELINES.md
+/DOTNET_GUIDELINES.md
+/GO_GUIDELINES.md
+/TEST_GUIDELINES.md
 DEPENDENCY_UPDATE_PLAN.md
 
 # Local code review reports
