@@ -102,7 +102,16 @@ const dynamic = (body: string, extraViews = '') => ({
 });
 
 describe('T001 upstream hierarchical oracle and legacy sequence baseline', () => {
-  type Leaf = { source: string; target: string; title?: string; label?: string | null; kind?: string; technology?: string; isBackward?: boolean };
+  type Leaf = {
+    source: string;
+    target: string;
+    title?: string;
+    label?: string | null;
+    kind?: string;
+    technology?: string;
+    isBackward?: boolean;
+    dir?: 'back';
+  };
   type Node = LikeC4FlowNode<Leaf>;
   const step = (source: string, target: string, properties: Omit<Leaf, 'source' | 'target'> = {}): Node =>
     ({ type: 'step', step: { source, target, ...properties } });
@@ -135,15 +144,15 @@ describe('T001 upstream hierarchical oracle and legacy sequence baseline', () =>
     const parsedPar: Node = {
       type: 'par', title: '', children: [{
         type: 'series', children: [
-          step('app.api', 'app.db'),
+          step('app.api', 'app.db', { title: undefined, kind: undefined, technology: undefined, isBackward: undefined }),
           step('app.db', 'app.api', { title: 'Returns', kind: 'async', technology: 'HTTPS', isBackward: true }),
         ],
       }],
     };
     const computedPar: Node = {
       type: 'par', children: [
-        step('app.api', 'app.db', { label: null }),
-        step('app.db', 'app.api', { label: 'Returns', kind: 'async', technology: 'HTTPS' }),
+        step('app.api', 'app.db', { label: null, kind: undefined, technology: undefined, dir: undefined }),
+        step('app.db', 'app.api', { label: 'Returns', kind: 'async', technology: 'HTTPS', dir: 'back' }),
       ],
     };
     const parsedFirst = step('app.web', 'app.api', { title: 'Starts' });
@@ -200,18 +209,28 @@ describe('T001 upstream hierarchical oracle and legacy sequence baseline', () =>
       app.api -> ext
     }
     ext -> app.web`);
-    const expected: Node[] = [
-      step('app.web', 'app.api'),
-      step('app.api', 'app.db'),
+    const unwritten = { title: undefined, kind: undefined, technology: undefined, isBackward: undefined };
+    const parsed: Node[] = [
+      step('app.web', 'app.api', unwritten),
+      step('app.api', 'app.db', unwritten),
       { type: 'par', title: 'Outer', children: [
-        { type: 'par', title: 'Diagnosed', children: [step('app.db', 'ext')] },
-        step('app.api', 'ext'),
+        { type: 'par', title: 'Diagnosed', children: [step('app.db', 'ext', unwritten)] },
+        step('app.api', 'ext', unwritten),
       ] },
-      step('ext', 'app.web'),
+      step('ext', 'app.web', unwritten),
+    ];
+    const computed: Node[] = [
+      step('app.web', 'app.api', { label: 'calls', kind: undefined }),
+      step('app.api', 'app.db', { label: null, kind: undefined }),
+      { type: 'par', title: 'Outer', children: [
+        { type: 'par', title: 'Diagnosed', children: [step('app.db', 'ext', { label: null, kind: undefined })] },
+        step('app.api', 'ext', { label: 'notifies', kind: 'async' }),
+      ] },
+      step('ext', 'app.web', { label: null, kind: undefined }),
     ];
     const observed = await observeDynamicFlow(files, 'd');
-    expectFlowTree(observed.parsed, expected, 'diagnosed parallel parsed flow');
-    expectFlowTree(observed.computed, expected, 'diagnosed parallel computed flow');
+    expectFlowTree(observed.parsed, parsed, 'diagnosed parallel parsed flow');
+    expectFlowTree(observed.computed, computed, 'diagnosed parallel computed flow');
 
     const source = files['a.c4'];
     const offset = source.indexOf("parallel 'Diagnosed'");
@@ -219,8 +238,8 @@ describe('T001 upstream hierarchical oracle and legacy sequence baseline', () =>
       { file: 'a.c4', severity: 1, offset, end: offset + 'parallel'.length },
     ]);
 
-    const computed = (await computedViews(files)).d!;
-    expect(computed.steps.map(({ step, parallel }) => [step, parallel])).toEqual([
+    const legacy = (await computedViews(files)).d!.steps;
+    expect(legacy.map(({ step, parallel }) => [step, parallel])).toEqual([
       [1, undefined], [2, undefined], [3, 1], [3, 2], [4, undefined],
     ]);
     const [first, second, outer, last] = stepsOf(files, 'd');

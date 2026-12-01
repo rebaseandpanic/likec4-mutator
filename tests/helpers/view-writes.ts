@@ -265,12 +265,20 @@ export function expectFlowTree<Leaf extends { source: string; target: string }>(
   expected: readonly LikeC4FlowNode<Leaf>[],
   name: string,
 ): void {
-  const match = (nodes: readonly LikeC4FlowNode<Leaf>[]): unknown[] => nodes.map((node) =>
-    node.type === 'step'
-      ? { type: 'step', step: expect.objectContaining<object>(node.step) }
-      : { ...node, children: match(node.children) },
-  );
-  expect(actual, name).toEqual(match(expected));
+  expect(actual, name).toHaveLength(expected.length);
+  for (const [index, node] of actual.entries()) {
+    const wanted = expected[index]!;
+    const path = `${name}[${index}]`;
+    expect(node.type, path).toBe(wanted.type);
+    if (node.type === 'step' && wanted.type === 'step') {
+      for (const [property, value] of Object.entries(wanted.step)) {
+        expect(Reflect.get(node.step, property), `${path}.${property}`).toStrictEqual(value);
+      }
+    } else if (node.type !== 'step' && wanted.type !== 'step') {
+      expect(node.title, `${path}.title`).toBe(wanted.title);
+      expectFlowTree(node.children, wanted.children, `${path}.children`);
+    }
+  }
 }
 
 /**
