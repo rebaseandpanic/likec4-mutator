@@ -447,15 +447,16 @@ describe('written flow paths and effective presence', () => {
     const inline = ["try '' { app.web -> app.api }", "catch 'Inline' { app.api -> ext }", 'finally { ext -> app.web }'];
     const multiline = ["try 'Work' {\n      app.web -> app.db\n    }", "finally 'Close' {\n      app.db -> ext\n    }"];
     const hop = " -[async]-> app.api 'Returns' { description 'Response' technology 'HTTPS' notes 'Retry' notation 'Return' navigateTo next color red line dotted head vee tail crow }";
-    const files = dynamic(`    include app
-    alt 'Choice' {
+    const choiceText = `alt 'Choice' {
       if '' { app.web -> app.api }
       if { app.web -> app.db }
       when {
         parallel '' { app.api -> app.db${hop} }
       }
       when 'Last' { ext -> app.web }
-    }
+    }`;
+    const files = dynamic(`    include app
+    ${choiceText}
     ${inline.join(' ')}
     // before work
     ${multiline[0]}
@@ -468,6 +469,8 @@ describe('written flow paths and effective presence', () => {
     expect(choice.parts.map(({ keyword, path, title }) => [keyword, path, title])).toEqual([
       ['if', [0, 0], ''], ['if', [0, 1], undefined], ['when', [0, 2], undefined], ['when', [0, 3], 'Last'],
     ]);
+    expect(Object.hasOwn(choice.parts[1]!, 'title')).toBe(false);
+    expect(Object.hasOwn(choice.parts[2]!, 'title')).toBe(false);
     const parallel = choice.parts[2]!.statements[0] as Extract<ViewStepStatementInfo, { type: 'parallel' }>;
     expect(parallel).toMatchObject({ type: 'parallel', keyword: 'parallel', title: '', path: [0, 2, 0] });
     const chain = parallel.statements[0] as Extract<ViewStepStatementInfo, { type: 'chain' }>;
@@ -486,6 +489,10 @@ describe('written flow paths and effective presence', () => {
       },
     });
     const source = files['a.c4'];
+    const choiceOffset = source.indexOf(choiceText);
+    const choiceLine = source.slice(0, choiceOffset).split('\n').length - 1;
+    expect(choice.sourceRange).toEqual({ offset: choiceOffset, end: choiceOffset + choiceText.length, line: choiceLine, column: 4 });
+    expect(source.slice(choice.sourceRange.offset, choice.sourceRange.end)).toBe(choiceText);
     const hopOffset = source.indexOf(hop);
     expect(chain.segments[1]!.sourceRange).toMatchObject({ offset: hopOffset, end: hopOffset + hop.length });
     for (const [index, texts] of [[1, inline], [2, multiline]] as const) {
@@ -535,7 +542,10 @@ describe('written flow paths and effective presence', () => {
       expect(segment).not.toHaveProperty('sequence');
       expect(segment).not.toHaveProperty('edgeId');
     }
-    expect(single(last).sequence).toEqual({ step: 2 });
+    const lastStep = single(last);
+    expect(Object.hasOwn(last!, 'inModel')).toBe(false);
+    expect(Object.hasOwn(lastStep, 'inModel')).toBe(false);
+    expect(lastStep.sequence).toEqual({ step: 2 });
     const result = await observeDynamicFlow(files, 'd');
     expectFlowTree(result.computed, [
       { type: 'par', children: [{ type: 'opt', children: [{ type: 'par', title: 'Nested', children: [
@@ -551,11 +561,16 @@ describe('written flow paths and effective presence', () => {
   });
 
   it('returns independently owned paths, parts and segment data on every read', () => {
-    const files = dynamic("    alt { when 'Keep' { app.api -> app.db -> ext 'End' } }");
+    const blockText = "alt { when 'Keep' { app.api -> app.db -> ext 'End' } }";
+    const files = dynamic(`    ${blockText}`);
+    const offset = files['a.c4'].indexOf(blockText);
     const first = LikeC4Mutator.fromFiles(files);
     const returned = first.getView('d')!.steps![0]!;
     const block = flow(returned);
     const part = block.parts[0]!;
+    expect(Object.hasOwn(block, 'title')).toBe(false);
+    block.sourceRange.offset = -1;
+    expect(returned.sourceRange.offset).toBe(offset);
     returned.path.push(7);
     expect(block.path).toEqual([0]);
     part.path[1] = 42;
@@ -569,7 +584,9 @@ describe('written flow paths and effective presence', () => {
     for (const instance of [first, LikeC4Mutator.fromFiles(files)]) {
       const original = instance.getView('d')!.steps![0]!;
       expect(original.path).toEqual([0]);
-      const originalPart = flow(original).parts[0]!;
+      const originalFlow = flow(original);
+      expect(originalFlow.sourceRange.offset).toBe(offset);
+      const originalPart = originalFlow.parts[0]!;
       expect(originalPart).toMatchObject({ path: [0, 0], keyword: 'when', title: 'Keep' });
       const originalChain = originalPart.statements[0] as Extract<ViewStepStatementInfo, { type: 'chain' }>;
       expect(originalChain.path).toEqual([0, 0, 0]);
