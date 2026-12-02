@@ -455,9 +455,10 @@ describe('nested step insertion boundaries', SLOW, () => {
   it.each([
     ['a handler with an undeclared color', "app.db -> user { color nocolor }"],
     ['a handler with a chain after a backward step', 'app.db <- user -> app.api'],
-  ])('rejects filling an empty primary when it would activate %s', async (_name, hidden) => {
+    ['a catch with an undeclared color', 'app.db -> user { color nocolor }', 'catch'],
+  ])('rejects filling an empty primary when it would activate %s', async (_name, hidden, handlerKeyword = 'finally') => {
     const prefix = '  dynamic view flow {\n    user -> app.api\n    try { }\n';
-    const input = workspace(prefix + "    finally 'Close' { " + hidden + " }\n  }\n");
+    const input = workspace(prefix + `    ${handlerKeyword} 'Close' { ${hidden} }\n  }\n`);
     const before = await observeDynamicFlow(input, 'flow');
     expect(before.edgeEndpoints).toEqual([['user', 'app.api']]);
     const m = LikeC4Mutator.fromFiles(input);
@@ -486,6 +487,42 @@ describe('nested step insertion boundaries', SLOW, () => {
         { type: 'try-finally', title: 'Close', children: [{ type: 'step', step: { source: 'app.db', target: 'user', technology: 'HTTP' } }] },
       ] },
     ], 'activation by adding the first primary step');
+
+    const invalidPrimary = '    try {\n      missing -> user\n    }\n';
+    const repairInput = workspace(prefix + invalidPrimary + handler + '  }\n');
+    const previous = await observeDynamicFlow(repairInput, 'flow');
+    const missingOffset = repairInput['m.c4']!.indexOf('missing');
+    expect(previous.diagnostics).toContainEqual(expect.objectContaining({
+      file: 'm.c4', severity: 1, offset: missingOffset, end: missingOffset + 'missing'.length,
+    }));
+    expect(previous.edgeEndpoints).toEqual([['user', 'app.api']]);
+    const repair = LikeC4Mutator.fromFiles(repairInput);
+    expect(repair.addViewStep('flow', { source: 'app.api', target: 'app.db' }, { path: [1, 0, 1] }).changedFiles).toEqual(['m.c4']);
+    const repairExpected = workspace(prefix + '    try {\n      missing -> user\n      app.api -> app.db\n    }\n' + handler + '  }\n');
+    expect(repair.serialize()).toEqual(repairExpected);
+    const repaired = await observeDynamicFlow(repairExpected, 'flow');
+    expect(repaired.diagnostics).toEqual(previous.diagnostics);
+    expect(repaired.edgeEndpoints).toEqual([['user', 'app.api'], ['app.api', 'app.db'], ['app.db', 'user']]);
+
+    const suppressedInput = workspace(prefix + primary + "    finally 'Suppressed' {\n      missing -> user\n    }\n  }\n");
+    const suppressed = LikeC4Mutator.fromFiles(suppressedInput);
+    const hiddenStep = { source: 'app.api', target: 'app.db' };
+    const hiddenPath = [1, 1, 1];
+    expectRejected(suppressed, () => suppressed.addViewFlow('flow', hiddenPath, { keyword: 'opt', statements: [hiddenStep] }), 'flow');
+    expect(suppressed.addViewStep('flow', hiddenStep, { path: hiddenPath }).changedFiles).toEqual(['m.c4']);
+    const suppressedExpected = workspace(prefix + primary + "    finally 'Suppressed' {\n      missing -> user\n      app.api -> app.db\n    }\n  }\n");
+    expect(suppressed.serialize()).toEqual(suppressedExpected);
+    expect(suppressed.getView('flow')!.steps![1]).toMatchObject({ flow: { parts: [
+      { keyword: 'try', inModel: false },
+      { keyword: 'finally', inModel: false, statements: [
+        { text: 'missing -> user', step: { inModel: false } },
+        { path: hiddenPath, text: 'app.api -> app.db', step: { inModel: false } },
+      ] },
+    ] } });
+    const beforeSuppressed = await observeDynamicFlow(suppressedInput, 'flow');
+    const afterSuppressed = await observeDynamicFlow(suppressedExpected, 'flow');
+    expect(afterSuppressed.diagnostics).toEqual(beforeSuppressed.diagnostics);
+    expect(afterSuppressed.edgeEndpoints).toEqual([['user', 'app.api']]);
   });
 });
 
@@ -496,6 +533,7 @@ describe('addViewStep rejections (row 76)', SLOW, () => {
     { name: 'a parent–child pair', rejected: { source: 'app', target: 'app.api' }, field: 'step.target', accepted: { source: 'app', target: 'user' }, entry: step('app', 'user', null) },
     { name: 'an undeclared kind', rejected: { source: 'user', target: 'app.db', kind: 'nokind' }, field: 'step.kind', accepted: { source: 'user', target: 'app.db', kind: 'async' }, entry: step('user', 'app.db', null, { kind: 'async' }) },
     { name: 'a backward step with a kind (D38)', rejected: { source: 'user', target: 'app.db', direction: 'backward', kind: 'async' }, field: 'step.kind', accepted: { source: 'user', target: 'app.db', direction: 'backward' }, entry: step('user', 'app.db', null, { backward: true }) },
+    { name: 'null direction', rejected: { source: 'user', target: 'app.db', direction: null }, field: 'step.direction', accepted: { source: 'user', target: 'app.db' }, entry: step('user', 'app.db', null) },
     { name: 'navigateTo an element view', rejected: { source: 'user', target: 'app.db', navigateTo: 'index' }, field: 'step.navigateTo', accepted: { source: 'user', target: 'app.db', navigateTo: 'later' }, entry: step('user', 'app.db', null) },
     { name: 'navigateTo an unknown view', rejected: { source: 'user', target: 'app.db', navigateTo: 'nope' }, field: 'step.navigateTo', accepted: { source: 'user', target: 'app.db', navigateTo: 'later' }, entry: step('user', 'app.db', null) },
     { name: 'an undeclared color', rejected: { source: 'user', target: 'app.db', color: 'nocolor' }, field: 'step.color', accepted: { source: 'user', target: 'app.db', color: 'brand' }, entry: step('user', 'app.db', null) },
