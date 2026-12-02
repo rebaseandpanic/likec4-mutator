@@ -235,6 +235,8 @@ export interface PairingOptions {
   expectedPrefix?: (record: ReferenceRecord) => string;
   /** The target key a reference of `before` that resolved is expected to have after the write; its own by default */
   expectedTarget?: (record: ReferenceRecord) => string;
+  /** Exact post-edit location of a carried reference in the same file. */
+  carriedOffset?: (record: ReferenceRecord) => number | undefined;
 }
 
 /**
@@ -278,10 +280,26 @@ export function pairReferenceSnapshots(
     }
     return groups;
   };
-  const was = group(before.records, options.expectedPrefix ?? ownPrefix);
-  const now = group(after.records, ownPrefix);
-
   const pairs: Array<[ReferenceRecord, ReferenceRecord]> = [];
+  const pairedOld = new Set<ReferenceRecord>();
+  const pairedNew = new Set<ReferenceRecord>();
+  const expectedPrefix = options.expectedPrefix ?? ownPrefix;
+  if (options.carriedOffset) {
+    const key = (prefix: string, offset: number | undefined) => JSON.stringify([prefix, offset]);
+    const byLocation = new Map(after.records.map((record) => [key(ownPrefix(record), record.offset), record]));
+    for (const record of before.records) {
+      const offset = options.carriedOffset(record);
+      if (offset === undefined) continue;
+      const next = byLocation.get(key(expectedPrefix(record), offset));
+      if (!next || pairedNew.has(next)) throw new Error(`Internal error: a carried ${record.role} '${record.text}' could not be identified in '${record.file}'`);
+      pairs.push([record, next]);
+      pairedOld.add(record);
+      pairedNew.add(next);
+    }
+  }
+  const was = group(before.records.filter((record) => !pairedOld.has(record)), expectedPrefix);
+  const now = group(after.records.filter((record) => !pairedNew.has(record)), ownPrefix);
+
   for (const [prefix, olds] of was) {
     const news = now.get(prefix) ?? [];
     // Once per group: which references lie in inserted text, and how many

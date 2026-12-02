@@ -25,10 +25,10 @@
  *    does not count.
  */
 import type { CatalogueEntry } from '../query/reference-catalogue.js';
-import type { ViewAstNode, ViewDeclaration, ViewStepStatementEntry } from '../query/view-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewStepParent } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import { isNonEmptyDefinition } from '../query/globals-index.js';
-import { leaveParallel } from './step-ops.js';
+import { flowRemoval, outerFlowRemovals, planFlowRemoval, type ImplicitFlowRemoval } from './step-ops.js';
 import { InvalidWriteError } from './write-checks.js';
 import type { TextEdit } from './text-edit.js';
 
@@ -36,6 +36,7 @@ import type { TextEdit } from './text-edit.js';
 export interface Range {
   offset: number;
   end: number;
+  keepLineComments?: boolean;
 }
 
 /**
@@ -60,6 +61,7 @@ export interface CascadePlan {
    * only statements LikeC4 discards (D40), in entry order
    */
   stranded: ViewDeclaration[];
+  implicitFlowRemovals?: ImplicitFlowRemoval[];
   /** The global definitions the cascade would leave empty (NE, INV-10), in entry order */
   emptiedDefinitions: ViewAstNode[];
 }
@@ -103,9 +105,16 @@ export function planCascade(
   const removed = new Set<object>();
   const fileOf = new Map<object, string>();
   const chains: ViewAstNode[][] = [];
+  const flows = new Map<ViewDeclaration, Set<ViewStepParent>>();
   for (const entry of entries) {
     if (entry.unmodelled || (entry.statementClass !== 'rule' && entry.statementClass !== 'step') || entry.containers.length === 0) {
       throw new Error(`Internal error: the ${entry.role} '${entry.text}' in '${entry.file}' is not cascadable`);
+    }
+    if (entry.view && entry.stepReference?.role === 'step-endpoint') {
+      const selected = flows.get(entry.view) ?? new Set<ViewStepParent>();
+      selected.add(entry.stepReference.statement);
+      flows.set(entry.view, selected);
+      continue;
     }
     removed.add(entry.containers[0]!);
     for (const node of entry.containers) fileOf.set(node, entry.file);
@@ -133,27 +142,39 @@ export function planCascade(
     }
   }
 
-  // The `par` blocks that lose statements but stay must still contribute a step (D40).
   const views = distinct(entries.map((entry) => entry.view).filter((view): view is ViewDeclaration => view !== undefined));
-  const stranded = views.filter((view) =>
-    parallelBlocks(view.steps).some((block) => {
-      if (removed.has(block.node)) return false;
-      const leaving = new Set(block.statements.filter((s) => removed.has(s.node)));
-      if (leaving.size === 0) return false;
+  const flowRanges = new Map<object, Range>();
+  const implicitFlowRemovals: ImplicitFlowRemoval[] = [];
+  const stranded: ViewDeclaration[] = [];
+  const emptied: ViewDeclaration[] = [];
+  for (const view of views) {
+    const before = view.steps.some((step) => resolver.stepContribution(view).effective(step));
+    let after = before;
+    const selected = flows.get(view);
+    if (selected) {
       try {
-        leaveParallel(view, block, leaving, resolver, field);
-        return false;
+        const flow = planFlowRemoval(view, selected, resolver, field);
+        after = flow.hasSteps;
+        for (const node of outerFlowRemovals(flow.removed)) {
+          const { owner, ...range } = flowRemoval(node, field);
+          removed.add(owner);
+          fileOf.set(owner, view.file!);
+          flowRanges.set(owner, range);
+        }
+        implicitFlowRemovals.push(...flow.ledger);
       } catch (err) {
-        if (err instanceof InvalidWriteError) return true;
-        throw err;
+        if (!(err instanceof InvalidWriteError)) throw err;
+        stranded.push(view);
+        continue;
       }
-    }),
-  );
-
-  const emptied = views.filter((view) => contentCount(view, new Set(), resolver) > 0 && contentCount(view, removed, resolver) === 0);
+    }
+    if ((before || contentRuleCount(view, new Set(), resolver) > 0) && !after && contentRuleCount(view, removed, resolver) === 0) {
+      emptied.push(view);
+    }
+  }
   // A plan that would empty a global definition is rejected (NE): it has no edits — a definition's last item has no list to be cut from.
-  const edits = emptiedDefinitions.length > 0 ? { ranges: new Map<string, Range[]>(), partial: new Map<string, TextEdit[]>() } : removalEdits(removed, fileOf);
-  return { ...edits, removed, emptied, stranded, emptiedDefinitions };
+  const edits = emptiedDefinitions.length > 0 ? { ranges: new Map<string, Range[]>(), partial: new Map<string, TextEdit[]>() } : removalEdits(removed, fileOf, flowRanges);
+  return { ...edits, removed, emptied, stranded, emptiedDefinitions, implicitFlowRemovals };
 }
 
 /** Whether `node` is a global definition (a predicate group of either kind, a global style or a style group). */
@@ -193,6 +214,7 @@ function listItems(list: ViewAstNode | undefined): ViewAstNode[] {
 function removalEdits(
   removed: ReadonlySet<object>,
   fileOf: ReadonlyMap<object, string>,
+  flowRanges: ReadonlyMap<object, Range>,
 ): { ranges: Map<string, Range[]>; partial: Map<string, TextEdit[]> } {
   const isTopmost = (node: ViewAstNode): boolean => {
     for (let up = node.$container; up; up = up.$container) if (removed.has(up)) return false;
@@ -205,6 +227,11 @@ function removalEdits(
   for (const node of removed as ReadonlySet<ViewAstNode>) {
     if (!isTopmost(node)) continue;
     const file = fileOf.get(node)!;
+    const flowRange = flowRanges.get(node);
+    if (flowRange) {
+      push(ranges, file, flowRange);
+      continue;
+    }
     const listNode = node.$container;
     if (listNode && (listNode.$type === 'Expressions' || listNode.$type === 'FqnExpressions') && listNode['value'] === node) {
       const rule = ruleOf(listNode);
@@ -265,11 +292,6 @@ function listItemEdits(items: readonly ViewAstNode[], gone: ReadonlySet<ViewAstN
   return edits;
 }
 
-/** The `par` / `parallel` blocks among `statements`, nested ones included. */
-function parallelBlocks(statements: readonly ViewStepStatementEntry[]): ViewStepStatementEntry[] {
-  return statements.flatMap((s) => (s.form === 'parallel' ? [s, ...parallelBlocks(s.statements)] : []));
-}
-
 /** The rule types of a `global predicate` reference: in an element view (top level or a group), in a dynamic view. */
 const GLOBAL_PREDICATE_RULES: ReadonlySet<string> = new Set(['ViewRuleGlobalPredicateRef', 'DynamicViewGlobalPredicateRef']);
 
@@ -296,7 +318,7 @@ export function producesContent(rule: ViewAstNode, view: ViewDeclaration, resolv
  * nodes `removed` go: the rules CP counts ({@link producesContent}), top
  * level or in a `group`, and the step statements of dynamic views.
  */
-function contentCount(view: ViewDeclaration, removed: ReadonlySet<object>, resolver: ViewReferenceResolver): number {
+function contentRuleCount(view: ViewDeclaration, removed: ReadonlySet<object>, resolver: ViewReferenceResolver): number {
   const body = view.body;
   if (!body) return 0;
   const rules = (body['rules'] as ViewAstNode[] | undefined) ?? [];
@@ -306,8 +328,7 @@ function contentCount(view: ViewDeclaration, removed: ReadonlySet<object>, resol
       if (rule.$type === 'ViewRuleGroup') return n + count((rule['groupRules'] as ViewAstNode[] | undefined) ?? []);
       return n + (producesContent(rule, view, resolver) ? 1 : 0);
     }, 0);
-  const steps = view.type === 'dynamic' ? view.steps.filter((s) => s.form !== 'opaque' && !removed.has(s.node)).length : 0;
-  return steps + count(rules);
+  return count(rules);
 }
 
 function distinct<T>(values: readonly T[]): T[] {

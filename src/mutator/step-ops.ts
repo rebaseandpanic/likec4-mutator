@@ -4,8 +4,9 @@
 import { CstUtils, type CstNode } from 'langium';
 import { commentRanges, isLikeC4Id, isReferenceForm } from '../parser/grammar.js';
 import type { ParsedDocument } from '../parser/types.js';
+import { resolveFqnRef } from '../query/fqn.js';
 import type { ViewAstNode, ViewDeclaration, ViewStepParent, ViewStepStatementEntry } from '../query/view-index.js';
-import { contributesSteps, type ViewReferenceResolver } from '../query/view-resolver.js';
+import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
 import { formatStepText, generateStep, STEP_TEXT_FIELDS, usesMarkdown, type GenerateStepOpts } from './codegen.js';
@@ -530,39 +531,169 @@ export function stepTransfer(doc: ParsedDocument, entry: ViewStepStatementEntry)
   };
 }
 
-/** The edit that removes the statement or block `node` with the lines it fills. */
-export function removeStatementEdit(doc: ParsedDocument, node: ViewAstNode): TextEdit {
-  const cst = node.$cstNode;
-  if (!cst) throw new Error('internal: step statement without a CST node');
-  const { offset, end, newText } = buildRemovalEdit(doc.fullText, cst.offset, cst.end);
-  return { offset, end, newText };
+export interface ImplicitFlowRemoval {
+  kind: string;
+  view: string;
+  path: number[];
 }
 
-/**
- * What leaving the `par` block `block` (taking away its statement `leaving`,
- * or each statement of a set) does to it (D40): `remove` when nothing is
- * left, so the block goes with it; `keep` when a remaining statement still
- * contributes a step to LikeC4.
- *
- * @throws {InvalidWriteError} on `field` when only statements LikeC4
- *   discards would be left: LikeC4 would drop the block silently, and its
- *   remaining text is not deleted for the caller
- */
-export function leaveParallel(
+/** Plan cleanup in the original view, from each affected body out to its ancestors. */
+export function planFlowRemoval(
   view: ViewDeclaration,
-  block: ViewStepStatementEntry,
-  leaving: ViewStepStatementEntry | ReadonlySet<ViewStepStatementEntry>,
+  selected: ReadonlySet<ViewStepParent>,
   resolver: ViewReferenceResolver,
   field: string,
-): 'remove' | 'keep' {
-  const leaves = (s: ViewStepStatementEntry): boolean => (leaving instanceof Set ? leaving.has(s) : s === leaving);
-  const rest = block.statements.filter((s) => !leaves(s));
-  if (rest.length === 0) return 'remove';
-  if (rest.some((s) => contributesSteps(s, view, resolver))) return 'keep';
-  throw new InvalidWriteError(
-    field,
-    `the par block at ${JSON.stringify(block.path)} would hold only statements LikeC4 discards (${rest.map((s) => s.keyword ?? s.form).join(', ')}), and LikeC4 would drop the block; remove or fill those first`,
-  );
+) {
+  const projection = resolver.stepContribution(view);
+  const removed = new Set<ViewStepParent>();
+  const ledger: ImplicitFlowRemoval[] = [];
+  const keep = (node: ViewStepParent): ViewStepParent | undefined => {
+    if (selected.has(node)) {
+      removed.add(node);
+      return undefined;
+    }
+    const statements = kept(node.statements);
+    const parts = 'form' in node ? kept(node.parts) : undefined;
+    if (statements === node.statements && (!('form' in node) || parts === node.parts)) return node;
+
+    const keyword = node.keyword;
+    const effective = projection.effective(node);
+    const primary = parts?.find((part) => part.keyword === 'try');
+    if (primary && effective && !projection.intrinsic(primary) && parts!.length > 1) reject(node);
+    const emptyTry = primary && primary.statements.length === 0 && parts!.length === 1 &&
+      'form' in node && node.parts.some((part) => part.keyword === 'try' && part.statements.length > 0);
+    const emptyBody = statements.length === 0 && (parts ?? []).length === 0 &&
+      !(!('form' in node) && keyword === 'try');
+    if (emptyTry || emptyBody) {
+      if (!view.id || !keyword) throw new InvalidWriteError(field, 'the emptied flow has no written view or keyword');
+      removed.add(node);
+      ledger.push({ kind: keyword, view: view.id, path: [...node.path] });
+      return undefined;
+    }
+    const candidate = 'form' in node ? { ...node, statements, parts: parts! } : { ...node, statements };
+    // The enclosing try decides whether its primary can be emptied.
+    if (effective && !projection.intrinsic(candidate) && ('form' in node || keyword !== 'try')) reject(node);
+    return candidate;
+  };
+  function kept<T extends ViewStepParent>(nodes: T[]): T[] {
+    const result = nodes.flatMap((node) => {
+      const next = keep(node) as T | undefined;
+      return next ? [next] : [];
+    });
+    return result.length === nodes.length && result.every((node, index) => node === nodes[index]) ? nodes : result;
+  }
+  function reject(node: ViewStepParent): never {
+    throw new InvalidWriteError(field, `the ${node.keyword} block at ${JSON.stringify(node.path)} would hold only statements LikeC4 discards`);
+  }
+
+  const remaining = kept(view.steps);
+  return { removed, ledger, hasSteps: remaining.some((statement) => projection.intrinsic(statement)) };
+}
+
+/** The exact source deletion and reference owner of a statement or a part. */
+export function flowRemoval(node: ViewStepParent, field: string) {
+  const owner = 'form' in node ? node.node : node.owner;
+  const span = 'form' in node ? node.node.$cstNode : node.span;
+  if (!owner || !span) throw new InvalidWriteError(field, `no complete source span at ${JSON.stringify(node.path)}`);
+  return { owner, offset: span.offset, end: span.end, keepLineComments: true };
+}
+
+/** Outermost removals in the written tree, regardless of wrapper nesting in the AST. */
+export function outerFlowRemovals(removed: ReadonlySet<ViewStepParent>): ViewStepParent[] {
+  return [...removed].filter((node) => {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (removed.has(parent)) return false;
+    }
+    return true;
+  });
+}
+
+/** Resolve a pre-edit insertion boundary after the selected source has been cut. */
+export function stepBoundaryAfterRemoval(view: ViewDeclaration, insertion: StepInsertion, removed: ReadonlySet<ViewStepParent>) {
+  const parent = insertion.container ?? insertion.parallel;
+  const peers = (node: ViewStepParent | undefined) => node?.statements ?? view.steps;
+  const siblings = peers(parent);
+  const boundary = insertion.before ? siblings.indexOf(insertion.before) : siblings.length;
+  const preceding = (nodes: readonly ViewStepParent[], index: number) => nodes.slice(0, index).filter((node) => !removed.has(node)).length;
+  const path = (node: ViewStepParent): number[] => {
+    const container = node.parent;
+    const siblings: readonly ViewStepParent[] = 'form' in node ? peers(container) : node.parent.parts;
+    return [...(container ? path(container) : []), preceding(siblings, siblings.indexOf(node))];
+  };
+  const before = siblings.slice(boundary).find((step) => !removed.has(step));
+  return {
+    path: [...(parent ? path(parent) : []), preceding(siblings, boundary)],
+    insertion: { ...insertion, before },
+  };
+}
+
+/** Check the part of a moved tree whose placement or activation could have changed. */
+export function validateStepTransfer(
+  before: ViewStepStatementEntry,
+  after: ViewStepStatementEntry,
+  oldPresence: ReturnType<ViewReferenceResolver['stepContribution']>,
+  view: ViewDeclaration,
+  resolver: ViewReferenceResolver,
+  workspace: WorkspaceIndex,
+  sameParent: boolean,
+  field: string,
+): void {
+  const issue = stepPlacementIssue(after);
+  if (issue && (!sameParent || issue !== stepPlacementIssue(before))) throw new InvalidWriteError(field, issue);
+  const presence = resolver.stepContribution(view);
+  if (presence.effective(after) && !oldPresence.effective(before)) checkActivatedStep(after, view, resolver, workspace, field);
+  if (before.statements.length !== after.statements.length || before.parts.length !== after.parts.length) {
+    throw new InvalidWriteError(field, 'the transferred statement changed shape');
+  }
+  before.statements.forEach((child, i) => validateStepTransfer(child, after.statements[i]!, oldPresence, view, resolver, workspace, true, field));
+  before.parts.forEach((part, index) => {
+    const counterpart = after.parts[index]!;
+    if (part.statements.length !== counterpart.statements.length) throw new InvalidWriteError(field, 'the transferred part changed shape');
+    part.statements.forEach((child, i) => validateStepTransfer(child, counterpart.statements[i]!, oldPresence, view, resolver, workspace, true, field));
+  });
+}
+
+/** Direct containment violations of LikeC4's dynamic-view validator. */
+export function stepPlacementIssue(statement: ViewStepStatementEntry): string | undefined {
+  if (statement.form === 'parallel' && statement.parent && 'form' in statement.parent && statement.parent.form === 'parallel') {
+    return 'Nested parallel blocks are not allowed';
+  }
+  if (statement.keyword && ['if', 'when', 'else'].includes(statement.keyword)) {
+    return `the '${statement.keyword}' branch must be inside an alt`;
+  }
+  return undefined;
+}
+
+function checkActivatedStep(
+  statement: ViewStepStatementEntry,
+  view: ViewDeclaration,
+  resolver: ViewReferenceResolver,
+  workspace: WorkspaceIndex,
+  field: string,
+): void {
+  const endpoint = (node: ViewAstNode | undefined): string => resolveFqnRef(node?.modelElement);
+  let previous: string | undefined;
+  for (const segment of statement.segments) {
+    const step = writtenStep(segment.node);
+    const left = previous ?? endpoint(step.left);
+    const right = endpoint(step.right);
+    const direction = step.backward ? 'backward' : 'forward';
+    const properties = (segment.node.custom as { props?: ViewAstNode[] } | undefined)?.props ?? [];
+    const navigations = properties.filter((prop) => prop.$type === 'RelationNavigateToProperty');
+    try {
+      checkViewStep(view, { source: left, target: right, direction, kind: step.kind, kindForm: step.kindForm }, resolver, workspace, field);
+      for (const prop of navigations) {
+        const value = prop.value as { view?: { $refText?: string } } | undefined;
+        if (resolver.resolveViewText(value?.view?.$refText ?? '', 'dynamic') === undefined) {
+          throw new InvalidWriteError(field, 'navigateTo must name a declared dynamic view');
+        }
+      }
+    } catch (error) {
+      if (error instanceof InvalidWriteError) throw new InvalidWriteError(field, error.detail);
+      throw error;
+    }
+    previous = right;
+  }
 }
 
 /** The top-level index and, inside a `par` block, the inner index of `path`. */

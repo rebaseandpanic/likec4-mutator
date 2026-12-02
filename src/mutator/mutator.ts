@@ -10,7 +10,7 @@ import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
 import { GLOBAL_AST_TYPES, GLOBAL_NAMESPACE, GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
-import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
+import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepParent, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
 import { buildGlobalsInfo } from '../query/globals-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
@@ -191,16 +191,21 @@ import {
 import { containerAllows, viewContainer } from './rule-specs.js';
 import {
   checkViewStep,
+  flowRemoval,
   insertStepEdits,
   isOwnBoundary,
-  leaveParallel,
-  removeStatementEdit,
+  outerFlowRemovals,
+  planFlowRemoval,
+  stepBoundaryAfterRemoval,
+  stepPlacementIssue,
   stepTransfer,
   topLevelInsertion,
   stepInsertion,
   stepText,
   updateStepEdits,
+  validateStepTransfer,
   writtenStep,
+  type ImplicitFlowRemoval,
   type ViewStepPatch,
   type ViewStepSpec,
 } from './step-ops.js';
@@ -3342,29 +3347,24 @@ export class LikeC4Mutator {
     if (insertion.parallel === source.statement) {
       throw new InvalidWriteError('to', `${JSON.stringify(to)} lies inside the moved statement at ${JSON.stringify(fromPath)}`);
     }
-    if (source.statement.form === 'parallel' && insertion.parallel) {
+    if (source.statement.form === 'parallel' && insertion.parallel && insertion.parallel !== source.statement.parent) {
       throw new InvalidWriteError('to', `${JSON.stringify(to)} is inside a par block: a par block cannot go into a par block (LikeC4: Nested parallel blocks are not allowed)`);
     }
     const file = this.viewFile(view);
     const doc = this.document(file);
-    const removedParallelBlocks: number[][] = [];
-    let removedNode = source.statement.node;
-    let target = insertion;
-    if (source.parent && insertion.parallel !== source.parent) {
-      if (leaveParallel(view, source.parent, source.statement, this.viewResolver(), 'from') === 'remove') {
-        removedNode = source.parent.node;
-        removedParallelBlocks.push([...source.parent.path!]);
-        if (target.before === source.parent) {
-          const next = view.steps[view.steps.indexOf(source.parent) + 1];
-          target = next ? { before: next } : {};
-        }
-      }
-    }
+    const resolver = this.viewResolver();
+    const sameParent = source.statement.parent === insertion.parallel;
+    const selected = new Set<ViewStepParent>([source.statement]);
+    const plan = sameParent ? { removed: selected, ledger: [] } : planFlowRemoval(view, selected, resolver, 'from');
+    const target = stepBoundaryAfterRemoval(view, insertion, plan.removed);
     const transfer = stepTransfer(doc, source.statement);
-    const cut = removedNode === source.statement.node ? transfer.removal : removeStatementEdit(doc, removedNode);
-    const edits = insertStepEdits(doc, view, target, (indent) => transfer.render(indent).text, [cut]);
-    this.writeViewEdits(file, edits, new Set(), 'to');
-    return { changedFiles: [file], removedParallelBlocks };
+    const outer = outerFlowRemovals(plan.removed);
+    const cuts = outer[0] === source.statement ? [transfer.removal]
+      : removalEditsForRanges(doc.fullText, outer.map((node) => flowRemoval(node, 'from')));
+    const carried: CarriedStep = { statement: source.statement, path: target.path, sameParent, field: 'to' };
+    const edits = insertStepEdits(doc, view, target.insertion, (indent) => (carried.rendered = transfer.render(indent)).text, cuts);
+    this.writeViewEdits(file, edits, new Set(), 'to', undefined, () => this.pairTransferredSteps(view, resolver, [carried]));
+    return { changedFiles: [file], removedParallelBlocks: parallelRemovalPaths(plan.ledger) };
   }
 
   /**
@@ -3383,15 +3383,12 @@ export class LikeC4Mutator {
   removeViewStep(id: string, address: ViewStepAddress): ViewStepWriteResult {
     const view = dynamicView(this.views, id);
     const target = this.statementAddress(view, address, 'address');
-    const removedParallelBlocks: number[][] = [];
-    let node = target.statement.node;
-    if (target.parent && leaveParallel(view, target.parent, target.statement, this.viewResolver(), 'address') === 'remove') {
-      node = target.parent.node;
-      removedParallelBlocks.push([...target.parent.path!]);
-    }
+    const plan = planFlowRemoval(view, new Set([target.statement]), this.viewResolver(), 'address');
+    const removals = outerFlowRemovals(plan.removed).map((node) => flowRemoval(node, 'address'));
     const file = this.viewFile(view);
-    this.writeViewEdits(file, [removeStatementEdit(this.document(file), node)], new Set([node]), 'address');
-    return { changedFiles: [file], removedParallelBlocks };
+    const edits = removalEditsForRanges(this.document(file).fullText, removals);
+    this.writeViewEdits(file, edits, new Set(removals.map(({ owner }) => owner)), 'address');
+    return { changedFiles: [file], removedParallelBlocks: parallelRemovalPaths(plan.ledger) };
   }
 
   /**
@@ -3434,6 +3431,8 @@ export class LikeC4Mutator {
         throw new InvalidWriteError(field, `${JSON.stringify(path)} is a par block: a par block cannot go into a par block (LikeC4: Nested parallel blocks are not allowed)`);
       }
       if (moved.includes(entry)) throw new InvalidWriteError(field, `${JSON.stringify(path)} is given twice`);
+      const issue = stepPlacementIssue(entry);
+      if (issue) throw new InvalidWriteError(field, issue);
       moved.push(entry);
     });
     const resolver = this.viewResolver();
@@ -3448,13 +3447,17 @@ export class LikeC4Mutator {
     const file = this.viewFile(view);
     const doc = this.document(file);
     const transfers = moved.map((entry) => stepTransfer(doc, entry));
+    const groupPath = stepBoundaryAfterRemoval(view, insertion, new Set(moved)).path;
+    const carried: CarriedStep[] = moved.map((statement, index) => ({
+      statement, path: [...groupPath, index], sameParent: false, field: `statements[${index}]`,
+    }));
     const eol = lineEndingOf(doc.fullText);
     const render = [
-      ...transfers.map((transfer) => (indent: string) => transfer.render(indent).text),
+      ...transfers.map((transfer, index) => (indent: string) => (carried[index]!.rendered = transfer.render(indent)).text),
       ...fields.map((step) => stepText(step, eol)),
     ];
     const edits = insertStepEdits(doc, view, insertion, (indent) => generateParallel(indent, render, eol), transfers.map((transfer) => transfer.removal));
-    this.writeViewEdits(file, edits, new Set(), 'statements');
+    this.writeViewEdits(file, edits, new Set(), 'statements', undefined, () => this.pairTransferredSteps(view, resolver, carried));
     return { changedFiles: [file] };
   }
 
@@ -3535,6 +3538,34 @@ export class LikeC4Mutator {
     return view.file;
   }
 
+  private pairTransferredSteps(
+    before: ViewDeclaration,
+    oldResolver: ViewReferenceResolver,
+    carried: readonly CarriedStep[],
+  ): PairingOptions {
+    const view = dynamicView(this.views, before.id!);
+    const resolver = this.viewResolver();
+    const oldPresence = oldResolver.stepContribution(before);
+    const ranges = carried.map(({ statement, path, rendered, sameParent, field }) => {
+      const { statement: candidate } = stepAt(view, { path }, field, 'written');
+      validateStepTransfer(statement, candidate, oldPresence, view, resolver, this.workspace, sameParent, field);
+      const original = statement.node.$cstNode!;
+      const start = rendered?.offsetOf(original.offset);
+      const candidateStart = candidate.node.$cstNode?.offset;
+      if (start === undefined || candidateStart === undefined) throw new InvalidWriteError(field, 'the transferred statement could not be identified');
+      return { original, start: candidateStart - start, rendered: rendered! };
+    });
+    return { carriedOffset(record) {
+      const { offset, file } = record;
+      if (file !== before.file || offset === undefined) return undefined;
+      const range = ranges.find(({ original }) => original.offset <= offset && offset < original.end);
+      if (!range) return undefined;
+      const relative = range.rendered.offsetOf(offset);
+      if (relative === undefined) throw new Error('internal: a carried reference has no source anchor');
+      return range.start + relative;
+    } };
+  }
+
   /**
    * Apply the edits of a view write to `file`, guarded by the reference
    * snapshot with view references (INV-8): `removed` holds the AST nodes the
@@ -3542,7 +3573,10 @@ export class LikeC4Mutator {
    * afterwards rejects the write on `field`, with nothing changed, as does an
    * edit the file's parser refuses.
    */
-  private writeViewEdits(file: string, edits: TextEdit[], removed: ReadonlySet<object>, field: string, pairing?: PairingOptions): void {
+  private writeViewEdits(
+    file: string, edits: TextEdit[], removed: ReadonlySet<object>, field: string,
+    pairing?: PairingOptions, validateCandidate?: () => PairingOptions,
+  ): void {
     const doc = this.document(file);
     const before = this.referenceSnapshot(removed);
     const snapshot = this.snapshot();
@@ -3553,7 +3587,7 @@ export class LikeC4Mutator {
         new Map([[file, insertedRanges(doc.fullText, edits)]]),
         file,
         { field, action: `writing into '${file}'` },
-        pairing,
+        validateCandidate?.() ?? pairing,
       );
     } catch (err) {
       this.restore(snapshot);
@@ -4840,7 +4874,7 @@ export class LikeC4Mutator {
     if (plan.stranded.length > 0) {
       throw new ReferencedRemovalError(
         field,
-        `${subject} cannot be removed with cascade: views ${viewNames(plan.stranded)} would keep a par block of statements LikeC4 discards, and LikeC4 would drop the block: ${describeAll(references)}`,
+        `${subject} cannot be removed with cascade: a flow in ${viewNames(plan.stranded)} would lose contribution while retaining written contents: ${describeAll(references)}`,
         references,
       );
     }
@@ -5556,6 +5590,18 @@ export class LikeC4Mutator {
 // ---------------------------------------------------------------------------
 // Module-level helpers
 // ---------------------------------------------------------------------------
+
+interface CarriedStep {
+  statement: ViewStepStatementEntry;
+  path: number[];
+  sameParent: boolean;
+  field: string;
+  rendered?: ReturnType<ReturnType<typeof stepTransfer>['render']>;
+}
+
+function parallelRemovalPaths(ledger: readonly ImplicitFlowRemoval[]): number[][] {
+  return ledger.filter(({ kind }) => kind === 'par' || kind === 'parallel').map(({ path }) => path);
+}
 
 /**
  * An edit the file's parser refuses: the edited text would not parse, or

@@ -158,25 +158,29 @@ export function buildRemovalEdit(
  * the same separator.  The edits are sorted and do not overlap.
  */
 export function removalEditsForRanges(
-  fullText: string, ranges: ReadonlyArray<{ offset: number; end: number }>, options?: { keepLineComments?: boolean },
+  fullText: string, ranges: ReadonlyArray<{ offset: number; end: number; keepLineComments?: boolean }>, options?: { keepLineComments?: boolean },
 ): TextEdit[] {
   const sorted = [...ranges].sort((a, b) => a.offset - b.offset || b.end - a.end);
-  const spans: Array<{ offset: number; end: number }> = [];
+  const spans: Array<{ offset: number; end: number; keepLineComments?: boolean }> = [];
   for (const range of sorted) {
     const last = spans[spans.length - 1];
     if (last && range.end <= last.end) continue; // inside the previous span
     if (last && range.offset >= last.end && /^[ \t]*$/.test(fullText.substring(last.end, range.offset))) {
       last.end = range.end;
+      last.keepLineComments = range.keepLineComments;
       continue;
     }
     if (last && range.offset < last.end) {
       last.end = Math.max(last.end, range.end);
+      last.keepLineComments = range.keepLineComments;
       continue;
     }
     spans.push({ offset: range.offset, end: range.end });
   }
   return spans.map((span) => {
-    const { offset, end, newText } = buildRemovalEdit(fullText, span.offset, span.end, options);
+    const { offset, end, newText } = buildRemovalEdit(fullText, span.offset, span.end, {
+      keepLineComments: span.keepLineComments ?? options?.keepLineComments,
+    });
     return { offset, end, newText };
   });
 }
