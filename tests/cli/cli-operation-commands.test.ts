@@ -117,6 +117,7 @@ const MODELS = {
   structuredBoth: { 'model.c4': flowModel(FLOW_ROOT + FLOW_OPT + FLOW_ALT + FLOW_TRY + FLOW_CATCH) },
   structuredLoose: { 'model.c4': flowModel(FLOW_LOOSE + FLOW_ALT + FLOW_ROOT) },
   structuredStranded: { 'model.c4': flowModel(FLOW_NESTED + FLOW_ROOT) },
+  structuredSuppressed: { 'model.c4': flowModel(FLOW_ROOT + '    try { } finally { db -> ext }\n' + "    ext -> app 'Healthy'\n") },
   structuredInvalid: { 'model.c4': flowModel('    when { app -> ext\n      app -> api }\n' + FLOW_ALT + FLOW_ROOT) },
   structuredDuplicate: { 'model.c4': flowModel(FLOW_BODY), 'duplicate.c4': 'views { dynamic view flow { app -> db } }\n' },
   handlerCascade: {
@@ -2086,6 +2087,7 @@ const malformedPartPath = { path: [2, 0.5] };
 const staleMove = { path: [0], text: 'app -> db' };
 const recover = { path: [0] };
 const extract = { path: [0, 0, 0, 0] };
+const suppressedDestination = [1, 1, 1];
 const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('updateViewFlow', 'structuredFlow', { address: staleOpt, patch: { title: '' } },
     flowArgs('update-view-flow', ['--address', staleOpt], ['--patch', { title: '' }]), 'address.text',
@@ -2108,6 +2110,9 @@ const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('moveViewStep', 'structuredStranded', { from: extract, to: [2] },
     flowArgs('move-view-step', ['--from', extract], ['--to', [2]]), 'from',
     (m) => m.moveViewStep('flow', extract, [2])),
+  exactFailure('moveViewStep', 'structuredSuppressed', { from: recover, to: suppressedDestination },
+    flowArgs('move-view-step', ['--from', recover], ['--to', suppressedDestination]), 'to',
+    (m) => m.moveViewStep('flow', recover, suppressedDestination)),
   exactFailure('addViewParallel', 'structuredLoose', { statements: [[0]], steps: [peer] },
     flowArgs('add-view-parallel', ['--statements', [[0]]], ['--steps', [peer]]), 'statements[0]',
     (m) => m.addViewParallel('flow', { statements: [[0]], steps: [peer] })),

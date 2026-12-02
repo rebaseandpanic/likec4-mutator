@@ -664,7 +664,7 @@ export function stepBoundaryAfterRemoval(view: ViewDeclaration, insertion: StepI
   };
 }
 
-/** Check the part of a moved tree whose placement or activation could have changed. */
+/** Check each moved occurrence for placement and changes in computed presence. */
 export function validateStepTransfer(
   before: ViewStepParent,
   after: ViewStepParent,
@@ -678,9 +678,15 @@ export function validateStepTransfer(
   const issue = 'form' in after ? stepPlacementIssue(after) : undefined;
   if (issue && (!sameParent || !('form' in before) || issue !== stepPlacementIssue(before))) throw new InvalidWriteError(field, issue);
   const presence = resolver.stepContribution(view);
-  if ('form' in after && (presence.activeContext(after) && !oldPresence.activeContext(before) ||
-      presence.effective(after) && !oldPresence.effective(before))) {
-    checkActivatedStep(after, view, resolver, workspace, field);
+  if ('form' in after && after.segments.length > 0) {
+    const wasEffective = oldPresence.effective(before);
+    const isEffective = presence.effective(after);
+    if (wasEffective && !isEffective) {
+      throw new InvalidWriteError(field, 'the destination would exclude a moved step from the computed view');
+    }
+    if ((!wasEffective && isEffective) || (presence.activeContext(after) && !oldPresence.activeContext(before))) {
+      checkActivatedStep(after, view, resolver, workspace, field);
+    }
   }
   const beforeParts = 'form' in before ? before.parts : [];
   const afterParts = 'form' in after ? after.parts : [];

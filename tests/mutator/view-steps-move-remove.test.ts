@@ -346,6 +346,25 @@ describe('recovery and preservation in flow transfers', SLOW, () => {
   });
 
   it.each([
+    { name: 'a single step', selected: "    a -> b 'Visible'\n", expected: [['a', 'b']], last: [] },
+    { name: 'a chain', selected: '    a -> b -> c\n', expected: [['a', 'b'], ['b', 'c']], last: [] },
+    { name: 'a block with a chain and a healthy root sibling', selected: '    opt { a -> b -> c }\n',
+      expected: [['a', 'b'], ['b', 'c'], ['c', 'd']], last: [C] },
+  ])('rejects moving $name into a suppressed destination on to', async ({ selected, expected, last }) => {
+    const input = files(selected + '    try { } finally { b -> c }\n' + last.join(''));
+    const original = await observeDynamicFlow(input, 'v');
+    expect(original.edgeEndpoints).toEqual(expected);
+    expect(original.diagnostics).toEqual([]);
+    const m = LikeC4Mutator.fromFiles(input);
+    const steps = m.getView('v')!.steps;
+    expectRejected(m, () => m.moveViewStep('v', { path: [0] }, [1, 1, 1]), 'to');
+    expect(m.getView('v')!.steps).toEqual(steps);
+    const after = await observeDynamicFlow(m.serialize(), 'v');
+    expect(after.computed).toEqual(original.computed);
+    expect(after.edgeEndpoints).toEqual(expected);
+  });
+
+  it.each([
     { token: "when 'Loose'", from: [0], before: "    when 'Loose' { a -> b }\n" + C, after: C,
       remaining: { path: [0], step: { source: { target: 'c' }, target: { target: 'd' } } } },
     { token: "par 'Inner'", from: [0, 0], before: "    par {\n      par 'Inner' { a -> b }\n      c -> d 'C'\n    }\n",
