@@ -236,6 +236,8 @@ describe('title editing and strict authoring', together, () => {
     rejects(m, 'text', () => m.updateViewFlowPart('d', { path: [1, 1], text: catchText + ' ' }, { title: 'Recovered' }));
     expect(m.updateViewFlow('d', { path: [0], text: flowText }, {}).changedFiles).toEqual([]);
     expect(m.updateViewFlowPart('d', { path: [1, 1], text: catchText }, {}).changedFiles).toEqual([]);
+    expect(m.updateViewFlow('d', { path: [0], text: flowText }, { title: 'Choice' }).changedFiles).toEqual([]);
+    expect(m.updateViewFlowPart('d', { path: [1, 1], text: catchText }, { title: 'Catch' }).changedFiles).toEqual([]);
     expect(m.serialize()).toEqual(original);
 
     expect(m.updateViewFlow('d', { path: [0], text: flowText }, { title: '' }).changedFiles).toEqual(['main.c4']);
@@ -255,6 +257,8 @@ describe('title editing and strict authoring', together, () => {
       [title, writtenTry],
       [undefined, 'catch { b -> inner }'], ['Done', "finally 'Done' { inner -> c }"],
     ]);
+    expect(m.updateViewFlowPart('d', { path: [1, 1], text: 'catch { b -> inner }' }, { title: null }).changedFiles).toEqual([]);
+    expect(m.serialize()).toEqual(expected);
 
     const parts: Node[] = [
       { type: 'try-block', title, children: [hop('a', 'b')] },
@@ -279,7 +283,12 @@ describe('title editing and strict authoring', together, () => {
     const flowWrite = (value: unknown, path = [0]) => () => m.addViewFlow('d', path, value as ViewFlowSpec);
     const partWrite = (value: unknown, path = [1, 1]) => () => m.addViewFlowPart('d', path, value as ViewFlowPartSpec);
     const updateFlow = (address: unknown, patch: unknown) => () => m.updateViewFlow('d', address as ViewFlowAddress, patch as ViewFlowTitlePatch);
+    const updatePart = (path: number[]) => () => m.updateViewFlowPart('d', { path }, {});
+    const removePart = (address: unknown) => () => m.removeViewFlowPart('d', address as ViewFlowAddress);
     const badTitle = '\uD800';
+    const authoredOpt: ViewFlowSpec = { keyword: 'opt', statements: [ah] };
+    const authoredHandler: ViewFlowPartSpec = { keyword: 'finally', statements: [bh] };
+    const authoredBranch: ViewFlowPartSpec = { keyword: 'when', statements: [ah] };
     const recursiveOpt: ViewFlowSpec = { keyword: 'opt', statements: [] };
     recursiveOpt.statements.push(recursiveOpt);
     const leafWithExtra = { ...ah, extra: 3 };
@@ -296,6 +305,12 @@ describe('title editing and strict authoring', together, () => {
       ['path', partWrite({ keyword: 'if', statements: [ah] }, [0, 1])],
       ['path[1]', partWrite({ keyword: 'when', statements: [ah] }, [1, 0.5])],
       ['path[1]', partWrite({ keyword: 'when', statements: [ah] }, [1, -1])],
+      ['path[1]', flowWrite(authoredOpt, [0, -1])],
+      ['path', flowWrite(authoredOpt, [9])],
+      ['path', partWrite(authoredHandler, [0])],
+      ['path', partWrite(authoredHandler, [0, 3])],
+      ['path', partWrite(authoredBranch, [0])],
+      ['path', partWrite(authoredBranch, [2, 1])],
       ['flow', flowWrite([])],
       ['flow', flowWrite(null)],
       ['flow', flowWrite('opt')],
@@ -303,6 +318,13 @@ describe('title editing and strict authoring', together, () => {
       ['address.extra', updateFlow({ path: [0], extra: true }, { title: 'Kept' })],
       ['address.path', updateFlow({ path: [] }, { title: 'Kept' })],
       ['address.text', updateFlow({ path: [0], text: 1 }, { title: 'Kept' })],
+      ['address', updateFlow({ path: [0, 0] }, {})],
+      ['address.path', updatePart([0, 0])],
+      ['address.path', updatePart([9, 0])],
+      ['address', removePart(null)],
+      ['address.extra', removePart({ path: [2, 1], extra: true })],
+      ['address.path', removePart({ path: [0, 0] })],
+      ['address', removePart({ path: [2, 0] })],
       ['patch', updateFlow({ path: [0] }, null)],
       ['flow.statements[0]', flowWrite(recursiveOpt)],
       ['flow.title', flowWrite({ keyword: 'alt', title: 3, parts: [{ keyword: 'if', statements: [ah] }] })],
@@ -325,6 +347,13 @@ describe('title editing and strict authoring', together, () => {
       ['patch.extra', () => m.updateViewFlow('d', { path: [0] }, { extra: 'wrong' } as ViewFlowTitlePatch)],
     ];
     for (const [field, write] of checks) rejects(m, field, write);
+
+    const inMemorySource = workspace(`    opt '${badTitle}' { a -> b }\n`);
+    const inMemory = LikeC4Mutator.fromFiles(inMemorySource);
+    expect(flow(inMemory).title).toBe(badTitle);
+    rejects(inMemory, 'patch.title', () => inMemory.updateViewFlow('d', { path: [0] }, { title: badTitle }));
+    expect(inMemory.serialize()).toEqual(inMemorySource);
+
     expect(m.updateViewFlow('d', { path: [0], text: 'par { d -> a }' }, { title: 'Kept' }).changedFiles).toEqual(['main.c4']);
     expect(m.serialize()).toEqual(workspace(prefix.replace('par {', "par 'Kept' {") + PRIMARY + CATCH + stable));
   });
