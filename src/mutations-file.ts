@@ -14,9 +14,13 @@ import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.j
 import { readTextInput, type TextInput } from './mutator/text-values.js';
 import { checkEndpointForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
-import type { DeploymentEndpoint, GlobalType, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
+import type { DeploymentEndpoint, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
+import {
+  checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkViewFlowPartSpec, checkViewFlowSpec,
+  type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
+} from './mutator/flow-ops.js';
 import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
 import {
   InvalidWriteError,
@@ -267,6 +271,34 @@ export interface RemoveViewMutation {
   id: string;
   /** Remove the referring constructs instead of rejecting (lc4m-15.30 FR-001) */
   cascade?: boolean;
+}
+
+export interface AddViewFlowMutation {
+  op: 'addViewFlow';
+  id: string;
+  path: number[];
+  flow: ViewFlowSpec;
+}
+
+export interface AddViewFlowPartMutation {
+  op: 'addViewFlowPart';
+  id: string;
+  path: number[];
+  part: ViewFlowPartSpec;
+}
+
+export interface UpdateViewFlowMutation {
+  op: 'updateViewFlow';
+  id: string;
+  address: ViewFlowAddress;
+  patch: ViewFlowTitlePatch;
+}
+
+export interface UpdateViewFlowPartMutation {
+  op: 'updateViewFlowPart';
+  id: string;
+  address: ViewFlowAddress;
+  patch: ViewFlowTitlePatch;
 }
 
 export interface AddViewStepMutation {
@@ -693,6 +725,10 @@ export type Mutation =
   | RenameGlobalMutation
   | RemoveGlobalMutation
   | RemoveViewMutation
+  | AddViewFlowMutation
+  | AddViewFlowPartMutation
+  | UpdateViewFlowMutation
+  | UpdateViewFlowPartMutation
   | AddViewStepMutation
   | UpdateViewStepMutation
   | MoveViewStepMutation
@@ -880,6 +916,7 @@ export function mutationFieldPath(op: Mutation['op'], path: string, field: strin
   if (op === 'addElement' && (field === 'name' || field.startsWith('name.'))) jsonField = `id${field.slice(4)}`;
   // The step writers name the parts of their own step address alone.
   if ((op === 'updateViewStep' || op === 'removeViewStep') && ['path', 'segment', 'text'].includes(field)) jsonField = `address.${field}`;
+  if ((op === 'updateViewFlow' || op === 'updateViewFlowPart') && (field === 'path' || field === 'text')) jsonField = `address.${field}`;
   if (op === 'moveViewStep' && ['segment', 'text'].includes(field)) jsonField = `from.${field}`;
   return `${path}.${jsonField}`;
 }
@@ -1650,6 +1687,10 @@ export const MUTATION_FIELDS = {
   renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
   removeGlobal: { type: reqStr, name: reqStr, cascade: presence },
   removeView: { id: reqStr, cascade: presence },
+  addViewFlow: { id: reqStr, path: reqJson, flow: reqJson },
+  addViewFlowPart: { id: reqStr, path: reqJson, part: reqJson },
+  updateViewFlow: { id: reqStr, address: reqJson, patch: reqJson },
+  updateViewFlowPart: { id: reqStr, address: reqJson, patch: reqJson },
   addViewStep: { id: reqStr, step: reqJson, path: json },
   updateViewStep: { id: reqStr, address: reqJson, patch: reqJson },
   moveViewStep: { id: reqStr, from: reqJson, to: reqJson },
@@ -2034,6 +2075,23 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'removeView':
       requireString(m, 'id', path);
       optionalBoolean(m, 'cascade', path);
+      return;
+    case 'addViewFlow':
+    case 'addViewFlowPart':
+      requireString(m, 'id', path);
+      formChecks(m.op, path, () => {
+        checkFlowPath(m.path, 'path');
+        if (m.op === 'addViewFlow') checkViewFlowSpec(m.flow);
+        else checkViewFlowPartSpec(m.part);
+      });
+      return;
+    case 'updateViewFlow':
+    case 'updateViewFlowPart':
+      requireString(m, 'id', path);
+      formChecks(m.op, path, () => {
+        checkFlowAddress(m.address);
+        checkFlowTitlePatch(m.patch);
+      });
       return;
     case 'addViewStep':
       requireString(m, 'id', path);

@@ -259,7 +259,7 @@ function writtenStepList(view: ViewDeclaration, path: readonly number[], field: 
   return list;
 }
 
-type StepPathScope = 'legacy' | 'written';
+export type StepPathScope = 'legacy' | 'written';
 
 function stepAddressList(view: ViewDeclaration, path: readonly number[], field: string, scope: StepPathScope): WrittenStepList {
   if (!Array.isArray(path) || path.length === 0 || ![...path].every((i) => Number.isInteger(i) && i >= 0)) {
@@ -293,7 +293,7 @@ export function stepPartAt(view: ViewDeclaration, address: Pick<ViewStepAddress,
   const part = list.kind === 'statements' ? undefined : list.entries[path.at(-1)!];
   if (!part) throw new InvalidWriteError(`${field}.path`, `${quote(path)} does not address a branch or try part`);
   if (text !== undefined && part.text !== text) {
-    throw new InvalidWriteError(`${field}.text`, `${quote(text)} does not match the part at ${quote(path)}, which reads ${quote(part.text)}`);
+    throw new InvalidWriteError('text', `${quote(text)} does not match the part at ${quote(path)}, which reads ${quote(part.text)}`);
   }
   return part;
 }

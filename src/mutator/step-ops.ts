@@ -1,7 +1,7 @@
 /**
  * Text-edit operations and checks that target the steps of dynamic views.
  */
-import { CstUtils, type CstNode } from 'langium';
+import { CstUtils, GrammarUtils, type CstNode } from 'langium';
 import { commentRanges, isLikeC4Id, isReferenceForm } from '../parser/grammar.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { resolveFqnRef } from '../query/fqn.js';
@@ -13,8 +13,8 @@ import { formatStepText, generateStep, STEP_TEXT_FIELDS, usesMarkdown, type Gene
 import { buildRemovalEdit, removalEditsForRanges } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
-import type { TextInput } from './text-values.js';
-import { stepBoundary } from './view-address.js';
+import { formatFlowTitle, type TextInput } from './text-values.js';
+import { stepBoundary, type StepPathScope } from './view-address.js';
 import { checkStyle, InvalidWriteError } from './write-checks.js';
 
 /**
@@ -176,17 +176,21 @@ export interface StepInsertion {
  * @throws {InvalidWriteError} on `field` for a path that does not exist, or
  *   whose block is not a `par` (a chain, a stage-6 block, a single step)
  */
-export function stepInsertion(view: ViewDeclaration, path: readonly number[] | undefined, field = 'path'): StepInsertion {
+export function stepInsertion(view: ViewDeclaration, path: readonly number[] | undefined, field = 'path', scope: StepPathScope = 'legacy'): StepInsertion {
   if (path === undefined) return {};
-  const boundary = stepBoundary(view, path, field, 'legacy');
+  const boundary = stepBoundary(view, path, field, scope);
   if (boundary.kind !== 'statements') throw new InvalidWriteError(field, `${JSON.stringify(path)} does not address a statement boundary`);
   const parent = boundary.parent;
   const before = boundary.entries[boundary.index];
-  return { ...(parent && 'form' in parent && { parallel: parent }), ...(before && { before }) };
+  return {
+    ...(parent && { container: parent }),
+    ...(parent && 'form' in parent && parent.form === 'parallel' && { parallel: parent }),
+    ...(before && { before }),
+  };
 }
 
 /** The first whole-line comment attached to this step, or its first token. */
-function attachedStepStart(fullText: string, offset: number): number {
+export function attachedStepStart(fullText: string, offset: number): number {
   const startsLine = (at: number): boolean =>
     /^[ \t]*$/.test(fullText.slice(fullText.lastIndexOf('\n', at - 1) + 1, at));
   if (!startsLine(offset)) return offset;
@@ -195,6 +199,27 @@ function attachedStepStart(fullText: string, offset: number): number {
     offset = comment.offset;
   }
   return offset;
+}
+
+/** Patch the title token on the selected flow or part, leaving its body and comments in place. */
+export function flowTitleEdits(
+  doc: ParsedDocument, node: ViewAstNode, keyword: string, title: string | null | undefined,
+): TextEdit[] {
+  if (title === undefined) return [];
+  const cst = node.$cstNode as CstNode | undefined;
+  const old = GrammarUtils.findNodeForProperty(cst, 'title');
+  if (title === null) {
+    if (!old) return [];
+    let offset = old.offset;
+    while (offset > 0 && /[ \t]/.test(doc.fullText[offset - 1]!)) offset--;
+    return [{ offset, end: old.end, newText: '' }];
+  }
+  if (node.title === title) return [];
+  const literal = formatFlowTitle(title, keyword, 'patch.title', old?.text);
+  if (old) return [{ offset: old.offset, end: old.end, newText: literal }];
+  const token = GrammarUtils.findNodeForKeyword(cst, keyword);
+  if (!token) throw new InvalidWriteError('address', 'the selected flow has no recovered keyword');
+  return [{ offset: token.end, end: token.end, newText: ` ${literal}` }];
 }
 
 /**
@@ -668,7 +693,7 @@ export function stepPlacementIssue(statement: ViewStepStatementEntry): string | 
   return undefined;
 }
 
-function checkActivatedStep(
+export function checkActivatedStep(
   statement: ViewStepStatementEntry,
   view: ViewDeclaration,
   resolver: ViewReferenceResolver,

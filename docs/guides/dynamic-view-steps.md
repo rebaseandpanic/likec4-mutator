@@ -17,6 +17,34 @@ Each index follows source order and counts written statements or parts, includin
 
 Each step (or chain segment) reports `source` and `target` in the direction LikeC4 uses. For example, `a <- b` has source `b` and target `a`. Both endpoints include the written text and document-scoped target. The result includes `direction`, the written `arrow`, the relationship `kind` with its connector form, any inline `title` and `body` properties. A returning chain segment can have `direction: 'backward'` with a forward written connector. The existing `sequence` numbers root and legacy parallel steps. A dropped step or a leaf newly exposed through an opaque flow has no legacy sequence position. `list-views --json` and `get-view --json` expose the same tree as the library.
 
+## Creating flows and editing titles
+
+`addViewFlow(id, path, flow)` inserts a contributing flow at a written statement boundary. The required `path` is relative to the named dynamic view. `[i]` inserts before root statement `i`, and a final index equal to the length of a body appends in that body. A bodyless view gets a body.
+
+| `flow.keyword` | Contents |
+| --- | --- |
+| `opt`, `loop`, `break`, `par`, `parallel` | `statements` |
+| `alt` | `parts` in written order, each with `keyword` (`if`, `when` or `else`), optional `title`, and `statements` |
+| `try` | Primary `statements`, optional `catch` and `finally` objects with their own `title` and `statements` |
+
+A flow can have a plain `title`. On a try it belongs to the primary. A child in `statements` is a step object with `source` and `target`, or another flow with `keyword`. `kind` on a step still names a relationship kind. Each new flow and part must contribute steps. A `par` or `parallel` directly inside another parallel is rejected.
+
+`addViewFlowPart(id, path, part)` accepts `{ keyword, title?, statements }`. An `if`, `when` or `else` uses the index of a branch boundary in an alternative. A `catch` or `finally` uses the address of the try. A catch is inserted before an existing finally. An existing handler of the same keyword rejects the edit.
+
+```typescript
+mutator.addViewFlow('checkout', [0], {
+  keyword: 'alt',
+  parts: [{ keyword: 'when', title: 'Accepted', statements: [{ source: 'web', target: 'api' }] }],
+});
+mutator.addViewFlowPart('checkout', [0, 1], {
+  keyword: 'else',
+  statements: [{ source: 'api', target: 'web' }],
+});
+mutator.updateViewFlowPart('checkout', { path: [0, 1] }, { title: 'Declined' });
+```
+
+`updateViewFlow(id, address, patch)` selects a flow statement. `updateViewFlowPart(id, address, patch)` selects a branch or try part. Pass `address: { path, text? }` with the exact written text for a guarded change. A mismatched guard rejects on `text`. All four operations return `{ changedFiles }`. Omitting `patch.title` leaves the title as written, `null` clears it, and `""` writes an empty title. Unrepresentable plain titles reject on `flow.title`, `part.title` or `patch.title`. Nested fields are validated at their indexed path.
+
 ## Writing steps
 
 The step writes — `addViewStep`, `updateViewStep`, `moveViewStep`, `removeViewStep` and `addViewParallel` — take the id of a dynamic view: an element or deployment view is rejected on `id`, as an id that names no view is (`apply`: `mutations[i].id`), with nothing changed.

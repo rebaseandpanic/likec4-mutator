@@ -1141,6 +1141,9 @@ export interface ViewStepAddress {
   text?: string;
 }
 
+/** Address of a flow statement or part, with an optional exact source guard. */
+export type ViewFlowAddress = Pick<ViewStepAddress, 'path' | 'text'>;
+
 /** Result of a view write. */
 export interface ViewWriteResult {
   /** Files whose text changed, without duplicates.  Describes the in-memory state: nothing is written to disk. */

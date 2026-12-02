@@ -159,3 +159,21 @@ export function formatViewText(
 export function formatNotation(input: TextInput, placement: TextPlacement, field = 'notation'): string {
   return formatTextValue(input, { ...placement, field, rule: 'NotationProperty', prefix: 'notation ' });
 }
+
+/** Encode a plain flow title and check the exact decoded value in its destination grammar. */
+export function formatFlowTitle(value: string, keyword: string, field: string, existingLiteral?: string): string {
+  if (typeof value !== 'string') throw new InvalidWriteError(field, 'expected a plain string');
+  readTextInput(value, field);
+  const parser = getServices().likec4.parser.LangiumParser;
+  const handler = keyword === 'catch' || keyword === 'finally';
+  const rule = handler || keyword === 'try' ? 'TryStep' : keyword === 'alt' ? 'AltSteps' : 'SubflowStep';
+  const prefix = handler ? 'try {} ' : '';
+  const quote = existingLiteral?.startsWith('"') ? '"' : "'";
+  const escaped = escapeBackslashes(value).replaceAll('\r', '\\r').replaceAll('\n', '\\n');
+  const literal = quote + escaped.replaceAll(quote, `\\${quote}`) + quote;
+  const parsed = parser.parse<AstNode & { title?: string }>(`${prefix}${keyword} ${literal} {}`, { rule });
+  if (parsed.lexerErrors.length || parsed.parserErrors.length || parsed.value?.title !== value) {
+    throw new InvalidWriteError(field, 'the title cannot be represented in LikeC4');
+  }
+  return literal;
+}

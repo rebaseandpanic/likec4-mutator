@@ -202,6 +202,14 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const result = mutator.removeView(m.id, { cascade: m.cascade === true });
       return done(result, [`  removeView: removed '${m.id}'`], cascadedLines(m.op, result.cascaded));
     }
+    case 'addViewFlow':
+      return done(mutator.addViewFlow(mutation.id, mutation.path, mutation.flow));
+    case 'addViewFlowPart':
+      return done(mutator.addViewFlowPart(mutation.id, mutation.path, mutation.part));
+    case 'updateViewFlow':
+      return done(mutator.updateViewFlow(mutation.id, mutation.address, mutation.patch));
+    case 'updateViewFlowPart':
+      return done(mutator.updateViewFlowPart(mutation.id, mutation.address, mutation.patch));
     case 'addViewStep': {
       const m = mutation;
       return done(mutator.addViewStep(m.id, m.step, m.path !== undefined ? { path: m.path } : {}));

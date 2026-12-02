@@ -80,6 +80,7 @@ import type {
   ViewsBlockStyleAddress,
   GlobalWriteResult,
   GlobalType,
+  ViewFlowAddress,
   ViewStepAddress,
   ViewStepWriteResult,
   ViewType,
@@ -185,12 +186,16 @@ import {
   ruleBoundary,
   ruleInsertion,
   stepAt,
+  stepBoundary,
+  stepPartAt,
   viewsBlockAt,
   viewsBlockStyleAt,
 } from './view-address.js';
 import { containerAllows, viewContainer } from './rule-specs.js';
 import {
+  checkActivatedStep,
   checkViewStep,
+  flowTitleEdits,
   flowRemoval,
   insertStepEdits,
   isOwnBoundary,
@@ -209,6 +214,19 @@ import {
   type ViewStepPatch,
   type ViewStepSpec,
 } from './step-ops.js';
+import {
+  checkFlowAddress,
+  checkFlowPath,
+  checkFlowTitlePatch,
+  checkViewFlowPartSpec,
+  checkViewFlowSpec,
+  flowPartInsertionEdits,
+  renderViewFlow,
+  renderViewFlowPart,
+  type ViewFlowPartSpec,
+  type ViewFlowSpec,
+  type ViewFlowTitlePatch,
+} from './flow-ops.js';
 import { blockInsertEdit, chooseBlockPlacement, viewsBlockByFolder, viewsFolder, type BlockPlacement } from './block-placement.js';
 import {
   addGlobalRuleEdits,
@@ -3197,6 +3215,112 @@ export class LikeC4Mutator {
     const edit = blockInsertEdit('global', doc, placement, (indent) => generateGlobalDefinition(indent, spec));
     this.writeViewEdits(placement.file, [edit], new Set(), 'name');
     return { changedFiles: [placement.file] };
+  }
+
+  /** Create a contributing flow at a written statement boundary of a dynamic view. */
+  addViewFlow(id: string, path: number[], flow: ViewFlowSpec): ViewWriteResult {
+    const view = dynamicView(this.views, id);
+    checkFlowPath(path, 'path');
+    checkViewFlowSpec(flow);
+    const insertion = stepInsertion(view, path, 'path', 'written');
+    const file = this.viewFile(view);
+    const doc = this.document(file);
+    const render = renderViewFlow({
+      view, resolver: this.viewResolver(), workspace: this.workspace, eol: lineEndingOf(doc.fullText),
+    }, flow, 'flow', insertion.container?.keyword);
+    return this.writeFlowInsertion(view, path, insertStepEdits(doc, view, insertion, render), 'flow');
+  }
+
+  /** Insert an alternative branch at its boundary or add a handler to the addressed try. */
+  addViewFlowPart(id: string, path: number[], part: ViewFlowPartSpec): ViewWriteResult {
+    const view = dynamicView(this.views, id);
+    checkFlowPath(path, 'path');
+    checkViewFlowPartSpec(part);
+    let parent: ViewStepStatementEntry;
+    let index: number;
+    if (part.keyword === 'catch' || part.keyword === 'finally') {
+      parent = stepAt(view, { path }, '', 'written').statement;
+      if (parent.keyword !== 'try') throw new InvalidWriteError('path', 'a handler needs the address of a try');
+      if (parent.parts.some(({ keyword }) => keyword === part.keyword)) {
+        throw new InvalidWriteError('part.keyword', `the try already has a ${part.keyword}`);
+      }
+      index = part.keyword === 'catch' ? 1 : parent.parts.length;
+    } else {
+      const boundary = stepBoundary(view, path, 'path');
+      if (boundary.kind !== 'branches') throw new InvalidWriteError('path', 'expected a branch boundary inside an alt');
+      parent = boundary.parent;
+      index = boundary.index;
+    }
+    const doc = this.document(this.viewFile(view));
+    const render = renderViewFlowPart({
+      view, resolver: this.viewResolver(), workspace: this.workspace, eol: lineEndingOf(doc.fullText),
+    }, part);
+    return this.writeFlowInsertion(view, [...parent.path, index], flowPartInsertionEdits(doc, parent, index, render), 'part');
+  }
+
+  /** Set or clear a flow title. For a try, the title belongs to its primary part. */
+  updateViewFlow(id: string, address: ViewFlowAddress, patch: ViewFlowTitlePatch): ViewWriteResult {
+    const view = dynamicView(this.views, id);
+    checkFlowAddress(address);
+    const { statement } = stepAt(view, address, '', 'written');
+    if (!statement.keyword) throw new InvalidWriteError('address', 'expected a flow statement');
+    const node = statement.keyword === 'try' ? statement.parts[0]?.node : statement.node;
+    if (!node) throw new InvalidWriteError('address', 'the try has no recovered primary part');
+    return this.patchFlowTitle(view, node, statement.keyword, patch);
+  }
+
+  /** Set or clear the title of the exact branch or try part selected by address. */
+  updateViewFlowPart(id: string, address: ViewFlowAddress, patch: ViewFlowTitlePatch): ViewWriteResult {
+    const view = dynamicView(this.views, id);
+    checkFlowAddress(address);
+    const part = stepPartAt(view, address, 'address');
+    return this.patchFlowTitle(view, part.node, part.keyword, patch);
+  }
+
+  private patchFlowTitle(view: ViewDeclaration, node: ViewAstNode, keyword: string, patch: ViewFlowTitlePatch): ViewWriteResult {
+    checkFlowTitlePatch(patch);
+    const file = this.viewFile(view);
+    const edits = flowTitleEdits(this.document(file), node, keyword, patch.title);
+    if (edits.length === 0) return { changedFiles: [] };
+    this.writeViewEdits(file, edits, new Set(), 'patch.title');
+    return { changedFiles: [file] };
+  }
+
+  /** Validate placement in the staged source and any existing leaf activated by the insertion. */
+  private writeFlowInsertion(
+    view: ViewDeclaration, path: number[], edits: TextEdit[], field: 'flow' | 'part' | 'step',
+  ): ViewWriteResult {
+    const file = this.viewFile(view);
+    const oldPresence = this.viewResolver().stepContribution(view);
+    this.writeViewEdits(file, edits, new Set(), field, undefined, () => {
+      const updated = dynamicView(this.views, view.id!);
+      const resolver = this.viewResolver();
+      const presence = resolver.stepContribution(updated);
+      const inserted = field === 'part'
+        ? stepPartAt(updated, { path }, field)
+        : stepAt(updated, { path }, field, 'written').statement;
+      if (field !== 'step' && !presence.effective(inserted)) {
+        throw new InvalidWriteError(field, 'the authored flow or part does not contribute in this body');
+      }
+      const depth = path.length - 1;
+      const pivot = path[depth]!;
+      const parent = path.slice(0, depth);
+      const visit = (entry: ViewStepParent): void => {
+        if ('form' in entry && entry.segments.length && !oldPresence.effective(entry)) {
+          const current = [...entry.path];
+          if (current.length > depth && parent.every((index, i) => index === current[i]) && current[depth]! >= pivot) {
+            current[depth] = current[depth]! + 1;
+          }
+          const leaf = stepAt(updated, { path: current }, field, 'written').statement;
+          if (presence.effective(leaf)) checkActivatedStep(leaf, updated, resolver, this.workspace, field);
+        }
+        entry.statements.forEach(visit);
+        if ('form' in entry) entry.parts.forEach(visit);
+      };
+      view.steps.forEach(visit);
+      return {};
+    });
+    return { changedFiles: [file] };
   }
 
   /**

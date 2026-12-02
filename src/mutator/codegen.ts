@@ -750,6 +750,14 @@ export function generateParallel(indent: string, statements: ReadonlyArray<(inde
   return `${indent}par {${eol}${body}${eol}${indent}}`;
 }
 
+/** Render an authored flow or part with its already encoded plain title. */
+export function generateFlowBlock(
+  keyword: string, title: string | undefined, children: ReadonlyArray<(indent: string) => string>, indent: string, eol: LineEnding,
+): string {
+  const body = children.map((render) => render(indent + '  ')).join(eol);
+  return `${indent}${keyword}${title === undefined ? '' : ` ${title}`} {${eol}${body}${eol}${indent}}`;
+}
+
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------

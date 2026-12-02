@@ -273,11 +273,16 @@ Every view write of the library is an op with the same fields as its arguments â
 | `moveViewRule` | `from` `{ index?, path?, text? }`, `to` (a boundary path) |
 | `removeViewRule` | `address` |
 | `removeView` | `cascade` (boolean) |
+| `addViewFlow` | Required `path` and `flow` (see [Creating flows and editing titles](dynamic-view-steps.md#creating-flows-and-editing-titles)) |
+| `addViewFlowPart` | Required `path` and `part` (`keyword`, optional `title`, and `statements`) |
+| `updateViewFlow`, `updateViewFlowPart` | `address` (`path` and optional exact `text`), `patch` (`title` can be omitted, a plain string, or `null` to clear it) |
 | `addViewStep` | `step` `{ source, target, direction?, kind?, kindForm?, title?, description?, technology?, notes?, notation?, navigateTo?, color?, line?, head?, tail? }`, `path` |
 | `updateViewStep` | `address` `{ path, segment?, text? }`, `patch` (the step fields; `null` removes `kind`, `title`, a body string, `navigateTo` or a style field) |
 | `moveViewStep` | `from` (a step address), `to` (a path) |
 | `removeViewStep` | `address` |
 | `addViewParallel` | `path`, `statements` (top-level paths), `steps`; at least one of the last two |
+
+Flow mutations use the same nested shapes as the library. A stale retitle guard is reported as `mutations[i].address.text`. A title or payload problem identifies its own field, for example `mutations[i].flow.parts[0].statements[1].source`.
 
 The `views` block ops address a block instead of a view: `block` `{ file, index }` in place of `id` (see [View folders and views blocks](views.md#view-folders-and-views-blocks)):
 

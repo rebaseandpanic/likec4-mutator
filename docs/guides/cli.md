@@ -57,6 +57,10 @@ The command of an operation is the operation name in kebab-case, except the five
 | `removeGlobalRule` | `remove-global-rule` |
 | `renameGlobal` | `rename-global` |
 | `removeGlobal` | `remove-global` |
+| `addViewFlow` | `add-view-flow` |
+| `addViewFlowPart` | `add-view-flow-part` |
+| `updateViewFlow` | `update-view-flow` |
+| `updateViewFlowPart` | `update-view-flow-part` |
 | `addViewStep` | `add-view-step` |
 | `updateViewStep` | `update-view-step` |
 | `moveViewStep` | `move-view-step` |

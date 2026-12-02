@@ -61,6 +61,7 @@ export type {
   ViewStepAddress,
   ViewFlowInfo,
   ViewFlowPartInfo,
+  ViewFlowAddress,
   ViewStepBody,
   ViewStepInfo,
   ViewStepStatementBase,
@@ -88,6 +89,7 @@ export type {
 // Mutation layer — public classes and option types
 export { LikeC4Mutator } from './mutator/mutator.js';
 export type { GlobalRuleAddress, GlobalStylePatch, GlobalStyleSpec } from './mutator/global-ops.js';
+export type { ViewFlowBodySpec, ViewFlowBranchSpec, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch } from './mutator/flow-ops.js';
 export type { ValidationRecord } from './validation/likec4-check.js';
 export { InvalidWriteError, ReferencedRemovalError } from './mutator/write-checks.js';
 export { RelationshipAmbiguityError } from './mutator/relationship-selector.js';
