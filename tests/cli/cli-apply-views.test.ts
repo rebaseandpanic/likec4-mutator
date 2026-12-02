@@ -9,12 +9,12 @@
  * its output.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { computedViews, expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { computedViews, expectValidLikeC4, observeDynamicFlow } from '../helpers/likec4-model.js';
 import {
   editedLines,
   expectSameComputedView,
@@ -42,23 +42,33 @@ function fixture(): Record<string, string> {
 }
 const BASE = fixture();
 
-/** Run `apply --in-place` on a copy of `files`; the exit status, stderr, stdout and the files after it. */
-function runApply(mutations: unknown, files: Record<string, string> = BASE) {
-  const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-apply-views-'));
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text, 'utf-8');
+/** Run apply on a copy of the sources and read the inputs and destination after it. */
+function runApply(mutations: unknown, files: Record<string, string> = BASE, mode: '--in-place' | '--output' = '--in-place') {
+  const root = mkdtempSync(join(tmpdir(), 'likec4-mutator-apply-views-'));
+  const dir = join(root, 'input');
+  const output = mode === '--in-place' ? dir : join(root, 'output');
+  try {
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), text, 'utf-8');
+    }
+    const mutationsPath = join(root, 'mutations.json');
+    writeFileSync(mutationsPath, JSON.stringify({ mutations }), 'utf-8');
+    const destination = mode === '--in-place' ? [mode] : [mode, output];
+    const result = spawnSync('npx', ['tsx', 'src/cli.ts', 'apply', '--dir', dir, '--mutations', mutationsPath, ...destination], {
+      cwd: PROJECT_ROOT,
+      encoding: 'utf-8',
+      timeout: 60_000,
+    });
+    const readFiles = (path: string) => Object.fromEntries(
+      Object.keys(files).filter((name) => existsSync(join(path, name))).map((name) => [name, readFileSync(join(path, name), 'utf-8')]),
+    );
+    const input = readFiles(dir);
+    const after = mode === '--in-place' ? input : readFiles(output);
+    return { status: result.status, stderr: result.stderr, stdout: result.stdout, input, after };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
-  const mutationsPath = join(tmpdir(), `mutations-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
-  writeFileSync(mutationsPath, JSON.stringify({ mutations }), 'utf-8');
-  const result = spawnSync('npx', ['tsx', 'src/cli.ts', 'apply', '--dir', dir, '--mutations', mutationsPath, '--in-place'], {
-    cwd: PROJECT_ROOT,
-    encoding: 'utf-8',
-    timeout: 60_000,
-  });
-  const after: Record<string, string> = {};
-  for (const name of Object.keys(files)) after[name] = readFileSync(join(dir, name), 'utf-8');
-  return { status: result.status, stderr: result.stderr, stdout: result.stdout, after };
 }
 
 /** The run was rejected naming `path`, and wrote nothing. */
@@ -512,5 +522,43 @@ describe('cascade and emptied-par lines of apply (lc4m-15.31 row 1)', SLOW, () =
     const run = runApply([mutation], { 'model.c4': model });
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.split('\n')).toEqual([...lines, 'Applied 1 mutation(s) successfully', '']);
+  });
+});
+
+describe('sequential apply addresses in a recovered flow', SLOW, () => {
+  it.each(['--in-place', '--output'] as const)('patches the first recovered branch step with %s', async (mode) => {
+    const model = 'specification { element system }\nmodel { a = system b = system c = system }\n';
+    const header = 'views {\n  dynamic view transfer {\n';
+    const footer = '  }\n}\n';
+    const before = {
+      'model.c4': model,
+      'views.c4': header +
+        "    when 'Loose' {\n      a -> b 'Before' // keep with the step\n    }\n" +
+        "    alt {\n      when 'Existing' { b -> c }\n    }\n" + footer,
+    };
+    const expected = {
+      'model.c4': model,
+      'views.c4': header + [
+        '    alt {', "      when 'Loose' {", "        a -> b 'After' // keep with the step",
+        '      }', "      when 'Existing' { b -> c }", '    }', '',
+      ].join('\n') + footer,
+    };
+    const applied = runApply([
+      { op: 'moveViewStep', id: 'transfer', from: { path: [0] }, to: [1, 0] },
+      { op: 'updateViewStep', id: 'transfer', address: { path: [0, 0, 0], text: "a -> b 'Before'" }, patch: { title: 'After' } },
+    ], before, mode);
+    expect(applied.status, applied.stderr).toBe(0);
+    expect(applied.stderr).toBe('');
+    expect(applied.stdout).toBe('Applied 2 mutation(s) successfully\n');
+    expect(applied.after).toEqual(expected);
+    expect(applied.input).toEqual(mode === '--in-place' ? expected : before);
+    const read = LikeC4Mutator.fromFiles(applied.after).getView('transfer');
+    expect(read?.steps).toMatchObject([{ path: [0], flow: { parts: [
+      { path: [0, 0], title: 'Loose', statements: [{ path: [0, 0, 0], text: "a -> b 'After'" }] },
+      { path: [0, 1], title: 'Existing' },
+    ] } }]);
+    const observed = await observeDynamicFlow(applied.after, 'transfer');
+    expect(observed.diagnostics).toEqual([]);
+    expect(observed.edgeEndpoints).toEqual([['a', 'b'], ['b', 'c']]);
   });
 });
