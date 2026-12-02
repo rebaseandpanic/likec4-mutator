@@ -969,15 +969,15 @@ it('removeElement staged catch cleanup and surviving bindings', SLOW, async () =
 `;
   const files = {
     'defs.c4': SPEC + MODEL,
-    'flow.c4': primary + '    catch {\n      app.api -> keep.peer\n    }\n' + tail,
+    'flow.c4': primary + '    catch {\n      app.api -> keep.peer\n    } // after catch\n' + tail,
   };
   await expectValidLikeC4(files);
   const { m, result, after } = remove(files, 'app.api', true);
-  expect(result.changedFiles.toSorted()).toEqual(['defs.c4', 'flow.c4']);
+  expect(result.cascaded).toEqual([casc(files, 'flow.c4', 'app.api -> keep.peer', 'step-endpoint')]);
   expect(result.implicitFlowRemovals).toEqual([{ kind: 'catch', view: 'd', path: [0, 1] }]);
   expect(after).toEqual({
     'defs.c4': (SPEC + MODEL).replace('    api = service\n', ''),
-    'flow.c4': primary + tail,
+    'flow.c4': primary + '    // after catch\n' + tail,
   });
   expect(m.getView('d')!.steps).toMatchObject([{ keyword: 'try', path: [0] }]);
   const refs = (await linkedCatalogueReferences(after)).filter(({ role }) => role === 'step-endpoint');
