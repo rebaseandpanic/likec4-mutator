@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { buildProgram } from '../../src/cli/program.js';
-import { expectAcceptedWrite, expectAgreesWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { expectAcceptedWrite, expectAgreesWithLikeC4, expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -27,29 +27,44 @@ views {
 `;
 
 /**
- * Run `apply --in-place` on a fresh copy of `model` (`source` by default) with
- * the given mutations file content; return exit status, stderr and the
- * resulting model text.
+ * Run `apply` on a fresh copy of `model`. For an output-directory write,
+ * place existing output alongside the source so either path can be checked.
  */
-function runApply(mutationsFile: unknown, model: string = source): {
+function runApply(mutationsFile: unknown, model: string = source, priorOutput?: string): {
   status: number | null;
+  stdout: string;
   stderr: string;
   model: string;
+  output: string | undefined;
 } {
   const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-apply-validation-'));
-  writeFileSync(join(dir, 'model.c4'), model, 'utf-8');
-  const mutationsPath = join(dir, 'mutations.json');
-  writeFileSync(mutationsPath, JSON.stringify(mutationsFile), 'utf-8');
-  const result = spawnSync(
-    'npx',
-    ['tsx', 'src/cli.ts', 'apply', '--dir', dir, '--mutations', mutationsPath, '--in-place'],
-    { cwd: PROJECT_ROOT, encoding: 'utf-8', timeout: 30000 },
-  );
-  return {
-    status: result.status,
-    stderr: result.stderr,
-    model: readFileSync(join(dir, 'model.c4'), 'utf-8'),
-  };
+  try {
+    const input = join(dir, 'input');
+    const output = join(dir, 'output');
+    mkdirSync(input);
+    writeFileSync(join(input, 'model.c4'), model, 'utf-8');
+    const mutationsPath = join(dir, 'mutations.json');
+    writeFileSync(mutationsPath, JSON.stringify(mutationsFile), 'utf-8');
+    if (priorOutput !== undefined) {
+      mkdirSync(output);
+      writeFileSync(join(output, 'model.c4'), priorOutput, 'utf-8');
+    }
+    const destination = priorOutput === undefined ? ['--in-place'] : ['--output', output];
+    const result = spawnSync(
+      'npx',
+      ['tsx', 'src/cli.ts', 'apply', '--dir', input, '--mutations', mutationsPath, ...destination],
+      { cwd: PROJECT_ROOT, encoding: 'utf-8', timeout: 30000 },
+    );
+    return {
+      status: result.status,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      model: readFileSync(join(input, 'model.c4'), 'utf-8'),
+      output: priorOutput === undefined ? undefined : readFileSync(join(output, 'model.c4'), 'utf-8'),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const validAdd = { op: 'addElement', parent: 'app', kind: 'service', id: 'ok', title: 'Ok' };
@@ -479,7 +494,7 @@ model {
   });
 });
 
-describe('CLI apply rejects the lc4m-17 repro (row 9 of lc4m-15.30)', () => {
+describe('apply addElement compatibility and indexed capture failure (lc4m-17)', () => {
   const MODEL = `specification {
   element service
 }
@@ -491,20 +506,36 @@ model {
   }
 }
 `;
-  const STEPS = {
-    'a top-level step': '    api -> other\n',
-    'a step in opt': '    opt {\n      api -> other\n    }\n',
-    'a step in an alt branch': "    alt {\n      if 'ok' {\n        api -> other\n      }\n    }\n",
-  };
+  const include = '  view index {\n    include api\n  }\n';
+  const mutation = { op: 'addElement', parent: 'other', kind: 'service', id: 'api', title: 'API' };
 
-  it.each(Object.entries(STEPS))('rejects addElement other.api with %s: exit 1, mutations[0].id, nothing written', async (_, step) => {
-    const model = `${MODEL}views {\n  view index {\n    include api\n  }\n  dynamic view d {\n${step}  }\n}\n`;
-    // P: the repro is valid LikeC4.
+  it('rejects the original top-level reproduction in place', async () => {
+    const model = `${MODEL}views {\n${include}  dynamic view d {\n    api -> other\n  }\n}\n`;
     await expectValidLikeC4({ 'model.c4': model });
-    const result = runApply({ mutations: [{ op: 'addElement', parent: 'other', kind: 'service', id: 'api', title: 'API' }] }, model);
+    const result = runApply({ mutations: [mutation] }, model);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('mutations[0].id:');
+    expect(result.stdout).toBe('');
     expect(result.model).toBe(model);
+  });
+
+  it.each([
+    ['a contributing opt', '    opt {\n      api -> other\n    }\n'],
+    ['a contributing alt branch', "    alt {\n      if 'ok' {\n        api -> other\n      }\n    }\n"],
+    ['a suppressed finally', '    try { } finally {\n      api -> other\n    }\n'],
+  ])('rejects capture from %s as the sole short reference', async (_, step) => {
+    const model = `${MODEL}views {\n  dynamic view d {\n    other -> app\n${step}  }\n}\n`;
+    const files = { 'model.c4': model };
+    await expectValidLikeC4(files);
+    const refs = (await linkedCatalogueReferences(files)).filter(({ text }) => text === 'api');
+    expect(refs.map(({ role, target }) => [role, target])).toEqual([['step-endpoint', { model: 'app.api' }]]);
+    const priorOutput = '// existing output\n';
+    const result = runApply({ mutations: [mutation] }, model, priorOutput);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('mutations[0].id:');
+    expect(result.stdout).toBe('');
+    expect(result.model).toBe(model);
+    expect(result.output).toBe(priorOutput);
   });
 });
 
