@@ -13,9 +13,9 @@ import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator, type ViewStepPatch } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
-import type { ViewStepAddress, ViewStepInfo } from '../../src/query/types.js';
-import { computedViews, expectValidLikeC4, parsedStepAt, plainText } from '../helpers/likec4-model.js';
-import { editedLines, expectStepSequence, expectValidViewWrite, stepSequence, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
+import type { ViewStepAddress, ViewStepInfo, ViewStepStatementInfo } from '../../src/query/types.js';
+import { computedViews, expectValidLikeC4, observeDynamicFlow, parsedStepAt, plainText } from '../helpers/likec4-model.js';
+import { editedLines, expectFlowTree, expectStepSequence, expectValidViewWrite, stepSequence, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
 
 // Each accepted write is checked against several LikeC4 builds.
 const SLOW = { timeout: 120_000 };
@@ -360,9 +360,21 @@ describe('updateViewStep rejections (row 81)', () => {
     expectRejected(m, () => m.updateViewStep('flow', { path: [1], text: 'app.api -> app.db' }, { title: 'x' }), 'text');
   });
 
-  it('rejects a path into a stage-6 block on path', () => {
+  it('patches a nested opt leaf selected by its exact text', async () => {
     const m = LikeC4Mutator.fromFiles(BASE);
-    expectRejected(m, () => m.updateViewStep('flow', { path: [4, 0] }, { title: 'x' }), 'path');
+    const address = { path: [4, 0], text: 'app.db -> user' };
+    expectRejected(m, () => m.updateViewStep('flow', { ...address, text: 'app.db -> user ' }, { title: 'Close' }), 'text');
+    expect(m.updateViewStep('flow', address, { title: 'Close' }).changedFiles).toEqual(['m.c4']);
+    const expected = { 'm.c4': BASE['m.c4']!.replace(OPT, "    opt {\n      app.db -> user 'Close'\n    }\n") };
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView('flow')!.steps![4]).toMatchObject({
+      flow: { statements: [{ path: [4, 0], text: "app.db -> user 'Close'", step: { title: 'Close', inModel: true } }] },
+    });
+    const observed = await observeDynamicFlow(expected, 'flow');
+    expect(observed.diagnostics).toEqual([]);
+    expectFlowTree(observed.computed.filter(({ type }) => type === 'opt'), [{ type: 'opt', children: [
+      { type: 'step', step: { source: 'app.db', target: 'user', label: 'Close' } },
+    ] }], 'patched nested leaf');
   });
 
   it('rejects addressing a block that is not a step on path', () => {
@@ -380,5 +392,91 @@ describe('updateViewStep rejections (row 81)', () => {
     expect(generated).toHaveLength(1);
     const unnamed = LikeC4Mutator.fromFiles(files);
     expectRejected(unnamed, () => unnamed.updateViewStep(generated[0]!, { path: [0] }, { title: 'x' }), 'id');
+  });
+});
+
+function nested(body: string): Record<string, string> {
+  return { 'm.c4': MODEL + 'views {\n  dynamic view flow {\n' + body + '  }\n' + REST + '}\n' };
+}
+
+describe('nested StepSeries writes and validation', SLOW, () => {
+  it.each([['-[async]->', 'bracket'], ['.async', 'dot']] as const)(
+    'patches a nested chain return whose written connector is %s', async (arrow, form) => {
+      const outbound = "user -> app.api 'Outbound'";
+      const returning = ' ' + arrow + ' user {\n        title """**Return**"""\n        technology \'HTTP\'\n        notes """**Notes**"""\n        navigateTo later\n      }';
+      const before = nested('    opt {\n      ' + outbound + returning + '\n    }\n');
+      const m = LikeC4Mutator.fromFiles(before);
+      const address = { path: [0, 0], segment: 1, text: returning };
+      for (const [key, patch] of [
+        ['source', { source: 'app.db' }], ['target', { target: 'app.db' }], ['direction', { direction: 'backward' }],
+      ] as Array<[string, ViewStepPatch]>) {
+        expectRejected(m, () => m.updateViewStep('flow', address, patch), 'patch.' + key);
+      }
+      expect(m.updateViewStep('flow', address, {}).changedFiles).toEqual([]);
+      expect(m.updateViewStep('flow', address, { technology: 'gRPC' }).changedFiles).toEqual(['m.c4']);
+      const revised = returning.replace("'HTTP'", "'gRPC'");
+      const expected = nested('    opt {\n      ' + outbound + revised + '\n    }\n');
+      expect(m.serialize()).toEqual(expected);
+      const wrapper = m.getView('flow')!.steps![0] as Extract<ViewStepStatementInfo, { type: 'opaque' }>;
+      expect(wrapper.flow!.statements[0]).toMatchObject({
+        path: [0, 0], type: 'chain', segments: [
+          { segment: 0, text: outbound, direction: 'forward' },
+          { segment: 1, text: revised, arrow, direction: 'backward', kind: { name: 'async', form },
+            source: { target: 'app.api' }, target: { target: 'user' },
+            body: { title: '**Return**', technology: 'gRPC', notes: { md: '**Notes**' }, navigateTo: { text: 'later', target: 'later' } } },
+        ],
+      });
+      const result = await observeDynamicFlow(expected, 'flow');
+      expect(result.diagnostics).toEqual([]);
+      expectFlowTree(result.computed, [{ type: 'opt', children: [
+        { type: 'step', step: { source: 'user', target: 'app.api', label: 'Outbound', dir: undefined } },
+        { type: 'step', step: { source: 'app.api', target: 'user', label: '**Return**', dir: 'back', kind: 'async', technology: 'gRPC' } },
+      ] }], 'written return is computed in reverse');
+      m.updateViewStep('flow', { ...address, text: revised }, { notes: null });
+      expect(m.serialize()).toEqual(nested('    opt {\n      ' + outbound + revised.replace('        notes """**Notes**"""\n', '') + '\n    }\n'));
+    },
+  );
+
+  it.each([
+    { name: 'ambiguous source', step: { source: 'api' }, patch: { source: 'api' }, field: 'source' },
+    { name: 'absent target', step: { target: 'unknown' }, patch: { target: 'unknown' }, field: 'target' },
+    { name: 'parent-child pair', step: { source: 'app', target: 'app.api' }, patch: { source: 'app', target: 'app.api' }, field: 'target' },
+    { name: 'undeclared kind', step: { kind: 'unknown' }, patch: { kind: 'unknown' }, field: 'kind' },
+    { name: 'non-dynamic navigation', step: { navigateTo: 'index' }, patch: { navigateTo: 'index' }, field: 'navigateTo' },
+    { name: 'kind on a literal backward step', step: { direction: 'backward', kind: 'async' }, patch: { kind: 'async' }, field: 'kind' },
+  ] as const)('rejects $name at the nested add and patch field', ({ name, step, patch, field }) => {
+    const source = name === 'kind on a literal backward step' ? 'app.db <- user' : 'user -> app.db';
+    const before = nested('    try { user -> app.api }\n    finally { ' + source + ' }\n');
+    const m = LikeC4Mutator.fromFiles(before);
+    expectRejected(m, () => m.addViewStep('flow', { source: 'user', target: 'app.db', ...step }, { path: [0, 1, 0] }), 'step.' + field);
+    expectRejected(m, () => m.updateViewStep('flow', { path: [0, 1, 0], text: source }, patch), 'patch.' + field);
+    expectRejected(m, () => m.updateViewStep('flow', { path: [0, 1] }, { title: 'Ignored' }), 'path');
+    expect(m.serialize()).toEqual(before);
+  });
+
+  it('allows safe edits, repair and removal of a diagnosed parent-child step', async () => {
+    const prefix = '    alt { when {\n';
+    const suffix = '      user -> app.api\n    } }\n';
+    const input = nested(prefix + '      app -> app.api\n' + suffix);
+    const observed = await observeDynamicFlow(input, 'flow');
+    const offset = input['m.c4']!.indexOf('app -> app.api');
+    expect(observed.diagnostics).toHaveLength(1);
+    expect(observed.diagnostics[0]).toMatchObject({ file: 'm.c4', severity: 1, offset, end: offset + 'app -> app.api'.length });
+    const m = LikeC4Mutator.fromFiles(input);
+    const address = { path: [0, 0, 0], text: 'app -> app.api' };
+    m.updateViewStep('flow', address, { title: 'Observed' });
+    const titled = nested(prefix + "      app -> app.api 'Observed'\n" + suffix);
+    expect(m.serialize()).toEqual(titled);
+    expect((await observeDynamicFlow(titled, 'flow')).diagnostics).toHaveLength(1);
+    m.updateViewStep('flow', { ...address, text: "app -> app.api 'Observed'" }, { target: 'user' });
+    const repaired = nested(prefix + "      app -> user 'Observed'\n" + suffix);
+    expect(m.serialize()).toEqual(repaired);
+    const result = await observeDynamicFlow(repaired, 'flow');
+    expect(result.diagnostics).toEqual([]);
+    expect(result.edgeEndpoints).toEqual([['app', 'user'], ['user', 'app.api']]);
+    const removed = LikeC4Mutator.fromFiles(input);
+    removed.removeViewStep('flow', address);
+    expect(removed.serialize()).toEqual(nested(prefix + suffix));
+    expect((await observeDynamicFlow(removed.serialize(), 'flow')).diagnostics).toEqual([]);
   });
 });
