@@ -264,9 +264,17 @@ function writtenStepList(view: ViewDeclaration, path: readonly number[], field: 
 
 export type StepPathScope = 'legacy' | 'written';
 
-function stepAddressList(view: ViewDeclaration, path: readonly number[], field: string, scope: StepPathScope): WrittenStepList {
-  if (!Array.isArray(path) || path.length === 0 || ![...path].every((i) => Number.isInteger(i) && i >= 0)) {
+function stepAddressList(
+  view: ViewDeclaration, path: readonly number[], field: string, scope: StepPathScope, indexField?: string,
+): WrittenStepList {
+  if (!Array.isArray(path) || path.length === 0) {
     throw new InvalidWriteError(field, `${quote(path)} is not a step path with non-negative integers`);
+  }
+  for (const [index, item] of path.entries()) {
+    if (!Number.isInteger(item) || item < 0) {
+      if (indexField !== undefined) throw new InvalidWriteError(`${indexField}[${index}]`, 'expected a non-negative integer');
+      throw new InvalidWriteError(field, `${quote(path)} is not a step path with non-negative integers`);
+    }
   }
   if (scope === 'legacy' && (path.length > 2 || (path.length === 2 && view.steps[path[0]!]?.form !== 'parallel'))) {
     throw new InvalidWriteError(field, `${quote(path)} is not a top-level or parallel step path in view '${view.id}'`);
@@ -277,8 +285,10 @@ function stepAddressList(view: ViewDeclaration, path: readonly number[], field: 
 /** A boundary before an entry or at the end of its written list. */
 export type StepBoundary = WrittenStepList & { index: number };
 
-export function stepBoundary(view: ViewDeclaration, path: readonly number[], field: string, scope: StepPathScope = 'written'): StepBoundary {
-  const list = stepAddressList(view, path, field, scope);
+export function stepBoundary(
+  view: ViewDeclaration, path: readonly number[], field: string, scope: StepPathScope = 'written', indexField?: string,
+): StepBoundary {
+  const list = stepAddressList(view, path, field, scope, indexField);
   const index = path.at(-1)!;
   if (index > list.entries.length) {
     throw new InvalidWriteError(field, `${quote(path)} is past the ${list.entries.length} entries of its container`);
@@ -324,7 +334,9 @@ export interface AddressedStep {
  *                `<field>`, `<field>.path`, `<field>.segment` or `<field>.text`;
  *                `''` names `path`, `segment` and `text` alone
  */
-export function stepAt(view: ViewDeclaration, address: ViewStepAddress, field: string, scope: StepPathScope = 'legacy'): AddressedStep {
+export function stepAt(
+  view: ViewDeclaration, address: ViewStepAddress, field: string, scope: StepPathScope = 'legacy', indexField?: string,
+): AddressedStep {
   if (typeof address !== 'object' || address === null || Array.isArray(address)) {
     throw new InvalidWriteError(field || 'address', `expected a step address { path, segment?, text? }, got ${quote(address)}`);
   }
@@ -336,7 +348,7 @@ export function stepAt(view: ViewDeclaration, address: ViewStepAddress, field: s
     }
   }
   const pathField = sub('path');
-  const list = stepAddressList(view, path, pathField, scope);
+  const list = stepAddressList(view, path, pathField, scope, indexField);
   const statement = list.kind === 'statements' ? list.entries[path.at(-1)!] : undefined;
   if (!statement) throw new InvalidWriteError(pathField, `${quote(path)} does not address a step statement in view '${view.id}'`);
   const parent = list.parent && 'form' in list.parent && list.parent.form === 'parallel' ? list.parent : undefined;

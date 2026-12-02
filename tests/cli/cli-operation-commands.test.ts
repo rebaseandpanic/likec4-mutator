@@ -2090,6 +2090,8 @@ const staleMove = { path: [0], text: 'app -> db' };
 const recover = { path: [0] };
 const extract = { path: [0, 0, 0, 0] };
 const suppressedDestination = [1, 1, 1];
+const malformedStepAddress = { path: [1, 0.5] };
+const malformedDestination = [1, -1];
 const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('updateViewFlow', 'structuredFlow', { address: staleOpt, patch: { title: '' } },
     flowArgs('update-view-flow', ['--address', staleOpt], ['--patch', { title: '' }]), 'address.text',
@@ -2119,6 +2121,15 @@ const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('moveViewStep', 'structuredSuppressed', { from: recover, to: suppressedDestination },
     flowArgs('move-view-step', ['--from', recover], ['--to', suppressedDestination]), 'to',
     (m) => m.moveViewStep('flow', recover, suppressedDestination)),
+  exactFailure('moveViewStep', 'structuredFlow', { from: malformedStepAddress, to: [4] },
+    flowArgs('move-view-step', ['--from', malformedStepAddress], ['--to', [4]]), 'from.path[1]',
+    (m) => m.moveViewStep('flow', malformedStepAddress, [4])),
+  exactFailure('moveViewStep', 'structuredFlow', { from: recover, to: malformedDestination },
+    flowArgs('move-view-step', ['--from', recover], ['--to', malformedDestination]), 'to[1]',
+    (m) => m.moveViewStep('flow', recover, malformedDestination)),
+  exactFailure('removeViewStep', 'structuredFlow', { address: malformedStepAddress },
+    flowArgs('remove-view-step', ['--address', malformedStepAddress]), 'address.path[1]',
+    (m) => m.removeViewStep('flow', malformedStepAddress)),
   exactFailure('addViewParallel', 'structuredLoose', { statements: [[0]], steps: [peer] },
     flowArgs('add-view-parallel', ['--statements', [[0]]], ['--steps', [peer]]), 'statements[0]',
     (m) => m.addViewParallel('flow', { statements: [[0]], steps: [peer] })),

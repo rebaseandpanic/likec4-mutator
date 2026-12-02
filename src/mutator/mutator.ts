@@ -3485,7 +3485,7 @@ export class LikeC4Mutator {
   moveViewStep(id: string, from: ViewStepAddress, to: number[]): ViewStepWriteResult {
     const view = dynamicView(this.views, id);
     const source = this.statementAddress(view, from, 'from', 'written').statement;
-    const destination = stepBoundary(view, to, 'to');
+    const destination = stepBoundary(view, to, 'to', 'written', 'to');
     const parent = destination.parent;
     if (destination.kind === 'try-parts') throw new InvalidWriteError('to', 'a try part boundary does not accept a statement');
     if (destination.kind === 'statements' && isOwnBoundary(source.path, to)) return { changedFiles: [], removedParallelBlocks: [] };
@@ -3667,7 +3667,7 @@ export class LikeC4Mutator {
   ): ReturnType<typeof stepAt> {
     let found: ReturnType<typeof stepAt>;
     try {
-      found = stepAt(view, address, '', scope);
+      found = stepAt(view, address, '', scope, `${field}.path`);
     } catch (err) {
       if (err instanceof InvalidWriteError && (err.field === 'path' || err.field === 'address')) throw new InvalidWriteError(field, err.detail);
       throw err;

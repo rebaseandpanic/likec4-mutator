@@ -186,6 +186,18 @@ describe('nested flow transfer and cleanup', SLOW, () => {
     expect(m.serialize()).toEqual(input);
   });
 
+  it('names malformed move and remove indices and keeps the fields for unresolved addresses', () => {
+    const input = files('    opt { a -> b }\n' + C);
+    const m = LikeC4Mutator.fromFiles(input);
+    expectRejected(m, () => m.moveViewStep('v', { path: [0, 0.5] }, [2]), 'from.path[1]');
+    expectRejected(m, () => m.moveViewStep('v', { path: [1] }, [0, -1]), 'to[1]');
+    expectRejected(m, () => m.removeViewStep('v', { path: [0, 0.5] }), 'address.path[1]');
+    expectRejected(m, () => m.moveViewStep('v', { path: [0, 9] }, [2]), 'from');
+    expectRejected(m, () => m.moveViewStep('v', { path: [1] }, [0, 9]), 'to');
+    expectRejected(m, () => m.removeViewStep('v', { path: [0, 9] }), 'address');
+    expect(m.serialize()).toEqual(input);
+  });
+
   it('reorders a diagnosed inner parallel under its own parent, then repairs its placement', async () => {
     const inner = "      parallel 'Inner' { a -> b }\n";
     const sibling = '      b -> c\n';
