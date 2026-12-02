@@ -227,7 +227,7 @@ ${indent}} // End option
       },
     };
     expect(observed.parsed).toMatchObject([{
-      type: 'parallel', children: [
+      type: 'par', children: [
         option ? { type: 'opt', title: 'Retry', children: [leaf] } : leaf,
         { type: 'step', step: { source: 'c', target: 'd' } },
       ],
