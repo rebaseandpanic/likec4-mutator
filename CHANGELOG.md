@@ -11,7 +11,7 @@ Nested dynamic view flows for LikeC4 1.60.0. [Dynamic view steps](docs/guides/dy
 
 ### Changed and migration
 
-- `addViewParallel` rejects a selected misplaced branch on `statements[i]`, even with a contributing new step in the same call. To repair it, use `moveViewStep` to put the whole branch at a branch boundary of an existing `alt). Valid root groupings retain the existing inputs and output.
+- `addViewParallel` rejects a selected misplaced branch on `statements[i]`, even with a contributing new step in the same call. To repair it, use `moveViewStep` to put the whole branch at a branch boundary of an existing `alt`. Valid root groupings retain the existing inputs and output.
 - Recovered endpoints, navigation and relationship kinds follow the ordinary typed reference policies. Consumers that inspected opaque removal roles should handle `step-endpoint`, `navigate-to` and `connector:step`. An allowed cascade removes the whole affected step or chain, or just a cleared navigation property. [Reference policy](docs/guides/write-behavior.md#reference-policy)
 - An edit that implicitly removes flow contents can add `implicitFlowRemovals` to the library or standalone JSON result. Read it as `implicitFlowRemovals ?? []` and use its pre-edit paths. `removedParallelBlocks` and its text reporting remain available. Re-read before using paths that an edit may have shifted.
 - Dynamic step operations validate their documented input fields. Remove extra properties and use non-negative integer path components. Match an invalid component of a move or removal path at its indexed field, such as `from.path[1]`, `to[1]` or `address.path[1]`. [Migration and error fields](docs/guides/dynamic-view-steps.md#migrating-to-0150)
