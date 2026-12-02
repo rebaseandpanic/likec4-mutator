@@ -419,6 +419,28 @@ describe('nested step insertion boundaries', SLOW, () => {
       { type: 'step', step: { source: 'user', target: 'app.db', label: 'First' } },
       { type: 'step', step: { source: 'app.db', target: 'user' } },
     ] }], 'opt step order');
+
+    const prefix = '  dynamic view flow {\n    loop {\n';
+    const suffix = '      opt { unknown -> app.db }\n    }\n    opt { absent -> user }\n    user -> app.api\n  }\n';
+    const diagnosedInput = workspace(prefix + suffix);
+    const diagnostics = (await observeDynamicFlow(diagnosedInput, 'flow')).diagnostics;
+    expect([...new Set(diagnostics.map(({ offset }) => offset))]).toEqual([
+      diagnosedInput['m.c4']!.indexOf('unknown'), diagnosedInput['m.c4']!.indexOf('absent'),
+    ]);
+    const diagnosed = LikeC4Mutator.fromFiles(diagnosedInput);
+    expect(diagnosed.addViewStep('flow', { source: 'app.api', target: 'app.db' }, { path: [0, 0] }).changedFiles).toEqual(['m.c4']);
+    const addedLine = '      app.api -> app.db\n';
+    const diagnosedExpected = workspace(prefix + addedLine + suffix);
+    expect(diagnosed.serialize()).toEqual(diagnosedExpected);
+    const [loop, otherOpt] = diagnosed.getView('flow')!.steps!;
+    expect(loop).toMatchObject({ flow: { statements: [
+      { path: [0, 0], text: 'app.api -> app.db' },
+      { path: [0, 1], flow: { statements: [{ path: [0, 1, 0], text: 'unknown -> app.db', inModel: false }] } },
+    ] } });
+    expect(otherOpt).toMatchObject({ flow: { statements: [{ path: [1, 0], text: 'absent -> user', inModel: false }] } });
+    const diagnosedAfter = await observeDynamicFlow(diagnosedExpected, 'flow');
+    expect(diagnosedAfter.diagnostics.map(({ offset, end, ...issue }) => ({ ...issue, offset: offset - addedLine.length, end: end - addedLine.length }))).toEqual(diagnostics);
+    expect(diagnosedAfter.edgeEndpoints).toEqual([['app.api', 'app.db'], ['user', 'app.api']]);
   });
 
   it('inserts and appends in finally at part index one when catch is absent', async () => {
@@ -523,6 +545,24 @@ describe('nested step insertion boundaries', SLOW, () => {
     const afterSuppressed = await observeDynamicFlow(suppressedExpected, 'flow');
     expect(afterSuppressed.diagnostics).toEqual(beforeSuppressed.diagnostics);
     expect(afterSuppressed.edgeEndpoints).toEqual([['user', 'app.api']]);
+
+    const backwardCatch = "    catch 'Return' { app.db <- user { multiple true } }\n";
+    const backwardInput = workspace(prefix + primary + backwardCatch + '  }\n');
+    expect((await observeDynamicFlow(backwardInput, 'flow')).edgeEndpoints).toEqual([['user', 'app.api']]);
+    const backward = LikeC4Mutator.fromFiles(backwardInput);
+    expect(backward.addViewStep('flow', hiddenStep, { path: [1, 0, 0] }).changedFiles).toEqual(['m.c4']);
+    const backwardExpected = workspace(prefix + '    try {\n      app.api -> app.db\n    }\n' + backwardCatch + '  }\n');
+    expect(backward.serialize()).toEqual(backwardExpected);
+    expect(backward.getView('flow')!.steps![1]).toMatchObject({ flow: { parts: [
+      { keyword: 'try' },
+      { keyword: 'catch', statements: [{ step: { direction: 'backward', arrow: '<-' } }] },
+    ] } });
+    const backwardRead = await observeDynamicFlow(backwardExpected, 'flow');
+    expect(backwardRead.diagnostics).toEqual([]);
+    expectFlowTree(backwardRead.computed.slice(1), [{ type: 'try', children: [
+      { type: 'try-block', children: [{ type: 'step', step: { source: 'app.api', target: 'app.db' } }] },
+      { type: 'try-catch', title: 'Return', children: [{ type: 'step', step: { source: 'user', target: 'app.db' } }] },
+    ] }], 'written backward step with multiple enabled becomes active');
   });
 });
 
