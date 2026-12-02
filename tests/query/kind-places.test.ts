@@ -34,10 +34,7 @@ const FX = ['refs-catalog', 'refs-flows'].map((name) => ({ name, files: readFixt
 const placeName = (reference: LinkedKindReference): string => `${reference.place.construct}:${reference.place.context}`;
 
 describe('FR-002 place catalogue (row 117)', () => {
-  it('equals LikeC4’s linked kind and tag references on FX, unmodelled places excluded', async () => {
-    // P: FX has unmodelled kind or tag places, which the comparison leaves out.
-    const unmodelled = (await Promise.all(FX.map(({ files }) => linkedKindReferences(files)))).flat().filter((r) => r.unmodelled);
-    expect(unmodelled.length).toBeGreaterThan(0);
+  it('equals LikeC4’s linked kind and tag references on FX, including recovered connectors', async () => {
     // P: kind and tag places inside `global { }` are modelled (lc4m-15.32.1 D184), so the equality covers them.
     const global = (await Promise.all(FX.map(({ files }) => linkedKindReferences(files)))).flat().filter((r) => !r.unmodelled && r.viewType === 'global');
     expect(global.length).toBeGreaterThan(0);
@@ -73,6 +70,50 @@ describe('FR-002 place catalogue (row 117)', () => {
       expect(places.filter((place) => place.kindType !== 'shared'), name).toEqual([]);
     }
   });
+});
+
+describe('root and parallel connector usage', () => {
+  it('reports each bracket and dot token at its own hop coordinates', () => {
+    const source = `specification { element s relationship request relationship reply }
+model { a = s b = s c = s }
+views { dynamic view d {
+  a -[request]-> b
+  par {
+    a -> b .reply c
+  }
+} }
+`;
+    const bracket = source.indexOf('-[request]->') + 2;
+    const dot = source.indexOf('.reply') + 1;
+    const places = kindPlaces([{ file: 'm.c4', parsed: new C4Parser().parse(source) }]);
+    expect(places.filter(({ kindType }) => kindType === 'relationship')
+      .map(({ file, offset, end, text, role }) => [file, offset, end, text, role])).toEqual([
+        ['m.c4', bracket, bracket + 7, 'request', 'connector:step'],
+        ['m.c4', dot, dot + 5, 'reply', 'connector:step'],
+      ]);
+  });
+});
+
+it('recovered relationship connector:step inventory includes a suppressed handler', async () => {
+  const source = `specification { element s relationship request relationship reply }
+model { a = s b = s }
+views { dynamic view d {
+  opt { a -[request]-> b }
+  try { } finally { a -> b .reply a }
+} }
+`;
+  const bracket = source.indexOf('-[request]->') + 2;
+  const dot = source.indexOf('.reply') + 1;
+  const linked = await linkedKindReferences({ 'm.c4': source });
+  expect(linked.filter(({ kindType }) => kindType === 'relationship')
+    .map(({ offset, text, target, unmodelled }) => [offset, text, target, unmodelled])).toEqual([
+      [bracket, 'request', 'request', false], [dot, 'reply', 'reply', false],
+    ]);
+  const places = kindPlaces([{ file: 'm.c4', parsed: new C4Parser().parse(source) }]);
+  expect(places.filter(({ kindType }) => kindType === 'relationship')
+    .map(({ offset, end, text, role }) => [offset, end, text, role])).toEqual([
+      [bracket, bracket + 7, 'request', 'connector:step'], [dot, dot + 5, 'reply', 'connector:step'],
+    ]);
 });
 
 describe('negation by the != and !== operators (row 117)', () => {
