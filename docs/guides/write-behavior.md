@@ -44,14 +44,13 @@ The library writes only the files it was given. A `file` option must equal a loa
 | view `extends` (`removeView`) | rejected | rejected |
 | include or exclude item — an element, a selector, a relation predicate, an `element.*` expression with a reference — in an element, dynamic or deployment view, at the top level or in a `group` | rejected | the item is removed with its `with { … }` and `where`; an emptied rule and an emptied `group` too |
 | `navigateTo` (`removeView`) in an element's or a relation's `with`, a step, a model or deployment relationship body | rejected | the property is removed; an emptied predicate `with { }` too |
-| dynamic step endpoint: a single step, a chain segment, a step in `par` / `parallel` | rejected | the step statement is removed; an emptied `par` / `parallel` too |
+| dynamic step endpoint in any recovered flow, including a chain segment | rejected | the whole step or chain is removed. Newly empty blocks and parts are cleaned up when the remaining flow keeps its contribution |
 | style rule target, in a view or in the `views` block; `rank` target | rejected | the target is removed; the rule when it was its last target |
-| a reference in an opaque flow block (`opt`, `loop`, `alt` with `if` / `when` / `else`, `try` / `catch` / `finally`, `break`) | rejected | rejected |
 | a reference in a project import | rejected | rejected |
 
 `where` conditions are not references: they name kinds, tags and metadata only.
 
-**A view's last content.** A cascade that would remove a view's last content-producing statement is rejected, naming the view: the last `include` of an element or deployment view, or the last step or `include` of a dynamic view; a `global predicate` that names a non-empty predicate group (or, in a dynamic view, a non-empty dynamic predicate group) counts as content too. Without it LikeC4 would show other content. Content the view takes from `extends` does not count, nor does a `global predicate` to an empty or absent group, so such a cascade is rejected on purpose, also when the view would still inherit content.
+**A view's last content.** A cascade that would remove a view's last content-producing statement is rejected, naming the view. This includes an `include` rule, a `global predicate` naming a nonempty group, and any effectively contributing step in a dynamic view. A step in a handler suppressed by an empty `try` primary does not contribute. The check uses the view's own content, with the existing policy for inherited content and empty or absent predicate groups.
 
 **Errors.** A rejection is a `ReferencedRemovalError`, an `InvalidWriteError` on the removed target's field (`fqn` or `id`). Its `references` lists every reference with its position, its role, whether `cascade` removes it, and the view it is written in. With `cascade: true` the result lists every reference the cascade removed in `cascaded`. The shapes are under [Removing referenced elements](#removing-referenced-elements).
 
@@ -133,7 +132,7 @@ Rejected, with nothing changed (`InvalidWriteError`):
 
 | Field | When |
 | --- | --- |
-| `fqn` | no element `fqn` is declared; a construct the library does not resolve — an import, an opaque flow block of a dynamic view (`opt`, `loop`, `alt`, `try` / `catch` / `finally`, `break`), text the parser could not recover — writes the old name as an identifier or any dotted segment, or holds a reference into the renamed subtree |
+| `fqn` | no element `fqn` is declared, or an import or unrecovered token writes the old name as an identifier or dotted segment, or holds a reference into the renamed subtree |
 | `newName` | not a valid element name (see [Rejected writes](#rejected-writes)); an element with the new FQN is already declared; such a construct writes the new name as a bare identifier or the leading segment of a dotted name (`opt { gateway -> other }` blocks renaming to `gateway`); an instance declared without a name would get the id of another node or instance of its node, `extend` blocks of the node in any file included (LikeC4: `Duplicate node name` / `Duplicate instance name`); a reference cannot be written so that it links to its new target; another reference would link to something else |
 
 ## Moving elements
@@ -152,7 +151,7 @@ Rejected, with nothing changed (`InvalidWriteError`):
 
 | Field | When |
 | --- | --- |
-| `fqn` | no element `fqn` is declared; a construct the library does not resolve — an import, an opaque flow block of a dynamic view, text the parser could not recover — writes the name of the element or of anything below it as an identifier or any dotted segment, or holds a reference into the subtree. The rule is on the safe side: `opt { other.api -> x }` blocks moving `app.api` even though it names another element. |
+| `fqn` | no element `fqn` is declared, or an import or unrecovered token writes the name of the element or of anything below it as an identifier or dotted segment, or holds a reference into the subtree |
 | `parent` | no element `parent` is declared; `parent` is the element or lies below it; the move changes neither the parent nor the file; an element with the new FQN exists; a relationship or a dynamic step would join an element and its ancestor (LikeC4: `Invalid parent-child relationship`); a deployment path through an instance (`prod.vm.app.api`) would name an element outside the instance's element — the error's `related` lists those paths (`{ file, line, column, construct: 'deployment-path' }`); a reference cannot be written so that it links to its target; another reference would link to something else; the moved text, going to another file, holds an `icon` or a `link` starting with `./` or `../` (LikeC4 resolves those against the file they are written in) |
 | `file` | given with a parent; not a loaded file; the element's own file for an element already at the top level; and, for a move to the top level with `file`, every reason listed under `parent` after the first two |
 

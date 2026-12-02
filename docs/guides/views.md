@@ -143,6 +143,6 @@ Shared styles are checked as view rules are — target lists, references, declar
 References to the view from outside its declaration follow the reference policy:
 - a `navigateTo` in an element predicate's `with` (any view, or a global predicate group), or in a relation predicate's `with`, a dynamic step, the body of a relationship or a deployment relationship (a dynamic view) rejects the removal by default; with `cascade: true` the `navigateTo` property is removed, and a predicate's `with { … }` it leaves empty goes with it (a step or relationship body keeps its braces);
 - `extends` of an element view rejects the removal in both modes, listing every view of the `extends` chain;
-- a `navigateTo` in an opaque flow block (`opt`, `alt`, …), and the view id written there or in text the parser could not recover, reject it in both modes.
+- `navigateTo` in a recovered step follows the same cascade rule, including inside a dropped branch or handler. A reference the parser could not recover still blocks removal.
 
 A rejection is a `ReferencedRemovalError` on `id` listing each reference with its file, line, column, role, whether `cascade` removes it, and the view it is written in (or `global: { type, name }`, the definition). References inside the removed declaration itself (a view that navigates to itself) go with it and do not block. A view declared more than once, or not at all, is a plain `InvalidWriteError` on `id`.

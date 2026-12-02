@@ -110,7 +110,7 @@ function likec4Parse(source: string): { parserErrors: number; uncovered: (image:
   };
 }
 
-describe('the lc4m-17 repro (row 8)', () => {
+describe('addElement/addView and deployment-add capture policy', () => {
   const MODEL = `${SPEC}model {
   app = service {
     api = service
@@ -123,18 +123,18 @@ describe('the lc4m-17 repro (row 8)', () => {
     'a top-level step': '    api -> other\n',
     'a step in opt': '    opt {\n      api -> other\n    }\n',
     'a step in an alt branch': "    alt {\n      if 'ok' {\n        api -> other\n      }\n    }\n",
+    'a step in a finally suppressed by its empty primary': '    other -> app\n    try { } finally { api -> other }\n',
   };
   const cases = Object.entries(STEPS).flatMap(([where, step]) => [
     [`${where}, with include api`, where, `${MODEL}views {\n  view index {\n    include api\n  }\n  dynamic view d {\n${step}  }\n}\n`],
     [`${where}, the step alone`, where, `${MODEL}views {\n  view index {\n    include other\n  }\n  dynamic view d {\n${step}  }\n}\n`],
   ]);
 
-  it.each(cases)('rejects addElement(other, api) with %s', async (_, where, source) => {
+  it.each(cases)('rejects addElement(other, api) with %s', async (_, _where, source) => {
     const files = { 'm.c4': source };
     // P: valid input whose step endpoint `api` LikeC4 links to `app.api`.
     await expectValidLikeC4(files);
-    const role = where === 'a top-level step' ? 'step-endpoint' : 'opaque-flow';
-    expect((await linkedCatalogueReferences(files)).filter((r) => r.role === role && r.text === 'api').map((r) => r.target)).toEqual([
+    expect((await linkedCatalogueReferences(files)).filter((r) => r.role === 'step-endpoint' && r.text === 'api').map((r) => r.target)).toEqual([
       { model: 'app.api' },
     ]);
     expectRejected(LikeC4Mutator.fromFiles(files), 'name', (m) => m.addElement('other', { name: 'api', kind: 'service' }));
@@ -200,11 +200,13 @@ describe('non-colliding additions on FX (row 11)', () => {
 describe('new mode, element class (row 12)', () => {
   const MODEL = `${SPEC}model {\n  app = service {\n  }\n  other = service\n}\n`;
 
-  it('rejects addElement named as a bare reference in an opt block', async () => {
-    const files = { 'm.c4': `${MODEL}views {\n  dynamic view d {\n    app -> other\n    opt {\n      ghost -> other\n    }\n  }\n}\n` };
+  it.each(['    ghost -> other', '    opt { ghost -> other }'])('accepts addElement for a previously unresolved endpoint in %s', async (step) => {
+    const files = { 'm.c4': `${MODEL}views {\n  dynamic view d {\n    app -> other\n${step}\n  }\n}\n` };
     // P: the reference does not resolve before the write, so no stability check covers it (D93).
-    expect((await linked(files, 'opaque-flow', 'ghost')).target).toBeNull();
-    expectRejected(LikeC4Mutator.fromFiles(files), 'name', (m) => m.addElement('app', { name: 'ghost', kind: 'service' }));
+    expect((await linked(files, 'step-endpoint', 'ghost')).target).toBeNull();
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.addElement('app', { name: 'ghost', kind: 'service' })).toBe('app.ghost');
+    expect((await linked(m.serialize(), 'step-endpoint', 'ghost')).target).toEqual({ model: 'app.ghost' });
   });
 
   it('accepts addElement named as an unresolved reference in a global predicate, which then links (lc4m-15.32.1 INV-7, D93)', async () => {
@@ -247,23 +249,30 @@ views {
     ['an addDeploymentInstance whose id is taken from the element', (m) => m.addDeploymentInstance('n', { element: 'app.ghost' })],
   ];
 
-  it.each(WRITES)('rejects %s named as a bare name in an opaque step', async (_, write) => {
-    // P: valid input; the opaque step names `ghost`, which LikeC4 links to an element no deployment addition can shadow.
-    await expectValidLikeC4(FILES);
-    expect((await linked(FILES, 'opaque-flow', 'ghost')).target).toEqual({ model: 'app.ghost' });
-    expectRejected(LikeC4Mutator.fromFiles(FILES), 'name', write);
+  it.each(WRITES)('accepts %s that shares an element-only name in a step', async (_, write) => {
+    const top = { 'm.c4': FILES['m.c4'].replace('    opt {\n      ghost -> other\n    }', '    ghost -> other') };
+    for (const files of [top, FILES]) {
+      await expectValidLikeC4(files);
+      expect((await linked(files, 'step-endpoint', 'ghost')).target).toEqual({ model: 'app.ghost' });
+      const m = LikeC4Mutator.fromFiles(files);
+      write(m);
+      expect(m.serialize()).not.toEqual(files);
+      expect((await linked(m.serialize(), 'step-endpoint', 'ghost')).target).toEqual({ model: 'app.ghost' });
+    }
   });
 });
 
 describe('new mode, view class (row 14)', () => {
   const MODEL = `${SPEC}model {\n  app = service\n  other = service\n}\n`;
 
-  it("rejects addView with the id of a view reference in an opaque step's navigateTo", async () => {
-    const files = { 'm.c4': `${MODEL}views {\n  dynamic view d {\n    app -> other\n    opt {\n      app -> other {\n        navigateTo later\n      }\n    }\n  }\n}\n` };
+  it.each(['    app -> other { navigateTo later }', '    opt { app -> other { navigateTo later } }'])('accepts addView for a previously unresolved target in %s', async (step) => {
+    const files = { 'm.c4': `${MODEL}views {\n  dynamic view d {\n    app -> other\n${step}\n  }\n}\n` };
     // P: the view reference does not resolve before the write.
     const references = (await linkedCatalogueReferences(files)).filter((r) => r.text === 'later');
-    expect(references.map((r) => [r.unmodelled, r.target])).toEqual([[true, null]]);
-    expectRejected(LikeC4Mutator.fromFiles(files), 'id', (m) => m.addView({ id: 'later', type: 'dynamic' }));
+    expect(references.map((r) => [r.unmodelled, r.role, r.target])).toEqual([[false, 'navigate-to', null]]);
+    const m = LikeC4Mutator.fromFiles(files);
+    m.addView({ id: 'later', type: 'dynamic' });
+    expect((await linked(m.serialize(), 'navigate-to', 'later')).target).toEqual({ view: 'later' });
   });
 
   it("accepts addView with the id of a view reference in a global predicate's with { navigateTo }, which then links (lc4m-15.32.1 INV-7)", async () => {

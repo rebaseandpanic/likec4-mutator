@@ -536,31 +536,34 @@ describe('removal of an unused kind or tag (row 121)', SLOW, () => {
 
 // ----- affected mode ---------------------------------------------------------
 
-describe('a kind or tag at an unmodelled place blocks the rename and the removal (row 122)', SLOW, () => {
+describe('renameKind/removeKind nested relationship usage', SLOW, () => {
   const OPAQUE: Files = {
     'spec.c4': 'specification {\n  element sys\n  relationship old\n}\n',
     'model.c4':
-      "model {\n  a = sys 'A'\n  b = sys 'B'\n  a -> b\n}\nviews {\n  dynamic view d {\n    a -> b\n    opt {\n      a -[old]-> b\n    }\n  }\n}\n",
+      "model {\n  a = sys 'A'\n  b = sys 'B'\n  a -> b\n}\nviews {\n  dynamic view d {\n    a -> b\n    opt {\n      a -[old]-> b\n    }\n    try { } finally {\n      a -> b .old a\n    }\n  }\n}\n",
   };
   const GLOBAL: Files = {
     'spec.c4': 'specification {\n  element sys\n  tag old\n}\n',
     'model.c4': "model {\n  a = sys 'A'\n}\nglobal {\n  predicateGroup tagged {\n    include * where tag is #old\n  }\n}\n",
   };
 
-  it.each([
-    ['a relationship kind in an opaque step connector', 'relationship', OPAQUE, { file: 'model.c4', line: 10, column: 11, role: 'opaque-flow', cascadable: false, view: 'd' }],
-  ] as const)('%s', async (_label, type, files, reference) => {
-    // P: LikeC4 links the name there to the declaration.
-    const linked = (await linkedKindReferences(files)).filter((r) => r.target === 'old');
-    expect(linked.map((r) => [r.unmodelled, r.line, column(files[r.file]!, r.offset)])).toEqual([[true, reference.line, reference.column]]);
-
-    const m = LikeC4Mutator.fromFiles(files);
-    expectRejected(m, () => rename(m, type, 'old', 'fresh'), 'name');
-    const error = expectReferencedRemoval(m, () => remove(m, type, 'old'), 'name');
-    expect(error.references).toEqual([reference]);
-    // The same on a mutator that has not run the rename before.
-    const fresh = LikeC4Mutator.fromFiles(files);
-    expect(expectReferencedRemoval(fresh, () => remove(fresh, type, 'old'), 'name').references).toEqual([reference]);
+  it('renames bracket and dot connectors and protects both from in-use removal', async () => {
+    const linked = (await linkedKindReferences(OPAQUE)).filter((r) => r.target === 'old');
+    expect(linked.map((r) => [r.unmodelled, r.line, column(OPAQUE[r.file]!, r.offset)])).toEqual([[false, 10, 11], [false, 13, 15]]);
+    const m = LikeC4Mutator.fromFiles(OPAQUE);
+    const error = expectReferencedRemoval(m, () => remove(m, 'relationship', 'old'), 'name');
+    expect(error.references).toEqual([
+      { file: 'model.c4', line: 10, column: 11, role: 'connector:step', cascadable: false, view: 'd' },
+      { file: 'model.c4', line: 13, column: 15, role: 'connector:step', cascadable: false, view: 'd' },
+    ]);
+    rename(m, 'relationship', 'old', 'fresh');
+    const after = m.serialize();
+    expect(after).toEqual({
+      'spec.c4': OPAQUE['spec.c4']!.replace('relationship old', 'relationship fresh'),
+      'model.c4': OPAQUE['model.c4']!.replace('-[old]->', '-[fresh]->').replace('.old', '.fresh'),
+    });
+    expect((await linkedKindReferences(after)).filter(({ kindType }) => kindType === 'relationship')
+      .map(({ text, target }) => [text, target])).toEqual([['fresh', 'fresh'], ['fresh', 'fresh']]);
   });
 
   // Inside `global { }` the places are modelled (lc4m-15.32.1 D184, US-10).

@@ -1502,30 +1502,10 @@ export interface LinkedCatalogueReference {
   unmodelled: boolean;
 }
 
-/** Flow containers of a dynamic view that are modelled: their steps are steps (`SubflowStep` kinds). */
-const MODELLED_SUBFLOWS: ReadonlySet<string> = new Set(['par', 'parallel']);
-
-/**
- * The container that makes `node` unmodelled, if any — the unmodelled
- * boundary of lc4m-15.30: a `SubflowStep` whose kind is not `par` or
- * `parallel` (`opt`, `loop`, `break`, `when`, `if`, `else`), an `AltSteps`,
- * a `TryBlock`, `CatchBlock` or `FinallyBlock`, or an `ImportsFromPoject`.
- * A `Globals` block is modelled (lc4m-15.32.1 D184).  Decided from AST
- * container types only.
- */
+/** Imports remain protected. The linker supplies ordinary roles in recovered flows. */
 function unmodelledContainer(node: AstNode): AstNode | undefined {
   for (let up = node.$container; up; up = up.$container) {
-    switch (up.$type) {
-      case 'SubflowStep':
-        if (MODELLED_SUBFLOWS.has((up as AstNode & { kind: string }).kind)) break;
-        return up;
-      case 'AltSteps':
-      case 'TryBlock':
-      case 'CatchBlock':
-      case 'FinallyBlock':
-      case 'ImportsFromPoject':
-        return up;
-    }
+    if (up.$type === 'ImportsFromPoject') return up;
   }
   return undefined;
 }

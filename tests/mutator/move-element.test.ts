@@ -706,9 +706,9 @@ ${views}`,
   });
 });
 
-describe('the moved names at unmodelled places (row 106)', () => {
+describe('moveElement typed endpoint rewrite and semantic guard', () => {
   /** `app.api` with a child `handler`, `other.handler` beside it, and `text` at `place`. */
-  const FILES = (place: 'opaque' | 'global', text: string): Files => ({
+  const FILES = (place: 'opt' | 'finally' | 'global', text: string, counterpart = 'peer'): Files => ({
     'm.c4': `${SPEC}model {
   app = system 'App' {
     api = service 'API' {
@@ -719,22 +719,39 @@ describe('the moved names at unmodelled places (row 106)', () => {
     handler = service 'Other handler'
   }
   core = system 'Core'
+  peer = system 'Peer'
 }
 ${place === 'global' ? `global {\n  predicateGroup g {\n    include ${text}\n  }\n}\n` : ''}views {
   dynamic view d {
     app.api -> other
-${place === 'opaque' ? `    opt {\n      ${text} -> core\n    }\n` : ''}  }
+${place !== 'global' ? `    ${place === 'finally' ? 'try { } finally' : 'opt'} {\n      ${text} -> ${counterpart}\n    }\n` : ''}  }
 }
 `,
   });
-  it.each([
-    ['the moved name as a whole identifier in an opaque block', FILES('opaque', 'api')],
-    ['a subtree name as a later dotted segment in an opaque block', FILES('opaque', 'app.api.handler')],
-    ['a same-named reference to another element (the conservative side)', FILES('opaque', 'other.handler')],
-  ] as const)('rejects the move with %s', async (_, files) => {
+  const endpoints = [
+    { text: 'api', before: 'app.api', after: 'core.api' },
+    { text: 'app.api.handler', before: 'app.api.handler', after: 'core.api.handler' },
+    { text: 'other.handler', before: 'other.handler', after: 'other.handler' },
+  ];
+  const cases = (['opt', 'finally'] as const).flatMap((place) => endpoints.map((endpoint) => ({ place, ...endpoint })));
+  it.each(cases)('keeps the binding of $text in $place while moving app.api', SLOW, async ({ place, text, before, after }) => {
+    const files = FILES(place, text);
+    await expectValidLikeC4(files);
+    const links = async (source: Files) => (await linkedCatalogueReferences(source))
+      .filter((reference) => reference.role === 'step-endpoint').map((reference) => reference.target);
+    expect(await links(files)).toEqual([{ model: 'app.api' }, { model: 'other' }, { model: before }, { model: 'peer' }]);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.moveElement('app.api', { parent: 'core' }).fqn).toBe('core.api');
+    const written = mutator.serialize();
+    expect(await links(written)).toEqual([{ model: 'core.api' }, { model: 'other' }, { model: after }, { model: 'peer' }]);
+    if (text === 'other.handler') expect(written['m.c4']).toContain('other.handler -> peer');
+  });
+
+  it('refuses a move that turns a nested step into a parent-child step', async () => {
+    const files = FILES('opt', 'api', 'core');
     await expectValidLikeC4(files);
     const mutator = LikeC4Mutator.fromFiles(files);
-    expectRejected(mutator, () => mutator.moveElement('app.api', { parent: 'core' }), 'fqn');
+    expectRejected(mutator, () => mutator.moveElement('app.api', { parent: 'core' }), 'parent');
   });
 
   // Inside `global { }` the references are modelled (lc4m-15.32.1 D184): they keep their targets under σ, as in views.

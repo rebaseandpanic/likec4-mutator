@@ -138,7 +138,7 @@ Each place has a type: an element kind, a deployment node kind, a relationship k
 | `tags` | `element`, `relationship`, `deploymentNode`, `instance`, `deployment-relationship`, `view`, `extend`, `kind-default` |
 | `element.kind`, `element.tag`, `where-kind`, `where-tag`, `relation-where-kind`, `relation-where-tag`, `participant-kind`, `participant-tag` | `predicate`, `style-target`, `rank-target` |
 
-For example, `connector:step` or `where-tag:predicate`. A name written where the library does not resolve references — an import, a dynamic view's flow block other than `par`, unparsed text — is a use with role `opaque-flow`, `global-or-import` or `unrecovered`. A use inside a named view carries its `view` id; one inside `global { }` is a modelled place (`where-tag:predicate`, `element.kind:style-target`, …) and carries its definition, `global: { type, name }`. The type `KindPlaceRole` is exported.
+For example, `connector:step` or `where-tag:predicate`. Bracket and dot connectors in recovered dynamic steps use `connector:step`, including in branches and handlers dropped by computation. Imports and unrecovered source retain their protection. A use inside a named view carries its `view` id, and one inside `global { }` carries its definition as `global: { type, name }`. The type `KindPlaceRole` is exported.
 
 **Rejected** (`InvalidWriteError`, nothing changed):
 - on `type`: not one of the three kind types;

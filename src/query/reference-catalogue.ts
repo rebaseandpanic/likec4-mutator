@@ -14,9 +14,9 @@
  *    the parser could not recover has no AST node and no entry.
  *  - **Role.**  The FR-001 role of the place the reference is written at
  *    (see {@link CatalogueRole}), decided from the AST containers.  A
- *    reference at an unmodelled place is `opaque-flow` (a flow block of a
- *    dynamic view other than `par` / `parallel`) or `global-or-import`
- *    (an `import`), whatever its local container.  References inside
+ *    recovered reference in a dynamic step keeps its typed role throughout
+ *    the written flow. Remaining unmodelled places use `opaque-flow` or
+ *    `global-or-import` (an `import`). References inside
  *    `global { }` are modelled (D184): items of predicate groups take
  *    `predicate-item`, targets of global styles and style-group rules
  *    `style-target`, a `navigateTo` `navigate-to`, and their containers end
@@ -300,7 +300,11 @@ export function buildReferenceCatalogue(
       const written = readReference(node);
       if (!written) return true;
       const context = contextOf(node, declarations);
-      const stepReference = context.unmodelled ? undefined : views.stepReference(node);
+      const stepReference = context.global ? undefined : views.stepReference(node);
+      if (stepReference) {
+        context.unmodelled = false;
+        context.statementClass = 'step';
+      }
       const role = context.unmodelled
         ? context.global
           ? 'global-or-import'
@@ -530,8 +534,8 @@ interface ReferenceContext {
  * Whether `node` opens an unmodelled place — the unmodelled boundary of
  * lc4m-15.30: a `SubflowStep` whose kind is not `par` or `parallel`, an
  * `AltSteps`, a `TryBlock`, `CatchBlock` or `FinallyBlock`, a `Globals`
- * block or an `ImportsFromPoject`.  What it holds is never cascaded,
- * rewritten or counted as content.
+ * block or an `ImportsFromPoject`. Typed recovered occurrences inside
+ * a flow are handled by the written-step index.
  */
 export function isUnmodelledPlace(node: { $type?: string; [k: string]: unknown }): boolean {
   const type = node.$type ?? '';

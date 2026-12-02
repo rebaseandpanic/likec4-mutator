@@ -11,7 +11,8 @@
  * the five above.  A reference of those types at a place the classification
  * does not know is an internal error, so a new grammar position cannot pass
  * silently.  Places below an unmodelled place (`isUnmodelledPlace`) are
- * not listed: they belong to the unmodelled-name inventory (FR-004).  Text
+ * listed when the written-step index recognizes a recovered connector.
+ * Other unmodelled names belong to the fallback inventory. Text
  * inside string and markdown values is never a reference.
  */
 import { AstUtils, type AstNode, type CstNode, type Reference } from 'langium';
@@ -159,7 +160,7 @@ export function kindPlaces(documents: Iterable<{ file: string; parsed: ParsedDoc
     for (const node of AstUtils.streamAst(parsed.ast as AstNode)) {
       for (const info of AstUtils.streamReferences(node)) {
         const kindType = REFERENCE_KIND_TYPES[reflection.getReferenceType(info)];
-        if (!kindType || underUnmodelledPlace(node)) continue;
+        if (!kindType) continue;
         const written = (info.reference as Reference & { $refNode?: CstNode }).$refNode;
         if (!written) continue;
         const text = written.text;
@@ -169,6 +170,7 @@ export function kindPlaces(documents: Iterable<{ file: string; parsed: ParsedDoc
             kindType, role: occurrence.role, negated: false, constructOffset: occurrence.segment.offset });
           continue;
         }
+        if (underUnmodelledPlace(node)) continue;
         const { role, construct } = classify(node, file);
         found.push({
           file,

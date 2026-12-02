@@ -607,7 +607,7 @@ describe('the new name at unmodelled places (rows 88, 89)', () => {
   });
 });
 
-describe('the old name at unmodelled places (row 90)', () => {
+describe('renameElement target preservation under rename', () => {
   /** `app.api`, with `other.api` beside it when the old name is written as a later segment; `place` holds `text`. */
   const FILES = (place: 'opaque' | 'global', text: string, otherApi: boolean): Files => ({
     'm.c4': `${SPEC}model {
@@ -626,12 +626,16 @@ ${place === 'opaque' ? `    opt {\n      ${text} -> ext\n    }\n` : ''}  }
 `,
   });
   it.each([
-    ['a whole identifier in an opaque block', FILES('opaque', 'api', false)],
-    ['a later dotted segment in an opaque block', FILES('opaque', 'other.api', true)],
-  ] as const)('rejects renaming app.api while the old name is %s', async (_, files) => {
+    ['a short affected endpoint', FILES('opaque', 'api', false), 'gateway', 'app.gateway'],
+    ['an unrelated qualified endpoint', FILES('opaque', 'other.api', true), 'other.api', 'other.api'],
+  ] as const)('renames app.api with %s in a flow', async (_, files, text, target) => {
     await expectValidLikeC4(files);
     const mutator = LikeC4Mutator.fromFiles(files);
-    expectRejected(mutator, () => mutator.renameElement('app.api', 'gateway'), 'fqn');
+    mutator.renameElement('app.api', 'gateway');
+    const after = mutator.serialize();
+    expect(after['m.c4']).toContain(`${text} -> ext`);
+    expect(await linkedAt(after, 'm.c4', `${text} -> ext`, text)).toEqual({ model: target });
+    await expectSigmaImage(files, after, { 'app.api': 'app.gateway' });
   });
 
   // Inside `global { }` the references are modelled (lc4m-15.32.1 D184): rewritten like references in views.
@@ -767,10 +771,13 @@ describe('a top-level element (rows 78, 86)', () => {
   });
 });
 
-describe('the new name at unmodelled places, unresolved there (row 88)', () => {
-  it('rejects renaming other.foo to a name an opaque step writes and that resolves nowhere', () => {
-    const mutator = LikeC4Mutator.fromFiles(OPAQUE('ghost -> other'));
-    expectRejected(mutator, () => mutator.renameElement('other.foo', 'ghost'), 'newName');
+describe('the new name at an unresolved step endpoint (row 88)', () => {
+  it('accepts renaming other.foo to an unresolved name in a recovered step', async () => {
+    const before = OPAQUE('ghost -> other');
+    expect(await linkedAt(before, 'm.c4', 'ghost -> other', 'ghost')).toBeNull();
+    const mutator = LikeC4Mutator.fromFiles(before);
+    expect(mutator.renameElement('other.foo', 'ghost').fqn).toBe('other.ghost');
+    expect(await linkedAt(mutator.serialize(), 'm.c4', 'ghost -> other', 'ghost')).toEqual({ model: 'other.ghost' });
   });
 });
 
@@ -926,13 +933,15 @@ describe('a reference into the subtree without the renamed segment (row 90)', ()
     'm.c4': `${SPEC}model {\n  app = system 'App' {\n    api = service 'API' {\n      handler = service 'Handler'\n    }\n  }\n  ext = system 'Ext'\n}\n${global}views {\n  dynamic view d {\n    ext -> app\n${opaque}  }\n}\n`,
   });
 
-  it('rejects the rename while an opaque block names an element below it by its own name', async () => {
+  it('keeps a short descendant endpoint and updates its target under the renamed ancestor', async () => {
     const before = files('', '    opt {\n      handler -> ext\n    }\n');
     await expectValidLikeC4(before);
     // P: LikeC4 links `handler` there into the renamed subtree.
-    expect((await linkedCatalogueReferences(before)).filter((r) => r.text === 'handler').map((r) => [r.role, r.target])).toEqual([['opaque-flow', { model: 'app.api.handler' }]]);
+    expect((await linkedCatalogueReferences(before)).filter((r) => r.text === 'handler').map((r) => [r.role, r.target])).toEqual([['step-endpoint', { model: 'app.api.handler' }]]);
     const mutator = LikeC4Mutator.fromFiles(before);
-    expectRejected(mutator, () => mutator.renameElement('app.api', 'gateway'), 'fqn');
+    mutator.renameElement('app.api', 'gateway');
+    expect(mutator.serialize()['m.c4']).toContain('handler -> ext');
+    expect(await linkedAt(mutator.serialize(), 'm.c4', 'handler -> ext', 'handler')).toEqual({ model: 'app.gateway.handler' });
   });
 
   it('keeps a global predicate naming an element below it by its own name, mapped by σ (lc4m-15.32.1 D184)', SLOW, async () => {

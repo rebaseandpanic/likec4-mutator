@@ -4,9 +4,8 @@
  * rule that decides whether a name occurs there (FR-004, D61, D101, D107).
  *
  *  - **Unmodelled places** are those of the reference catalogue's boundary
- *    (`isUnmodelledPlace`): a flow block of a dynamic view other than
- *    `par` / `parallel`, an `alt`, `try` / `catch` / `finally`, a `global`
- *    block, an `import`.
+ *    (`isUnmodelledPlace`). Typed step occurrences inside a recovered
+ *    flow are excluded from this inventory.
  *  - **Inventory, recovered text.**  Every Langium cross-reference in those
  *    subtrees, classed by the reference type the grammar declares for it
  *    (the property's `referenceType` in `AstReflection.getTypeMetaData`):
@@ -35,6 +34,7 @@ import { CstUtils, type CstNode } from 'langium';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { isUnmodelledPlace } from './reference-catalogue.js';
+import { ViewIndex, type ViewAstNode } from './view-index.js';
 
 /** The class of a name in the inventory. */
 export type UnmodelledNameClass =
@@ -124,11 +124,12 @@ interface RefLike {
  *
  * @throws {Error} (internal) for a reference type the inventory does not know
  */
-export function unmodelledInventory(documents: Iterable<{ file: string; parsed: ParsedDocument }>): UnmodelledName[] {
+export function unmodelledInventory(documents: Iterable<{ file: string; parsed: ParsedDocument }>, viewIndex?: ViewIndex): UnmodelledName[] {
   const services = getServices();
   const reflection = services.shared.AstReflection;
   const names: UnmodelledName[] = [];
   for (const { file, parsed } of documents) {
+    const views = viewIndex ?? new ViewIndex([{ file, ast: parsed.ast }]);
     const found: UnmodelledName[] = [];
     let place: UnmodelledName['place'] = 'opaque-flow';
     const add = (segments: NameSegment[], nameClass: UnmodelledNameClass | undefined, line: number): void => {
@@ -136,6 +137,7 @@ export function unmodelledInventory(documents: Iterable<{ file: string; parsed: 
     };
 
     walk(parsed.ast as AstLike, undefined, (node, property, ref, at) => {
+      if (views.stepReference(node as ViewAstNode)) return;
       place = at;
       const type = reflection.getTypeMetaData(node.$type ?? '').properties[property]?.referenceType;
       if (type === undefined) throw new Error(`Internal error: ${node.$type}.${property} is not a reference in '${file}'`);
@@ -156,7 +158,7 @@ export function unmodelledInventory(documents: Iterable<{ file: string; parsed: 
     });
     found.sort((a, b) => a.segments[0]!.offset - b.segments[0]!.offset);
     names.push(...found);
-    if (parsed.errors.length > 0) names.push(...unrecoveredNames(file, parsed));
+    if (parsed.errors.length > 0) names.push(...unrecoveredNames(file, parsed, views));
   }
   return names;
 }
@@ -229,12 +231,20 @@ function chainSegments(node: AstLike, property: string): NameSegment[] {
  * runs of identifier tokens joined by `.` tokens among the tokens no CST
  * leaf covers or that lie in a parser error's range.
  */
-function unrecoveredNames(file: string, parsed: ParsedDocument): UnmodelledName[] {
+function unrecoveredNames(file: string, parsed: ParsedDocument, views: ViewIndex): UnmodelledName[] {
   const tokens = getServices().likec4.parser.Lexer.tokenize(parsed.fullText).tokens;
   const leaves = parsed.cst ? [...CstUtils.streamCst(parsed.cst as CstNode)].filter((node) => !('content' in node)) : [];
-  const covered = (offset: number): boolean => leaves.some((leaf) => leaf.offset <= offset && offset < leaf.end);
   const inError = (offset: number): boolean => parsed.errors.some((e) => e.offset <= offset && offset < e.offset + Math.max(e.length, 1));
-  const unrecovered = tokens.map((token) => !covered(token.startOffset) || inError(token.startOffset));
+  const unrecovered = tokens.map(({ startOffset }) => {
+    const leaf = leaves.find((entry) => entry.offset <= startOffset && startOffset < entry.end);
+    if (!leaf) return true;
+    if (!inError(startOffset)) return false;
+    for (let node: ViewAstNode | undefined = leaf.astNode as unknown as ViewAstNode; node; node = node.$container) {
+      const occurrence = views.stepReference(node);
+      if (occurrence && occurrence.range.offset <= startOffset && startOffset < occurrence.range.end) return false;
+    }
+    return true;
+  });
 
   const names: UnmodelledName[] = [];
   let segments: NameSegment[] = [];

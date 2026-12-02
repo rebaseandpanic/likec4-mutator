@@ -252,7 +252,11 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       return done(
         result,
         [removedLine(m.op, `'${m.fqn}'`, result.removedRelationships.length)],
-        cascadedLines(m.op, result.cascaded),
+        [
+          ...cascadedLines(m.op, result.cascaded),
+          ...(result.implicitFlowRemovals ?? []).map(({ kind, view, path }) =>
+            `  ${m.op}: removed the emptied ${kind} at ${JSON.stringify(path)} in view '${view}'`),
+        ],
       );
     }
     case 'addElementExtend': {

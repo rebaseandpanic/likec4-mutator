@@ -344,6 +344,8 @@ export interface RemoveElementResult {
    * before the write.  Absent without `cascade`.
    */
   cascaded?: CascadedReference[];
+  /** Nonempty cleanup ledger. Each path is in its named view before removal. */
+  implicitFlowRemovals?: ImplicitFlowRemoval[];
 }
 
 /** Result of {@link LikeC4Mutator.renameElement}. */
@@ -1072,10 +1074,12 @@ export class LikeC4Mutator {
     }
 
     if (!cascade) return { removedRelationships };
+    const implicit = policy.plan?.implicitFlowRemovals;
     return {
       removedRelationships,
       ...(policy.deploymentRelationships.length > 0 && { removedDeploymentRelationships: policy.deploymentRelationships }),
       cascaded: policy.cascaded,
+      ...(implicit?.length && { implicitFlowRemovals: implicit }),
     };
   }
 
@@ -1621,7 +1625,7 @@ export class LikeC4Mutator {
 
   /** The FR-002 places of the loaded files (lc4m-15.30), in load order. */
   private kindPlaceList(): KindPlace[] {
-    return kindPlaces([...this.documents].map(([file, parsed]) => ({ file, parsed })));
+    return kindPlaces([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
   }
 
   /**
@@ -1663,7 +1667,7 @@ export class LikeC4Mutator {
    * inventory, affected mode).  None is cascadable.
    */
   private rejectUsedName(uses: readonly KindPlace[], name: string, classes: readonly UnmodelledNameClass[], subject: string): void {
-    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })));
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
     const hits = classes.flatMap((nameClass) => affectedNameHits(this.unmodelled!, new Set([name]), nameClass));
     const unique = [...new Map(hits.map((hit) => [`${hit.file}:${hit.segments[0]!.offset}`, hit])).values()];
     if (uses.length === 0 && unique.length === 0) return;
@@ -4810,7 +4814,7 @@ export class LikeC4Mutator {
     },
   ): { plan: CascadePlan | undefined; cascaded: CascadedReference[] } {
     const { field, subject, cascade } = options;
-    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })));
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
     const at = new Set([...listed.keys()].map((entry) => `${entry.file}:${entry.offset}`));
     const hits = affectedNameHits(this.unmodelled, names, options.nameClass ?? 'element').filter((hit) => {
       const first = hit.segments[0]!;
@@ -4998,7 +5002,7 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `field`
    */
   private rejectCapturedName(name: string, nameClass: UnmodelledNameClass, field: string, subject: string): void {
-    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })));
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
     const [hit] = newNameCaptures(this.unmodelled, name, nameClass);
     if (!hit) return;
     throw new InvalidWriteError(
@@ -5025,7 +5029,7 @@ export class LikeC4Mutator {
     action: string,
     classes: readonly UnmodelledNameClass[] = ['element'],
   ): void {
-    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })));
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
     const inventory = this.unmodelled;
     const [hit] = classes.flatMap((nameClass) => affectedNameHits(inventory, names, nameClass));
     if (!hit) return;

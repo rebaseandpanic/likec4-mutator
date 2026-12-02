@@ -346,11 +346,17 @@ describe('extends of the removed view, a two-level chain (row 67)', () => {
   });
 });
 
-describe('navigateTo at unmodelled places (row 68)', () => {
-  it('inside an opt step is RRE under cascade', async () => {
+describe('removeView navigation cascade', () => {
+  it('removes a navigateTo property inside an opt step', async () => {
     const files: Files = { 'm.c4': `${MODEL}views {\n${TARGET_VIEWS}  dynamic view d {\n    a -> b\n    opt {\n      a -> b {\n        navigateTo flow\n      }\n    }\n  }\n}\n` };
     await expectValidLikeC4(files);
-    expect(expectRRE(files, 'flow', true).references).toEqual([{ ...at(files, 'm.c4', 'flow\n      }'), role: 'opaque-flow', cascadable: false, view: 'd' }]);
+    const position = at(files, 'm.c4', 'flow\n      }');
+    expect(expectRRE(files, 'flow', false).references).toEqual([{ ...position, role: 'navigate-to', cascadable: true, view: 'd' }]);
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.removeView('flow', { cascade: true }).cascaded).toEqual([{ ...position, role: 'navigate-to' }]);
+    expect(m.serialize()['m.c4']).toBe(files['m.c4']!
+      .replace('  dynamic view flow {\n    a -> b\n  }\n', '')
+      .replace('        navigateTo flow\n', ''));
   });
 });
 
@@ -422,7 +428,7 @@ describe('plain InvalidWriteError without references (row 71, D104, D113)', () =
   });
 });
 
-describe('a self-reference at an unmodelled place inside the removed view (review fix of row 70, D43)', SLOW, () => {
+describe('a nested self-reference inside the removed view (row 70, D43)', SLOW, () => {
   const SELF = '  dynamic view d {\n    a -> b\n    opt {\n      a -> b {\n        navigateTo d\n      }\n    }\n  }\n';
 
   it.each([false, true])('removes the view, cascade %s', async (cascade) => {
@@ -434,13 +440,28 @@ describe('a self-reference at an unmodelled place inside the removed view (revie
     await expectAcceptedWrite(before, m.serialize(), { removedViewId: 'd' });
   });
 
-  it.each([false, true])('an opaque navigateTo outside the view still blocks, cascade %s', async (cascade) => {
-    const outside = '  dynamic view e {\n    a -> b\n    opt {\n      b -> a {\n        navigateTo d\n      }\n    }\n  }\n';
-    const files: Files = { 'm.c4': `${MODEL}views {\n${SELF}${outside}}\n` };
+  it('keeps the sibling properties and navigation in a suppressed finally', async () => {
+    const outside = `  dynamic view e {
+    a -> b
+    try { } finally {
+      b -> a {
+        description 'Keep this property'
+        navigateTo d
+      }
+      a -> b { navigateTo flow }
+    }
+  }
+`;
+    const files: Files = { 'm.c4': `${MODEL}views {\n${TARGET_VIEWS}${SELF}${outside}}\n` };
     await expectValidLikeC4(files);
-    expect(expectRRE(files, 'd', cascade).references).toEqual([
-      { ...at(files, 'm.c4', 'd\n      }\n    }\n  }\n}'), role: 'opaque-flow', cascadable: false, view: 'e' },
-    ]);
+    const position = at(files, 'm.c4', 'd\n      }\n      a -> b');
+    expect(expectRRE(files, 'd', false).references).toEqual([{ ...position, role: 'navigate-to', cascadable: true, view: 'e' }]);
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.removeView('d', { cascade: true }).cascaded).toEqual([{ ...position, role: 'navigate-to' }]);
+    const after = m.serialize();
+    expect(after['m.c4']).toBe(`${MODEL}views {\n${TARGET_VIEWS}${outside.replace('        navigateTo d\n', '')}}\n`);
+    expect((await linkedViewReferences(after)).filter((reference) => reference.role === 'stepNavigateTo')
+      .map(({ view, target }) => [view, target])).toEqual([['e', { view: 'flow' }]]);
   });
 });
 
