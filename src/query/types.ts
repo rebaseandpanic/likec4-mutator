@@ -1156,8 +1156,20 @@ export interface GlobalWriteResult {
   changedFiles: string[];
 }
 
+/** A flow or part implicitly removed during cleanup, addressed before the edit. */
+export interface ImplicitFlowRemoval {
+  kind: string;
+  view: string;
+  path: number[];
+}
+
+export interface ViewFlowRemovalResult extends ViewWriteResult {
+  /** Present only when cleanup removed at least one flow or part. */
+  implicitFlowRemovals?: ImplicitFlowRemoval[];
+}
+
 /** Result of a step move or removal. */
-export interface ViewStepWriteResult extends ViewWriteResult {
+export interface ViewStepWriteResult extends ViewFlowRemovalResult {
   /** Pre-write paths of the `par` blocks removed because the write left them empty */
   removedParallelBlocks: number[][];
 }

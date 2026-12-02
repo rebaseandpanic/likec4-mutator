@@ -74,6 +74,10 @@ export function checkFlowAddress(value: unknown): asserts value is ViewFlowAddre
   }
 }
 
+export function checkStepOptions(value: unknown): void {
+  fields(record(value, 'opts'), ['path'], 'opts');
+}
+
 function checkTitle(value: unknown, field: string): void {
   if (value === undefined) return;
   if (typeof value !== 'string') throw new InvalidWriteError(field, 'expected a plain string');
@@ -95,7 +99,7 @@ export function checkStructuredStep(value: unknown, field: string, patch = false
   const step = record(value, field);
   fields(step, STEP_KEYS, field);
   for (const key of ['source', 'target'] as const) {
-    if ((!patch || step[key] !== undefined) && typeof step[key] !== 'string') {
+    if ((!patch || step[key] !== undefined) && (typeof step[key] !== 'string' || (!patch && step[key] === ''))) {
       throw new InvalidWriteError(`${field}.${key}`, 'expected a string');
     }
   }

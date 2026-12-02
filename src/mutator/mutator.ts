@@ -81,6 +81,7 @@ import type {
   GlobalWriteResult,
   GlobalType,
   ViewFlowAddress,
+  ViewFlowRemovalResult,
   ViewStepAddress,
   ViewStepWriteResult,
   ViewType,
@@ -190,6 +191,7 @@ import {
   stepPartAt,
   viewsBlockAt,
   viewsBlockStyleAt,
+  type StepPathScope,
 } from './view-address.js';
 import { containerAllows, viewContainer } from './rule-specs.js';
 import {
@@ -218,6 +220,8 @@ import {
   checkFlowAddress,
   checkFlowPath,
   checkFlowTitlePatch,
+  checkStepOptions,
+  checkStructuredStep,
   checkViewFlowPartSpec,
   checkViewFlowSpec,
   flowPartInsertionEdits,
@@ -3291,7 +3295,7 @@ export class LikeC4Mutator {
     view: ViewDeclaration, path: number[], edits: TextEdit[], field: 'flow' | 'part' | 'step',
   ): ViewWriteResult {
     const file = this.viewFile(view);
-    const oldPresence = this.viewResolver().stepContribution(view);
+    const before = this.viewResolver();
     this.writeViewEdits(file, edits, new Set(), field, undefined, () => {
       const updated = dynamicView(this.views, view.id!);
       const resolver = this.viewResolver();
@@ -3303,24 +3307,36 @@ export class LikeC4Mutator {
         throw new InvalidWriteError(field, 'the authored flow or part does not contribute in this body');
       }
       const depth = path.length - 1;
-      const pivot = path[depth]!;
       const parent = path.slice(0, depth);
-      const visit = (entry: ViewStepParent): void => {
-        if ('form' in entry && entry.segments.length && !oldPresence.effective(entry)) {
-          const current = [...entry.path];
-          if (current.length > depth && parent.every((index, i) => index === current[i]) && current[depth]! >= pivot) {
-            current[depth] = current[depth]! + 1;
-          }
-          const leaf = stepAt(updated, { path: current }, field, 'written').statement;
-          if (presence.effective(leaf)) checkActivatedStep(leaf, updated, resolver, this.workspace, field);
+      this.validateActivatedViewSteps(view, before, field, (previous) => {
+        const current = [...previous];
+        if (current.length > depth && parent.every((index, i) => index === current[i]) && current[depth]! >= path[depth]!) {
+          current[depth] = current[depth]! + 1;
         }
-        entry.statements.forEach(visit);
-        if ('form' in entry) entry.parts.forEach(visit);
-      };
-      view.steps.forEach(visit);
+        return current;
+      });
       return {};
     });
     return { changedFiles: [file] };
+  }
+
+  private validateActivatedViewSteps(
+    view: ViewDeclaration, before: ViewReferenceResolver, field: string,
+    candidatePath: (path: number[]) => number[] = (path) => path,
+  ): void {
+    const oldPresence = before.stepContribution(view);
+    const updated = dynamicView(this.views, view.id!);
+    const resolver = this.viewResolver();
+    const presence = resolver.stepContribution(updated);
+    const visit = (entry: ViewStepParent): void => {
+      if ('form' in entry && entry.segments.length && !oldPresence.effective(entry)) {
+        const leaf = stepAt(updated, { path: candidatePath(entry.path) }, field, 'written').statement;
+        if (presence.effective(leaf)) checkActivatedStep(leaf, updated, resolver, this.workspace, field);
+      }
+      entry.statements.forEach(visit);
+      if ('form' in entry) entry.parts.forEach(visit);
+    };
+    view.steps.forEach(visit);
   }
 
   /**
@@ -3330,8 +3346,8 @@ export class LikeC4Mutator {
    * with its title after the target and the other fields in its body.
    *
    * `opts.path` is the insertion boundary (D24): `[i]` before top-level
-   * statement `i` (`[n]` after the last one), `[i, j]` before statement `j`
-   * of the `par` block at `i` (`[i, n]` at its end).  By default the step goes
+   * statement `i` (`[n]` after the last one). Use the same boundary index
+   * in any nested statement body. By default the step goes
    * right after the last top-level step statement.  A declaration without a
    * body gets one.
    *
@@ -3344,19 +3360,21 @@ export class LikeC4Mutator {
    * kind on a backward step, which no connector writes (`step.kind`); a
    * `navigateTo` that is not a dynamic view (`step.navigateTo`); an invalid
    * style value (`step.color`, `step.line`, `step.head`, `step.tail`); a
-   * path that does not exist or leads into a chain or a stage-6 block
+   * path that does not name a statement boundary
    * (`path`).
    *
    * @returns `{ changedFiles }`: the view's file
    */
   addViewStep(id: string, step: ViewStepSpec, opts: { path?: number[] } = {}): ViewWriteResult {
     const view = dynamicView(this.views, id);
-    const insertion = stepInsertion(view, opts.path);
+    checkStepOptions(opts);
+    checkStructuredStep(step, 'step');
+    const path = opts.path ?? [view.steps.length];
+    const insertion = stepInsertion(view, opts.path, 'path', 'written');
     const fields = checkViewStep(view, step, this.viewResolver(), this.workspace, 'step');
     const file = this.viewFile(view);
     const doc = this.document(file);
-    this.writeViewEdits(file, insertStepEdits(doc, view, insertion, stepText(fields, lineEndingOf(doc.fullText))), new Set(), 'step');
-    return { changedFiles: [file] };
+    return this.writeFlowInsertion(view, path, insertStepEdits(doc, view, insertion, stepText(fields, lineEndingOf(doc.fullText))), 'step');
   }
 
   /**
@@ -3385,16 +3403,14 @@ export class LikeC4Mutator {
    */
   updateViewStep(id: string, address: ViewStepAddress, patch: ViewStepPatch): ViewWriteResult {
     const view = dynamicView(this.views, id);
-    const { statement, segment } = stepAt(view, address, '');
+    const { statement, segment } = stepAt(view, address, '', 'written');
     if (statement.form !== 'step' && statement.form !== 'chain') {
       throw new InvalidWriteError('path', `${JSON.stringify(address.path)} is a ${statement.form === 'parallel' ? 'par' : (statement.keyword ?? 'stage-6')} block, not a step`);
     }
     if (statement.form === 'chain' && !segment) {
       throw new InvalidWriteError('segment', `${JSON.stringify(address.path)} is a chain of ${statement.segments.length} segments: address one segment by its number`);
     }
-    if (typeof patch !== 'object' || patch === null) {
-      throw new InvalidWriteError('patch', `expected an object of step fields, got ${JSON.stringify(patch)}`);
-    }
+    checkStructuredStep(patch, 'patch', true);
     const node = (segment ?? statement.segments[0]!).node;
     const step = writtenStep(node);
     const text = (ref: { $cstNode?: { text?: string } } | undefined): string => ref?.$cstNode?.text ?? '';
@@ -3447,7 +3463,11 @@ export class LikeC4Mutator {
     });
     const file = this.viewFile(view);
     if (update.edits.length === 0) return { changedFiles: [] };
-    this.writeViewEdits(file, update.edits, update.removed, 'patch');
+    const before = this.viewResolver();
+    this.writeViewEdits(file, update.edits, update.removed, 'patch', undefined, () => {
+      this.validateActivatedViewSteps(view, before, 'patch');
+      return {};
+    });
     return { changedFiles: [file] };
   }
 
@@ -3515,13 +3535,27 @@ export class LikeC4Mutator {
    */
   removeViewStep(id: string, address: ViewStepAddress): ViewStepWriteResult {
     const view = dynamicView(this.views, id);
-    const target = this.statementAddress(view, address, 'address');
-    const plan = planFlowRemoval(view, new Set([target.statement]), this.viewResolver(), 'address');
+    const target = this.statementAddress(view, address, 'address', 'written').statement;
+    const result = this.removeFlowContent(view, target);
+    return { ...result, removedParallelBlocks: parallelRemovalPaths(result.implicitFlowRemovals ?? []) };
+  }
+
+  /** Remove an addressed alternative branch or optional try handler with its body. */
+  removeViewFlowPart(id: string, address: ViewFlowAddress): ViewFlowRemovalResult {
+    const view = dynamicView(this.views, id);
+    checkFlowAddress(address);
+    const part = stepPartAt(view, address, 'address');
+    if (part.keyword === 'try') throw new InvalidWriteError('address', 'the try primary cannot be removed separately');
+    return this.removeFlowContent(view, part);
+  }
+
+  private removeFlowContent(view: ViewDeclaration, target: ViewStepParent): ViewFlowRemovalResult {
+    const plan = planFlowRemoval(view, new Set([target]), this.viewResolver(), 'address');
     const removals = outerFlowRemovals(plan.removed).map((node) => flowRemoval(node, 'address'));
     const file = this.viewFile(view);
     const edits = removalEditsForRanges(this.document(file).fullText, removals);
     this.writeViewEdits(file, edits, new Set(removals.map(({ owner }) => owner)), 'address');
-    return { changedFiles: [file], removedParallelBlocks: parallelRemovalPaths(plan.ledger) };
+    return { changedFiles: [file], ...(plan.ledger.length > 0 && { implicitFlowRemovals: plan.ledger }) };
   }
 
   /**
@@ -3598,12 +3632,14 @@ export class LikeC4Mutator {
    * The statement at a step address of a move or removal: a statement, not a
    * chain segment (D31); path errors are reported on `field`.
    */
-  private statementAddress(view: ViewDeclaration, address: ViewStepAddress, field: string): ReturnType<typeof stepAt> {
+  private statementAddress(
+    view: ViewDeclaration, address: ViewStepAddress, field: string, scope: StepPathScope = 'legacy',
+  ): ReturnType<typeof stepAt> {
     let found: ReturnType<typeof stepAt>;
     try {
-      found = stepAt(view, address, '');
+      found = stepAt(view, address, '', scope);
     } catch (err) {
-      if (err instanceof InvalidWriteError && err.field === 'path') throw new InvalidWriteError(field, err.detail);
+      if (err instanceof InvalidWriteError && (err.field === 'path' || err.field === 'address')) throw new InvalidWriteError(field, err.detail);
       throw err;
     }
     if (found.segment) {

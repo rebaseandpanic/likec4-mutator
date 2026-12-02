@@ -18,7 +18,7 @@ import type { DeploymentEndpoint, GlobalType, ViewFlowAddress, ViewRuleAddress, 
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
 import {
-  checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkViewFlowPartSpec, checkViewFlowSpec,
+  checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkStructuredStep, checkViewFlowPartSpec, checkViewFlowSpec,
   type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
 } from './mutator/flow-ops.js';
 import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
@@ -299,6 +299,12 @@ export interface UpdateViewFlowPartMutation {
   id: string;
   address: ViewFlowAddress;
   patch: ViewFlowTitlePatch;
+}
+
+export interface RemoveViewFlowPartMutation {
+  op: 'removeViewFlowPart';
+  id: string;
+  address: ViewFlowAddress;
 }
 
 export interface AddViewStepMutation {
@@ -729,6 +735,7 @@ export type Mutation =
   | AddViewFlowPartMutation
   | UpdateViewFlowMutation
   | UpdateViewFlowPartMutation
+  | RemoveViewFlowPartMutation
   | AddViewStepMutation
   | UpdateViewStepMutation
   | MoveViewStepMutation
@@ -916,7 +923,8 @@ export function mutationFieldPath(op: Mutation['op'], path: string, field: strin
   if (op === 'addElement' && (field === 'name' || field.startsWith('name.'))) jsonField = `id${field.slice(4)}`;
   // The step writers name the parts of their own step address alone.
   if ((op === 'updateViewStep' || op === 'removeViewStep') && ['path', 'segment', 'text'].includes(field)) jsonField = `address.${field}`;
-  if ((op === 'updateViewFlow' || op === 'updateViewFlowPart') && (field === 'path' || field === 'text')) jsonField = `address.${field}`;
+  if ((op === 'updateViewFlow' || op === 'updateViewFlowPart' || op === 'removeViewFlowPart') &&
+      (field === 'path' || field === 'text')) jsonField = `address.${field}`;
   if (op === 'moveViewStep' && ['segment', 'text'].includes(field)) jsonField = `from.${field}`;
   return `${path}.${jsonField}`;
 }
@@ -1317,20 +1325,6 @@ function checkStepObject(step: unknown, at: string): void {
   for (const key of STEP_STRING_FIELDS) optionalString(step, key, at);
 }
 
-/** A step patch at `obj[key]` (required): the step fields, `null` removing the optional ones. */
-function requireStepPatch(obj: JsonObject, key: string, path: string): void {
-  const patch = objectAt(obj, key, path, 'a step patch object', true)!;
-  const at = `${path}.${key}`;
-  rejectUnknownFields(patch, STEP_FIELDS, at, 'a step patch');
-  optionalString(patch, 'source', at);
-  optionalString(patch, 'target', at);
-  optionalEnum(patch, 'direction', at, DIRECTIONS);
-  optionalEnum(patch, 'kindForm', at, KIND_FORMS);
-  optionalNullableString(patch, 'kind', at);
-  for (const k of STEP_TEXT_FIELDS) optionalText(patch, k, at, true);
-  for (const k of STEP_STRING_FIELDS) optionalNullableString(patch, k, at);
-}
-
 /** The new steps at `obj.steps`: an array of step objects. */
 function optionalSteps(obj: JsonObject, path: string): void {
   const value = obj.steps;
@@ -1691,6 +1685,7 @@ export const MUTATION_FIELDS = {
   addViewFlowPart: { id: reqStr, path: reqJson, part: reqJson },
   updateViewFlow: { id: reqStr, address: reqJson, patch: reqJson },
   updateViewFlowPart: { id: reqStr, address: reqJson, patch: reqJson },
+  removeViewFlowPart: { id: reqStr, address: reqJson },
   addViewStep: { id: reqStr, step: reqJson, path: json },
   updateViewStep: { id: reqStr, address: reqJson, patch: reqJson },
   moveViewStep: { id: reqStr, from: reqJson, to: reqJson },
@@ -2093,15 +2088,19 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkFlowTitlePatch(m.patch);
       });
       return;
+    case 'removeViewFlowPart':
+      requireString(m, 'id', path);
+      formChecks(m.op, path, () => checkFlowAddress(m.address));
+      return;
     case 'addViewStep':
       requireString(m, 'id', path);
-      checkStepObject(m.step, `${path}.step`);
+      formChecks(m.op, path, () => checkStructuredStep(m.step, 'step'));
       pathAt(m, 'path', path, false);
       return;
     case 'updateViewStep':
       requireString(m, 'id', path);
       requireStepAddress(m, 'address', path);
-      requireStepPatch(m, 'patch', path);
+      formChecks(m.op, path, () => checkStructuredStep(m.patch, 'patch', true));
       return;
     case 'moveViewStep':
       requireString(m, 'id', path);

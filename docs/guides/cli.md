@@ -61,6 +61,7 @@ The command of an operation is the operation name in kebab-case, except the five
 | `addViewFlowPart` | `add-view-flow-part` |
 | `updateViewFlow` | `update-view-flow` |
 | `updateViewFlowPart` | `update-view-flow-part` |
+| `removeViewFlowPart` | `remove-view-flow-part` |
 | `addViewStep` | `add-view-step` |
 | `updateViewStep` | `update-view-step` |
 | `moveViewStep` | `move-view-step` |

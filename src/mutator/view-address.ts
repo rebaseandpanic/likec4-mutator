@@ -323,10 +323,15 @@ export interface AddressedStep {
  */
 export function stepAt(view: ViewDeclaration, address: ViewStepAddress, field: string, scope: StepPathScope = 'legacy'): AddressedStep {
   if (typeof address !== 'object' || address === null || Array.isArray(address)) {
-    throw new InvalidWriteError(field, `expected a step address { path, segment?, text? }, got ${quote(address)}`);
+    throw new InvalidWriteError(field || 'address', `expected a step address { path, segment?, text? }, got ${quote(address)}`);
   }
   const { path, segment, text } = address;
   const sub = (key: string): string => (field === '' ? key : `${field}.${key}`);
+  for (const key of Reflect.ownKeys(address)) {
+    if (key !== 'path' && key !== 'segment' && key !== 'text') {
+      throw new InvalidWriteError(sub(String(key)), 'unsupported field');
+    }
+  }
   const pathField = sub('path');
   const list = stepAddressList(view, path, pathField, scope);
   const statement = list.kind === 'statements' ? list.entries[path.at(-1)!] : undefined;

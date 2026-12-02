@@ -6,6 +6,7 @@
  */
 import type { CascadedReference, LikeC4Mutator } from '../mutator/mutator.js';
 import { deploymentRelationshipSelector, type Mutation } from '../mutations-file.js';
+import type { ImplicitFlowRemoval } from '../query/types.js';
 
 /** What {@link runOperation} did. */
 export interface OperationOutcome {
@@ -37,6 +38,17 @@ function cascadedLines(op: Mutation['op'], cascaded: CascadedReference[] | undef
 function removedBlocksLines(op: Mutation['op'], paths: number[][]): string[] {
   if (paths.length === 0) return [];
   return [`  ${op}: removed the emptied par block(s) ${paths.map((p) => JSON.stringify(p)).join(', ')}`];
+}
+
+function implicitFlowRemovalLines(
+  op: Mutation['op'], removals: ImplicitFlowRemoval[] | undefined, legacyParallel: number[][] = [],
+): string[] {
+  const events = (removals ?? []).filter(({ kind }) =>
+    legacyParallel.length === 0 || (kind !== 'par' && kind !== 'parallel'));
+  return [
+    ...removedBlocksLines(op, legacyParallel),
+    ...events.map(({ kind, view, path }) => `  ${op}: removed the emptied ${kind} at ${JSON.stringify(path)} in view '${view}'`),
+  ];
 }
 
 /**
@@ -210,6 +222,10 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       return done(mutator.updateViewFlow(mutation.id, mutation.address, mutation.patch));
     case 'updateViewFlowPart':
       return done(mutator.updateViewFlowPart(mutation.id, mutation.address, mutation.patch));
+    case 'removeViewFlowPart': {
+      const result = mutator.removeViewFlowPart(mutation.id, mutation.address);
+      return done(result, implicitFlowRemovalLines(mutation.op, result.implicitFlowRemovals));
+    }
     case 'addViewStep': {
       const m = mutation;
       return done(mutator.addViewStep(m.id, m.step, m.path !== undefined ? { path: m.path } : {}));
@@ -221,12 +237,12 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     case 'moveViewStep': {
       const m = mutation;
       const result = mutator.moveViewStep(m.id, m.from, m.to);
-      return done(result, removedBlocksLines(m.op, result.removedParallelBlocks));
+      return done(result, implicitFlowRemovalLines(m.op, result.implicitFlowRemovals, result.removedParallelBlocks));
     }
     case 'removeViewStep': {
       const m = mutation;
       const result = mutator.removeViewStep(m.id, m.address);
-      return done(result, removedBlocksLines(m.op, result.removedParallelBlocks));
+      return done(result, implicitFlowRemovalLines(m.op, result.implicitFlowRemovals, result.removedParallelBlocks));
     }
     case 'addViewParallel': {
       const m = mutation;
@@ -262,8 +278,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         [removedLine(m.op, `'${m.fqn}'`, result.removedRelationships.length)],
         [
           ...cascadedLines(m.op, result.cascaded),
-          ...(result.implicitFlowRemovals ?? []).map(({ kind, view, path }) =>
-            `  ${m.op}: removed the emptied ${kind} at ${JSON.stringify(path)} in view '${view}'`),
+          ...implicitFlowRemovalLines(m.op, result.implicitFlowRemovals),
         ],
       );
     }

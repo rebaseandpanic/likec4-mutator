@@ -4,6 +4,7 @@
 import { CstUtils, GrammarUtils, type CstNode } from 'langium';
 import { commentRanges, isLikeC4Id, isReferenceForm } from '../parser/grammar.js';
 import type { ParsedDocument } from '../parser/types.js';
+import type { ImplicitFlowRemoval } from '../query/types.js';
 import { resolveFqnRef } from '../query/fqn.js';
 import type { ViewAstNode, ViewDeclaration, ViewStepParent, ViewStepStatementEntry } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
@@ -560,11 +561,7 @@ export function stepTransfer(doc: ParsedDocument, entry: ViewStepStatementEntry)
   };
 }
 
-export interface ImplicitFlowRemoval {
-  kind: string;
-  view: string;
-  path: number[];
-}
+export type { ImplicitFlowRemoval } from '../query/types.js';
 
 /** Plan cleanup in the original view, from each affected body out to its ancestors. */
 export function planFlowRemoval(

@@ -62,6 +62,8 @@ export type {
   ViewFlowInfo,
   ViewFlowPartInfo,
   ViewFlowAddress,
+  ViewFlowRemovalResult,
+  ImplicitFlowRemoval,
   ViewStepBody,
   ViewStepInfo,
   ViewStepStatementBase,
