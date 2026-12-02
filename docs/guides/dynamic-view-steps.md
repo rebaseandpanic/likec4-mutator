@@ -19,6 +19,8 @@ Rules and comments consume no step positions. For an `alt` at `[0]`, `[0, 1]` ad
 
 Each step (or chain segment) reports `source` and `target` in the direction LikeC4 uses. For example, `a <- b` has source `b` and target `a`. Both endpoints include the written text and document-scoped target. The result includes `direction`, the written `arrow`, the relationship `kind` with its connector form, any inline `title` and `body` properties. A returning chain segment can have `direction: 'backward'` with a forward written connector. Root and legacy parallel leaves retain the existing shape, with `sequence` for computed steps and no `inModel` field. Steps and chain segments newly exposed through an opaque flow have no legacy sequence position. `list-views --json` and `get-view --json` expose the same tree as the library.
 
+A written parallel block directly inside another parallel block remains readable even when LikeC4 reports a placement diagnostic. The inner block can still contribute to the computed view, and its computed steps keep their legacy `sequence` values.
+
 ## Creating flows and editing titles
 
 `addViewFlow(id, path, flow)` inserts a contributing flow at a written statement boundary. The required `path` is relative to the named dynamic view. `[i]` inserts before root statement `i`, and a final index equal to the length of a body appends in that body. A bodyless view gets a body.
@@ -29,7 +31,7 @@ Each step (or chain segment) reports `source` and `target` in the direction Like
 | `alt` | `title?`, `parts`. Each branch has `keyword` (`if`, `when` or `else`), `title?` and `statements`. Branch keywords can repeat in written order. |
 | `try` | `title?`, primary `statements`, `catch?`, `finally?`. Each handler object takes `title?` and `statements`. The parent field supplies its keyword. |
 
-A child in `statements` is a [`ViewStepSpec`](#writing-steps) with `source`, `target` and any supported optional step fields, or another flow with `keyword`. `kind` on a step names a relationship kind. The schema checks unknown and incompatible fields at every depth. Each new flow and part must contribute to the computed view. A `try` needs a contributing primary body. It accepts at most one catch and one finally, in that order. A secondary flow between two parallel blocks allows legal nesting such as `par → opt → parallel`. Direct parallel nesting is rejected.
+A child in `statements` is a [`ViewStepSpec`](#writing-steps) with `source`, `target` and any supported optional step fields, or another flow with `keyword`. `kind` on a step names a relationship kind. The schema checks unknown and incompatible fields at every depth. Each new flow and part must contribute to the computed view. A `try` needs a contributing primary body. It accepts at most one catch and one finally, in that order. A secondary flow between two parallel blocks allows legal nesting such as `par → opt → parallel`. A write that creates new direct parallel nesting is rejected.
 
 `addViewFlowPart(id, path, part)` accepts `{ keyword, title?, statements }`. An `if`, `when` or `else` uses the index of a branch boundary in an alternative. A `catch` or `finally` uses the address of the try. A catch is inserted before an existing finally. An existing handler of the same keyword rejects the edit.
 
@@ -96,6 +98,7 @@ mutator.addViewParallel('checkout', { statements: [[0], [2]], steps: [{ source: 
 ```
 
 - `moveViewStep` uses the pre-edit paths for both endpoints. The last index of `to` inserts before the statement at that index or appends at the length of any written body. Moving to either adjacent boundary in the same body is a no-op. Move a chain by its statement path.
+- A directly nested parallel block with an existing placement diagnostic can be reordered within its current parent or moved to a legal destination if the edit passes the other move checks. Moving it directly into a different parallel block fails on `to`.
 - A whole misplaced `if`, `when` or `else` can use a branch boundary of an `alt`. For a misplaced branch at `[0]` and an alternative at `[1]`, moving to `[1, 0]` puts the recovered branch at `[0, 0]`. A recovered empty branch can stay outside computation while its contributing siblings remain. The move preserves the branch's title, body and attached comments.
 - An interior destination, new illegal placement, invalid step activated by the move or destination that suppresses a previously computed step rejects on `to`. A move that would strand written content in a previously contributing source body rejects on `from`. Activating an existing handler by adding to or repairing its primary also validates the newly active steps and chains on the initiating `step` or `patch` field.
 - `addViewParallel` writes a root `par` at `opts.path`, immediately after the last root statement by default. It moves the selected root statements in the supplied order, then adds `opts.steps`. A selected parallel block, misplaced branch or duplicate selection rejects on `statements[i]`. Invalid new steps reject on `steps[i].<field>`. A grouping with no contribution rejects on `statements`.
