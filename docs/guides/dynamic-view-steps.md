@@ -216,7 +216,7 @@ A rejected edit preserves the loaded source. A rejected batch exits with status 
 
 ## Migrating to 0.15.0
 
-- Code that used `addViewParallel` on a misplaced branch must repair its placement first. Move the whole branch to the desired branch boundary of an existing `alt`. Group valid root statements with `addViewParallel` as before. Its input shape and result fields are unchanged.
+- In 0.14.0, `moveViewStep` accepted a statement boundary inside a top-level `par` as a destination path, including for a misplaced branch. In 0.15.0, moving a misplaced branch to a new illegal placement fails on `to`. Root grouping with `addViewParallel` rejects a selected misplaced branch on `statements[i]`, even when the call adds a contributing new step. Use `moveViewStep` to repair the whole branch at a branch boundary of an existing `alt`. Group valid root statements with the same `addViewParallel` inputs and result fields.
 - Use a destination where a moved step or chain keeps its computed presence. To remove it from the view, explicitly remove the whole statement by its path. A newly emptied part or wrapper can disappear in the same edit. Re-read before reusing an address or exact text guard.
 - Consumers of `getView` or `listViews` can keep their existing discriminant checks. Use `flow` to read parts and newly surfaced statements. Keep `sequence` for legacy positions and use `path` plus `segment` for nested selectors.
 - Read cleanup events from `implicitFlowRemovals ?? []`. Keep `removedParallelBlocks` for legacy parallel-only callers. A consumer that recognizes removal or connector roles should handle typed occurrences in nested flows. See the [reference policy](write-behavior.md#reference-policy).
