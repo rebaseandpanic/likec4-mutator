@@ -12,6 +12,7 @@ import { buildRemovalEdit, removalEditsForRanges } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
 import type { TextInput } from './text-values.js';
+import { stepBoundary } from './view-address.js';
 import { checkStyle, InvalidWriteError } from './write-checks.js';
 
 /**
@@ -173,23 +174,11 @@ export interface StepInsertion {
  */
 export function stepInsertion(view: ViewDeclaration, path: readonly number[] | undefined, field = 'path'): StepInsertion {
   if (path === undefined) return {};
-  if (!Array.isArray(path) || path.length === 0 || path.length > 2 || !path.every((i) => Number.isInteger(i) && i >= 0)) {
-    throw new InvalidWriteError(field, `${JSON.stringify(path)} is not a step path: expected [i] or [i, j] with non-negative integers`);
-  }
-  const [i, j] = path as [number, number | undefined];
-  if (i > view.steps.length || (j !== undefined && i >= view.steps.length)) {
-    throw new InvalidWriteError(field, `${JSON.stringify(path)}: view '${view.id}' has ${view.steps.length} top-level step statement(s)`);
-  }
-  if (j === undefined) return i < view.steps.length ? { before: view.steps[i]! } : {};
-  const block = view.steps[i]!;
-  if (block.form !== 'parallel') {
-    const what = block.form === 'opaque' ? `an '${block.keyword ?? 'stage-6'}' block` : block.form === 'chain' ? 'a chain' : 'a single step';
-    throw new InvalidWriteError(field, `${JSON.stringify(path)}: the statement at [${i}] is ${what}; steps go into a par block only`);
-  }
-  if (j > block.statements.length) {
-    throw new InvalidWriteError(field, `${JSON.stringify(path)}: the par block at [${i}] has ${block.statements.length} statement(s)`);
-  }
-  return { parallel: block, ...(j < block.statements.length && { before: block.statements[j]! }) };
+  const boundary = stepBoundary(view, path, field, 'legacy');
+  if (boundary.kind !== 'statements') throw new InvalidWriteError(field, `${JSON.stringify(path)} does not address a statement boundary`);
+  const parent = boundary.parent;
+  const before = boundary.entries[boundary.index];
+  return { ...(parent && 'form' in parent && { parallel: parent }), ...(before && { before }) };
 }
 
 /**

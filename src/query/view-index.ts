@@ -10,7 +10,8 @@
  * references (see `ViewReferenceResolver`).
  */
 import { GrammarUtils, type CstNode } from 'langium';
-import type { ViewRuleKind, ViewType } from './types.js';
+import { toSourceRange } from './source-range.js';
+import type { SourceRange, ViewRuleKind, ViewType } from './types.js';
 import { mergeOrder, toWorkspaceDocument, type IndexedDocument, type WorkspaceDocument, type WorkspaceDocumentAst } from './workspace-index.js';
 
 /** Structural view of an AST node of a view, as far as this module reads it. */
@@ -96,26 +97,40 @@ export interface ViewStepSegment {
   end: number;
 }
 
-/** An inner part of a stage-6 block: the block itself, an `alt` branch, or the `try` / `catch` / `finally` part. */
+/** A written flow body, including each separately addressable branch and try part. */
 export interface ViewStepBlockPart {
-  /** `opt`, `loop`, `break`, `if`, `when`, `else`, `try`, `catch`, `finally` */
   keyword: string;
+  path: number[];
+  parent: ViewStepStatementEntry;
+  /** The node holding the part title. For handlers its CST also covers previous parts. */
+  node: ViewAstNode;
+  /** AST node containing only the references owned by this part. */
+  owner?: ViewAstNode;
+  open?: CstNode;
+  close?: CstNode;
+  /** The part's exact span and guard text, when both written boundaries were recovered. */
+  span?: SourceRange;
+  text?: string;
   statements: ViewStepStatementEntry[];
 }
 
+export type ViewStepParent = ViewStepStatementEntry | ViewStepBlockPart;
+
 /** A step statement of a dynamic view body or of a block inside it. */
 export interface ViewStepStatementEntry {
-  /** Address: `[i]` at the top level, `[i, j]` inside the `par` block at `i`; undefined inside a stage-6 block (not addressable) */
-  path: number[] | undefined;
+  /** Written address, relative to the view. */
+  path: number[];
+  /** The enclosing statement body or addressed part. Top-level statements have no parent. */
+  parent?: ViewStepParent;
   node: ViewAstNode;
   form: 'step' | 'chain' | 'parallel' | 'opaque';
   /** `par` / `parallel` for a parallel block; the block keyword of an opaque statement (`opt`, `loop`, `alt`, `try`, `break`, `if`, `when`, `else`) */
   keyword?: string;
   /** Segments of a step (one) or chain, in order */
   segments: ViewStepSegment[];
-  /** Statements of a parallel block */
+  /** Direct child statements of an ordinary or parallel block. */
   statements: ViewStepStatementEntry[];
-  /** Inner parts of an opaque block */
+  /** Inner bodies of an opaque block. Only alt branches and try parts have independent addresses. */
   parts: ViewStepBlockPart[];
 }
 
@@ -407,9 +422,9 @@ function tagGroups(tags: ViewAstNode): string[][] {
   return groups.reverse();
 }
 
-/** Read a step statement; `path` is undefined inside a stage-6 block. */
-function readStatement(node: ViewAstNode, path: number[] | undefined): ViewStepStatementEntry {
-  const entry: ViewStepStatementEntry = { path, node, form: 'opaque', segments: [], statements: [], parts: [] };
+/** Read a step statement and its descendants in written order. */
+function readStatement(node: ViewAstNode, path: number[], parent?: ViewStepParent): ViewStepStatementEntry {
+  const entry: ViewStepStatementEntry = { path, parent, node, form: 'opaque', segments: [], statements: [], parts: [] };
   switch (node.$type) {
     case 'Step':
       entry.form = 'step';
@@ -421,28 +436,27 @@ function readStatement(node: ViewAstNode, path: number[] | undefined): ViewStepS
       break;
     case 'SubflowStep': {
       const keyword = String(node.kind);
-      const inner = (node.steps ?? []) as ViewAstNode[];
       entry.keyword = keyword;
       if (keyword === 'par' || keyword === 'parallel') {
         entry.form = 'parallel';
-        entry.statements = inner.map((child, j) => readStatement(child, path && [...path, j]));
+        entry.statements = readStepBody(node, entry);
       } else {
-        entry.parts = [{ keyword, statements: inner.map((child) => readStatement(child, undefined)) }];
+        const body = readStepPart(entry, path, keyword, node, node, entry);
+        entry.statements = body.statements;
+        entry.parts = [body];
       }
       break;
     }
     case 'AltSteps':
       entry.keyword = 'alt';
-      entry.parts = ((node.branches ?? []) as ViewAstNode[]).map((branch) => ({
-        keyword: String(branch.kind),
-        statements: ((branch.steps ?? []) as ViewAstNode[]).map((child) => readStatement(child, undefined)),
-      }));
+      entry.parts = ((node.branches ?? []) as ViewAstNode[]).map((branch, index) =>
+        readStepPart(entry, [...path, index], String(branch.kind), branch, branch));
       break;
     case 'TryBlock':
     case 'CatchBlock':
     case 'FinallyBlock':
       entry.keyword = 'try';
-      entry.parts = tryParts(node);
+      entry.parts = tryParts(entry, node);
       break;
     default:
       throw new Error(`Internal error: unknown step statement type '${node.$type}'`);
@@ -450,17 +464,47 @@ function readStatement(node: ViewAstNode, path: number[] | undefined): ViewStepS
   return entry;
 }
 
+function readStepBody(node: ViewAstNode | undefined, parent: ViewStepParent): ViewStepStatementEntry[] {
+  return ((node?.steps ?? []) as ViewAstNode[]).map((child, index) =>
+    readStatement(child, [...parent.path, index], parent));
+}
+
+function readStepPart(
+  parent: ViewStepStatementEntry,
+  path: number[],
+  keyword: string,
+  node: ViewAstNode,
+  owner: ViewAstNode | undefined,
+  statementParent?: ViewStepStatementEntry,
+): ViewStepBlockPart {
+  const cst = node.$cstNode as CstNode | undefined;
+  const body = owner?.$cstNode as CstNode | undefined;
+  const start = GrammarUtils.findNodeForKeyword(cst, keyword);
+  const open = GrammarUtils.findNodeForKeyword(body, '{');
+  const close = GrammarUtils.findNodeForKeyword(body, '}');
+  const part: ViewStepBlockPart = { keyword, path, parent, node, owner, open, close, statements: [] };
+  if (start && close) {
+    part.span = toSourceRange(start, close.end);
+    part.text = start.root.fullText.slice(start.offset, close.end);
+  }
+  part.statements = readStepBody(owner, statementParent ?? part);
+  return part;
+}
+
 /** The `try`, `catch` and `finally` parts of a try statement, in source order. */
-function tryParts(node: ViewAstNode): ViewStepBlockPart[] {
-  const statements = (block: unknown): ViewStepStatementEntry[] =>
-    (((block as ViewAstNode | undefined)?.steps ?? []) as ViewAstNode[]).map((child) => readStatement(child, undefined));
+function tryParts(statement: ViewStepStatementEntry, node: ViewAstNode | undefined): ViewStepBlockPart[] {
+  if (!node) return [];
   switch (node.$type) {
     case 'FinallyBlock':
-      return [...tryParts(node.tryCatch as ViewAstNode), { keyword: 'finally', statements: statements(node.finally) }];
-    case 'CatchBlock':
-      return [...tryParts(node.try as ViewAstNode), { keyword: 'catch', statements: statements(node.catch) }];
+    case 'CatchBlock': {
+      const isFinally = node.$type === 'FinallyBlock';
+      const keyword = isFinally ? 'finally' : 'catch';
+      const parts = tryParts(statement, (isFinally ? node.tryCatch : node.try) as ViewAstNode | undefined);
+      parts.push(readStepPart(statement, [...statement.path, parts.length], keyword, node, node[keyword] as ViewAstNode | undefined));
+      return parts;
+    }
     default:
-      return [{ keyword: 'try', statements: statements(node) }];
+      return [readStepPart(statement, [...statement.path, 0], 'try', node, node)];
   }
 }
 

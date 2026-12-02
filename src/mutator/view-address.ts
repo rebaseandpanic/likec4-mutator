@@ -10,6 +10,8 @@ import type {
   ViewIndex,
   ViewRuleEntry,
   ViewsBlockEntry,
+  ViewStepBlockPart,
+  ViewStepParent,
   ViewStepSegment,
   ViewStepStatementEntry,
 } from '../query/view-index.js';
@@ -234,10 +236,72 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((i, depth) => b[depth] === i);
 }
 
+type WrittenStepList =
+  | { kind: 'statements'; parent?: ViewStepParent; entries: readonly ViewStepStatementEntry[] }
+  | { kind: 'branches' | 'try-parts'; parent: ViewStepStatementEntry; entries: readonly ViewStepBlockPart[] };
+
+function writtenStepList(view: ViewDeclaration, path: readonly number[], field: string): WrittenStepList {
+  let list: WrittenStepList = { kind: 'statements', entries: view.steps };
+  for (const index of path) {
+    const parent: ViewStepParent | undefined = list.entries[index];
+    if (!parent) throw new InvalidWriteError(field, `${quote(path)} does not name a container in view '${view.id}'`);
+    if ('form' in parent) {
+      if (parent.form === 'step' || parent.form === 'chain') {
+        throw new InvalidWriteError(field, `the statement at ${quote(parent.path)} has no child statements`);
+      }
+      if (parent.keyword === 'alt' || parent.keyword === 'try') {
+        list = { kind: parent.keyword === 'alt' ? 'branches' : 'try-parts', parent, entries: parent.parts };
+        continue;
+      }
+    }
+    list = { kind: 'statements', parent, entries: parent.statements };
+  }
+  return list;
+}
+
+type StepPathScope = 'legacy' | 'written';
+
+function stepAddressList(view: ViewDeclaration, path: readonly number[], field: string, scope: StepPathScope): WrittenStepList {
+  if (!Array.isArray(path) || path.length === 0 || ![...path].every((i) => Number.isInteger(i) && i >= 0)) {
+    throw new InvalidWriteError(field, `${quote(path)} is not a step path with non-negative integers`);
+  }
+  if (scope === 'legacy' && (path.length > 2 || (path.length === 2 && view.steps[path[0]!]?.form !== 'parallel'))) {
+    throw new InvalidWriteError(field, `${quote(path)} is not a top-level or parallel step path in view '${view.id}'`);
+  }
+  return writtenStepList(view, path.slice(0, -1), field);
+}
+
+/** A boundary before an entry or at the end of its written list. */
+export type StepBoundary = WrittenStepList & { index: number };
+
+export function stepBoundary(view: ViewDeclaration, path: readonly number[], field: string, scope: StepPathScope = 'written'): StepBoundary {
+  const list = stepAddressList(view, path, field, scope);
+  const index = path.at(-1)!;
+  if (index > list.entries.length) {
+    throw new InvalidWriteError(field, `${quote(path)} is past the ${list.entries.length} entries of its container`);
+  }
+  return { ...list, index };
+}
+
+/** Select a branch or try part and optionally check its exact keyword-to-brace text. */
+export function stepPartAt(view: ViewDeclaration, address: Pick<ViewStepAddress, 'path' | 'text'>, field: string): ViewStepBlockPart {
+  if (typeof address !== 'object' || address === null || Array.isArray(address)) {
+    throw new InvalidWriteError(field, `expected a part address { path, text? }, got ${quote(address)}`);
+  }
+  const { path, text } = address;
+  const list = stepAddressList(view, path, `${field}.path`, 'written');
+  const part = list.kind === 'statements' ? undefined : list.entries[path.at(-1)!];
+  if (!part) throw new InvalidWriteError(`${field}.path`, `${quote(path)} does not address a branch or try part`);
+  if (text !== undefined && part.text !== text) {
+    throw new InvalidWriteError(`${field}.text`, `${quote(text)} does not match the part at ${quote(path)}, which reads ${quote(part.text)}`);
+  }
+  return part;
+}
+
 /** A step statement found by {@link stepAt}. */
 export interface AddressedStep {
   statement: ViewStepStatementEntry;
-  /** The `par` block holding the statement; undefined at the top level */
+  /** The enclosing parallel block used by the legacy writer. */
   parent?: ViewStepStatementEntry;
   /** The addressed chain segment; undefined when the whole statement is addressed */
   segment?: ViewStepSegment;
@@ -257,35 +321,17 @@ export interface AddressedStep {
  *                `<field>`, `<field>.path`, `<field>.segment` or `<field>.text`;
  *                `''` names `path`, `segment` and `text` alone
  */
-export function stepAt(view: ViewDeclaration, address: ViewStepAddress, field: string): AddressedStep {
-  if (typeof address !== 'object' || address === null) {
+export function stepAt(view: ViewDeclaration, address: ViewStepAddress, field: string, scope: StepPathScope = 'legacy'): AddressedStep {
+  if (typeof address !== 'object' || address === null || Array.isArray(address)) {
     throw new InvalidWriteError(field, `expected a step address { path, segment?, text? }, got ${quote(address)}`);
   }
   const { path, segment, text } = address;
   const sub = (key: string): string => (field === '' ? key : `${field}.${key}`);
   const pathField = sub('path');
-  if (!Array.isArray(path) || path.length === 0 || path.length > 2 || !path.every((i) => Number.isInteger(i) && i >= 0)) {
-    throw new InvalidWriteError(pathField, `${quote(path)} is not a step path: expected [i] or [i, j] with non-negative integers`);
-  }
-  const [i, j] = path as [number, number | undefined];
-  const top = view.steps[i];
-  if (!top) {
-    throw new InvalidWriteError(pathField, `${quote(path)}: view '${view.id}' has ${view.steps.length} top-level step statement(s)`);
-  }
-  let statement = top;
-  let parent: ViewStepStatementEntry | undefined;
-  if (j !== undefined) {
-    if (top.form !== 'parallel') {
-      const what = top.form === 'opaque' ? `an '${top.keyword ?? 'stage-6'}' block` : top.form === 'chain' ? 'a chain' : 'a single step';
-      throw new InvalidWriteError(pathField, `${quote(path)}: the statement at [${i}] is ${what}, whose inner parts are not addressable; only a par block holds addressable statements`);
-    }
-    const inner = top.statements[j];
-    if (!inner) {
-      throw new InvalidWriteError(pathField, `${quote(path)}: the par block at [${i}] has ${top.statements.length} statement(s)`);
-    }
-    statement = inner;
-    parent = top;
-  }
+  const list = stepAddressList(view, path, pathField, scope);
+  const statement = list.kind === 'statements' ? list.entries[path.at(-1)!] : undefined;
+  if (!statement) throw new InvalidWriteError(pathField, `${quote(path)} does not address a step statement in view '${view.id}'`);
+  const parent = list.parent && 'form' in list.parent && list.parent.form === 'parallel' ? list.parent : undefined;
 
   let addressed: ViewStepSegment | undefined;
   if (segment !== undefined) {
