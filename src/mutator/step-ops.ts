@@ -171,13 +171,14 @@ export interface StepInsertion {
 }
 
 /**
- * The insertion boundary `path` of the dynamic view `view`: `[i]` before
- * top-level statement `i` (`[n]` after the last one), `[i, j]` before
- * statement `j` of the `par` block at `i` (`[i, n]` at its end); no path
- * means after the last top-level statement.
+ * An insertion boundary in a dynamic view's statement list. The `legacy`
+ * scope addresses the root list and the body of a top-level parallel block.
+ * The `written` scope also addresses nested flow and part bodies. The final
+ * index inserts before that statement or appends at the list's length.
+ * An omitted path appends to the root list.
  *
- * @throws {InvalidWriteError} on `field` for a path that does not exist, or
- *   whose block is not a `par` (a chain, a stage-6 block, a single step)
+ * @throws {InvalidWriteError} on `field` for an invalid boundary, including
+ *   a path into a single step or chain or a path in a list of parts
  */
 export function stepInsertion(view: ViewDeclaration, path: readonly number[] | undefined, field = 'path', scope: StepPathScope = 'legacy'): StepInsertion {
   if (path === undefined) return {};

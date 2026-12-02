@@ -321,18 +321,18 @@ export interface AddressedStep {
 }
 
 /**
- * The step statement at `address` in the dynamic view `view` (see
- * {@link dynamicView}): `path` is
- * `[i]` for the top-level statement `i` or `[i, j]` for statement `j` of the
- * `par` block at `i` (D24); `segment` addresses one segment of a chain; the
- * `text` guard, when given, must equal the statement's source text (or the
- * segment's, from its connector on) as `getView` reports it.  A path into a
- * single step, a chain or a stage-6 block is rejected: their inner parts
- * are not statements.
+ * Resolve a written statement at `address` in the dynamic view `view`.
+ * The `legacy` scope addresses top-level statements and direct children of
+ * top-level parallel blocks. The `written` scope also addresses statements
+ * in nested flow bodies and inside alternative branches and try parts.
+ * Use {@link stepPartAt} to select a part itself. A chain hop uses `segment`
+ * at the chain's statement path. The optional `text` guard matches the exact
+ * statement or segment text that `getView` reports.
  *
  * @param field - The address option (`address`, `from`): failures name
  *                `<field>`, `<field>.path`, `<field>.segment` or `<field>.text`;
  *                `''` names `path`, `segment` and `text` alone
+ * @param indexField - Optional path-field prefix for errors on individual indices
  */
 export function stepAt(
   view: ViewDeclaration, address: ViewStepAddress, field: string, scope: StepPathScope = 'legacy', indexField?: string,
