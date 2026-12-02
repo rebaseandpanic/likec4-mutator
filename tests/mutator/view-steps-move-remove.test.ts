@@ -205,6 +205,20 @@ describe('nested flow transfer and cleanup', SLOW, () => {
     const siblingExpected = files('    opt {\n      loop {\n        opt { a -> b }\n        b -> c\n      }\n    }\n' + C);
     expect(siblingMove.serialize()).toEqual(siblingExpected);
     expect((await observeDynamicFlow(siblingExpected, 'v')).edgeEndpoints).toEqual([['a', 'b'], ['b', 'c'], ['c', 'd']]);
+
+    const lone = LikeC4Mutator.fromFiles(files('    opt {\n      a -> b\n      opt { }\n    }\n'));
+    expect(lone.moveViewStep('v', { path: [0, 0] }, [0, 2])).toEqual({ changedFiles: ['m.c4'], removedParallelBlocks: [] });
+    const loneExpected = files('    opt {\n      opt { }\n      a -> b\n    }\n');
+    expect(lone.serialize()).toEqual(loneExpected);
+    expect(lone.getView('v')!.steps![0]).toMatchObject({ flow: { inModel: true, statements: [
+      { path: [0, 0], inModel: false }, { path: [0, 1], type: 'step', step: { inModel: true } },
+    ] } });
+    expect((await observeDynamicFlow(loneExpected, 'v')).edgeEndpoints).toEqual([['a', 'b']]);
+
+    const hidden = files(A + '    try { } catch { missing -> d }\n' + C);
+    const activatesInvalid = LikeC4Mutator.fromFiles(hidden);
+    expectRejected(activatesInvalid, () => activatesInvalid.moveViewStep('v', { path: [0] }, [1, 0, 0]), 'to');
+    expect(activatesInvalid.serialize()).toEqual(hidden);
   });
 
   it('names malformed move and remove indices and keeps the fields for unresolved addresses', () => {
@@ -250,6 +264,27 @@ describe('nested flow transfer and cleanup', SLOW, () => {
     const computedLegal = await observeDynamicFlow(legalExpected, 'v');
     expect(computedLegal.diagnostics).toEqual([]);
     expect(computedLegal.edgeEndpoints).toEqual([['d', 'a'], ['b', 'c'], ['c', 'd']]);
+
+    const whole = LikeC4Mutator.fromFiles(input);
+    expect(whole.moveViewStep('v', { path: [0] }, [3]).changedFiles).toEqual(['m.c4']);
+    const wholeExpected = nestedFiles(other + root + outer + inner + sibling + '    }\n');
+    expect(whole.serialize()).toEqual(wholeExpected);
+    expect(whole.getView('v')!.steps![2]).toMatchObject({ path: [2], statements: [{ path: [2, 0], title: 'Inner' }, { path: [2, 1] }] });
+    const wholeRead = await observeDynamicFlow(wholeExpected, 'v');
+    expect(wholeRead.diagnostics).toMatchObject([placement(wholeExpected['m.c4'], "parallel 'Inner'")]);
+    expect(wholeRead.edgeEndpoints).toEqual([['c', 'd'], ['d', 'a'], ['a', 'b'], ['b', 'c']]);
+
+    const badStep = '      a -> leaf\n';
+    const diagnosedBefore = nestedFiles('    opt {\n' + badStep + sibling + '    }\n');
+    const diagnostics = (await observeDynamicFlow(diagnosedBefore, 'v')).diagnostics;
+    expect(diagnostics).toHaveLength(1);
+    const diagnosed = LikeC4Mutator.fromFiles(diagnosedBefore);
+    expect(diagnosed.moveViewStep('v', { path: [0, 0] }, [0, 2]).changedFiles).toEqual(['m.c4']);
+    const diagnosedExpected = nestedFiles('    opt {\n' + sibling + badStep + '    }\n');
+    expect(diagnosed.serialize()).toEqual(diagnosedExpected);
+    const reorderedDiagnosis = await observeDynamicFlow(diagnosedExpected, 'v');
+    expect(reorderedDiagnosis.diagnostics.map(({ offset, end, ...issue }) => ({ ...issue, offset: offset - sibling.length, end: end - sibling.length }))).toEqual(diagnostics);
+    expect(reorderedDiagnosis.edgeEndpoints).toEqual([['b', 'c'], ['a', 'a.leaf']]);
   });
 });
 
@@ -287,6 +322,21 @@ describe('recovery and preservation in flow transfers', SLOW, () => {
     const observed = await observeDynamicFlow(expected, 'v');
     expect(observed.diagnostics).toEqual([]);
     expect(observed.edgeEndpoints).toEqual([...test.prefix, ['a', 'b'], ['c', 'd'], ['d', 'a']]);
+
+    if (test.placement === 'view root') {
+      const appended = LikeC4Mutator.fromFiles(input);
+      expect(appended.moveViewStep('v', { path: [0] }, [1, 2]).changedFiles).toEqual(['m.c4']);
+      const appendedExpected = files([
+        '    alt {', "      when 'Existing' { c -> d }", "      when 'Repeated' { d -> a }",
+        '      // branch lead', "      when 'Recover' {", '        a -> b', '      } // branch tail', '    }', '',
+      ].join('\n'));
+      expect(appended.serialize()).toEqual(appendedExpected);
+      expect(appended.getView('v')!.steps![0]).toMatchObject({ flow: { parts: [
+        { path: [0, 0], title: 'Existing' }, { path: [0, 1], title: 'Repeated' },
+        { path: [0, 2], title: 'Recover', statements: [{ path: [0, 2, 0], text: 'a -> b' }] },
+      ] } });
+      expect((await observeDynamicFlow(appendedExpected, 'v')).edgeEndpoints).toEqual([['c', 'd'], ['d', 'a'], ['a', 'b']]);
+    }
   });
 
   it.each(['if', 'when', 'else'])('recovers an empty %s while only the existing branches compute', async (kind) => {
@@ -410,6 +460,8 @@ describe('recovery and preservation in flow transfers', SLOW, () => {
     { name: 'a chain', selected: '    a -> b -> c\n', expected: [['a', 'b'], ['b', 'c']], last: [] },
     { name: 'a block with a chain and a healthy root sibling', selected: '    opt { a -> b -> c }\n',
       expected: [['a', 'b'], ['b', 'c'], ['c', 'd']], last: [C] },
+    { name: 'a whole try', selected: '    try { a -> b } catch { b -> c }\n', expected: [['a', 'b'], ['b', 'c']], last: [] },
+    { name: 'a whole alternative', selected: '    alt { when { a -> b } }\n', expected: [['a', 'b']], last: [] },
   ])('rejects moving $name into a suppressed destination on to', async ({ selected, expected, last }) => {
     const input = files(selected + '    try { } finally { b -> c }\n' + last.join(''));
     const original = await observeDynamicFlow(input, 'v');
@@ -540,7 +592,9 @@ describe('moves in and out of par blocks (row 83)', SLOW, () => {
 describe('legacy moveViewStep and addViewParallel source transfer', SLOW, () => {
   const outside = '    // Stays with the view\n\n';
   const rule = '    include a\n';
-  const interaction = (indent: string) => `${indent}a -> b {
+  const interaction = (indent: string, titleIndent?: string) => `${indent}a -> b${
+    titleIndent === undefined ? ' ' : `\n${titleIndent}'Step title\nMore title'\n${indent}`
+  }{
 ${indent}  description '
   First
     Plain continuation
@@ -553,10 +607,13 @@ ${indent}}`;
   const step = (indent: string) => `${indent}// Lead step
 ${interaction(indent)} // End step
 `;
-  const opt = (indent: string) => `${indent}// Lead option
+  const opt = (indent: string, titleIndent: string) => `${indent}/* Lead option
+  Comment continuation
+*/
 ${indent}opt 'Retry' {
-${interaction(indent + '  ')}
-${indent}} // End option
+
+${interaction(indent + '  ', titleIndent)}
+${indent}}   // End option
 `;
 
   it.each([
@@ -569,25 +626,32 @@ ${indent}} // End option
     },
     {
       name: 'groups a titled flow into a new par',
-      before: outside + opt('    ') + rule + '    c -> d\n',
-      after: outside + rule + '    par {\n' + opt('      ') + '      c -> d\n    }\n',
+      before: outside + opt('    ', '') + rule + '    c -> d\n',
+      after: outside + rule + '    par {\n' + opt('      ', '      ') + '      c -> d\n    }\n',
       write: (m: LikeC4Mutator) => m.addViewParallel('v', { statements: [[0], [1]], path: [2] }),
       option: true,
     },
   ])('$name with comments and multiline literal bytes intact', async ({ before, after, write, option }) => {
-    const m = LikeC4Mutator.fromFiles(files(before));
+    const input = files(before, option);
+    if (option) {
+      input['m.c4'] = input['m.c4']!
+        .replace("    opt 'Retry' {\r\n\r\n", "    opt 'Retry' {\n    \r\n")
+        .replace("  '\r\n", "  '\n");
+    }
+    const m = LikeC4Mutator.fromFiles(input);
     expect(write(m).changedFiles).toEqual(['m.c4']);
     const actual = m.serialize();
-    expect(actual).toEqual(files(after));
+    expect(actual).toEqual(files(after, option));
     const [wrapper] = m.getView('v')!.steps!;
     expect(wrapper).toMatchObject({ type: 'parallel', path: [0], statements: [{ path: [0, 0] }, { path: [0, 1] }] });
     expect(m.getView('v')!.rules.map(({ text }) => text)).toEqual(['include a']);
 
     const observed = await observeDynamicFlow(actual, 'v');
+    const literalBreak = option ? '\r\n' : '\n';
     const leaf = {
       type: 'step', step: {
         source: 'a', target: 'b',
-        description: { txt: 'First\n  Plain continuation' }, notes: { md: '**First**\n  Markdown continuation' },
+        description: { txt: `First${literalBreak}  Plain continuation` }, notes: { md: `**First**${literalBreak}  Markdown continuation` },
       },
     };
     expect(observed.parsed).toMatchObject([{
@@ -598,6 +662,10 @@ ${indent}} // End option
     }]);
     expect(observed.edgeEndpoints).toEqual([['a', 'b'], ['c', 'd']]);
     expect(observed.diagnostics).toEqual([]);
+    const references = await linkedViewReferences(actual);
+    expect(references.filter(({ view, role }) => view === 'v' && role === 'step').map(({ text, target }) => [text, target])).toEqual([
+      ['a', { model: 'a' }], ['b', { model: 'b' }], ['c', { model: 'c' }], ['d', { model: 'd' }],
+    ]);
   });
 
   const first = "    a -> b 'A' // On the preceding step\n";
