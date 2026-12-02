@@ -158,7 +158,7 @@ for (const r of records) {
 
 The deployment model (`deployment { ... }`: nodes, instances, their relationships and `extend <node>` blocks) has its own read and write methods — see [Deployment model](deployment.md#deployment-model). So have views — their rules, the steps of dynamic views and their removal; see [Views](views.md#views).
 
-`getView` and `listViews` expose a written `flow` tree on recovered opaque steps. It gives the addresses and effective computed presence of nested statements and parts. [Reading dynamic view steps](dynamic-view-steps.md#reading-steps)
+`getView` and `listViews` expose a written `flow` tree on recovered opaque statements. Use its paths and exact source text to create, retitle, move or remove nested flow content. Root and legacy parallel leaves keep their existing sequence fields. [Reading dynamic view steps](dynamic-view-steps.md#reading-steps) · [Flow write example](dynamic-view-steps.md#edit-the-same-flow-from-the-library-json-or-cli)
 
 ## How it works
 

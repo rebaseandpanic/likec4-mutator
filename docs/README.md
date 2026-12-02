@@ -15,7 +15,8 @@ Use the [quick start](../README.md#quick-start) for installation and first examp
 | Add, update or remove deployment constructs | [Deployment writes](guides/deployment-writes.md) |
 | Read views, edit view properties, organize folders or set shared styles | [Views and folders](guides/views.md) · [View folders and views blocks](guides/views.md#view-folders-and-views-blocks) |
 | Address a nested view rule or edit a global definition | [View rules and globals](guides/view-rules.md) |
-| Edit a dynamic step, chain or parallel block | [Dynamic view steps](guides/dynamic-view-steps.md) |
+| Read or edit a nested dynamic flow, branch, handler, step or chain | [Dynamic view steps](guides/dynamic-view-steps.md) · [Library, JSON and CLI example](guides/dynamic-view-steps.md#edit-the-same-flow-from-the-library-json-or-cli) |
+| Migrate a dynamic flow write or reference consumer to 0.15.0 | [Dynamic flow migration](guides/dynamic-view-steps.md#migrating-to-0150) |
 | Find where a write goes, understand a rejection or check what `cascade` removes | [Placement and file choice](guides/write-behavior.md#placement-and-file-choice) · [Reference policy](guides/write-behavior.md#reference-policy) · [Rejected writes](guides/write-behavior.md#rejected-writes) |
 | Migrate model element icon writes or Boolean metadata reads to 0.14.0 | [Model element icons](guides/model.md#migrating-model-element-icons) · [Boolean metadata](guides/text-and-metadata.md#boolean-metadata-and-migrating-reads) |
 | Check support for a LikeC4 grammar construct | [DSL coverage matrix](likec4-coverage.md) |

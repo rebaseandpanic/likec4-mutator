@@ -66,6 +66,10 @@ npx likec4-mutator add-element --dir ./c4 --parent app --kind service \
 
 Use [`apply`](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#apply) for a sequence of operations from JSON.
 
+## Upgrading to 0.15.0
+
+Use the [dynamic view steps guide](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/dynamic-view-steps.md) to inspect nested flows and edit them from TypeScript, JSON or the CLI. If a parallel grouping selects a misplaced branch, first move that branch into an alternative. [Migration notes](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/dynamic-view-steps.md#migrating-to-0150)
+
 ## Upgrading to 0.14.0
 
 <a name="migrating-model-element-icons"></a>

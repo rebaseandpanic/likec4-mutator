@@ -15,19 +15,21 @@ Each flow reports its written keyword, optional decoded `title`, address, exact 
 
 Each index follows source order and counts written statements or parts, including those LikeC4 drops. For a try at `[2]` with no catch, its finally is at `[2, 1]` and the first statement in finally is at `[2, 1, 0]`. A chain keeps one statement address and identifies each hop by its `segment` number. Steps and chain segments exposed through an opaque block's `flow` report `inModel` with the effect of every ancestor. For example, the steps of a populated finally under an empty primary have `inModel: false`.
 
+Rules and comments consume no step positions. For an `alt` at `[0]`, `[0, 1]` addresses its second written branch and `[0, 1, 0]` its first statement. If that statement is a chain, `{ path: [0, 1, 0], segment: 1 }` selects its second hop for a patch. Read paths can be changed by the caller without affecting later reads.
+
 Each step (or chain segment) reports `source` and `target` in the direction LikeC4 uses. For example, `a <- b` has source `b` and target `a`. Both endpoints include the written text and document-scoped target. The result includes `direction`, the written `arrow`, the relationship `kind` with its connector form, any inline `title` and `body` properties. A returning chain segment can have `direction: 'backward'` with a forward written connector. Root and legacy parallel leaves retain the existing shape, with `sequence` for computed steps and no `inModel` field. Steps and chain segments newly exposed through an opaque flow have no legacy sequence position. `list-views --json` and `get-view --json` expose the same tree as the library.
 
 ## Creating flows and editing titles
 
 `addViewFlow(id, path, flow)` inserts a contributing flow at a written statement boundary. The required `path` is relative to the named dynamic view. `[i]` inserts before root statement `i`, and a final index equal to the length of a body appends in that body. A bodyless view gets a body.
 
-| `flow.keyword` | Contents |
+| `flow.keyword` | Fields besides `keyword` |
 | --- | --- |
-| `opt`, `loop`, `break`, `par`, `parallel` | `statements` |
-| `alt` | `parts` in written order, each with `keyword` (`if`, `when` or `else`), optional `title`, and `statements` |
-| `try` | Primary `statements`, optional `catch` and `finally` objects with their own `title` and `statements` |
+| `opt`, `loop`, `break`, `par`, `parallel` | `title?`, `statements` |
+| `alt` | `title?`, `parts`. Each branch has `keyword` (`if`, `when` or `else`), `title?` and `statements`. Branch keywords can repeat in written order. |
+| `try` | `title?`, primary `statements`, `catch?`, `finally?`. Each handler object takes `title?` and `statements`. The parent field supplies its keyword. |
 
-A flow can have a plain `title`. On a try it belongs to the primary. A child in `statements` is a step object with `source` and `target`, or another flow with `keyword`. `kind` on a step still names a relationship kind. Each new flow and part must contribute steps. A `par` or `parallel` directly inside another parallel is rejected.
+A child in `statements` is a [`ViewStepSpec`](#writing-steps) with `source`, `target` and any supported optional step fields, or another flow with `keyword`. `kind` on a step names a relationship kind. The schema checks unknown and incompatible fields at every depth. Each new flow and part must contribute to the computed view. A `try` needs a contributing primary body. It accepts at most one catch and one finally, in that order. A secondary flow between two parallel blocks allows legal nesting such as `par → opt → parallel`. Direct parallel nesting is rejected.
 
 `addViewFlowPart(id, path, part)` accepts `{ keyword, title?, statements }`. An `if`, `when` or `else` uses the index of a branch boundary in an alternative. A `catch` or `finally` uses the address of the try. A catch is inserted before an existing finally. An existing handler of the same keyword rejects the edit.
 
@@ -43,7 +45,9 @@ mutator.addViewFlowPart('checkout', [0, 1], {
 mutator.updateViewFlowPart('checkout', { path: [0, 1] }, { title: 'Declined' });
 ```
 
-`updateViewFlow(id, address, patch)` selects a flow statement. `updateViewFlowPart(id, address, patch)` selects a branch or try part. Pass `address: { path, text? }` with the exact written text for a guarded change. A mismatched guard rejects on `text`. All four operations return `{ changedFiles }`. Omitting `patch.title` leaves the title as written, `null` clears it, and `""` writes an empty title. Unrepresentable plain titles reject on `flow.title`, `part.title` or `patch.title`. Nested fields are validated at their indexed path.
+`updateViewFlow(id, address, patch)` selects a flow statement. `updateViewFlowPart(id, address, patch)` selects a branch or try part. A try statement's `title` belongs to its primary part. Pass `{ path, text? }` with the exact written text for a guarded change. A mismatched guard rejects on `text` in the library. The add and update operations return `{ changedFiles }`. An update with no change returns an empty array.
+
+Flow and part titles are plain strings. They round-trip through the DSL with quotes, backslashes and representable line breaks. Omit `patch.title` to preserve the source, pass `null` to clear it, or pass `""` to write an empty title. The written tree retains an empty title and LikeC4's computed model omits it. An unpaired Unicode surrogate such as JSON `"\ud800"`, or another title that cannot round-trip, rejects on `flow.title`, `part.title` or `patch.title`.
 
 ## Writing steps
 
@@ -92,10 +96,127 @@ mutator.addViewParallel('checkout', { statements: [[0], [2]], steps: [{ source: 
 ```
 
 - `moveViewStep` uses the pre-edit paths for both endpoints. The last index of `to` inserts before the statement at that index or appends at the length of any written body. Moving to either adjacent boundary in the same body is a no-op. Move a chain by its statement path.
-- A whole misplaced `if`, `when` or `else` can use a branch boundary of an `alt`. For a misplaced branch at `[0]` and an alternative at `[1]`, moving to `[1, 0]` puts the recovered branch at `[0, 0]`.
-- An interior destination, new illegal placement or newly activated invalid step rejects on `to`. A move that would strand written content in a previously contributing body rejects on `from`. A stale source guard rejects on `text` in the library and `from.text` in a mutation or standalone flag.
+- A whole misplaced `if`, `when` or `else` can use a branch boundary of an `alt`. For a misplaced branch at `[0]` and an alternative at `[1]`, moving to `[1, 0]` puts the recovered branch at `[0, 0]`. A recovered empty branch can stay outside computation while its contributing siblings remain. The move preserves the branch's title, body and attached comments.
+- An interior destination, new illegal placement, invalid step activated by the move or destination that suppresses a previously computed step rejects on `to`. A move that would strand written content in a previously contributing source body rejects on `from`. Activating an existing handler by adding to or repairing its primary also validates the newly active steps and chains on the initiating `step` or `patch` field.
 - `addViewParallel` writes a root `par` at `opts.path`, immediately after the last root statement by default. It moves the selected root statements in the supplied order, then adds `opts.steps`. A selected parallel block, misplaced branch or duplicate selection rejects on `statements[i]`. Invalid new steps reject on `steps[i].<field>`. A grouping with no contribution rejects on `statements`.
 
 `removeViewStep` accepts a whole written statement at any nested path. `removeViewFlowPart(id, { path, text? })` targets an alternative branch or a catch or finally part, using its exact keyword-to-brace text as an optional guard. Remove a try primary together with the whole try through `removeViewStep`. Direct removal can empty a view. A removal that would leave written siblings in a previously contributing body while losing its contribution is rejected on `address`.
 
+Cleanup works from the edited body outward. An emptied optional part or ordinary block is removed, as is an alternative with no remaining branches. If a contributing primary would lose its last step while a handler remains written, the edit is rejected even if the handler is empty. With no written handler, emptying the primary removes the whole try. A previously contributing alternative cannot lose its contribution while an unselected branch remains written. Comments between try parts survive part edits and travel with a move of the whole try.
+
 If a removal or move implicitly cleans up a block or part, the result includes a nonempty `implicitFlowRemovals` array of `{ kind, view, path }` with paths from before the edit. The explicitly selected statement or part has no ledger entry. `moveViewStep` and `removeViewStep` also return `removedParallelBlocks` for parallel cleanup. Standalone JSON exposes the same fields. CLI text keeps its existing parallel cleanup lines and reports each additional cleanup once.
+
+## Edit the same flow from the library, JSON or CLI
+
+Start each example with this `c4/model.c4`. The checkout view has one written statement, so `[1]` appends after it.
+
+```likec4
+specification {
+  element service
+}
+model {
+  web = service
+  api = service
+  cache = service
+}
+views {
+  dynamic view checkout {
+    web -> api 'Start'
+  }
+}
+```
+
+With the library, load that file as `model.c4` and call the mutator.
+
+```typescript
+mutator.addViewFlow('checkout', [1], {
+  keyword: 'try',
+  title: 'Load order',
+  statements: [
+    { source: 'web', target: 'api' },
+    { keyword: 'opt', statements: [{ source: 'api', target: 'cache' }] },
+  ],
+  finally: { statements: [{ source: 'api', target: 'web' }] },
+});
+// { changedFiles: ['model.c4'] }
+```
+
+With a batch, save this as `mutations.json` and run `npx likec4-mutator apply --dir ./c4 --mutations ./mutations.json --output ./out`.
+
+```json
+{
+  "mutations": [{
+    "op": "addViewFlow",
+    "id": "checkout",
+    "path": [1],
+    "flow": {
+      "keyword": "try",
+      "title": "Load order",
+      "statements": [
+        { "source": "web", "target": "api" },
+        { "keyword": "opt", "statements": [{ "source": "api", "target": "cache" }] }
+      ],
+      "finally": { "statements": [{ "source": "api", "target": "web" }] }
+    }
+  }]
+}
+```
+
+The equivalent standalone command accepts the same object in `--flow`.
+
+```bash
+npx likec4-mutator add-view-flow --dir ./c4 --id checkout --path '[1]' \
+  --flow '{"keyword":"try","title":"Load order","statements":[{"source":"web","target":"api"},{"keyword":"opt","statements":[{"source":"api","target":"cache"}]}],"finally":{"statements":[{"source":"api","target":"web"}]}}' \
+  --output ./out --json
+```
+
+The standalone JSON result is `{"operation":"addViewFlow","result":{"changedFiles":["model.c4"]}}`. Read the result with `getView('checkout')`, `get-view --dir ./out --id checkout --json`, or `list-views --dir ./out --json`. Selected fields at `steps[1]` show the original opaque entry and its new tree.
+
+```json
+{
+  "type": "opaque",
+  "keyword": "try",
+  "path": [1],
+  "inModel": true,
+  "flow": {
+    "keyword": "try",
+    "path": [1],
+    "title": "Load order",
+    "inModel": true,
+    "parts": [
+      { "keyword": "try", "path": [1, 0], "statements": [
+        { "type": "step", "path": [1, 0, 0] },
+        { "type": "opaque", "keyword": "opt", "path": [1, 0, 1] }
+      ] },
+      { "keyword": "finally", "path": [1, 1], "statements": [
+        { "type": "step", "path": [1, 1, 0], "step": { "inModel": true } }
+      ] }
+    ]
+  }
+}
+```
+
+On this result, `removeViewStep('checkout', { path: [1, 1, 0] })` removes the cleanup step and the finally it empties. The result contains `removedParallelBlocks: []` and `implicitFlowRemovals: [{ kind: 'finally', view: 'checkout', path: [1, 1] }]`. An explicit `removeViewFlowPart('checkout', { path: [1, 1] })` removes that same finally directly, so it does not add an implicit removal entry.
+
+## Error fields
+
+The library throws `InvalidWriteError` with a `field`. Batch errors add the zero-based mutation index once. A standalone error uses the JSON flag and retains the nested path.
+
+| Rejection | Library | Batch | Standalone |
+| --- | --- | --- | --- |
+| Unrepresentable title in a new flow, new part or title patch | `flow.title`, `part.title`, `patch.title` | `mutations[i].flow.title`, `mutations[i].part.title`, `mutations[i].patch.title` | `--flow.title`, `--part.title`, `--patch.title` |
+| Stale update or removal guard | `text` | `mutations[i].address.text` | `--address.text` |
+| Stale move guard | `text` | `mutations[i].from.text` | `--from.text` |
+| Invalid move or removal path component | `from.path[1]`, `to[1]`, `address.path[1]` | `mutations[i].from.path[1]`, `mutations[i].to[1]`, `mutations[i].address.path[1]` | `--from.path[1]`, `--to[1]`, `--address.path[1]` |
+| Well-formed move path that does not resolve, or loss of contribution at that endpoint | `from` or `to` | `mutations[i].from` or `mutations[i].to` | `--from` or `--to` |
+| Well-formed step removal address that does not resolve, or a removal that would strand the source | `address` | `mutations[i].address` | `--address` |
+| Illegal selected grouping statement | `statements[0]` | `mutations[i].statements[0]` | `--statements[0]` |
+
+A rejected edit preserves the loaded source. A rejected batch exits with status 1 and emits the error on stderr. Its earlier operations produce no file changes or success output in either destination mode.
+
+## Migrating to 0.15.0
+
+- Code that used `addViewParallel` on a misplaced branch must repair its placement first. Move the whole branch to the desired branch boundary of an existing `alt`. Group valid root statements with `addViewParallel` as before. Its input shape and result fields are unchanged.
+- Use a destination where a moved step or chain keeps its computed presence. To remove it from the view, explicitly remove the whole statement by its path. A newly emptied part or wrapper can disappear in the same edit. Re-read before reusing an address or exact text guard.
+- Consumers of `getView` or `listViews` can keep their existing discriminant checks. Use `flow` to read parts and newly surfaced statements. Keep `sequence` for legacy positions and use `path` plus `segment` for nested selectors.
+- Read cleanup events from `implicitFlowRemovals ?? []`. Keep `removedParallelBlocks` for legacy parallel-only callers. A consumer that recognizes removal or connector roles should handle typed occurrences in nested flows. See the [reference policy](write-behavior.md#reference-policy).

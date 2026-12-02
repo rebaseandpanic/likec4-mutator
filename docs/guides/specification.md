@@ -138,7 +138,7 @@ Each place has a type: an element kind, a deployment node kind, a relationship k
 | `tags` | `element`, `relationship`, `deploymentNode`, `instance`, `deployment-relationship`, `view`, `extend`, `kind-default` |
 | `element.kind`, `element.tag`, `where-kind`, `where-tag`, `relation-where-kind`, `relation-where-tag`, `participant-kind`, `participant-tag` | `predicate`, `style-target`, `rank-target` |
 
-For example, `connector:step` or `where-tag:predicate`. Bracket and dot connectors in recovered dynamic steps use `connector:step`, including in branches and handlers dropped by computation. Imports and unrecovered source retain their protection. A use inside a named view carries its `view` id, and one inside `global { }` carries its definition as `global: { type, name }`. The type `KindPlaceRole` is exported.
+For example, `connector:step` or `where-tag:predicate`. Both connector forms in a recovered dynamic step use `connector:step`, including chain hops in branches or handlers dropped by computation. Renaming `calls` to `request` rewrites `-[calls]->` to `-[request]->` or `.calls` to `.request`. A removal reports each remaining use with its source location. Imports and unrecovered source retain their protection. A use inside a named view carries its `view` id, and one inside `global { }` carries its definition as `global: { type, name }`. The type `KindPlaceRole` is exported.
 
 **Rejected** (`InvalidWriteError`, nothing changed):
 - on `type`: not one of the three kind types;

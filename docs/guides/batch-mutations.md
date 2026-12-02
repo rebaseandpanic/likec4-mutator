@@ -285,7 +285,7 @@ Every view write of the library is an op with the same fields as its arguments �
 
 Flow mutations use the same nested shapes as the library. A stale retitle guard is reported as `mutations[i].address.text`. A title or payload problem identifies its own field, for example `mutations[i].flow.parts[0].statements[1].source`.
 
-Later mutations address the tree produced by the preceding mutations. Moving a branch from `[0]` to the alternative boundary at `[1, 0]` places the branch at `[0, 0]`. A later patch can address the branch's first step at `[0, 0, 0]`. A move failure identifies `mutations[i].from`, `mutations[i].from.text` or `mutations[i].to` as applicable.
+Later mutations address the tree produced by the preceding mutations. Moving a branch from `[0]` to the alternative boundary at `[1, 0]` places the branch at `[0, 0]`. A later patch can address the branch's first step at `[0, 0, 0]`. A stale move guard identifies `mutations[i].from.text`. The index of a malformed component is retained, for example `mutations[i].from.path[1]`, `mutations[i].to[1]` or `mutations[i].address.path[1]`. A destination that suppresses a previously computed step rejects on `mutations[i].to`. [Shared flow example](dynamic-view-steps.md#edit-the-same-flow-from-the-library-json-or-cli) · [Error fields](dynamic-view-steps.md#error-fields)
 
 The `views` block ops address a block instead of a view: `block` `{ file, index }` in place of `id` (see [View folders and views blocks](views.md#view-folders-and-views-blocks)):
 
@@ -314,7 +314,7 @@ The global ops name a definition by `name` (see [Global block](view-rules.md#glo
 { "op": "addViewStep", "id": "checkout", "step": { "source": "web", "target": "api", "title": "Pays" }, "path": [2, 0] }
 ```
 
-The whole file is checked before any file is touched: unknown fields (also inside `rule`, `address`, `before`, `step`, `patch`, `links`), values of the wrong type and missing required fields are rejected with their full JSON path, such as `mutations[1].address.path[0]`. The checks that need the loaded files — references, declared kinds, tags and colors, the `par` block rules — run when the op is applied; a rejected op exits 1, names `mutations[i].<path>` and writes nothing. The move and removal commands report implicit cleanup with the pre-edit paths.
+The whole file is checked before any file is touched. Unknown fields, wrong value types and missing required fields are rejected with their full JSON path, including in nested flow bodies and selectors. Checks that need the loaded files, such as reference resolution, placement and computed contribution, run when the operation is applied. A rejection exits with code 1, names `mutations[i].<path>` on stderr and prints no success output. Both `--in-place` and `--output` write only after every operation succeeds. The move and removal operations report implicit cleanup in the batch text with the pre-edit paths.
 
 ### Deployment operations
 

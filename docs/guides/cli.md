@@ -81,7 +81,9 @@ The command of an operation is the operation name in kebab-case, except the five
 
 The fields of each operation are described in [Batch mutations format](batch-mutations.md#batch-mutations-format); `likec4-mutator <command> --help` lists the flags of a command.
 
-`move-view-step --id checkout --from '{"path":[0]}' --to '[1,0]'` can recover a misplaced branch at the root by placing it first in the alternative at `[1]`. Both paths refer to the current source. A stale guard is reported on `--from.text`. A destination that introduces illegal placement or activates an invalid step is reported on `--to`.
+`move-view-step --id checkout --from '{"path":[0]}' --to '[1,0]'` can recover a misplaced branch at the root by placing it first in the alternative at `[1]`. Both paths refer to the current source. A stale guard is reported on `--from.text`. A malformed index is reported at its position, for example `--to[1]`. `--to` identifies a destination that introduces illegal placement, activates an invalid step or suppresses a previously computed step. [Dynamic flow error fields](dynamic-view-steps.md#error-fields)
+
+Pass structured flow arguments as JSON with `--path`, `--flow`, `--part`, `--address` or `--patch` as applicable. To clear a flow or part title, pass `--patch '{"title":null}'`. The standalone `--json` envelope carries the library result, including `implicitFlowRemovals` when cleanup occurs. Text mode prints existing parallel cleanup lines and reports other cleanup events once. [Standalone flow example](dynamic-view-steps.md#edit-the-same-flow-from-the-library-json-or-cli)
 
 ### Flags
 
