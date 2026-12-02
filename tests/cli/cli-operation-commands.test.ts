@@ -98,6 +98,19 @@ const FLOW_FINALLY = "    // before cleanup\n    finally 'Close' { db -> app }\n
 const FLOW_BODY = FLOW_ROOT + FLOW_OPT + FLOW_ALT + FLOW_TRY + FLOW_FINALLY;
 const FLOW_LOOSE = "    when 'Loose' { app -> ext }\n";
 const FLOW_NESTED = "    opt {\n      alt {\n        when { app -> ext }\n        else { }\n      }\n    }\n";
+const MIXED_FLOW = '    par { opt { parallel { app -> db } } }\n';
+const MIXED_FLOW_MODEL = `specification { element system }
+model {
+  app = system
+  db = system
+  ext = system
+}
+views {
+  dynamic view flow {
+${MIXED_FLOW}    app -> ext
+  }
+}
+`;
 const flowModel = (body: string) => [
   'specification { element system }',
   'model { app = system { api = system } db = system ext = system }',
@@ -122,6 +135,7 @@ const MODELS = {
   structuredUnknownColor: { 'model.c4': flowModel('    when { app -> ext { color nocolor } }\n' + FLOW_ALT + FLOW_ROOT) },
   structuredBackwardChain: { 'model.c4': flowModel('    when { app <- db -> ext }\n' + FLOW_ALT + FLOW_ROOT) },
   structuredDuplicate: { 'model.c4': flowModel(FLOW_BODY), 'duplicate.c4': 'views { dynamic view flow { app -> db } }\n' },
+  mixedFlowLedger: { 'model.c4': MIXED_FLOW_MODEL },
   handlerCascade: {
     'model.c4': HANDLER_PREFIX + '  removed = system\n' + HANDLER_PRIMARY +
       '    catch {\n      removed -> other\n    }\n' + HANDLER_SUFFIX,
@@ -1999,6 +2013,19 @@ describe("row 9: a generated command prints apply's lines without the summary, o
     expect(command.stdout.split('\n')).toEqual([...lines, '']);
     expect(command.files).toEqual(apply.files);
   });
+
+  it('reports mixed step cleanup once in legacy order for apply and standalone', async () => {
+    const address = { path: [0, 0, 0, 0] };
+    const apply = await runApply('mixedFlowLedger', { op: 'removeViewStep', id: 'flow', address });
+    const command = await runCommand('mixedFlowLedger', flowArgs('remove-view-step', ['--address', address]));
+    const after = { 'model.c4': MIXED_FLOW_MODEL.replace(MIXED_FLOW, '') };
+    const lines = [
+      '  removeViewStep: removed the emptied par block(s) [0,0,0], [0]',
+      "  removeViewStep: removed the emptied opt at [0,0] in view 'flow'",
+    ];
+    expect(apply).toEqual({ code: 0, stderr: '', files: after, stdout: [...lines, SUMMARY, ''].join('\n') });
+    expect(command).toEqual({ code: 0, stderr: '', files: after, stdout: [...lines, ''].join('\n') });
+  });
 });
 
 describe('remove-element results and apply cascade output', SLOW, () => {
@@ -2030,6 +2057,20 @@ describe('remove-element results and apply cascade output', SLOW, () => {
     expect(apply.stderr).toBe('');
     expect(apply.files).toEqual(after);
     expect(applyLines(apply.stdout).filter((line) => line.includes('emptied catch'))).toEqual([event]);
+  });
+
+  it('reports every mixed cascade cleanup inside out for apply and standalone', async () => {
+    const apply = await runApply('mixedFlowLedger', { op: 'removeElement', fqn: 'db', cascade: true });
+    const command = await runCommand('mixedFlowLedger', ['remove-element', '--fqn', 'db', '--cascade']);
+    const after = { 'model.c4': MIXED_FLOW_MODEL.replace('  db = system\n', '').replace(MIXED_FLOW, '') };
+    const lines = [
+      '  removeElement: cascade removed model.c4:9:35 (step-endpoint)',
+      "  removeElement: removed the emptied parallel at [0,0,0] in view 'flow'",
+      "  removeElement: removed the emptied opt at [0,0] in view 'flow'",
+      "  removeElement: removed the emptied par at [0] in view 'flow'",
+    ];
+    expect(apply).toEqual({ code: 0, stderr: '', files: after, stdout: ["  removeElement: removed 'db'", ...lines, SUMMARY, ''].join('\n') });
+    expect(command).toEqual({ code: 0, stderr: '', files: after, stdout: ["Removed element 'db'", ...lines, ''].join('\n') });
   });
 });
 
@@ -2092,7 +2133,15 @@ const extract = { path: [0, 0, 0, 0] };
 const suppressedDestination = [1, 1, 1];
 const malformedStepAddress = { path: [1, 0.5] };
 const malformedDestination = [1, -1];
+const absentFlowPath = [8];
+const absentFlowAddress = { path: absentFlowPath };
 const FLOW_REJECTIONS: Rejection[] = [
+  exactFailure('updateViewFlow', 'structuredFlow', { address: absentFlowAddress, patch: { title: 'New' } },
+    flowArgs('update-view-flow', ['--address', absentFlowAddress], ['--patch', { title: 'New' }]), 'address.path',
+    (m) => m.updateViewFlow('flow', absentFlowAddress, { title: 'New' }), 'path'),
+  exactFailure('addViewFlow', 'structuredFlow', { path: absentFlowPath, flow: authoredFlow },
+    flowArgs('add-view-flow', ['--path', absentFlowPath], ['--flow', authoredFlow]), 'path',
+    (m) => m.addViewFlow('flow', absentFlowPath, authoredFlow)),
   exactFailure('updateViewFlow', 'structuredFlow', { address: staleOpt, patch: { title: '' } },
     flowArgs('update-view-flow', ['--address', staleOpt], ['--patch', { title: '' }]), 'address.text',
     (m) => m.updateViewFlow('flow', staleOpt, { title: '' }), 'text'),
@@ -2495,6 +2544,12 @@ describe('strict flow rejection across direct, batch and standalone operations',
   const prefix = { op: 'updateView', id: 'board', title: 'Prefix ran' };
   const sentinel = { 'keep.txt': 'Previously written output\n' };
 
+  function expectRejectedAt(result: Run, field: string): void {
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr.startsWith('Error: ' + field + ': '), result.stderr).toBe(true);
+  }
+
   it.each(FLOW_REJECTIONS.map((r) => [r.model + ' ' + r.args.join(' '), r] as const))('%s', async (_, r) => {
     const input = modelFiles(r.model);
     const direct = r.direct!;
@@ -2534,13 +2589,48 @@ describe('strict flow rejection across direct, batch and standalone operations',
         [standalone, '--' + r.flag],
         [[...standalone, '--json', '--output', output], '--' + r.flag],
       ] as const) {
-        const result = await run(flags);
-        expect(result.code).toBe(1);
-        expect(result.stdout).toBe('');
-        expect(result.stderr.startsWith('Error: ' + expectedField + ': '), result.stderr).toBe(true);
+        expectRejectedAt(await run(flags), expectedField);
         expect(readTree(dir)).toEqual(input);
         expect(readTree(output)).toEqual(sentinel);
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reports a later malformed flow operation before loading source or running a runtime-invalid prefix', async () => {
+    const runtimeFailure = { op: 'addViewFlow', id: 'unknown', path: [0], flow: authoredFlow };
+    const malformed = [
+      [{ op: 'addViewFlow', path: malformedDestination, flow: authoredFlow }, 'path[1]'],
+      [{ op: 'addViewFlow', path: [4], flow: malformedFlowField }, 'flow.parts[0].statements[0].unexpected'],
+      [{ op: 'addViewFlowPart', path: [3], part: malformedPart }, 'part.statements[0]'],
+      [{ op: 'updateViewFlow', address: malformedPartPath, patch: { title: 'New' } }, 'address.path[1]'],
+      [{ op: 'updateViewFlowPart', address: branchAddress, patch: [] }, 'patch'],
+      [{ op: 'removeViewFlowPart', address: malformedPartPath }, 'address.path[1]'],
+      [{ op: 'addViewStep', step: null }, 'step'],
+      [{ op: 'addViewStep', step: { ...peer, unexpected: true } }, 'step.unexpected'],
+      [{ op: 'updateViewStep', address: { path: [1, 0] }, patch: [] }, 'patch'],
+      [{ op: 'addViewParallel', steps: [peer, { ...peer, target: null }] }, 'steps[1].target'],
+    ] as const;
+    const root = mkdtempSync(join(tmpdir(), 'likec4-flow-form-order-'));
+    const dir = workspace('structuredFlow');
+    const input = modelFiles('structuredFlow');
+    try {
+      const mutations = join(root, 'mutations.json');
+      const apply = (source: string) => run(['apply', '--dir', source, '--mutations', mutations, '--in-place']);
+      writeFileSync(mutations, JSON.stringify({ mutations: [runtimeFailure] }));
+      expectRejectedAt(await apply(dir), 'mutations[0].id');
+
+      for (const [mutation, field] of malformed) {
+        writeFileSync(mutations, JSON.stringify({ mutations: [runtimeFailure, { id: 'flow', ...mutation }] }));
+        expectRejectedAt(await apply(dir), 'mutations[1].' + field);
+        expect(readTree(dir)).toEqual(input);
+      }
+
+      const [badPath, field] = malformed[0];
+      writeFileSync(mutations, JSON.stringify({ mutations: [runtimeFailure, { id: 'flow', ...badPath }] }));
+      expectRejectedAt(await apply(join(root, 'missing-source')), 'mutations[1].' + field);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(root, { recursive: true, force: true });
