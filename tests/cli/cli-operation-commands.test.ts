@@ -67,10 +67,35 @@ const MODEL_A = [
 const MODEL_B = MODEL_A.replace('  view nav {\n    include app with {\n      navigateTo base\n    }\n  }\n', '');
 const PALETTE = 'specification {\n  tag live { color red }\n  color accent #abcdef\n  tag plain\n}\n';
 
+const HANDLER_PREFIX = `specification { element system }
+model {
+  app = system
+  other = system
+`;
+const HANDLER_PRIMARY = `}
+views {
+  dynamic view flow {
+    try {
+      app -> other
+    }
+    // Keep before catch
+`;
+const HANDLER_SUFFIX = `    // Keep before finally
+    finally {
+      other -> app
+    }
+  }
+}
+`;
+
 /** The models of the cases, by name: a fixture directory, or files given here. */
 const MODELS = {
   zones: 'deployment-zones',
   flows: 'views-flows',
+  handlerCascade: {
+    'model.c4': HANDLER_PREFIX + '  removed = system\n' + HANDLER_PRIMARY +
+      '    catch {\n      removed -> other\n    }\n' + HANDLER_SUFFIX,
+  },
   minimal: 'minimal',
   /** A kind and a tag nothing uses; elements no instance deploys */
   spec: {
@@ -1804,6 +1829,38 @@ describe("row 9: a generated command prints apply's lines without the summary, o
     expect(command.code).toBe(0);
     expect(command.stdout.split('\n')).toEqual([...lines, '']);
     expect(command.files).toEqual(apply.files);
+  });
+});
+
+describe('remove-element results and apply cascade output', SLOW, () => {
+  const args = ['remove-element', '--fqn', 'removed', '--cascade'];
+  const after = { 'model.c4': HANDLER_PREFIX + HANDLER_PRIMARY + HANDLER_SUFFIX };
+
+  it('reports the implicitly removed catch in JSON and both text routes', async () => {
+    await expectValidLikeC4(modelFiles('handlerCascade'));
+    const json = await runCommand('handlerCascade', [...args, '--json']);
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe('');
+    expect(json.files).toEqual(after);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      operation: 'removeElement',
+      result: {
+        changedFiles: ['model.c4'],
+        implicitFlowRemovals: [{ kind: 'catch', view: 'flow', path: [0, 1] }],
+      },
+    });
+
+    const command = await runCommand('handlerCascade', args);
+    const apply = await runApply('handlerCascade', { op: 'removeElement', fqn: 'removed', cascade: true });
+    const event = "  removeElement: removed the emptied catch at [0,1] in view 'flow'";
+    expect(command.code).toBe(0);
+    expect(command.stderr).toBe('');
+    expect(command.files).toEqual(after);
+    expect(command.stdout.split('\n').filter((line) => line.includes('emptied catch'))).toEqual([event]);
+    expect(apply.code).toBe(0);
+    expect(apply.stderr).toBe('');
+    expect(apply.files).toEqual(after);
+    expect(applyLines(apply.stdout).filter((line) => line.includes('emptied catch'))).toEqual([event]);
   });
 });
 
