@@ -513,14 +513,16 @@ describe('addViewStep rejections (row 76)', SLOW, () => {
   );
 
   it.each([
-    { name: 'a path that does not exist', path: [9] },
-    { name: 'a path inside a par block that does not exist', path: [1, 5] },
-    { name: 'a path into a single step', path: [0, 0] },
-    { name: 'a path into a chain', path: [2, 0] },
-    { name: 'a path that is not a list of indices', path: [-1] },
-  ])('rejects $name on path', ({ path }) => {
+    { name: 'a path that does not exist', opts: { path: [9] }, field: 'path' },
+    { name: 'a path inside a par block that does not exist', opts: { path: [1, 5] }, field: 'path' },
+    { name: 'a path into a single step', opts: { path: [0, 0] }, field: 'path' },
+    { name: 'a path into a chain', opts: { path: [2, 0] }, field: 'path' },
+    { name: 'a path that is not a list of indices', opts: { path: [-1] }, field: 'path' },
+    { name: 'null options', opts: null, field: 'opts' },
+    { name: 'an unknown option', opts: { path: [0], extra: true }, field: 'opts.extra' },
+  ])('rejects $name on $field', ({ opts, field }) => {
     const m = LikeC4Mutator.fromFiles(BASE);
-    expectRejected(m, () => m.addViewStep('flow', { source: 'user', target: 'app.db' }, { path }), 'path');
+    expectRejected(m, () => m.addViewStep('flow', { source: 'user', target: 'app.db' }, opts as Parameters<LikeC4Mutator['addViewStep']>[2]), field);
   });
 
   it('rejects an unknown id, an id declared in two files and a generated id on id', async () => {
