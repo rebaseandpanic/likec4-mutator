@@ -474,16 +474,25 @@ describe('nested step insertion boundaries', SLOW, () => {
     ] }], 'try part order');
   });
 
+  const loneSurrogate = '\uD800';
   it.each([
     ['a handler with an undeclared color', "app.db -> user { color nocolor }"],
     ['a handler with a chain after a backward step', 'app.db <- user -> app.api'],
     ['a catch with an undeclared color', 'app.db -> user { color nocolor }', 'catch'],
-  ])('rejects filling an empty primary when it would activate %s', async (_name, hidden, handlerKeyword = 'finally') => {
+    ['a catch with an in-memory surrogate in description', `app.db -> user { description '${loneSurrogate}' }`, 'catch', { description: { txt: loneSurrogate } }],
+    ['a catch with an in-memory surrogate in Markdown notes', `app.db -> user { notes """${loneSurrogate}""" }`, 'catch', { notes: { md: loneSurrogate } }],
+    ['a finally with an in-memory surrogate in notation', `app.db -> user { notation '${loneSurrogate}' }`, 'finally', { notation: loneSurrogate }],
+  ] satisfies Array<[string, string, string?, ViewStepInfo['body']?]>)('rejects filling an empty primary when it would activate %s', async (_name, hidden, handlerKeyword = 'finally', body?: ViewStepInfo['body']) => {
     const prefix = '  dynamic view flow {\n    user -> app.api\n    try { }\n';
     const input = workspace(prefix + `    ${handlerKeyword} 'Close' { ${hidden} }\n  }\n`);
     const before = await observeDynamicFlow(input, 'flow');
     expect(before.edgeEndpoints).toEqual([['user', 'app.api']]);
     const m = LikeC4Mutator.fromFiles(input);
+    if (body) {
+      expect(m.getView('flow')!.steps![1]).toMatchObject({ flow: { parts: [
+        { keyword: 'try' }, { keyword: handlerKeyword, statements: [{ step: { body, inModel: false } }] },
+      ] } });
+    }
     expectRejected(m, () => m.addViewStep('flow', { source: 'app.api', target: 'app.db' }, { path: [1, 0, 0] }), 'step');
     expect(m.serialize()).toEqual(input);
     const after = await observeDynamicFlow(m.serialize(), 'flow');
