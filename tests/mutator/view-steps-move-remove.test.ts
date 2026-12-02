@@ -179,6 +179,30 @@ describe('nested flow transfer and cleanup', SLOW, () => {
         ['a.leaf', { model: 'a.leaf' }], ['d', { model: 'd' }],
       ]);
     }
+
+    const adjacentBlock = '    opt { a -> b }';
+    const adjacentInput = files(adjacentBlock + "c -> d 'Neighbor'\n");
+    const adjacentBefore = await observeDynamicFlow(adjacentInput, 'v');
+    expect(adjacentBefore.diagnostics).toEqual([]);
+    expect(adjacentBefore.edgeEndpoints).toEqual([['a', 'b'], ['c', 'd']]);
+    const adjacent = LikeC4Mutator.fromFiles(adjacentInput);
+    const [block, afterBlock] = adjacent.getView('v')!.steps!;
+    const neighborOffset = adjacentInput['m.c4']!.indexOf("c -> d 'Neighbor'");
+    expect(block!.sourceRange.end).toBe(neighborOffset);
+    expect(afterBlock!.sourceRange.offset).toBe(neighborOffset);
+    expect(adjacent.moveViewStep('v', { path: [0] }, [2]).changedFiles).toEqual(['m.c4']);
+    const adjacentExpected = files("c -> d 'Neighbor'\n" + adjacentBlock + '\n');
+    expect(adjacent.serialize()).toEqual(adjacentExpected);
+    expect(adjacent.getView('v')!.steps).toMatchObject([
+      { type: 'step', path: [0], text: "c -> d 'Neighbor'" },
+      { type: 'opaque', path: [1], flow: { statements: [{ path: [1, 0], text: 'a -> b' }] } },
+    ]);
+    for (const [snapshot, endpoints] of [
+      [adjacentInput, ['a', 'b', 'c', 'd']], [adjacentExpected, ['c', 'd', 'a', 'b']],
+    ] as const) {
+      const refs = (await linkedViewReferences(snapshot)).filter(({ view, role }) => view === 'v' && role === 'step');
+      expect(refs.map(({ text, target }) => [text, target])).toEqual(endpoints.map((fqn) => [fqn, { model: fqn }]));
+    }
   });
 
   it('keeps a nested no-op and rejects wrong path kinds and a stale guard without changing the reads', async () => {
@@ -225,6 +249,7 @@ describe('nested flow transfer and cleanup', SLOW, () => {
     const input = files('    opt { a -> b }\n' + C);
     const m = LikeC4Mutator.fromFiles(input);
     expectRejected(m, () => m.moveViewStep('v', { path: [0, 0.5] }, [2]), 'from.path[1]');
+    expectRejected(m, () => m.moveViewStep('v', null as unknown as Parameters<LikeC4Mutator['moveViewStep']>[1], [2]), 'from');
     expectRejected(m, () => m.moveViewStep('v', { path: [1] }, [0, -1]), 'to[1]');
     expectRejected(m, () => m.removeViewStep('v', { path: [0, 0.5] }), 'address.path[1]');
     expectRejected(m, () => m.moveViewStep('v', { path: [0, 9] }, [2]), 'from');
@@ -336,6 +361,32 @@ describe('recovery and preservation in flow transfers', SLOW, () => {
         { path: [0, 2], title: 'Recover', statements: [{ path: [0, 2, 0], text: 'a -> b' }] },
       ] } });
       expect((await observeDynamicFlow(appendedExpected, 'v')).edgeEndpoints).toEqual([['c', 'd'], ['d', 'a'], ['a', 'b']]);
+
+      const emptyAltInput = files("    when 'Recover' { a -> b }\n    alt {\n      when { }\n    }\n" + C);
+      expect((await observeDynamicFlow(emptyAltInput, 'v')).edgeEndpoints).toEqual([['c', 'd']]);
+      const emptyAlt = LikeC4Mutator.fromFiles(emptyAltInput);
+      expect(emptyAlt.moveViewStep('v', { path: [0] }, [1, 1]).changedFiles).toEqual(['m.c4']);
+      const emptyAltExpected = files("    alt {\n      when { }\n      when 'Recover' { a -> b }\n    }\n" + C);
+      expect(emptyAlt.serialize()).toEqual(emptyAltExpected);
+      expect(emptyAlt.getView('v')!.steps![0]).toMatchObject({ inModel: true, flow: { parts: [
+        { path: [0, 0], inModel: false }, { path: [0, 1], title: 'Recover', inModel: true },
+      ] } });
+      expect((await observeDynamicFlow(emptyAltExpected, 'v')).edgeEndpoints).toEqual([['a', 'b'], ['c', 'd']]);
+
+      const displaced = files('    try { } finally { unknown -> d }\n    alt {\n      opt {\n        a -> b\n      }\n      when { c -> d }\n    }\n');
+      const hidden = LikeC4Mutator.fromFiles(displaced);
+      expect(hidden.moveViewStep('v', { path: [0, 1, 0] }, [1, 0, 1])).toEqual({
+        changedFiles: ['m.c4'], removedParallelBlocks: [], implicitFlowRemovals: [{ kind: 'finally', view: 'v', path: [0, 1] }],
+      });
+      const displacedExpected = files('    try { }\n    alt {\n      opt {\n        a -> b\n        unknown -> d\n      }\n      when { c -> d }\n    }\n');
+      expect(hidden.serialize()).toEqual(displacedExpected);
+      expect(hidden.getView('v')!.steps![1]).toMatchObject({ flow: { parts: [
+        { keyword: 'opt', inModel: false, statements: [{}, { path: [1, 0, 1], text: 'unknown -> d', inModel: false }] },
+        { keyword: 'when', inModel: true },
+      ] } });
+      for (const snapshot of [displaced, displacedExpected]) {
+        expect((await observeDynamicFlow(snapshot, 'v')).edgeEndpoints).toEqual([['c', 'd']]);
+      }
     }
   });
 
@@ -425,6 +476,9 @@ describe('recovery and preservation in flow transfers', SLOW, () => {
     const m = LikeC4Mutator.fromFiles(input);
     const steps = [{ source: 'd', target: 'a', title: 'New' }];
     expectRejected(m, () => m.addViewParallel('v', { statements: [[0]], steps }), 'statements[0]');
+    expectRejected(m, () => m.addViewParallel('v', { statements: [[0]], steps: [{ source: 'd', target: 'missing' }] }), 'statements[0]');
+    const extraStep = { source: 'a', target: 'd', extra: true };
+    expectRejected(m, () => m.addViewParallel('v', { steps: [...steps, extraStep] }), 'steps[1].extra');
     expectRejected(m, () => m.addViewParallel('v', { path: [2, 0], steps }), 'path');
     expectRejected(m, () => m.addViewParallel('v', { path: [3, 0], steps }), 'path');
     const result = m.addViewParallel('v', { statements: [[2], [1]], steps });
@@ -666,6 +720,23 @@ ${indent}}   // End option
     expect(references.filter(({ view, role }) => view === 'v' && role === 'step').map(({ text, target }) => [text, target])).toEqual([
       ['a', { model: 'a' }], ['b', { model: 'b' }], ['c', { model: 'c' }], ['d', { model: 'd' }],
     ]);
+
+    if (!option) {
+      const terminalTitle = "'Line one\nLine two'";
+      const crlf = (body: string) => ({ 'm.c4': files(body, true)['m.c4']!.replace("'Line one\r\nLine two'", terminalTitle) });
+      const terminalInput = crlf(`    a -> b ${terminalTitle}\n    par {\n      c -> d\n    }\n`);
+      const terminal = LikeC4Mutator.fromFiles(terminalInput);
+      expect(terminal.getView('v')!.steps![0]).toMatchObject({ text: `a -> b ${terminalTitle}`, step: { title: 'Line one\nLine two' } });
+      expect(terminal.moveViewStep('v', { path: [0] }, [1, 0]).changedFiles).toEqual(['m.c4']);
+      const terminalExpected = crlf(`    par {\n      a -> b ${terminalTitle}\n      c -> d\n    }\n`);
+      expect(terminal.serialize()).toEqual(terminalExpected);
+      expect(terminal.getView('v')!.steps![0]).toMatchObject({ statements: [{
+        path: [0, 0], text: `a -> b ${terminalTitle}`, step: { title: 'Line one\nLine two' },
+      }, { path: [0, 1] }] });
+      const terminalRead = await observeDynamicFlow(terminalExpected, 'v');
+      expect(terminalRead.diagnostics).toEqual([]);
+      expect(terminalRead.edgeEndpoints).toEqual([['a', 'b'], ['c', 'd']]);
+    }
   });
 
   const first = "    a -> b 'A' // On the preceding step\n";
