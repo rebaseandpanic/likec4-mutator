@@ -1845,7 +1845,7 @@ describe('remove-element results and apply cascade output', SLOW, () => {
     expect(JSON.parse(json.stdout)).toMatchObject({
       operation: 'removeElement',
       result: {
-        changedFiles: ['model.c4'],
+        removedRelationships: [],
         implicitFlowRemovals: [{ kind: 'catch', view: 'flow', path: [0, 1] }],
       },
     });
