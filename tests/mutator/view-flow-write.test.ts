@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LikeC4Mutator, type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
+  LikeC4Mutator, type ViewFlowAddress, type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
 } from '../../src/index.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { ViewFlowInfo, ViewStepStatementInfo } from '../../src/query/types.js';
@@ -114,8 +114,8 @@ describe('authoring written flow statements and parts', together, () => {
 
   it.each([
     { name: 'primary only', parts: {}, handlers: '', children: [] },
-    { name: 'with catch', parts: { catch: { statements: [bh] } }, handlers: ' catch {\n          b -> c\n        }',
-      children: [{ type: 'try-catch', children: [hop('b', 'c')] }] },
+    { name: 'with catch', parts: { catch: { title: 'Retry', statements: [bh] } }, handlers: " catch 'Retry' {\n          b -> c\n        }",
+      children: [{ type: 'try-catch', title: 'Retry', children: [hop('b', 'c')] }] },
     { name: 'with finally', parts: { finally: { statements: [ch] } }, handlers: ' finally {\n          c -> d\n        }',
       children: [{ type: 'try-finally', children: [hop('c', 'd')] }] },
     { name: 'with both handlers', parts: { finally: { statements: [ch] }, catch: { statements: [bh] } },
@@ -192,17 +192,30 @@ describe('authoring written flow statements and parts', together, () => {
       : "    // keep with catch\n    catch 'Catch' { b -> c }\n";
     const added = keyword === 'catch' ? '    catch {\n      b -> c\n    }\n' : '    finally {\n      c -> d\n    }\n';
     const m = LikeC4Mutator.fromFiles(workspace(primary + existing + stable));
-    m.addViewFlowPart('d', [0], { keyword, statements: [keyword === 'catch' ? bh : ch] });
+    const part = { keyword, statements: [keyword === 'catch' ? bh : ch] };
+    m.addViewFlowPart('d', [0], part);
     const expected = workspace(primary + (keyword === 'catch' ? added + existing : existing + added) + stable);
     expect(m.serialize()).toEqual(expected);
     expect(flow(m).parts.map(({ keyword, path }) => [keyword, path])).toEqual([
       ['try', [0, 0]], ['catch', [0, 1]], ['finally', [0, 2]],
     ]);
-    await model(expected, [{ type: 'try', children: [
+    const tryFlow: Node = { type: 'try', children: [
       { type: 'try-block', title: 'Primary', children: [hop('a', 'b')] },
       { type: 'try-catch', title: keyword === 'finally' ? 'Catch' : undefined, children: [hop('b', 'c')] },
       { type: 'try-finally', title: keyword === 'catch' ? 'Close' : undefined, children: [hop('c', 'd')] },
-    ] }, hop('d', 'a')]);
+    ] };
+    await model(expected, [tryFlow, hop('d', 'a')]);
+
+    const inline = keyword === 'catch'
+      ? "    try 'Primary' { a -> b } finally 'Close' { c -> d } d -> a\n"
+      : "    try 'Primary' { a -> b } catch 'Catch' { b -> c } d -> a\n";
+    const inlineMutator = LikeC4Mutator.fromFiles(workspace(inline));
+    inlineMutator.addViewFlowPart('d', [0], part);
+    const inlineExpected = workspace(keyword === 'catch'
+      ? "    try 'Primary' { a -> b } catch {\n      b -> c\n    } finally 'Close' { c -> d } d -> a\n"
+      : "    try 'Primary' { a -> b } catch 'Catch' { b -> c } finally {\n      c -> d\n    } d -> a\n");
+    expect(inlineMutator.serialize()).toEqual(inlineExpected);
+    await model(inlineExpected, [tryFlow, hop('d', 'a')]);
   });
 });
 
@@ -265,7 +278,12 @@ describe('title editing and strict authoring', together, () => {
     const m = LikeC4Mutator.fromFiles(workspace(prefix + PRIMARY + CATCH + stable));
     const flowWrite = (value: unknown, path = [0]) => () => m.addViewFlow('d', path, value as ViewFlowSpec);
     const partWrite = (value: unknown, path = [1, 1]) => () => m.addViewFlowPart('d', path, value as ViewFlowPartSpec);
+    const updateFlow = (address: unknown, patch: unknown) => () => m.updateViewFlow('d', address as ViewFlowAddress, patch as ViewFlowTitlePatch);
     const badTitle = '\uD800';
+    const recursiveOpt: ViewFlowSpec = { keyword: 'opt', statements: [] };
+    recursiveOpt.statements.push(recursiveOpt);
+    const leafWithExtra = { ...ah, extra: 3 };
+    const unresolvedLeaf = { ...ah, target: 'missing' };
     const checks: Array<[string, () => unknown]> = [
       ['flow.title', flowWrite({ keyword: 'opt', title: badTitle, statements: [ah] })],
       ['part.title', partWrite({ keyword: 'else', title: badTitle, statements: [ah] })],
@@ -277,11 +295,30 @@ describe('title editing and strict authoring', together, () => {
       ['part.keyword', partWrite({ keyword: 'catch', statements: [bh] }, [2])],
       ['path', partWrite({ keyword: 'if', statements: [ah] }, [0, 1])],
       ['path[1]', partWrite({ keyword: 'when', statements: [ah] }, [1, 0.5])],
+      ['path[1]', partWrite({ keyword: 'when', statements: [ah] }, [1, -1])],
       ['flow', flowWrite([])],
+      ['flow', flowWrite(null)],
+      ['flow', flowWrite('opt')],
+      ['address', updateFlow(null, { title: 'Kept' })],
+      ['address.extra', updateFlow({ path: [0], extra: true }, { title: 'Kept' })],
+      ['address.path', updateFlow({ path: [] }, { title: 'Kept' })],
+      ['address.text', updateFlow({ path: [0], text: 1 }, { title: 'Kept' })],
+      ['patch', updateFlow({ path: [0] }, null)],
+      ['flow.statements[0]', flowWrite(recursiveOpt)],
+      ['flow.title', flowWrite({ keyword: 'alt', title: 3, parts: [{ keyword: 'if', statements: [ah] }] })],
       ['flow.parts', flowWrite({ keyword: 'alt', parts: {} })],
+      ['flow.parts', flowWrite({ keyword: 'alt', parts: [] })],
       ['flow.parts[0].statements[0].extra', flowWrite({ keyword: 'alt', parts: [{ keyword: 'if', statements: [{ ...ah, extra: 3 }] }] })],
+      ['flow.parts[0].keyword', flowWrite({ keyword: 'alt', parts: [{ keyword: 'catch', statements: [ah] }] })],
+      ['flow.statements[0].extra', flowWrite({ keyword: 'try', statements: [leafWithExtra] })],
+      ['flow.catch.extra', flowWrite({ keyword: 'try', statements: [ah], catch: { statements: [bh], extra: 3 } })],
+      ['flow.catch.statements[0].extra', flowWrite({ keyword: 'try', statements: [ah], catch: { statements: [leafWithExtra] } })],
+      ['flow.statements[0].extra', flowWrite({ keyword: 'opt', statements: [leafWithExtra] })],
       ['flow.catch.keyword', flowWrite({ keyword: 'try', statements: [ah], catch: { keyword: 'catch', statements: [bh] } })],
       ['flow.statements', flowWrite({ keyword: 'opt', statements: [] })],
+      ['flow.statements', flowWrite({ keyword: 'opt', statements: {} })],
+      ['flow.statements[0].target', flowWrite({ keyword: 'opt', statements: [unresolvedLeaf] })],
+      ['flow.parts[0].statements[0].target', flowWrite({ keyword: 'alt', parts: [{ keyword: 'when', statements: [unresolvedLeaf] }] })],
       ['flow.finally.statements', flowWrite({ keyword: 'try', statements: [ah], finally: { statements: [] } })],
       ['part.statements', partWrite({ keyword: 'when', statements: [] })],
       ['part.statements', partWrite({ keyword: 'finally', statements: [] }, [2])],
