@@ -439,17 +439,24 @@ describe('nested StepSeries writes and validation', SLOW, () => {
 
   it.each([
     { name: 'ambiguous source', step: { source: 'api' }, patch: { source: 'api' }, field: 'source' },
-    { name: 'absent target', step: { target: 'unknown' }, patch: { target: 'unknown' }, field: 'target' },
+    { name: 'absent target', step: { target: 'unknown' }, patch: { target: 'unknown' }, field: 'target',
+      written: 'user -[async]-> app.db', rawFields: ['source', 'target', 'direction', 'kindForm'] },
     { name: 'parent-child pair', step: { source: 'app', target: 'app.api' }, patch: { source: 'app', target: 'app.api' }, field: 'target' },
     { name: 'undeclared kind', step: { kind: 'unknown' }, patch: { kind: 'unknown' }, field: 'kind' },
     { name: 'non-dynamic navigation', step: { navigateTo: 'index' }, patch: { navigateTo: 'index' }, field: 'navigateTo' },
-    { name: 'kind on a literal backward step', step: { direction: 'backward', kind: 'async' }, patch: { kind: 'async' }, field: 'kind' },
-  ] as const)('rejects $name at the nested add and patch field', ({ name, step, patch, field }) => {
-    const source = name === 'kind on a literal backward step' ? 'app.db <- user' : 'user -> app.db';
+    { name: 'kind on a literal backward step', step: { direction: 'backward', kind: 'async' }, patch: { kind: 'async' }, field: 'kind', written: 'app.db <- user' },
+  ] as const)('rejects $name at the nested add and patch field', (entry) => {
+    const { step, patch, field } = entry;
+    const source = 'written' in entry ? entry.written : 'user -> app.db';
     const before = nested('    try { user -> app.api }\n    finally { ' + source + ' }\n');
     const m = LikeC4Mutator.fromFiles(before);
     expectRejected(m, () => m.addViewStep('flow', { source: 'user', target: 'app.db', ...step }, { path: [0, 1, 0] }), 'step.' + field);
-    expectRejected(m, () => m.updateViewStep('flow', { path: [0, 1, 0], text: source }, patch), 'patch.' + field);
+    const address = { path: [0, 1, 0], text: source };
+    expectRejected(m, () => m.updateViewStep('flow', address, patch), 'patch.' + field);
+    for (const key of entry.rawFields ?? []) {
+      const rawPatch = { [key]: null } as ViewStepPatch;
+      expectRejected(m, () => m.updateViewStep('flow', address, rawPatch), 'patch.' + key);
+    }
     expectRejected(m, () => m.updateViewStep('flow', { path: [0, 1] }, { title: 'Ignored' }), 'path');
     expect(m.serialize()).toEqual(before);
   });
