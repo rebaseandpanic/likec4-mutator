@@ -85,18 +85,14 @@ mutator.renameGlobal('predicateGroup', 'services', 'backends');
 
 ### Where the library does not resolve references
 
-The library resolves the references of the model, the deployment model, the views and `global` blocks. It does not resolve:
+The library resolves references in the model, deployment model, views and `global` blocks. Recovered dynamic steps use the ordinary roles and resolution rules for their endpoints, relationship kind connectors and `navigateTo` properties. This includes branches and handlers that LikeC4 drops from the computed view.
 
-- imports;
-- the flow blocks of a dynamic view other than `par` / `parallel`: `opt`, `loop`, `alt`, `try` / `catch` / `finally`, `break`;
-- text the parser could not recover.
-
-A name written in such a place is compared as text, outside comments and string values. It blocks a write, which is then rejected naming the file and line:
+Names in project imports and text the parser could not recover retain conservative protection. The library compares names in these places as text outside comments and string values, and reports the file and line when a name blocks a write.
 
 - **remove, rename, move**: when it is the affected name — of the removed, renamed or moved element and everything below it, node, instance, view, kind or tag — as a whole identifier or any dotted segment (`x.api` blocks removing `app.api`). This holds in both modes.
 - **new names**: when it is the new name as a bare identifier or the leading segment of a dotted name. New names are those of an added element, deployment node, instance or view, the new name of a rename, and the names of a moved subtree at their new place. A kind or tag addition is not checked.
 
-A longer identifier that only contains the name does not block. The rule errs on the safe side: a move checks every name of the moved subtree, so `opt { other.api -> x }` blocks moving `app.api`, although it names another element.
+A longer identifier that only contains the name does not block. A move checks every name of the moved subtree in these protected places. In a recovered step such as `opt { other.api -> x }`, the resolved `other.api` keeps its target when `app.api` moves.
 
 ### Every write keeps resolved references
 
@@ -132,8 +128,10 @@ Rejected, with nothing changed (`InvalidWriteError`):
 
 | Field | When |
 | --- | --- |
-| `fqn` | no element `fqn` is declared, or an import or unrecovered token writes the old name as an identifier or dotted segment, or holds a reference into the renamed subtree |
-| `newName` | not a valid element name (see [Rejected writes](#rejected-writes)); an element with the new FQN is already declared; such a construct writes the new name as a bare identifier or the leading segment of a dotted name (`opt { gateway -> other }` blocks renaming to `gateway`); an instance declared without a name would get the id of another node or instance of its node, `extend` blocks of the node in any file included (LikeC4: `Duplicate node name` / `Duplicate instance name`); a reference cannot be written so that it links to its new target; another reference would link to something else |
+| `fqn` | no element `fqn` is declared, or an import or unrecovered token writes the old name as an identifier or dotted segment or holds a reference into the renamed subtree |
+| `newName` | invalid element name (see [Rejected writes](#rejected-writes)), existing element with the new FQN, the new name written in an import or unrecovered text as a bare identifier or leading segment of a dotted name, an unnamed instance that would get another node or instance's id (including in an `extend` block in any file, LikeC4's `Duplicate node name` or `Duplicate instance name`), or a reference whose target could not be preserved |
+
+A previously unresolved endpoint in `opt { gateway -> other }` may resolve after a rename to `gateway`. If `gateway` already resolved, the rename preserves its existing target or rejects the write.
 
 ## Moving elements
 

@@ -826,10 +826,10 @@ export class LikeC4Mutator {
    *
    * The write is rejected with an `InvalidWriteError` on `name`, with no
    * file changed, when the new element would change what an existing
-   * reference links to, or when a construct the library does not resolve
-   * (an import, an opaque flow block of a dynamic view, text the parser
-   * could not recover) names the new name as a bare
-   * identifier or as the leading segment of a dotted name (FR-004, D107).
+   * reference links to, including an endpoint in a recovered dynamic
+   * step. An import or text the parser could not recover also blocks the
+   * new name as a bare identifier or the leading segment of a dotted
+   * name (FR-004, D107).
    *
    * @param parentFqn - FQN of the parent element, or '' / null for model level
    * @param opts      - Properties for the new element
@@ -976,8 +976,9 @@ export class LikeC4Mutator {
    *    `rank` target (in a view or the `views` block) is removed with its
    *    `with { … }` and `where`; a rule, `group`, style or `rank` rule it
    *    empties goes with it (D55);
-   *  - a dynamic step or chain naming the subtree is removed as a whole
-   *    statement; a `par` / `parallel` block it empties goes with it;
+   *  - a recovered dynamic step or chain naming the subtree is removed as
+   *    a whole statement. The cascade cleans up newly empty flow parts
+   *    and blocks under the dynamic flow removal rules;
    *  - an instance whose `instanceOf` is in the subtree is removed as
    *    `removeDeploymentInstance` would remove it, with its deployment
    *    relationships and, cascaded the same way, its deployment-view items;
@@ -987,14 +988,14 @@ export class LikeC4Mutator {
    * relationships the closure removed in `removedDeploymentRelationships`.
    *
    * **Rejected in both modes**: a view `of` in the subtree (D56; the views
-   * that extend such a view are listed with it), a reference at a place the
-   * library does not model — an opaque flow block of a dynamic view, an
-   * import (D61) — and a name of the subtree written
-   * there or in text the parser could not recover, as a whole identifier or
-   * any dotted segment (FR-004, D92).  With `cascade`, a view that would
-   * lose its last content-producing statement (D77; content from `extends`
-   * or `global` predicates does not count, D108) and a `par` block left with
-   * only statements LikeC4 discards reject the removal too.
+   * that extend such a view are listed with it), a reference in an import
+   * (D61), or a subtree name written in an import or in text the parser
+   * could not recover as a whole identifier or any dotted segment (FR-004,
+   * D92). With `cascade`, a view cannot lose its last contributing content
+   * (D77), and an affected flow cannot lose contribution while retaining
+   * written statements that LikeC4 would discard. An include rule, a
+   * reference to a nonempty global predicate group or an effectively
+   * contributing step can keep a view's own content.
    *
    * The removal is rejected as well when it would change what a surviving
    * reference links to.  The operation is atomic: on any rejection or
@@ -1100,10 +1101,9 @@ export class LikeC4Mutator {
    * Every other reference must keep resolving to what it resolved to.
    *
    * Rejected before anything changes, with an {@link InvalidWriteError}:
-   *  - on `fqn`: no element `fqn` is declared; a construct the library does
-   *    not model (an import, a dynamic-view flow block other than `par` /
-   *    `parallel`, text the parser could not recover) names the old name as an identifier or a dotted segment, or holds a
-   *    reference into the element's subtree (FR-004, D92);
+   *  - on `fqn`: no element `fqn` is declared, or an import or text the
+   *    parser could not recover names the old name as an identifier or a
+   *    dotted segment or holds a reference into the subtree (FR-004, D92);
    *  - on `newName`: it is not a valid element name; an element of that
    *    FQN is already declared; a construct the library does not model
    *    names it as a bare identifier or the leading segment of a dotted
@@ -1181,11 +1181,10 @@ export class LikeC4Mutator {
    * relationships — changes with the move, as it would by hand (D76).
    *
    * Rejected before anything changes, with an {@link InvalidWriteError}:
-   *  - on `fqn`: no element `fqn` is declared; a construct the library does
-   *    not model (an import, a dynamic-view flow block other than `par` /
-   *    `parallel`, text the parser could not recover) writes the name of the element or of anything below it as an
-   *    identifier or a dotted segment — whatever it links to (D92, D110) —
-   *    or holds a reference into the subtree (FR-004);
+   *  - on `fqn`: no element `fqn` is declared, or an import or text the
+   *    parser could not recover writes a name from the subtree as an
+   *    identifier or dotted segment, or holds a reference into the
+   *    subtree (FR-004, D92, D110);
    *  - on `parent`: no element `parent` is declared; it is the element or
    *    lies below it; the move changes neither the parent nor the file; an
    *    element with the new FQN is already declared; the move would make a
@@ -1525,8 +1524,7 @@ export class LikeC4Mutator {
    * Rejected, with nothing changed (`InvalidWriteError`):
    *  - on `type`: not one of the three kind types;
    *  - on `name`: no such kind is declared, or it is declared more than
-   *    once (D94); a construct the library does not resolve (an import, an
-   *    opaque flow block, unparsed text) names it
+   *    once (D94); an import or text the parser could not recover names it
    *    (FR-004, D92); a shared place names it or `newName` while `name` is
    *    also a kind of the other of the element and deployment node types
    *    (D78; `related` lists the conditions, `construct: 'where-condition'`);
@@ -2343,9 +2341,9 @@ export class LikeC4Mutator {
    *
    * The write is rejected, with no file changed, when:
    *  - `id` is not one identifier, is reserved, or is already declared in a
-   *    loaded file, or a construct the library does not resolve (an opaque
-   *    flow block, text the parser could not recover)
-   *    names it as a bare view reference (FR-004, D107) — field `id`;
+   *    loaded file, would change what an existing reference links to, or
+   *    is named as a bare view reference in text the parser could not
+   *    recover (FR-004, D107) — field `id`;
    *  - `target` is not an element reference, or does not resolve in the
    *    chosen file — `target`;
    *  - `extends` is given together with `target`, on a dynamic or deployment
@@ -2576,9 +2574,8 @@ export class LikeC4Mutator {
    *    dynamic view) rejects the removal by
    *    default; with `cascade: true` the `navigateTo` property is removed,
    *    and a predicate's `with { … }` it empties goes with it;
-   *  - a `navigateTo` at a place the library does not model (an opaque flow
-   *    block), and the view id written there or in unparsed text, reject
-   *    the removal in both modes (D61, D92).
+   *  - the view id in text the parser could not recover rejects the
+   *    removal in both modes (D61, D92).
    * Rejections are a {@link ReferencedRemovalError} on `id` listing every
    * reference.  The operation is atomic.
    *
@@ -3628,8 +3625,7 @@ export class LikeC4Mutator {
    *  - `file` is given for a child node, or is not a loaded file — `file`;
    *  - the new node would change what an existing reference links to (a
    *    deployment relationship endpoint, a deployment view rule, ...), or a
-   *    construct the library does not resolve (an import, an opaque flow
-   *    block, text the parser could not recover) names its
+   *    protected place (an import or text the parser could not recover) names its
    *    name as a bare identifier or the leading segment of a dotted name
    *    (FR-004, D107) — `name`.
    *
@@ -3773,9 +3769,8 @@ export class LikeC4Mutator {
    * ({@link ReferencedRemovalError} on `id`, listing every reference); with
    * `cascade: true` it is removed as for {@link removeElement} (an emptied
    * rule goes too), and the removed references are listed in `cascaded`.
-   * Rejected in both modes: a reference at a place the library does not
-   * model (an opaque flow block), an id of the subtree
-   * written there or in unparsed text as a whole identifier or any dotted
+   * Rejected in both modes: an id of the subtree written in an import or
+   * in text the parser could not recover as a whole identifier or any dotted
    * segment, and — with `cascade` — a deployment view that would lose its
    * last `include` (D77).  The removal is rejected as well when it would
    * change what a surviving reference links to (a name that becomes unique
@@ -3859,8 +3854,7 @@ export class LikeC4Mutator {
    *    (children declared in `extend` blocks included) — `name`;
    *  - the new instance would change what an existing reference links to (a
    *    deployment relationship endpoint, a deployment view rule, ...), or a
-   *    construct the library does not resolve (an import, an opaque flow
-   *    block, text the parser could not recover) names its
+   *    protected place (an import or text the parser could not recover) names its
    *    id's last segment — the given name or the one taken from `element` —
    *    as a bare identifier or the leading segment of a dotted name (FR-004,
    *    D107) — `name`.
