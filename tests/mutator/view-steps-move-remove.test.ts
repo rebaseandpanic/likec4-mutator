@@ -235,6 +235,47 @@ ${indent}} // End option
     expect(observed.edgeEndpoints).toEqual([['a', 'b'], ['c', 'd']]);
     expect(observed.diagnostics).toEqual([]);
   });
+
+  const first = "    a -> b 'A' // On the preceding step\n";
+  const separated = '    // Outside the attachment\n\n';
+  const destination = "    // On the destination\n    /* More on the destination */\n    b -> c 'B'\n";
+  const nestedFirst = "      b -> c 'B' // On the preceding step\n";
+  const nestedDestination = "      // On the destination\n      /* More on the destination */\n      c -> d 'C'\n";
+  const outgoing = "    d -> a 'D'\n";
+  const grouped = "    par {\n      c -> d 'C'\n    }\n";
+
+  it.each([
+    {
+      name: 'moves before a root step',
+      before: first + separated + destination + C,
+      afterInsert: first + separated + C + destination,
+      afterExtract: C + first + separated + destination,
+      insert: (m: LikeC4Mutator) => m.moveViewStep('v', { path: [2] }, [1]),
+      inserted: [1],
+    },
+    {
+      name: 'moves before a parallel child',
+      before: A + '    par {\n' + nestedFirst + nestedDestination + '    }\n' + outgoing,
+      afterInsert: A + '    par {\n' + nestedFirst + "      d -> a 'D'\n" + nestedDestination + '    }\n',
+      afterExtract: outgoing + A + '    par {\n' + nestedFirst + nestedDestination + '    }\n',
+      insert: (m: LikeC4Mutator) => m.moveViewStep('v', { path: [2] }, [1, 1]),
+      inserted: [1, 1],
+    },
+    {
+      name: 'groups a step cut immediately before the destination',
+      before: first + separated + C + destination,
+      afterInsert: first + separated + grouped + destination,
+      afterExtract: grouped + first + separated + destination,
+      insert: (m: LikeC4Mutator) => m.addViewParallel('v', { statements: [[1]], path: [2] }),
+      inserted: [1],
+    },
+  ])('$name and leaves its comments attached through a second move', ({ before, afterInsert, afterExtract, insert, inserted }) => {
+    const m = LikeC4Mutator.fromFiles(files(before));
+    expect(insert(m).changedFiles).toEqual(['m.c4']);
+    expect(m.serialize()).toEqual(files(afterInsert));
+    expect(m.moveViewStep('v', { path: inserted }, [0]).changedFiles).toEqual(['m.c4']);
+    expect(m.serialize()).toEqual(files(afterExtract));
+  });
 });
 
 // ---------------------------------------------------------------------------

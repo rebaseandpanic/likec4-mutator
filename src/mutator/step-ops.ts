@@ -185,6 +185,18 @@ export function stepInsertion(view: ViewDeclaration, path: readonly number[] | u
   return { ...(parent && 'form' in parent && { parallel: parent }), ...(before && { before }) };
 }
 
+/** The first whole-line comment attached to this step, or its first token. */
+function attachedStepStart(fullText: string, offset: number): number {
+  const startsLine = (at: number): boolean =>
+    /^[ \t]*$/.test(fullText.slice(fullText.lastIndexOf('\n', at - 1) + 1, at));
+  if (!startsLine(offset)) return offset;
+  for (const comment of commentRanges(fullText).filter((item) => item.end <= offset).reverse()) {
+    if (!/^[ \t]*\r?\n[ \t]*$/.test(fullText.slice(comment.end, offset)) || !startsLine(comment.offset)) break;
+    offset = comment.offset;
+  }
+  return offset;
+}
+
 /**
  * The edits that write the statement produced by `text` (given the
  * indentation of its level) at `insertion` in the dynamic view `view`.  At
@@ -204,6 +216,8 @@ export function insertStepEdits(
   const { fullText } = doc;
   const indent = getNodeIndent(view.node, fullText);
   const eol = lineEndingOf(fullText);
+  const before = insertion.before?.node.$cstNode?.offset;
+  const stepAnchor = before === undefined ? undefined : attachedStepStart(fullText, before);
   if (!view.body) {
     const end = view.node.$cstNode?.end;
     if (end === undefined) throw new Error(`internal: view '${view.id}' has no CST node`);
@@ -217,14 +231,13 @@ export function insertStepEdits(
     if (!cst) throw new Error('internal: par block without a CST node');
     const inserts = BodyInsertions.forBlock(cst as Parameters<typeof BodyInsertions.forBlock>[0], fullText, getNodeIndent(block, fullText), eol);
     const line = text(inserts.innerIndent) + eol;
-    const anchor = insertion.before?.node.$cstNode?.offset;
-    if (anchor === undefined) inserts.append(line);
-    else inserts.before(anchor, line);
+    if (stepAnchor === undefined) inserts.append(line);
+    else inserts.before(stepAnchor, line);
     return inserts.apply(others);
   }
   const inserts = BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, indent, eol);
   const line = text(inserts.innerIndent) + eol;
-  let anchor = insertion.before?.node.$cstNode?.offset;
+  let anchor = stepAnchor;
   if (insertion.before === undefined) {
     const items = [...view.rules.map((r) => ({ node: r.node, layout: r.kind === 'autoLayout' })), ...view.steps.map((s) => ({ node: s.node, layout: false }))].sort(
       (a, b) => (a.node.$cstNode?.offset ?? 0) - (b.node.$cstNode?.offset ?? 0),
@@ -479,16 +492,7 @@ export function stepTransfer(doc: ParsedDocument, entry: ViewStepStatementEntry)
   const cst = entry.node.$cstNode as CstNode | undefined;
   if (!cst) throw new Error('internal: step statement without a CST node');
   const { fullText } = doc;
-  const lineStart = (offset: number) => fullText.lastIndexOf('\n', offset - 1) + 1;
-  let offset = cst.offset;
-  if (/^[ \t]*$/.test(fullText.slice(lineStart(offset), offset))) {
-    const comments = commentRanges(fullText);
-    for (const comment of comments.filter((item) => item.end <= offset).reverse()) {
-      if (!/^[ \t]*\r?\n[ \t]*$/.test(fullText.slice(comment.end, offset)) ||
-          !/^[ \t]*$/.test(fullText.slice(lineStart(comment.offset), comment.offset))) break;
-      offset = comment.offset;
-    }
-  }
+  const offset = attachedStepStart(fullText, cst.offset);
   const trailing = /^[ \t]*\/\/[^\r\n]*/.exec(fullText.slice(cst.end));
   const end = cst.end + (trailing?.[0].length ?? 0);
   const originalIndent = getNodeIndent(entry.node, fullText).length;
