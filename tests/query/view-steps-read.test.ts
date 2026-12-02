@@ -11,6 +11,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import { DeploymentIndex } from '../../src/query/deployment-index.js';
 import { toSourceRange } from '../../src/query/source-range.js';
@@ -258,6 +259,46 @@ describe('T001 upstream hierarchical oracle and legacy sequence baseline', () =>
       { type: 'parallel', statements: [{ type: 'step', step: { sequence: { step: 1, parallel: 1 } } }] },
       { type: 'step', step: { sequence: { step: 3, parallel: 2 } } },
     ] });
+  });
+});
+
+describe('legacy view presence and sequence', () => {
+  it.each([
+    { name: 'contributing primary', primary: 'app.web -> app.db', present: true, next: 3 },
+    { name: 'empty primary with a populated finally', primary: '', present: false, next: 2 },
+  ])('$name', async ({ primary, present, next }) => {
+    const files = dynamic(`    app.web -> app.api
+    try { ${primary} } finally { app.db -> ext }
+    ext -> app.web`);
+    const m = LikeC4Mutator.fromFiles(files);
+    const steps = m.getView('d')!.steps!;
+    expect(steps[1]).toMatchObject({ type: 'opaque', keyword: 'try', path: [1], inModel: present });
+    expect(single(steps[2]).sequence).toStrictEqual({ step: next });
+    const upstream = await observeDynamicFlow(files, 'd');
+    expect(upstream.diagnostics).toEqual([]);
+    expect(upstream.computed.map(({ type }) => type)).toEqual(present ? ['step', 'try', 'step'] : ['step', 'step']);
+  });
+
+  it('preserves the sequence of a diagnosed parallel inside another parallel', async () => {
+    const files = dynamic(`    app.web -> app.api
+    app.api -> app.db
+    par {
+      parallel { app.db -> ext }
+    }
+    ext -> app.web`);
+    const steps = LikeC4Mutator.fromFiles(files).getView('d')!.steps!;
+    expect(steps[2]).toMatchObject({ type: 'parallel', inModel: true, statements: [
+      { type: 'parallel', inModel: true, statements: [{ type: 'step', step: { sequence: { step: 1, parallel: 1 } } }] },
+    ] });
+    expect(single(steps[3]).sequence).toStrictEqual({ step: 4 });
+    const upstream = await observeDynamicFlow(files, 'd');
+    expect(upstream.computed[2]).toMatchObject({ type: 'par', children: [
+      { type: 'par', children: [{ type: 'step', step: { source: 'app.db', target: 'ext' } }] },
+    ] });
+    const offset = files['a.c4'].indexOf('parallel {');
+    expect(upstream.diagnostics.map(({ file, severity, offset, end }) => ({ file, severity, offset, end }))).toEqual([
+      { file: 'a.c4', severity: 1, offset, end: offset + 'parallel'.length },
+    ]);
   });
 });
 
