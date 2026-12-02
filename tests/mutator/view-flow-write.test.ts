@@ -275,6 +275,14 @@ describe('title editing and strict authoring', together, () => {
       "    opt '' { d -> a }\n    try { a -> b }\n" + beforeCatch + '    catch { b -> inner }\n' + beforeFinally +
       "    finally 'Done' { inner -> c }\n",
     ));
+
+    const nested = "    opt {\n      alt {\n        when 'First' { a -> b }\n        when 'Second' { b -> c }\n      }\n    }\n";
+    const nestedTitle = LikeC4Mutator.fromFiles(workspace(stable + nested));
+    expect(nestedTitle.updateViewFlowPart('d', { path: [1, 0, 1], text: "when 'Second' { b -> c }" }, { title: 'Revised' }).changedFiles).toEqual(['main.c4']);
+    expect(nestedTitle.serialize()).toEqual(workspace(stable + nested.replace("'Second'", "'Revised'")));
+    expect(asFlow(flow(nestedTitle, 1).statements[0]!).parts.map(({ path, title }) => [path, title])).toEqual([
+      [[1, 0, 0], 'First'], [[1, 0, 1], 'Revised'],
+    ]);
   });
 
   it('rejects malformed bodies and title inputs at the exact field while preserving the workspace', () => {
@@ -307,6 +315,7 @@ describe('title editing and strict authoring', together, () => {
       ['path[1]', partWrite({ keyword: 'when', statements: [ah] }, [1, -1])],
       ['path[1]', flowWrite(authoredOpt, [0, -1])],
       ['path', flowWrite(authoredOpt, [9])],
+      ['path', flowWrite(authoredOpt, [1, 1])],
       ['path', partWrite(authoredHandler, [0])],
       ['path', partWrite(authoredHandler, [0, 3])],
       ['path', partWrite(authoredBranch, [0])],
@@ -356,6 +365,23 @@ describe('title editing and strict authoring', together, () => {
 
     expect(m.updateViewFlow('d', { path: [0], text: 'par { d -> a }' }, { title: 'Kept' }).changedFiles).toEqual(['main.c4']);
     expect(m.serialize()).toEqual(workspace(prefix.replace('par {', "par 'Kept' {") + PRIMARY + CATCH + stable));
+
+    const brokenSource = workspace(prefix + PRIMARY + CATCH + stable, undefined, '  }\n}\n}\n');
+    const broken = LikeC4Mutator.fromFiles(brokenSource);
+    expect(broken.validate()).not.toHaveLength(0);
+    expect(broken.getView('d')!.steps!.map(({ path, type }) => [path, type])).toEqual([
+      [[0], 'parallel'], [[1], 'opaque'], [[2], 'opaque'], [[3], 'step'],
+    ]);
+    const writes: Array<[string, () => unknown]> = [
+      ['patch.title', () => broken.updateViewFlow('d', { path: [0] }, { title: 'New' })],
+      ['patch', () => broken.updateViewStep('d', { path: [0, 0] }, { title: 'New' })],
+      ['to', () => broken.moveViewStep('d', { path: [3] }, [0])],
+      ['address', () => broken.removeViewFlowPart('d', { path: [2, 1] })],
+      ['statements', () => broken.addViewParallel('d', { steps: [bh] })],
+      ['flow', () => broken.addViewFlow('d', [3], authoredOpt)],
+    ];
+    for (const [field, write] of writes) rejects(broken, field, write);
+    expect(broken.serialize()).toEqual(brokenSource);
   });
 
   it('allows safe title changes in diagnosed source and with diagnostics confined to another file', async () => {
@@ -390,6 +416,7 @@ describe('title editing and strict authoring', together, () => {
     expect(flow(partial).parts[1]).not.toHaveProperty('text');
     rejects(partial, 'path', () => partial.addViewFlowPart('d', [0, 1], { keyword: 'when', statements: [bh] }));
     rejects(partial, 'address', () => partial.removeViewFlowPart('d', { path: [0, 1] }));
+    rejects(partial, 'from', () => partial.moveViewStep('d', { path: [0, 1, 0] }, [0]));
     expect(partial.serialize()).toEqual(unclosed);
 
     const unclosedTry = workspace('    try { a -> b', undefined, '');
