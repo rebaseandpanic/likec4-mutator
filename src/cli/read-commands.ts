@@ -156,7 +156,7 @@ export const READ_COMMANDS = [
   read({
     command: 'list-views',
     method: 'listViews',
-    description: 'List the views, optionally by type and file',
+    description: 'List the views, optionally by type and file. JSON includes written dynamic flows',
     form: 'filter',
     params: [
       { name: 'type', description: 'Filter by view type (element, dynamic or deployment)' },
@@ -200,7 +200,7 @@ export const READ_COMMANDS = [
   read({
     command: 'get-view',
     method: 'getView',
-    description: 'Get a single view by its id',
+    description: 'Get a single view by its id. JSON includes written dynamic flows',
     form: 'address',
     params: [{ name: 'id', description: 'Id of the view' }],
     notFound: (id) => `View '${id}' not found`,

@@ -158,6 +158,8 @@ for (const r of records) {
 
 The deployment model (`deployment { ... }`: nodes, instances, their relationships and `extend <node>` blocks) has its own read and write methods — see [Deployment model](deployment.md#deployment-model). So have views — their rules, the steps of dynamic views and their removal; see [Views](views.md#views).
 
+`getView` and `listViews` expose a written `flow` tree on recovered opaque steps. It gives the addresses and effective computed presence of nested statements and parts. [Reading dynamic view steps](dynamic-view-steps.md#reading-steps)
+
 ## How it works
 
 1. **Parse** — `.c4` source → AST + CST via `@likec4/language-server` (Langium standalone, no LSP)

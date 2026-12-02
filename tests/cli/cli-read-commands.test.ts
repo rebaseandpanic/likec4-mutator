@@ -148,6 +148,43 @@ function asJson(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value)) as unknown;
 }
 
+it('list-views and get-view JSON/text contracts for a written dynamic flow', async () => {
+  const files = { 'm.c4': `specification { element system }
+model { a = system b = system }
+views {
+  dynamic view d {
+    alt {
+      when 'Accepted' { a -> b 'Request' }
+    }
+  }
+}
+` };
+  const dir = modelOf(files);
+  const list = ['list-views', '--type', 'dynamic'];
+  const get = ['get-view', '--id', 'd'];
+  const [listing, detail, listText, getText] = await Promise.all([
+    read(dir, [...list, '--json']), read(dir, [...get, '--json']), read(dir, list), read(dir, get),
+  ]);
+  for (const result of [listing, detail, listText, getText]) expect([result.code, result.stderr]).toEqual([0, '']);
+
+  const listed = JSON.parse(listing.stdout);
+  const shown = JSON.parse(detail.stdout);
+  expect(listed).toEqual([shown]);
+  expect(shown).toEqual(asJson(LikeC4Mutator.fromFiles(files).getView('d')));
+  expect(shown.steps).toMatchObject([{
+    type: 'opaque', keyword: 'alt',
+    flow: { inModel: true, parts: [{
+      keyword: 'when', path: [0, 0], title: 'Accepted', inModel: true,
+      statements: [{
+        type: 'step', path: [0, 0, 0], inModel: true,
+        step: { source: { text: 'a', target: 'a' }, target: { text: 'b', target: 'b' }, arrow: '->', title: 'Request', inModel: true },
+      }],
+    }] },
+  }]);
+  expect(listText.stdout).toBe('d  [dynamic]  (m.c4)\n');
+  expect(getText.stdout).toBe('ID:    d\nType:  dynamic\nFile:  m.c4:4\nRules: 0\nSteps: 1\n');
+});
+
 // ---------------------------------------------------------------------------
 // Row 27: every read mode and parameter equals its library method
 // ---------------------------------------------------------------------------

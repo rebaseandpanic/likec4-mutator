@@ -59,6 +59,8 @@ export type {
   ViewRuleKind,
   ViewRuleTarget,
   ViewStepAddress,
+  ViewFlowInfo,
+  ViewFlowPartInfo,
   ViewStepBody,
   ViewStepInfo,
   ViewStepStatementBase,

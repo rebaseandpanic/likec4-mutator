@@ -906,12 +906,15 @@ export interface ViewStepInfo {
   /** The title written after the target */
   title?: string;
   body?: ViewStepBody;
+  /** Effective presence for a leaf exposed through a flow body. */
+  inModel?: boolean;
   /**
    * Position in LikeC4's step sequence, as in its step ids
    * `step-NN[:par.MM]`: `step` is `NN` (1-based; a stage-6 block takes one
    * number), `parallel` is `MM` inside a `par` block.  Absent when LikeC4's
    * parse drops the step (an endpoint that does not resolve, a chain after a
-   * backward step, a statement of a block LikeC4 drops)
+   * backward step, a statement of a block LikeC4 drops) or when the
+   * step is inside a flow beyond legacy numbering
    */
   sequence?: { step: number; parallel?: number };
   /** 0-based segment number inside a chain; absent for a single step */
@@ -923,11 +926,34 @@ export interface ViewStepInfo {
 
 /** Fields shared by every step statement. */
 export interface ViewStepStatementBase {
-  /** Address: `[i]` at the top level of the view, `[i, j]` inside the `par` block at `i` */
+  /** Written address in the view, with one index per enclosing statement or part. */
   path: number[];
   /** Exact source text of the statement */
   text: string;
   sourceRange: SourceRange;
+  /** Effective presence on a statement exposed through a flow body. */
+  inModel?: boolean;
+}
+
+/** A recovered flow block and its written body or ordered parts. */
+export interface ViewFlowInfo extends ViewStepStatementBase {
+  keyword: string;
+  title?: string;
+  inModel: boolean;
+  statements: ViewStepStatementInfo[];
+  parts: ViewFlowPartInfo[];
+}
+
+/** A branch of an alternative or one part of a try statement. */
+export interface ViewFlowPartInfo {
+  keyword: string;
+  path: number[];
+  title?: string;
+  inModel: boolean;
+  /** Exact keyword-to-brace source, available when both boundaries were recovered. */
+  text?: string;
+  sourceRange?: SourceRange;
+  statements: ViewStepStatementInfo[];
 }
 
 /**
@@ -939,9 +965,8 @@ export interface ViewStepStatementBase {
  *   is false when the block contributes no LikeC4 step (an empty block, or
  *   one holding only blocks LikeC4 discards) — LikeC4 drops it
  * - `opaque`: a stage-6 block (`opt`, `loop`, `alt`, `try` with its
- *   `catch` / `finally`, `break`, or a stray `if` / `when` / `else`): its
- *   inner steps are not addressable; `inModel` is false when LikeC4 drops
- *   the block
+ *   `catch` / `finally`, `break`, or a stray `if` / `when` / `else`).
+ *   The `flow` tree exposes its inner written addresses and computed presence.
  */
 export type ViewStepStatementInfo =
   | (ViewStepStatementBase & { type: 'step'; step: ViewStepInfo })
@@ -954,7 +979,7 @@ export type ViewStepStatementInfo =
       inModel: boolean;
       statements: ViewStepStatementInfo[];
     })
-  | (ViewStepStatementBase & { type: 'opaque'; keyword: string; inModel: boolean });
+  | (ViewStepStatementBase & { type: 'opaque'; keyword: string; inModel: boolean; flow?: ViewFlowInfo });
 
 /**
  * A view declaration.  Values are the view's own (not inherited through

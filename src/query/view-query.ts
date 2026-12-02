@@ -22,6 +22,7 @@ import { toSourceRange } from './source-range.js';
 import { readElementStyleProps, readKindRelationshipStyle } from './style-read.js';
 import type {
   ViewElementExpression,
+  ViewFlowPartInfo,
   ViewGlobalReference,
   ViewInfo,
   ViewOrder,
@@ -50,9 +51,10 @@ import {
   type ViewRuleEntry,
   type ViewsBlockEntry,
   type ViewStepSegment,
+  type ViewStepBlockPart,
   type ViewStepStatementEntry,
 } from './view-index.js';
-import { contributesSteps, type ViewReferenceResolver, type ViewTargetRole } from './view-resolver.js';
+import type { ViewReferenceResolver, ViewTargetRole } from './view-resolver.js';
 
 /**
  * A view declaration with its own values as LikeC4 parses them (D21, LS
@@ -571,7 +573,7 @@ function tagName(tagRef: unknown): string {
  * every step and chain segment LikeC4 parses takes the next number at the
  * top level (`step-NN`); a `par` block takes one number and numbers its own
  * steps (`step-NN:par.MM`); a stage-6 block takes one number.  Statements
- * LikeC4's parse drops (see `contributesSteps`) take none.
+ * LikeC4's parse drops take none.
  */
 export function buildViewSteps(view: ViewDeclaration, resolver: ViewReferenceResolver): ViewStepStatementInfo[] {
   if (view.type !== 'dynamic') return [];
@@ -601,20 +603,26 @@ class StepReader {
    * of the statement; `parallel` is set inside a `par` block, whose number
    * its steps share.
    */
-  statement(entry: ViewStepStatementEntry, number: Numbering, parallel?: number): ViewStepStatementInfo {
+  statement(entry: ViewStepStatementEntry, number?: Numbering, parallel?: number): ViewStepStatementInfo {
     const cst = entry.node.$cstNode;
     const base = { path: entry.path ? [...entry.path] : [], text: cst?.text ?? '', sourceRange: toSourceRange(cst) };
-    const inModel = contributesSteps(entry, this.view, this.resolver);
+    const inModel = this.resolver.stepContribution(this.view).effective(entry);
     switch (entry.form) {
       case 'step':
       case 'chain': {
-        const positions = inModel ? entry.segments.map(() => number(1)) : [];
-        const sequence = (i: number) => (parallel === undefined ? { step: positions[i]! } : { step: parallel, parallel: positions[i]! });
-        const segments = this.segments(entry.segments, (i) => (inModel ? sequence(i) : undefined));
-        return entry.form === 'step' ? { ...base, type: 'step', step: segments[0]! } : { ...base, type: 'chain', segments };
+        const sequence = (): ViewStepInfo['sequence'] => {
+          if (!inModel || !number) return undefined;
+          const position = number(1);
+          return parallel === undefined ? { step: position } : { step: parallel, parallel: position };
+        };
+        const presence = number === undefined ? { inModel } : {};
+        const segments = this.segments(entry.segments, sequence, presence);
+        return entry.form === 'step'
+          ? { ...base, ...presence, type: 'step', step: segments[0]! }
+          : { ...base, ...presence, type: 'chain', segments };
       }
       case 'parallel': {
-        const step = inModel ? number(1) : 0;
+        const step = inModel ? number?.(1) : undefined;
         let inner = 1;
         const innerNumber: Numbering = (count) => {
           const first = inner;
@@ -629,17 +637,49 @@ class StepReader {
           ...(typeof title === 'string' && { title }),
           inModel,
           // A dropped block numbers nothing: its statements get no positions.
-          statements: entry.statements.map((s) => this.statement(s, inModel ? innerNumber : () => 0, inModel ? step : undefined)),
+          statements: entry.statements.map((s) => this.statement(s, number && innerNumber, step)),
         };
       }
-      case 'opaque':
-        if (inModel) number(1);
-        return { ...base, type: 'opaque', keyword: entry.keyword ?? '', inModel };
+      case 'opaque': {
+        if (inModel) number?.(1);
+        const keyword = entry.keyword ?? '';
+        const title = (keyword === 'try' ? entry.parts[0]?.node : entry.node)?.title;
+        return {
+          ...base, type: 'opaque', keyword, inModel,
+          flow: {
+            ...base,
+            path: [...base.path],
+            sourceRange: { ...base.sourceRange },
+            keyword,
+            ...(typeof title === 'string' && { title }),
+            inModel,
+            statements: entry.statements.map((child) => this.statement(child)),
+            parts: entry.parts.map((part) => this.part(part)),
+          },
+        };
+      }
     }
   }
 
+  private part(entry: ViewStepBlockPart): ViewFlowPartInfo {
+    const title = entry.node.title;
+    return {
+      path: [...entry.path],
+      keyword: entry.keyword,
+      ...(typeof title === 'string' && { title }),
+      inModel: this.resolver.stepContribution(this.view).effective(entry),
+      ...(entry.text !== undefined && { text: entry.text }),
+      ...(entry.span && { sourceRange: { ...entry.span } }),
+      statements: entry.statements.map((child) => this.statement(child)),
+    };
+  }
+
   /** The segments of a step or chain, with source and target in LikeC4's sense (LS `parseStep`, `recursiveParseStepSeries`). */
-  private segments(segments: ViewStepSegment[], sequence: (i: number) => ViewStepInfo['sequence']): ViewStepInfo[] {
+  private segments(
+    segments: ViewStepSegment[],
+    sequence: () => ViewStepInfo['sequence'],
+    presence: Pick<ViewStepInfo, 'inModel'>,
+  ): ViewStepInfo[] {
     const result: ViewStepInfo[] = [];
     /** Pairs of endpoints a later segment may return along (LikeC4's call stack of a chain) */
     const callstack: Array<[string, string]> = [];
@@ -673,7 +713,7 @@ class StepReader {
       }
       const body = this.body((node.custom as ViewAstNode | undefined)?.props as ViewAstNode[] | undefined);
       const title = typeof node.title === 'string' ? removeIndent(node.title) : '';
-      const position = sequence(i);
+      const position = sequence();
       const cst = node.$cstNode;
       const text = stepSegmentText(segment);
       result.push({
@@ -685,6 +725,7 @@ class StepReader {
         ...(title !== '' && { title }),
         ...(body && { body }),
         ...(position && { sequence: position }),
+        ...presence,
         ...(segments.length > 1 && { segment: segment.segment }),
         text,
         sourceRange: { ...toSourceRange(cst), offset: segment.offset, end: segment.end, ...this.position(segment) },
