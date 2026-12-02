@@ -49,7 +49,7 @@ import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js'
 import type { DeploymentAstNode, DeploymentIndex } from './deployment-index.js';
 import { resolveFqnRef } from './fqn.js';
 import { GLOBAL_NAMESPACE, type GlobalNamespace, type GlobalReferenceKind } from './globals-index.js';
-import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewsBlockEntry } from './view-index.js';
+import type { StepReferenceOccurrence, ViewAstNode, ViewDeclaration, ViewIndex, ViewsBlockEntry } from './view-index.js';
 import { ViewReferenceResolver, type ViewTargetRole } from './view-resolver.js';
 import { DocumentReferenceResolver, resolveDocumentReferences, type WorkspaceIndex } from './workspace-index.js';
 
@@ -154,6 +154,8 @@ export interface CatalogueEntry {
    * statements.
    */
   containers: ViewAstNode[];
+  /** Source identity for an indexed endpoint or navigation occurrence. */
+  stepReference?: StepReferenceOccurrence;
   /** It lies at an unmodelled place: never cascaded, rewritten or counted as content */
   unmodelled: boolean;
   /** Where it is written, for {@link ReferenceCatalogue.resolveAt} */
@@ -298,11 +300,12 @@ export function buildReferenceCatalogue(
       const written = readReference(node);
       if (!written) return true;
       const context = contextOf(node, declarations);
+      const stepReference = context.unmodelled ? undefined : views.stepReference(node);
       const role = context.unmodelled
         ? context.global
           ? 'global-or-import'
           : 'opaque-flow'
-        : modelledRole(node);
+        : stepReference && stepReference.role !== 'connector:step' ? stepReference.role : modelledRole(node);
       const cst = written.cst;
       found.push({
         file,
@@ -317,7 +320,8 @@ export function buildReferenceCatalogue(
         target: targetOf(node, written.text, context),
         ...(context.view && { view: context.view }),
         ...(context.statementClass && { statementClass: context.statementClass }),
-        containers: context.containers,
+        containers: stepReference ? stepContainers(stepReference) : context.containers,
+        ...(stepReference && { stepReference }),
         unmodelled: context.unmodelled,
         place: { document, node },
       });
@@ -379,6 +383,16 @@ export function buildReferenceCatalogue(
     }
   });
   return new ReferenceCatalogue(documents, list, places);
+}
+
+function stepContainers(reference: StepReferenceOccurrence): ViewAstNode[] {
+  const { statement, owner } = reference;
+  const containers = owner === statement.node ? [owner] : [owner, statement.node];
+  for (let parent = statement.parent; parent; parent = parent.parent) {
+    const node = 'form' in parent ? parent.node : parent.owner;
+    if (node) containers.push(node);
+  }
+  return containers;
 }
 
 /** Resolves texts at the places of catalogue references (see {@link ReferenceCatalogue.resolveAt}). */

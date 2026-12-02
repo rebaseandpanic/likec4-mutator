@@ -18,6 +18,7 @@ import { AstUtils, type AstNode, type CstNode, type Reference } from 'langium';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { isUnmodelledPlace } from './reference-catalogue.js';
+import { ViewIndex, type ViewAstNode } from './view-index.js';
 
 /** The kind type of a place: `shared` names element and deployment node kinds at once. */
 export type KindPlaceType = 'element' | 'deploymentNode' | 'shared' | 'relationship' | 'tag';
@@ -149,10 +150,11 @@ const EXPRESSION_CONTEXTS: Readonly<Record<string, KindExpressionContext>> = {
  *
  * @throws {Error} (internal) for a kind or tag reference at a place the classification does not know
  */
-export function kindPlaces(documents: Iterable<{ file: string; parsed: ParsedDocument }>): KindPlace[] {
+export function kindPlaces(documents: Iterable<{ file: string; parsed: ParsedDocument }>, viewIndex?: ViewIndex): KindPlace[] {
   const reflection = getServices().shared.AstReflection;
   const places: KindPlace[] = [];
   for (const { file, parsed } of documents) {
+    const views = viewIndex ?? new ViewIndex([{ file, ast: parsed.ast }]);
     const found: KindPlace[] = [];
     for (const node of AstUtils.streamAst(parsed.ast as AstNode)) {
       for (const info of AstUtils.streamReferences(node)) {
@@ -161,6 +163,12 @@ export function kindPlaces(documents: Iterable<{ file: string; parsed: ParsedDoc
         const written = (info.reference as Reference & { $refNode?: CstNode }).$refNode;
         if (!written) continue;
         const text = written.text;
+        const occurrence = kindType === 'relationship' ? views.stepReference(node as unknown as ViewAstNode) : undefined;
+        if (occurrence?.role === 'connector:step') {
+          found.push({ file, offset: occurrence.range.offset, end: occurrence.range.end, text, name: text,
+            kindType, role: occurrence.role, negated: false, constructOffset: occurrence.segment.offset });
+          continue;
+        }
         const { role, construct } = classify(node, file);
         found.push({
           file,

@@ -116,6 +116,16 @@ export interface ViewStepBlockPart {
 
 export type ViewStepParent = ViewStepStatementEntry | ViewStepBlockPart;
 
+/** One written endpoint, navigation target or kind token in a particular step segment. */
+export interface StepReferenceOccurrence {
+  role: 'step-endpoint' | 'navigate-to' | 'connector:step';
+  statement: ViewStepStatementEntry;
+  segment: ViewStepSegment;
+  node: ViewAstNode;
+  owner: ViewAstNode;
+  range: SourceRange;
+}
+
 /** A step statement of a dynamic view body or of a block inside it. */
 export interface ViewStepStatementEntry {
   /** Written address, relative to the view. */
@@ -218,6 +228,7 @@ export class ViewIndex {
   private readonly byId = new Map<string, ViewDeclaration[]>();
   private readonly referrerList: ViewReferrer[] = [];
   private readonly referrersById = new Map<string, ViewReferrer[]>();
+  private readonly stepReferences = new Map<ViewAstNode, StepReferenceOccurrence>();
 
   /**
    * @param documents - Every document of the project, as for `WorkspaceIndex`:
@@ -236,6 +247,7 @@ export class ViewIndex {
           const declaration = readDeclaration(node, type, entry, file, document);
           entry.declarations.push(declaration);
           this.list.push(declaration);
+          for (const statement of declaration.steps) indexStepReferences(statement, this.stepReferences);
           if (declaration.id !== undefined) push(this.byId, declaration.id, declaration);
         }
       });
@@ -284,6 +296,11 @@ export class ViewIndex {
   /** The references written to the view id `id`. */
   referrersOf(id: string): readonly ViewReferrer[] {
     return this.referrersById.get(id) ?? [];
+  }
+
+  /** The typed occurrence indexed at a reference node or kind-reference holder. */
+  stepReference(node: ViewAstNode): StepReferenceOccurrence | undefined {
+    return this.stepReferences.get(node);
   }
 }
 
@@ -522,6 +539,32 @@ function chainSegments(node: ViewAstNode): ViewStepSegment[] {
     previousEnd = end;
     return { node: segmentNode, segment, offset, end };
   });
+}
+
+function indexStepReferences(statement: ViewStepStatementEntry, byNode: Map<ViewAstNode, StepReferenceOccurrence>): void {
+  for (const segment of statement.segments) {
+    const record = (
+      role: StepReferenceOccurrence['role'],
+      node: ViewAstNode | undefined,
+      owner: ViewAstNode,
+      cst = node?.$cstNode,
+    ): void => {
+      if (node && cst && cst.offset < cst.end) byNode.set(node, { role, statement, segment, node, owner, range: toSourceRange(cst) });
+    };
+    const { node } = segment;
+    if (segment.segment === 0) record('step-endpoint', (node.source as ViewAstNode | undefined)?.modelElement as ViewAstNode | undefined, statement.node);
+    record('step-endpoint', (node.target as ViewAstNode | undefined)?.modelElement as ViewAstNode | undefined, statement.node);
+    for (const property of ((node.custom as ViewAstNode | undefined)?.props ?? []) as ViewAstNode[]) {
+      if (property.$type === 'RelationNavigateToProperty') record('navigate-to', property.value as ViewAstNode | undefined, property);
+    }
+    const holder = (node.dotKind as ViewAstNode | undefined) ?? node;
+    const connector = (holder.kind as { $refNode?: CstNode } | undefined)?.$refNode;
+    if (connector) record('connector:step', holder, node, connector);
+  }
+  for (const child of statement.statements) indexStepReferences(child, byNode);
+  for (const part of statement.parts) {
+    for (const child of part.statements) indexStepReferences(child, byNode);
+  }
 }
 
 /** The view reference written in `node`, if it is a `navigateTo` property or a view with `extends`. */
