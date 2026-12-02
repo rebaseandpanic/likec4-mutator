@@ -1992,49 +1992,82 @@ describe("row 9: a generated command prints apply's lines without the summary, o
 
   it.each([
     {
+      name: "remove-view on the row-1 model prints apply's cascade / emptied-par lines",
       model: 'modelA' as const,
       args: ['remove-view', '--id', 'base', '--cascade'],
       mutation: { op: 'removeView', id: 'base', cascade: true },
     },
     {
+      name: "remove-view-step on the row-1 model prints apply's cascade / emptied-par lines",
       model: 'modelB' as const,
       args: ['remove-view-step', '--id', 'flow', '--address', '{"path":[0,0]}'],
       mutation: { op: 'removeViewStep', id: 'flow', address: { path: [0, 0] } },
     },
-  ])("$args.0 on the row-1 model prints apply's cascade / emptied-par lines", async ({ model, args, mutation }) => {
+    {
+      name: 'reports mixed step cleanup once in legacy order for apply and standalone',
+      model: 'mixedFlowLedger' as const,
+      args: flowArgs('remove-view-step', ['--address', { path: [0, 0, 0, 0] }]),
+      mutation: { op: 'removeViewStep', id: 'flow', address: { path: [0, 0, 0, 0] } },
+      expected: {
+        files: { 'model.c4': MIXED_FLOW_MODEL.replace(MIXED_FLOW, '') },
+        lines: [
+          '  removeViewStep: removed the emptied par block(s) [0,0,0], [0]',
+          "  removeViewStep: removed the emptied opt at [0,0] in view 'flow'",
+        ],
+      },
+    },
+  ].map((entry) => [entry.name, entry] as const))('%s', async (_, { model, args, mutation, expected }) => {
     const apply = await runApply(model, mutation);
     expect(apply.stderr).toBe('');
     expect(apply.code).toBe(0);
     const lines = applyLines(apply.stdout);
     expect(lines.length).toBeGreaterThan(0);
+    if (expected) {
+      expect(lines).toEqual(expected.lines);
+      expect(apply.files).toEqual(expected.files);
+    }
     const command = await runCommand(model, args);
     expect(command.stderr).toBe('');
     expect(command.code).toBe(0);
     expect(command.stdout.split('\n')).toEqual([...lines, '']);
     expect(command.files).toEqual(apply.files);
   });
-
-  it('reports mixed step cleanup once in legacy order for apply and standalone', async () => {
-    const address = { path: [0, 0, 0, 0] };
-    const apply = await runApply('mixedFlowLedger', { op: 'removeViewStep', id: 'flow', address });
-    const command = await runCommand('mixedFlowLedger', flowArgs('remove-view-step', ['--address', address]));
-    const after = { 'model.c4': MIXED_FLOW_MODEL.replace(MIXED_FLOW, '') };
-    const lines = [
-      '  removeViewStep: removed the emptied par block(s) [0,0,0], [0]',
-      "  removeViewStep: removed the emptied opt at [0,0] in view 'flow'",
-    ];
-    expect(apply).toEqual({ code: 0, stderr: '', files: after, stdout: [...lines, SUMMARY, ''].join('\n') });
-    expect(command).toEqual({ code: 0, stderr: '', files: after, stdout: [...lines, ''].join('\n') });
-  });
 });
 
 describe('remove-element results and apply cascade output', SLOW, () => {
-  const args = ['remove-element', '--fqn', 'removed', '--cascade'];
-  const after = { 'model.c4': HANDLER_PREFIX + HANDLER_PRIMARY + HANDLER_SUFFIX };
-
-  it('reports the implicitly removed catch in JSON and both text routes', async () => {
-    await expectValidLikeC4(modelFiles('handlerCascade'));
-    const json = await runCommand('handlerCascade', [...args, '--json']);
+  it.each([
+    {
+      name: 'reports the implicitly removed catch in JSON and both text routes',
+      model: 'handlerCascade' as const,
+      fqn: 'removed',
+      after: { 'model.c4': HANDLER_PREFIX + HANDLER_PRIMARY + HANDLER_SUFFIX },
+      ledger: [{ kind: 'catch', view: 'flow', path: [0, 1] }],
+      lines: [
+        '  removeElement: cascade removed model.c4:14:7 (step-endpoint)',
+        "  removeElement: removed the emptied catch at [0,1] in view 'flow'",
+      ],
+    },
+    {
+      name: 'reports every mixed cascade cleanup inside out for apply and standalone',
+      model: 'mixedFlowLedger' as const,
+      fqn: 'db',
+      after: { 'model.c4': MIXED_FLOW_MODEL.replace('  db = system\n', '').replace(MIXED_FLOW, '') },
+      ledger: [
+        { kind: 'parallel', view: 'flow', path: [0, 0, 0] },
+        { kind: 'opt', view: 'flow', path: [0, 0] },
+        { kind: 'par', view: 'flow', path: [0] },
+      ],
+      lines: [
+        '  removeElement: cascade removed model.c4:9:35 (step-endpoint)',
+        "  removeElement: removed the emptied parallel at [0,0,0] in view 'flow'",
+        "  removeElement: removed the emptied opt at [0,0] in view 'flow'",
+        "  removeElement: removed the emptied par at [0] in view 'flow'",
+      ],
+    },
+  ].map((entry) => [entry.name, entry] as const))('%s', async (_, { model, fqn, after, ledger, lines }) => {
+    const args = ['remove-element', '--fqn', fqn, '--cascade'];
+    await expectValidLikeC4(modelFiles(model));
+    const json = await runCommand(model, [...args, '--json']);
     expect(json.code).toBe(0);
     expect(json.stderr).toBe('');
     expect(json.files).toEqual(after);
@@ -2042,35 +2075,14 @@ describe('remove-element results and apply cascade output', SLOW, () => {
       operation: 'removeElement',
       result: {
         removedRelationships: [],
-        implicitFlowRemovals: [{ kind: 'catch', view: 'flow', path: [0, 1] }],
+        implicitFlowRemovals: ledger,
       },
     });
 
-    const command = await runCommand('handlerCascade', args);
-    const apply = await runApply('handlerCascade', { op: 'removeElement', fqn: 'removed', cascade: true });
-    const event = "  removeElement: removed the emptied catch at [0,1] in view 'flow'";
-    expect(command.code).toBe(0);
-    expect(command.stderr).toBe('');
-    expect(command.files).toEqual(after);
-    expect(command.stdout.split('\n').filter((line) => line.includes('emptied catch'))).toEqual([event]);
-    expect(apply.code).toBe(0);
-    expect(apply.stderr).toBe('');
-    expect(apply.files).toEqual(after);
-    expect(applyLines(apply.stdout).filter((line) => line.includes('emptied catch'))).toEqual([event]);
-  });
-
-  it('reports every mixed cascade cleanup inside out for apply and standalone', async () => {
-    const apply = await runApply('mixedFlowLedger', { op: 'removeElement', fqn: 'db', cascade: true });
-    const command = await runCommand('mixedFlowLedger', ['remove-element', '--fqn', 'db', '--cascade']);
-    const after = { 'model.c4': MIXED_FLOW_MODEL.replace('  db = system\n', '').replace(MIXED_FLOW, '') };
-    const lines = [
-      '  removeElement: cascade removed model.c4:9:35 (step-endpoint)',
-      "  removeElement: removed the emptied parallel at [0,0,0] in view 'flow'",
-      "  removeElement: removed the emptied opt at [0,0] in view 'flow'",
-      "  removeElement: removed the emptied par at [0] in view 'flow'",
-    ];
-    expect(apply).toEqual({ code: 0, stderr: '', files: after, stdout: ["  removeElement: removed 'db'", ...lines, SUMMARY, ''].join('\n') });
-    expect(command).toEqual({ code: 0, stderr: '', files: after, stdout: ["Removed element 'db'", ...lines, ''].join('\n') });
+    const command = await runCommand(model, args);
+    const apply = await runApply(model, { op: 'removeElement', fqn, cascade: true });
+    expect(apply).toEqual({ code: 0, stderr: '', files: after, stdout: [`  removeElement: removed '${fqn}'`, ...lines, SUMMARY, ''].join('\n') });
+    expect(command).toEqual({ code: 0, stderr: '', files: after, stdout: [`Removed element '${fqn}'`, ...lines, ''].join('\n') });
   });
 });
 
@@ -2604,11 +2616,13 @@ describe('strict flow rejection across direct, batch and standalone operations',
     const malformed = [
       [{ op: 'addViewFlow', path: malformedDestination, flow: authoredFlow }, 'path[1]'],
       [{ op: 'addViewFlow', path: [4], flow: malformedFlowField }, 'flow.parts[0].statements[0].unexpected'],
+      [{ op: 'addViewFlow', path: [4], flow: { keyword: 'alt', title: 3, parts: [{ keyword: 'when', statements: [peer] }] } }, 'flow.title'],
       [{ op: 'addViewFlowPart', path: [3], part: malformedPart }, 'part.statements[0]'],
       [{ op: 'updateViewFlow', address: malformedPartPath, patch: { title: 'New' } }, 'address.path[1]'],
       [{ op: 'updateViewFlowPart', address: branchAddress, patch: [] }, 'patch'],
       [{ op: 'removeViewFlowPart', address: malformedPartPath }, 'address.path[1]'],
       [{ op: 'addViewStep', step: null }, 'step'],
+      [{ op: 'addViewStep', step: { target: peer.target } }, 'step.source'],
       [{ op: 'addViewStep', step: { ...peer, unexpected: true } }, 'step.unexpected'],
       [{ op: 'updateViewStep', address: { path: [1, 0] }, patch: [] }, 'patch'],
       [{ op: 'addViewParallel', steps: [peer, { ...peer, target: null }] }, 'steps[1].target'],
