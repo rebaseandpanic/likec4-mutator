@@ -12,8 +12,8 @@
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
-import { computedViews, expectValidLikeC4, observeDynamicFlow, parsedViews, validateLikeC4 } from '../helpers/likec4-model.js';
-import { editedLines, expectStepSequence, expectValidViewWrite, type LinkOptions, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
+import { computedViews, expectValidLikeC4, linkedViewReferences, observeDynamicFlow, parsedViews, validateLikeC4 } from '../helpers/likec4-model.js';
+import { editedLines, expectFlowTree, expectStepSequence, expectValidViewWrite, type LinkOptions, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
 
 // Each accepted write is checked against several LikeC4 builds.
 const SLOW = { timeout: 120_000 };
@@ -82,6 +82,288 @@ const without = (source: string, target: string) => (groups: SequenceGroup[]): S
 const A = "    a -> b 'A'\n";
 const B = "    b -> c 'B'\n";
 const C = "    c -> d 'C'\n";
+
+const nestedFiles = (body: string) => ({
+  'm.c4': files(body)['m.c4']!
+    .replace('  element system\n', '  element system\n  relationship reply\n')
+    .replace('  a = system\n', '  a = system { leaf = system }\n')
+    .replace('  dynamic view other', '  view index { include * }\n  dynamic view other'),
+});
+const placement = (source: string, token: string) => {
+  const offset = source.indexOf(token);
+  return { file: 'm.c4', severity: 1, offset, end: offset + token.split(' ')[0]!.length };
+};
+
+describe('nested flow transfer and cleanup', SLOW, () => {
+  it('removes an entire nested chain and reports each emptied wrapper in original paths', async () => {
+    const chain = "        a -> b -> c 'End'\n";
+    const body = "    // outside\n\n    opt 'Outer' {\n      // inside outer\n      parallel 'Fan' {\n        // inside parallel\n" +
+      chain + '      }\n    }\n\n    // trailing\n';
+    const m = LikeC4Mutator.fromFiles(files(body));
+    expectRejected(m, () => m.removeViewStep('v', { path: [0, 0, 0], segment: 1 }), 'segment');
+    const result = m.removeViewStep('v', { path: [0, 0, 0], text: chain.trim() });
+    expect(result.changedFiles).toEqual(['m.c4']);
+    expect(result.removedParallelBlocks).toEqual([[0, 0]]);
+    expect(result.implicitFlowRemovals).toEqual([
+      { kind: 'parallel', view: 'v', path: [0, 0] }, { kind: 'opt', view: 'v', path: [0] },
+    ]);
+    const expected = files('    // outside\n\n\n    // trailing\n');
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView('v')!.steps).toEqual([]);
+    const observed = await observeDynamicFlow(expected, 'v');
+    expect(observed.parsed).toEqual([]);
+    expect(observed.computed).toEqual([]);
+    expect(observed.diagnostics).toEqual([]);
+  });
+
+  it('transfers a chain to finally and carries the whole try to a branch without changing bindings', async () => {
+    const body = [
+      '    alt {', "      when 'Cut' {", '        // carried chain', "        leaf -> b -> leaf 'Reply' // chain tail", '      }',
+      "      else 'Keep' {", "        c -> leaf 'Sibling'", '      }', '    }',
+      "    try 'Work' {", "      leaf -> c 'Work step'", '    }',
+      '    // between parts', "    finally 'Cleanup' {", "      leaf -> d 'Cleanup step'", '    } // try tail',
+      "    d -> leaf 'Root sibling'", '',
+    ].join('\n');
+    const input = nestedFiles(body);
+    const m = LikeC4Mutator.fromFiles(input);
+    const result = m.moveViewStep('v', { path: [0, 0, 0], text: "leaf -> b -> leaf 'Reply'" }, [1, 1, 1]);
+    expect(result.implicitFlowRemovals).toEqual([{ kind: 'when', view: 'v', path: [0, 0] }]);
+    const intermediate = nestedFiles([
+      '    alt {', "      else 'Keep' {", "        c -> leaf 'Sibling'", '      }', '    }',
+      "    try 'Work' {", "      leaf -> c 'Work step'", '    }',
+      '    // between parts', "    finally 'Cleanup' {", "      leaf -> d 'Cleanup step'",
+      '      // carried chain', "      leaf -> b -> leaf 'Reply' // chain tail", '    } // try tail',
+      "    d -> leaf 'Root sibling'", '',
+    ].join('\n'));
+    expect(m.serialize()).toEqual(intermediate);
+    expect(m.getView('v')!.steps![1]).toMatchObject({ path: [1], flow: { parts: [
+      { keyword: 'try', path: [1, 0] }, { keyword: 'finally', path: [1, 1], statements: [
+        { path: [1, 1, 0], text: "leaf -> d 'Cleanup step'" },
+        { path: [1, 1, 1], text: "leaf -> b -> leaf 'Reply'" },
+      ] },
+    ] } });
+
+    expect(m.moveViewStep('v', { path: [1] }, [0, 0, 0]).changedFiles).toEqual(['m.c4']);
+    const expected = nestedFiles([
+      '    alt {', "      else 'Keep' {",
+      "        try 'Work' {", "          leaf -> c 'Work step'", '        }',
+      '        // between parts', "        finally 'Cleanup' {", "          leaf -> d 'Cleanup step'",
+      '          // carried chain', "          leaf -> b -> leaf 'Reply' // chain tail", '        } // try tail',
+      "        c -> leaf 'Sibling'", '      }', '    }', "    d -> leaf 'Root sibling'", '',
+    ].join('\n'));
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView('v')!.steps![0]).toMatchObject({ flow: { parts: [{ path: [0, 0], statements: [
+      { path: [0, 0, 0], keyword: 'try', flow: { parts: [{ keyword: 'try' }, { keyword: 'finally', statements: [
+        { path: [0, 0, 0, 1, 0] }, { path: [0, 0, 0, 1, 1], text: "leaf -> b -> leaf 'Reply'" },
+      ] }] } },
+      { path: [0, 0, 1], text: "c -> leaf 'Sibling'" },
+    ] }] } });
+    const observed = await observeDynamicFlow(expected, 'v');
+    expect(observed.diagnostics).toEqual([]);
+    expect(observed.edgeEndpoints).toEqual([
+      ['a.leaf', 'c'], ['a.leaf', 'd'], ['a.leaf', 'b'], ['b', 'a.leaf'], ['c', 'a.leaf'], ['d', 'a.leaf'],
+    ]);
+    for (const snapshot of [input, intermediate, expected]) {
+      const references = (await linkedViewReferences(snapshot)).filter(({ view, role }) => view === 'v' && role === 'step');
+      expect(references.filter(({ text }) => text === 'leaf').map(({ target }) => target)).toEqual(Array(6).fill({ model: 'a.leaf' }));
+    }
+  });
+
+  it('keeps a nested no-op and rejects wrong path kinds and a stale guard without changing the reads', () => {
+    const input = files("    alt { when { a -> b 'Leaf' } }\n    try { b -> c } finally { c -> d }\n");
+    const m = LikeC4Mutator.fromFiles(input);
+    const before = m.getView('v');
+    const from = { path: [0, 0, 0], text: "a -> b 'Leaf'" };
+    for (const to of [[0, 0, 0], [0, 0, 1]]) {
+      expect(m.moveViewStep('v', from, to).changedFiles).toEqual([]);
+    }
+    expectRejected(m, () => m.moveViewStep('v', { path: [0] }, [0, 0, 0]), 'to');
+    expectRejected(m, () => m.moveViewStep('v', { path: [0, 0] }, [2]), 'from');
+    expectRejected(m, () => m.moveViewStep('v', from, [1, 1]), 'to');
+    expectRejected(m, () => m.moveViewStep('v', { ...from, text: 'a -> b' }, [2]), 'text');
+    expectRejected(m, () => m.addViewParallel('v', { statements: [[0], [0, 0, 0]] }), 'statements[1]');
+    expect(m.getView('v')).toEqual(before);
+    expect(m.serialize()).toEqual(input);
+  });
+
+  it('reorders a diagnosed inner parallel under its own parent, then repairs its placement', async () => {
+    const inner = "      parallel 'Inner' { a -> b }\n";
+    const sibling = '      b -> c\n';
+    const outer = '    par {\n';
+    const other = '    par { c -> d }\n';
+    const root = "    parallel 'Legal' { d -> a }\n";
+    const input = nestedFiles(outer + inner + sibling + '    }\n' + other + root);
+    const m = LikeC4Mutator.fromFiles(input);
+    expectRejected(m, () => m.moveViewStep('v', { path: [2] }, [0, 0]), 'to');
+    expectRejected(m, () => m.moveViewStep('v', { path: [0, 0] }, [1, 0]), 'to');
+    const first = await observeDynamicFlow(input, 'v');
+    expect(first.diagnostics).toMatchObject([placement(input['m.c4'], "parallel 'Inner'")]);
+    m.moveViewStep('v', { path: [0, 0] }, [0, 2]);
+    const reordered = nestedFiles(outer + sibling + inner + '    }\n' + other + root);
+    expect(m.serialize()).toEqual(reordered);
+    expect((await observeDynamicFlow(reordered, 'v')).diagnostics).toMatchObject([placement(reordered['m.c4'], "parallel 'Inner'")]);
+    m.moveViewStep('v', { path: [0, 1] }, [1]);
+    const repaired = nestedFiles(outer + sibling + '    }\n' + "    parallel 'Inner' { a -> b }\n" + other + root);
+    expect(m.serialize()).toEqual(repaired);
+    expect(m.getView('v')!.steps![1]).toMatchObject({ path: [1], type: 'parallel', title: 'Inner' });
+    const observed = await observeDynamicFlow(repaired, 'v');
+    expect(observed.diagnostics).toEqual([]);
+    expect(observed.edgeEndpoints).toEqual([['b', 'c'], ['a', 'b'], ['c', 'd'], ['d', 'a']]);
+  });
+});
+
+describe('recovery and preservation in flow transfers', SLOW, () => {
+  const alternate = [
+    '    alt {', "      when 'Existing' { c -> d }", "      when 'Repeated' { d -> a }", '    }', '',
+  ].join('\n');
+  const destination = [1, 0];
+
+  it.each([
+    { placement: 'view root', from: [0], start: '', rest: '', path: [0, 0], prefix: [],
+      loose: "    // branch lead\n    when 'Recover' {\n      a -> b\n    } // branch tail\n" },
+    { placement: 'inside a parallel block', from: [0, 0], start: '    par {\n', rest: "      b -> c 'Neighbor'\n    }\n",
+      path: [1, 0], prefix: [['b', 'c']],
+      loose: "      // branch lead\n      when 'Recover' {\n        a -> b\n      } // branch tail\n" },
+  ])('recovers a contributing branch from $placement at a pre-edit branch boundary', async (test) => {
+    const input = files(test.start + test.loose + test.rest + alternate);
+    const before = await observeDynamicFlow(input, 'v');
+    expect(before.diagnostics).toMatchObject([placement(input['m.c4']!, "when 'Recover'")]);
+    const m = LikeC4Mutator.fromFiles(input);
+    const plainStep = test.path[0] === 0 ? A : '    par {\n  ' + A + test.rest;
+    const control = LikeC4Mutator.fromFiles(files(plainStep + alternate));
+    expectRejected(control, () => control.moveViewStep('v', { path: test.from }, destination), 'to');
+    m.moveViewStep('v', { path: test.from }, destination);
+    const expected = files(test.start + test.rest + alternate.replace('    alt {\n', [
+      '    alt {', '      // branch lead', "      when 'Recover' {", '        a -> b', '      } // branch tail', '',
+    ].join('\n')));
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView('v')!.steps![test.path[0]!]).toMatchObject({ flow: { parts: [
+      { path: test.path, keyword: 'when', title: 'Recover', inModel: true, statements: [{ path: [...test.path, 0], text: 'a -> b' }] },
+      { path: [test.path[0], 1], keyword: 'when', title: 'Existing' },
+      { path: [test.path[0], 2], keyword: 'when', title: 'Repeated' },
+    ] } });
+    if (test.path[0] === 1) expect(m.getView('v')!.steps![0]).toMatchObject({ statements: [{ path: [0, 0], text: "b -> c 'Neighbor'" }] });
+    const observed = await observeDynamicFlow(expected, 'v');
+    expect(observed.diagnostics).toEqual([]);
+    expect(observed.edgeEndpoints).toEqual([...test.prefix, ['a', 'b'], ['c', 'd'], ['d', 'a']]);
+  });
+
+  it.each(['if', 'when', 'else'])('recovers an empty %s while only the existing branches compute', async (kind) => {
+    const input = files('    // lead\n    ' + kind + " 'Empty' { } // tail\n" + alternate);
+    const m = LikeC4Mutator.fromFiles(input);
+    m.moveViewStep('v', { path: [0] }, destination);
+    const expected = files(alternate.replace('    alt {\n', '    alt {\n      // lead\n      ' + kind + " 'Empty' { } // tail\n"));
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView('v')!.steps![0]).toMatchObject({ flow: { parts: [
+      { path: [0, 0], keyword: kind, inModel: false, statements: [], text: kind + " 'Empty' { }" },
+      { path: [0, 1], keyword: 'when', title: 'Existing', inModel: true },
+      { path: [0, 2], keyword: 'when', title: 'Repeated', inModel: true },
+    ] } });
+    const observed = await observeDynamicFlow(expected, 'v');
+    expect(observed.diagnostics).toEqual([]);
+    expectFlowTree(observed.computed, [{ type: 'alt', children: [
+      { type: 'alt-when', title: 'Existing', children: [{ type: 'step', step: { source: 'c', target: 'd' } }] },
+      { type: 'alt-when', title: 'Repeated', children: [{ type: 'step', step: { source: 'd', target: 'a' } }] },
+    ] }], 'empty recovered branch is unwritten in the computed model');
+  });
+
+  it.each([['-[reply]->', 'bracket'], ['.reply', 'dot']])('recovers a chain return with the written %s connector', async (connector, form) => {
+    const leaf = 'a -> b ' + connector + ' a';
+    const input = nestedFiles("    when 'Recover' { " + leaf + ' }\n' + alternate);
+    expect((await observeDynamicFlow(input, 'v')).diagnostics).toMatchObject([placement(input['m.c4'], "when 'Recover'")]);
+    const m = LikeC4Mutator.fromFiles(input);
+    m.moveViewStep('v', { path: [0] }, destination);
+    const expected = nestedFiles(alternate.replace('    alt {\n', "    alt {\n      when 'Recover' { " + leaf + ' }\n'));
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView('v')!.steps![0]).toMatchObject({ flow: { parts: [
+      { path: [0, 0], statements: [{ type: 'chain', path: [0, 0, 0], segments: [
+        { text: 'a -> b', direction: 'forward', arrow: '->', source: { target: 'a' }, target: { target: 'b' } },
+        { text: ' ' + connector + ' a', direction: 'backward', arrow: connector, kind: { name: 'reply', form },
+          source: { target: 'b' }, target: { target: 'a' } },
+      ] }] },
+      { path: [0, 1] }, { path: [0, 2] },
+    ] } });
+    const observed = await observeDynamicFlow(expected, 'v');
+    expect(observed.diagnostics).toEqual([]);
+    expectFlowTree(observed.computed, [{ type: 'alt', children: [
+      { type: 'alt-when', title: 'Recover', children: [
+        { type: 'step', step: { source: 'a', target: 'b', dir: undefined, kind: undefined } },
+        { type: 'step', step: { source: 'b', target: 'a', dir: 'back', kind: 'reply' } },
+      ] },
+      { type: 'alt-when', title: 'Existing', children: [{ type: 'step', step: { source: 'c', target: 'd' } }] },
+      { type: 'alt-when', title: 'Repeated', children: [{ type: 'step', step: { source: 'd', target: 'a' } }] },
+    ] }], 'computed return and alternative branches');
+  });
+
+  it.each([
+    ['unknown connector kind', 'c -[absent]-> d'],
+    ['navigation to a static view', 'c -> d { navigateTo index }'],
+    ['unresolved endpoint', 'unknown -> d'],
+    ['newly active parent-child step', 'a -> leaf'],
+  ])('rejects recovery that activates %s', async (_name, invalid) => {
+    const input = nestedFiles("    when 'Recover' {\n      a -> b\n      " + invalid + '\n    }\n' + alternate);
+    const m = LikeC4Mutator.fromFiles(input);
+    const references = await linkedViewReferences(input);
+    expectRejected(m, () => m.moveViewStep('v', { path: [0] }, destination), 'to');
+    expect(m.serialize()).toEqual(input);
+    expect(await linkedViewReferences(m.serialize())).toEqual(references);
+  });
+
+  it('rejects grouping a misplaced branch on its selected index and keeps valid root grouping behavior', () => {
+    const misplaced = '    when { a -> b }\n';
+    const titled = "    opt 'Keep' { leaf -> d }\n";
+    const alias = "    parallel 'Grouped independently' { b -> c }\n";
+    const input = nestedFiles(misplaced + A + titled + alias);
+    const m = LikeC4Mutator.fromFiles(input);
+    const steps = [{ source: 'd', target: 'a', title: 'New' }];
+    expectRejected(m, () => m.addViewParallel('v', { statements: [[0]], steps }), 'statements[0]');
+    const result = m.addViewParallel('v', { statements: [[2], [1]], steps });
+    expect(result).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()).toEqual(nestedFiles(misplaced + alias + [
+      '    par {', "      opt 'Keep' { leaf -> d }", "      a -> b 'A'", "      d -> a 'New'", '    }', '',
+    ].join('\n')));
+    expect(m.getView('v')!.steps![2]).toMatchObject({ path: [2], keyword: 'par', statements: [
+      { path: [2, 0], flow: { title: 'Keep' } }, { path: [2, 1], text: "a -> b 'A'" }, { path: [2, 2], text: "d -> a 'New'" },
+    ] });
+  });
+
+  it('rejects extraction that strands a nested alternative and moves the same source when a sibling contributes', async () => {
+    const prior = A + '    opt {\n      alt {\n        when { a -> c }\n';
+    const suffix = '      }\n    }\n' + C;
+    const bad = files(prior + '        else { }\n' + suffix);
+    const m = LikeC4Mutator.fromFiles(bad);
+    expectRejected(m, () => m.moveViewStep('v', { path: [1, 0, 0, 0] }, [3]), 'from');
+    expect(m.serialize()).toEqual(bad);
+    const other = LikeC4Mutator.fromFiles(files(prior + '        else { d -> b }\n' + suffix));
+    expect(other.moveViewStep('v', { path: [1, 0, 0, 0] }, [3]).implicitFlowRemovals).toEqual([
+      { kind: 'when', view: 'v', path: [1, 0, 0] },
+    ]);
+    const expected = files(A + '    opt {\n      alt {\n        else { d -> b }\n' + suffix + '    a -> c\n');
+    expect(other.serialize()).toEqual(expected);
+    const computed = await observeDynamicFlow(expected, 'v');
+    expect(computed.diagnostics).toEqual([]);
+    expect(computed.edgeEndpoints).toEqual([['a', 'b'], ['d', 'b'], ['c', 'd'], ['a', 'c']]);
+  });
+
+  it.each([
+    { token: "when 'Loose'", from: [0], before: "    when 'Loose' { a -> b }\n" + C, after: C,
+      remaining: { path: [0], step: { source: { target: 'c' }, target: { target: 'd' } } } },
+    { token: "par 'Inner'", from: [0, 0], before: "    par {\n      par 'Inner' { a -> b }\n      c -> d 'C'\n    }\n",
+      after: "    par {\n      c -> d 'C'\n    }\n",
+      remaining: { path: [0], statements: [{ path: [0, 0], step: { source: { target: 'c' }, target: { target: 'd' } } }] } },
+  ])('removes diagnosed $token while preserving the healthy sibling', async ({ token, from, before, after, remaining }) => {
+    const input = files(before);
+    const original = await observeDynamicFlow(input, 'v');
+    expect(original.diagnostics).toMatchObject([placement(input['m.c4']!, token)]);
+    const m = LikeC4Mutator.fromFiles(input);
+    expect(m.removeViewStep('v', { path: from }).removedParallelBlocks).toEqual([]);
+    expect(m.serialize()).toEqual(files(after));
+    expect(m.getView('v')!.steps).toMatchObject([remaining]);
+    const observed = await observeDynamicFlow(files(after), 'v');
+    expect(observed.diagnostics).toEqual([]);
+    expect(observed.edgeEndpoints).toEqual([['c', 'd']]);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Row 82: the D37 examples
@@ -158,7 +440,10 @@ describe('moves in and out of par blocks (row 83)', SLOW, () => {
   it('removes the block its last statement leaves, reporting its pre-write path', async () => {
     const before = files(A + '    par {\n  ' + B + '    }\n' + C);
     const m = LikeC4Mutator.fromFiles(before);
-    expect(m.moveViewStep('v', { path: [1, 0] }, [3])).toEqual({ changedFiles: ['m.c4'], removedParallelBlocks: [[1]] });
+    const result = m.moveViewStep('v', { path: [1, 0] }, [3]);
+    expect(result.changedFiles).toEqual(['m.c4']);
+    expect(result.removedParallelBlocks).toEqual([[1]]);
+    expect(result.implicitFlowRemovals).toEqual([{ kind: 'par', view: 'v', path: [1] }]);
     const after = await expectAccepted(m, before, files(A + C + B), [one(s('a', 'b', 'A')), one(s('c', 'd', 'C')), one(s('b', 'c', 'B'))]);
     // OP: no par block is left in LikeC4's parsed steps.
     const steps = (await parsedViews(after)).find((e) => e.view.id === 'v')!.view.steps as Array<Record<string, unknown>>;
@@ -308,7 +593,10 @@ describe('removeViewStep (row 84)', SLOW, () => {
   it('removes the block its last statement leaves, in a CRLF file', async () => {
     const before = files(A + '    par {\n  ' + B + '    }\n' + C, true);
     const m = LikeC4Mutator.fromFiles(before);
-    expect(m.removeViewStep('v', { path: [1, 0] })).toEqual({ changedFiles: ['m.c4'], removedParallelBlocks: [[1]] });
+    const result = m.removeViewStep('v', { path: [1, 0] });
+    expect(result.changedFiles).toEqual(['m.c4']);
+    expect(result.removedParallelBlocks).toEqual([[1]]);
+    expect(result.implicitFlowRemovals).toEqual([{ kind: 'par', view: 'v', path: [1] }]);
     const after = await expectAccepted(m, before, files(A + C, true), [one(s('a', 'b', 'A')), one(s('c', 'd', 'C'))], true);
     expect(/(?<!\r)\n/.test(after['m.c4']!)).toBe(false);
   });
@@ -323,7 +611,10 @@ describe('explicit removal and parallel result compatibility', SLOW, () => {
     { name: 'only child of a par', body: '    par {\n      // Inside\n' + '  ' + A + '    }\n', path: [0, 0], removedParallelBlocks: [[0]] },
   ])('permits an empty view after explicitly removing its $name', async ({ body, path, removedParallelBlocks }) => {
     const m = LikeC4Mutator.fromFiles(files(outside + body + after));
-    expect(m.removeViewStep('v', { path })).toEqual({ changedFiles: ['m.c4'], removedParallelBlocks });
+    const result = m.removeViewStep('v', { path });
+    expect(result.changedFiles).toEqual(['m.c4']);
+    expect(result.removedParallelBlocks).toEqual(removedParallelBlocks);
+    expect(result.implicitFlowRemovals).toEqual(path.length === 1 ? undefined : [{ kind: 'par', view: 'v', path: [0] }]);
     expect(m.getView('v')!.steps).toEqual([]);
     expect(m.serialize()).toEqual(files(outside + after));
     const observed = await observeDynamicFlow(m.serialize(), 'v');
