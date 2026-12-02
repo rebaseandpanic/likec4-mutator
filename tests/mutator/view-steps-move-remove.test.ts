@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
-import { computedViews, expectValidLikeC4, parsedViews, validateLikeC4 } from '../helpers/likec4-model.js';
+import { computedViews, expectValidLikeC4, observeDynamicFlow, parsedViews, validateLikeC4 } from '../helpers/likec4-model.js';
 import { editedLines, expectStepSequence, expectValidViewWrite, type LinkOptions, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
 
 // Each accepted write is checked against several LikeC4 builds.
@@ -173,6 +173,70 @@ describe('moves in and out of par blocks (row 83)', SLOW, () => {
   });
 });
 
+describe('legacy moveViewStep and addViewParallel source transfer', SLOW, () => {
+  const outside = '    // Stays with the view\n\n';
+  const rule = '    include a\n';
+  const interaction = (indent: string) => `${indent}a -> b {
+${indent}  description '
+  First
+    Plain continuation
+  '
+${indent}  notes '''
+  **First**
+    Markdown continuation
+  '''
+${indent}}`;
+  const step = (indent: string) => `${indent}// Lead step
+${interaction(indent)} // End step
+`;
+  const opt = (indent: string) => `${indent}// Lead option
+${indent}opt 'Retry' {
+${interaction(indent + '  ')}
+${indent}} // End option
+`;
+
+  it.each([
+    {
+      name: 'moves a root step into an existing par',
+      before: outside + step('    ') + rule + '    par {\n      c -> d\n    }\n',
+      after: outside + rule + '    par {\n' + step('      ') + '      c -> d\n    }\n',
+      write: (m: LikeC4Mutator) => m.moveViewStep('v', { path: [0] }, [1, 0]),
+      option: false,
+    },
+    {
+      name: 'groups a titled flow into a new par',
+      before: outside + opt('    ') + rule + '    c -> d\n',
+      after: outside + rule + '    par {\n' + opt('      ') + '      c -> d\n    }\n',
+      write: (m: LikeC4Mutator) => m.addViewParallel('v', { statements: [[0], [1]], path: [2] }),
+      option: true,
+    },
+  ])('$name with comments and multiline literal bytes intact', async ({ before, after, write, option }) => {
+    const m = LikeC4Mutator.fromFiles(files(before));
+    expect(write(m).changedFiles).toEqual(['m.c4']);
+    const actual = m.serialize();
+    expect(actual).toEqual(files(after));
+    const [wrapper] = m.getView('v')!.steps!;
+    expect(wrapper).toMatchObject({ type: 'parallel', path: [0], statements: [{ path: [0, 0] }, { path: [0, 1] }] });
+    expect(m.getView('v')!.rules.map(({ text }) => text)).toEqual(['include a']);
+
+    const observed = await observeDynamicFlow(actual, 'v');
+    const leaf = {
+      type: 'step', step: {
+        source: 'a', target: 'b',
+        description: { txt: 'First\n  Plain continuation' }, notes: { md: '**First**\n  Markdown continuation' },
+      },
+    };
+    expect(observed.parsed).toMatchObject([{
+      type: 'parallel', children: [
+        option ? { type: 'opt', title: 'Retry', children: [leaf] } : leaf,
+        { type: 'step', step: { source: 'c', target: 'd' } },
+      ],
+    }]);
+    expect(observed.edgeEndpoints).toEqual([['a', 'b'], ['c', 'd']]);
+    expect(observed.diagnostics).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Row 84: removeViewStep
 // ---------------------------------------------------------------------------
@@ -209,6 +273,25 @@ describe('removeViewStep (row 84)', SLOW, () => {
   });
 });
 
+describe('explicit removal and parallel result compatibility', SLOW, () => {
+  const outside = '    // Before\n\n';
+  const after = '\n    // After\n';
+
+  it.each([
+    { name: 'root step', body: A, path: [0], removedParallelBlocks: [] },
+    { name: 'only child of a par', body: '    par {\n      // Inside\n' + '  ' + A + '    }\n', path: [0, 0], removedParallelBlocks: [[0]] },
+  ])('permits an empty view after explicitly removing its $name', async ({ body, path, removedParallelBlocks }) => {
+    const m = LikeC4Mutator.fromFiles(files(outside + body + after));
+    expect(m.removeViewStep('v', { path })).toEqual({ changedFiles: ['m.c4'], removedParallelBlocks });
+    expect(m.getView('v')!.steps).toEqual([]);
+    expect(m.serialize()).toEqual(files(outside + after));
+    const observed = await observeDynamicFlow(m.serialize(), 'v');
+    expect(observed.parsed).toEqual([]);
+    expect(observed.edgeEndpoints).toEqual([]);
+    expect(observed.diagnostics).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Row 85 and row 96 (leaving a block): D40
 // ---------------------------------------------------------------------------
@@ -221,7 +304,7 @@ describe('leaving a block (rows 85 and 96)', SLOW, () => {
     { name: 'an empty opt (row 85)', rest: 'opt { }' },
     { name: 'an alt whose branches are empty (row 96)', rest: 'alt { if { } else { } }' },
     { name: 'a try whose try part is empty (row 96)', rest: 'try { } catch { c -> d }' },
-  ])('rejects moving or removing a -> b when only $name would be left, naming the block', async ({ rest }) => {
+  ])('rejects moving or removing a -> b when only $name would be left', async ({ rest }) => {
     const before = files(block(rest) + C);
     // OP: on the text the write would produce, LikeC4 drops the block and validate() is clean.
     const result = files(`    par {\n      ${rest}\n    }\n` + C + '    a -> b\n');
@@ -229,9 +312,15 @@ describe('leaving a block (rows 85 and 96)', SLOW, () => {
     const parsed = (await parsedViews(result)).find((e) => e.view.id === 'v')!.view.steps as Array<Record<string, unknown>>;
     expect(parsed.every((step) => !Array.isArray(step.steps))).toBe(true);
 
-    const m = LikeC4Mutator.fromFiles(before);
-    expect(expectRejected(m, () => m.moveViewStep('v', { path: [0, 0] }, [2]), 'from').detail).toContain('[0]');
-    expect(expectRejected(m, () => m.removeViewStep('v', { path: [0, 0] }), 'address').detail).toContain('[0]');
+    for (const field of ['from', 'address']) {
+      const m = LikeC4Mutator.fromFiles(before);
+      expectRejected(m, () => field === 'from'
+        ? m.moveViewStep('v', { path: [0, 0] }, [2])
+        : m.removeViewStep('v', { path: [0, 0] }), field);
+      expect(m.removeViewStep('v', { path: [0] }).removedParallelBlocks).toEqual([]);
+      expect(m.serialize()).toEqual(files(C));
+      expect(m.getView('v')!.steps).toMatchObject([{ type: 'step', path: [0], text: "c -> d 'C'" }]);
+    }
   });
 
   it.each([
