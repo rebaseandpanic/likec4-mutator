@@ -769,6 +769,8 @@ describe('addViewParallel rejections (row 87)', () => {
   const BEFORE = files(A + '    par {\n  ' + B + '    }\n' + '    opt { }\n' + C);
 
   it.each([
+    { name: 'null options', opts: null, field: 'opts' },
+    { name: 'an unknown option', opts: { steps: [{ source: 'a', target: 'b' }], extra: true }, field: 'opts.extra' },
     { name: 'no statement and no step', opts: {}, field: 'statements' },
     { name: 'only an empty opt moved in', opts: { statements: [[2]] }, field: 'statements' },
     { name: 'a path that is not top-level', opts: { statements: [[1, 0]] }, field: 'statements[0]' },
