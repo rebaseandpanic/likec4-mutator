@@ -571,6 +571,19 @@ describe('written flow paths and effective presence', () => {
   });
 
   it('returns independently owned paths, parts and segment data on every read', () => {
+    const partialSources = [
+      ['try { app.web -> app.api', 'try', [0, 0]],
+      ['alt { when { ext -> app.web } when { app.web -> ext', 'when', [0, 1]],
+    ] as const;
+    for (const [body, keyword, path] of partialSources) {
+      const source = `${SPEC}${MODEL}views { dynamic view d { ${body}`;
+      const recovered = LikeC4Mutator.fromFiles({ 'a.c4': source });
+      const recoveredPart = flow(recovered.getView('d')!.steps![0]).parts[path[1]]!;
+      expect(recoveredPart).toMatchObject({ keyword, path, statements: [{ type: 'step' }] });
+      expect(Object.hasOwn(recoveredPart, 'text')).toBe(false);
+      expect(Object.hasOwn(recoveredPart, 'sourceRange')).toBe(false);
+    }
+
     const blockText = "alt { when 'Keep' { app.api -> app.db -> ext 'End' } }";
     const files = dynamic(`    ${blockText}`);
     const offset = files['a.c4'].indexOf(blockText);
