@@ -792,5 +792,24 @@ deployment {
     const after = mutator.serialize();
     expect(after['m.c4']).toBe(replaced(KIND, [['  relationship uses\n', "  relationship uses {\n    #core\n    link https://example.com/uses 'Uses'\n  }\n"]]));
     await expectAcceptedWrite(before, after);
+
+    const inline = { 'm.c4': KIND.replace('  relationship uses\n', "  relationship uses { title 'Existing' }\n") };
+    const inlineMutator = LikeC4Mutator.fromFiles(inline);
+    inlineMutator.updateKind('relationship', 'uses', {
+      description: 'New description',
+      links: [{ url: 'https://example.com/uses', label: 'Uses' }],
+    });
+    const expanded = {
+      'm.c4': KIND.replace('  relationship uses\n', [
+        '  relationship uses {',
+        "    title 'Existing'",
+        "    description 'New description'",
+        "    link https://example.com/uses 'Uses'",
+        '  }',
+        '',
+      ].join('\n')),
+    };
+    expect(inlineMutator.serialize()).toEqual(expanded);
+    await expectAcceptedWrite(inline, expanded);
   });
 });
