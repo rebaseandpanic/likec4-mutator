@@ -130,7 +130,7 @@ export interface ViewStepStatementEntry {
   segments: ViewStepSegment[];
   /** Direct child statements of an ordinary or parallel block. */
   statements: ViewStepStatementEntry[];
-  /** Inner bodies of an opaque block. Only alt branches and try parts have independent addresses. */
+  /** Ordered, individually addressed branches of an alternative or parts of a try. */
   parts: ViewStepBlockPart[];
 }
 
@@ -439,12 +439,8 @@ function readStatement(node: ViewAstNode, path: number[], parent?: ViewStepParen
       entry.keyword = keyword;
       if (keyword === 'par' || keyword === 'parallel') {
         entry.form = 'parallel';
-        entry.statements = readStepBody(node, entry);
-      } else {
-        const body = readStepPart(entry, path, keyword, node, node, entry);
-        entry.statements = body.statements;
-        entry.parts = [body];
       }
+      entry.statements = readStepBody(node, entry);
       break;
     }
     case 'AltSteps':
@@ -475,7 +471,6 @@ function readStepPart(
   keyword: string,
   node: ViewAstNode,
   owner: ViewAstNode | undefined,
-  statementParent?: ViewStepStatementEntry,
 ): ViewStepBlockPart {
   const cst = node.$cstNode as CstNode | undefined;
   const body = owner?.$cstNode as CstNode | undefined;
@@ -487,7 +482,7 @@ function readStepPart(
     part.span = toSourceRange(start, close.end);
     part.text = start.root.fullText.slice(start.offset, close.end);
   }
-  part.statements = readStepBody(owner, statementParent ?? part);
+  part.statements = readStepBody(owner, part);
   return part;
 }
 

@@ -26,7 +26,7 @@ import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js'
 import type { DeploymentIndex } from './deployment-index.js';
 import { resolveFqnRef } from './fqn.js';
 import { GlobalsIndex, type GlobalDefinition, type GlobalReferenceKind, type GlobalReferencePlace } from './globals-index.js';
-import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewStepStatementEntry, ViewsBlockEntry } from './view-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewStepParent, ViewStepStatementEntry, ViewsBlockEntry } from './view-index.js';
 import type { ViewType } from './types.js';
 import { DocumentReferenceResolver, type WorkspaceIndex } from './workspace-index.js';
 
@@ -73,6 +73,16 @@ export class ViewReferenceResolver {
   private readonly documentResolvers = new Map<number, DocumentReferenceResolver>();
   private readonly elementCache = new Map<string, string | undefined>();
   private readonly globals: GlobalsIndex;
+  private readonly stepContributions = new WeakMap<ViewDeclaration, StepContribution>();
+
+  stepContribution(view: ViewDeclaration): StepContribution {
+    let projection = this.stepContributions.get(view);
+    if (!projection) {
+      projection = new StepContribution(view, this);
+      this.stepContributions.set(view, projection);
+    }
+    return projection;
+  }
 
   /**
    * @param workspace   - Element index of the workspace
@@ -287,27 +297,53 @@ export function contributesSteps(
   view: ViewDeclaration,
   resolver: ViewReferenceResolver,
 ): boolean {
-  const any = (statements: ViewStepStatementEntry[]): boolean =>
-    statements.some((s) => contributesSteps(s, view, resolver));
-  switch (statement.form) {
-    case 'step':
-    case 'chain':
-      return chainContributes(statement, view, resolver);
-    case 'parallel':
-      return any(statement.statements);
-    case 'opaque':
-      switch (statement.keyword) {
-        case 'opt':
-        case 'loop':
-        case 'break':
-          return any(statement.parts[0]?.statements ?? []);
-        case 'try':
-          return any(statement.parts.find((p) => p.keyword === 'try')?.statements ?? []);
-        case 'alt':
-          return statement.parts.some((p) => ['if', 'when', 'else'].includes(p.keyword) && any(p.statements));
-        default:
-          return false;
-      }
+  return resolver.stepContribution(view).effective(statement);
+}
+
+/** LikeC4's contribution decisions for one written tree and resolution scope. */
+export class StepContribution {
+  private readonly intrinsicResults = new Map<ViewStepParent, boolean>();
+  private readonly effectiveResults = new Map<ViewStepParent, boolean>();
+
+  constructor(private readonly view: ViewDeclaration, private readonly resolver: ViewReferenceResolver) {}
+
+  /** Whether the selected statement or part contributes before considering its enclosing bodies. */
+  intrinsic(node: ViewStepParent): boolean {
+    const previous = this.intrinsicResults.get(node);
+    if (previous !== undefined) return previous;
+    const result = this.contributes(node);
+    this.intrinsicResults.set(node, result);
+    return result;
+  }
+
+  /** Whether it survives with all of its ancestors. A whole chain shares the result with its segments. */
+  effective(node: ViewStepParent): boolean {
+    const previous = this.effectiveResults.get(node);
+    if (previous !== undefined) return previous;
+    const result = this.intrinsic(node) && (node.parent === undefined || this.effective(node.parent));
+    this.effectiveResults.set(node, result);
+    return result;
+  }
+
+  private contributes(node: ViewStepParent): boolean {
+    const any = (statements: readonly ViewStepParent[]) => statements.some((entry) => this.intrinsic(entry));
+    if (!('form' in node)) {
+      return (node.parent.keyword !== 'alt' || ['if', 'when', 'else'].includes(node.keyword)) && any(node.statements);
+    }
+    if (node.form === 'step' || node.form === 'chain') return chainContributes(node, this.view, this.resolver);
+    if (node.form === 'parallel') return any(node.statements);
+    switch (node.keyword) {
+      case 'opt':
+      case 'loop':
+      case 'break':
+        return any(node.statements);
+      case 'try':
+        return node.parts.some((part) => part.keyword === 'try' && this.intrinsic(part));
+      case 'alt':
+        return any(node.parts);
+      default:
+        return false;
+    }
   }
 }
 
