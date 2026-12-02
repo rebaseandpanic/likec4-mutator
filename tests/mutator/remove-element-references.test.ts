@@ -90,8 +90,7 @@ function casc(files: Files, file: string, needle: string, role: RemovalReference
 }
 
 /** RRE: the removal throws a `ReferencedRemovalError` on `fqn` and changes nothing. */
-function expectRRE(files: Files, fqn: string, cascade: boolean): ReferencedRemovalError {
-  const m = LikeC4Mutator.fromFiles(files);
+function expectRRE(files: Files, fqn: string, cascade: boolean, m = LikeC4Mutator.fromFiles(files)): ReferencedRemovalError {
   const elements = m.listElements();
   const views = m.listViews();
   let error: unknown;
@@ -698,10 +697,22 @@ describe('rank targets (row 42)', SLOW, () => {
 });
 
 // ---------------------------------------------------------------------------
-// Rows 43, 44: unmodelled places block in both modes
+// Rows 43, 44: recovered flow, global definitions and import protection
 // ---------------------------------------------------------------------------
 
-describe('references in opaque blocks (row 43)', () => {
+/** A model with a second element named `api` that removing `app.api` does not touch. */
+const TWO = `${SPEC}model {
+  app = system {
+    api = service
+    db = service
+  }
+  other = system {
+    api = service
+  }
+}
+`;
+
+describe('removeElement typed default protection and chain cascade (rows 43 and 010)', SLOW, () => {
   const BLOCKS: Array<[string, string]> = [
     ['opt', "    opt {\n      app.api -> other\n    }\n"],
     ['loop', "    loop {\n      app.api -> other\n    }\n"],
@@ -714,12 +725,50 @@ describe('references in opaque blocks (row 43)', () => {
     ['break', "    break 'stop' {\n      app.api -> other\n    }\n"],
   ];
 
-  describe.each(BLOCKS)('%s', (_, block) => {
+  it.each(BLOCKS)('lists the endpoint inside %s at its written location', async (_, block) => {
     const files: Files = { 'm.c4': `${SPEC}${MODEL}views {\n  dynamic view d {\n    other -> app.db\n${block}  }\n}\n` };
-    it.each([false, true])('is RRE with cascade %s, opaque-flow not cascadable', async (cascade) => {
-      await expectValidLikeC4(files);
-      expect(expectRRE(files, 'app.api', cascade).references).toEqual([ref(files, 'm.c4', 'app.api -> other', 'opaque-flow', false, 'd')]);
-    });
+    await expectValidLikeC4(files);
+    expect(expectRRE(files, 'app.api', false).references).toEqual([ref(files, 'm.c4', 'app.api -> other', 'step-endpoint', true, 'd')]);
+  });
+
+  it('reports both endpoints of a dropped chain and cascades the entire chain', async () => {
+    const files = { 'm.c4': `${TWO}views {
+  dynamic view d {
+    try { }
+    catch {
+      app.api -> app.db -> app.api
+    }
+    other.api -> app.db
+  }
+}
+` };
+    await expectValidLikeC4(files);
+    const first = 'app.api -> app.db';
+    const last = 'app.api\n';
+    expect(expectRRE(files, 'app.api', false).references).toEqual([
+      ref(files, 'm.c4', first, 'step-endpoint', true, 'd'),
+      ref(files, 'm.c4', last, 'step-endpoint', true, 'd'),
+    ]);
+    const { result, after } = remove(files, 'app.api', true);
+    expect(result.cascaded).toEqual([
+      casc(files, 'm.c4', first, 'step-endpoint'),
+      casc(files, 'm.c4', last, 'step-endpoint'),
+    ]);
+    expect(after['m.c4']).toBe(`${TWO.replace('    api = service\n', '')}views {
+  dynamic view d {
+    try { }
+    other.api -> app.db
+  }
+}
+`);
+    await expectGone(files, after, [
+      ['m.c4', 'step-endpoint', 'app.api'],
+      ['m.c4', 'step-endpoint', 'app.db'],
+      ['m.c4', 'step-endpoint', 'app.api'],
+    ]);
+    expect((await computedViews(after)).d!.steps.map(({ source, target }) => [source, target])).toEqual([
+      ['other.api', 'app.db'],
+    ]);
   });
 });
 
@@ -842,7 +891,6 @@ describe('a cascade that empties a view is RRE (row 47, D77, D108)', () => {
       'child',
     ],
     ['a dynamic view whose only step names the element, beside a style rule', '  dynamic view d {\n    app.api -> other\n    style other {\n      color red\n    }\n  }\n', 'app.api -> other', 'step-endpoint', 'd'],
-    ['a dynamic view whose only step names the element, beside an opaque block', '  dynamic view d {\n    app.api -> other\n    opt {\n      other -> app.db\n    }\n  }\n', 'app.api -> other', 'step-endpoint', 'd'],
     ['a view whose include in a group names the element, beside an exclude', '  view v {\n    exclude other\n    group {\n      include app.api\n    }\n  }\n', 'app.api\n    }', 'predicate-item', 'v'],
   ];
 
@@ -860,6 +908,123 @@ describe('a cascade that empties a view is RRE (row 47, D77, D108)', () => {
       ref(files, 'm.c4', 'app.api\n  }', 'predicate-item', true, 'd'),
     ]);
   });
+});
+
+describe('removeElement cascade content floor', SLOW, () => {
+  const view = (lead: string, flow: string) => ({ 'm.c4': `${SPEC}${MODEL}views {
+  dynamic view d {
+${lead}${flow}  }
+}
+` });
+  const lead = '    app.api -> other\n';
+
+  it('keeps the contributing leaf of a retained opt', async () => {
+    const opt = '    opt {\n      other -> app.db\n    }\n';
+    const files = view(lead, opt);
+    await expectValidLikeC4(files);
+    const { m, after } = remove(files, 'app.api', true);
+    expect(after['m.c4']).toBe(view('', opt)['m.c4'].replace('    api = service\n', ''));
+    expect(m.getView('d')!.steps).toMatchObject([{ path: [0], keyword: 'opt' }]);
+    expect((await computedViews(after)).d!.steps.map(({ source, target }) => [source, target])).toEqual([
+      ['other', 'app.db'],
+    ]);
+  });
+
+  it('rejects when the only written survivor is in a suppressed handler', async () => {
+    const files = view(lead, '    try { } finally {\n      other -> app.db\n    }\n');
+    await expectValidLikeC4(files);
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(expectRRE(files, 'app.api', true, m).references).toEqual([
+      ref(files, 'm.c4', 'app.api -> other', 'step-endpoint', true, 'd'),
+    ]);
+    expect(m.getView('d')!.steps).toMatchObject([{ path: [0], type: 'step' }, { path: [1], keyword: 'try' }]);
+    expect((await computedViews(m.serialize())).d!.steps.map(({ source, target }) => [source, target])).toEqual([
+      ['app.api', 'other'],
+    ]);
+  });
+});
+
+it('removeElement staged catch cleanup and surviving bindings', SLOW, async () => {
+  const local = `model {
+  keep = system {
+    first = service
+    peer = service
+    last = service
+  }
+}
+`;
+  const primary = `${local}views {
+  dynamic view d {
+    try {
+      first -> peer
+    }
+    // before catch
+`;
+  const tail = `    // before finally
+    finally {
+      peer -> last
+    }
+  }
+}
+`;
+  const files = {
+    'defs.c4': SPEC + MODEL,
+    'flow.c4': primary + '    catch {\n      app.api -> keep.peer\n    }\n' + tail,
+  };
+  await expectValidLikeC4(files);
+  const { m, result, after } = remove(files, 'app.api', true);
+  expect(result.changedFiles.toSorted()).toEqual(['defs.c4', 'flow.c4']);
+  expect(result.implicitFlowRemovals).toEqual([{ kind: 'catch', view: 'd', path: [0, 1] }]);
+  expect(after).toEqual({
+    'defs.c4': (SPEC + MODEL).replace('    api = service\n', ''),
+    'flow.c4': primary + tail,
+  });
+  expect(m.getView('d')!.steps).toMatchObject([{ keyword: 'try', path: [0] }]);
+  const refs = (await linkedCatalogueReferences(after)).filter(({ role }) => role === 'step-endpoint');
+  expect(refs.map(({ file, text, target }) => [file, text, target])).toEqual([
+    ['flow.c4', 'first', { model: 'keep.first' }], ['flow.c4', 'peer', { model: 'keep.peer' }],
+    ['flow.c4', 'peer', { model: 'keep.peer' }], ['flow.c4', 'last', { model: 'keep.last' }],
+  ]);
+  await expectValidLikeC4(after);
+});
+
+it('removeElement nested cascade rollback across files', SLOW, async () => {
+  const defs = SPEC + MODEL;
+  const files = {
+    'a.c4': defs + `views {
+  dynamic view permitted {
+    app.api -> other
+    other -> app.db
+  }
+}
+`,
+    'b.c4': `views {
+  dynamic view blocked {
+    other -> app.db
+    opt {
+      alt {
+        when {
+          app.api -> other
+        }
+        else { }
+      }
+    }
+  }
+}
+`,
+  };
+  await expectValidLikeC4(files);
+  const control = remove({ 'a.c4': files['a.c4'] }, 'app.api', true);
+  expect(control.after['a.c4']).toBe(files['a.c4'].replace('    api = service\n', '').replace('    app.api -> other\n', ''));
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(expectRRE(files, 'app.api', true, m).references).toEqual([
+    ref(files, 'a.c4', 'app.api -> other', 'step-endpoint', true, 'permitted'),
+    ref(files, 'b.c4', 'app.api -> other', 'step-endpoint', true, 'blocked'),
+  ]);
+  const refs = (await linkedCatalogueReferences(m.serialize())).filter(({ role, text }) => role === 'step-endpoint' && text === 'app.api');
+  expect(refs.map(({ file, target }) => [file, target])).toEqual([
+    ['a.c4', { model: 'app.api' }], ['b.c4', { model: 'app.api' }],
+  ]);
 });
 
 describe('the of of a view another view extends (row 48, D113)', () => {
@@ -935,28 +1100,16 @@ describe('the removal closure into deployment views (rows 49, 50)', SLOW, () => 
 // ---------------------------------------------------------------------------
 
 describe('affected mode: the names of the subtree at unmodelled places (row 51)', () => {
-  /** A model with a second element named `api` that the removal does not touch. */
-  const TWO = `${SPEC}model {
-  app = system {
-    api = service
-    db = service
-  }
-  other = system {
-    api = service
-  }
-}
-`;
-  const CASES: Array<[string, Files, string, string, RemovalReference['role'], string | undefined]> = [
-    ['an element FqnRef in an opaque block', { 'm.c4': `${SPEC}${MODEL}views {\n  dynamic view d {\n    other -> app.db\n    opt {\n      api -> other\n    }\n  }\n}\n` }, 'm.c4', 'api -> other', 'opaque-flow', 'd'],
-    ['a later dotted segment in an opaque block', { 'm.c4': `${TWO}views {\n  dynamic view d {\n    app.db -> other\n    opt {\n      other.api -> app.db\n    }\n  }\n}\n` }, 'm.c4', 'other.api -> app.db', 'opaque-flow', 'd'],
-    ['unrecovered tokens', { 'm.c4': `${TWO}`, 'b.c4': "model {\n  a -> -> other.api 'q'\n}\n" }, 'b.c4', 'other.api', 'unrecovered', undefined],
-  ];
+  it('lists a short endpoint only when it links into the subtree', async () => {
+    const files = { 'm.c4': `${SPEC}${MODEL}views {\n  dynamic view d {\n    other -> app.db\n    opt {\n      api -> other\n    }\n  }\n}\n` };
+    await expectValidLikeC4(files);
+    expect(expectRRE(files, 'app.api', false).references).toEqual([ref(files, 'm.c4', 'api -> other', 'step-endpoint', true, 'd')]);
+  });
 
-  it.each(CASES)('%s', async (_, files, file, needle, role, view) => {
-    // P: the input is valid LikeC4, except the case of text the parser cannot recover.
-    if (role !== 'unrecovered') await expectValidLikeC4(files);
+  it('unrecovered tokens still protect the affected name', () => {
+    const files = { 'm.c4': TWO, 'b.c4': "model {\n  a -> -> other.api 'q'\n}\n" };
     for (const cascade of [false, true]) {
-      expect(expectRRE(files, 'app.api', cascade).references).toEqual([ref(files, file, needle, role, false, view)]);
+      expect(expectRRE(files, 'app.api', cascade).references).toEqual([ref(files, 'b.c4', 'other.api', 'unrecovered', false)]);
     }
   });
 
