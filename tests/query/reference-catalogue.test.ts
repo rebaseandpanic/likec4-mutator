@@ -51,7 +51,6 @@ const ROLES = [
   'step-endpoint',
   'style-target',
   'rank-target',
-  'opaque-flow',
   'global-or-import',
   'global-reference',
 ] as const;
@@ -181,20 +180,19 @@ describe('catalogue role coverage (row 2)', () => {
   });
 });
 
-describe('catalogue equals the linker (row 3)', () => {
+describe('recovered catalogue roles and linker parity', () => {
   it('checks the oracle facts the equality relies on', async () => {
     // P: an unresolved reference is null.
     const copy = await oracle(UNRESOLVED[0]!);
     expect(copy.find((r) => r.file === 'model10.c4' && r.role === 'extend-element-target' && r.text === 'shop.api')?.target).toBeNull();
 
-    // P: `par` / `parallel` and `global` are modelled (lc4m-15.32.1 D184); `opt`, `alt`, `try`, a stray `when` and an import are not.
+    // Recovered dynamic step references have ordinary roles, even in a dropped branch.
     const flows = await oracle(FLOWS);
     const views = FLOWS.files['views2.c4']!;
-    for (const marker of ['par {', "parallel 'Fan-out' {"]) {
-      expect(referencesIn(flows, 'views2.c4', blockLines(views, marker)).map((r) => r.unmodelled), marker).not.toContain(true);
-    }
-    for (const marker of ["opt 'Maybe' {", "alt 'Outcome' {", 'try {']) {
-      expect(referencesIn(flows, 'views2.c4', blockLines(views, marker)).map((r) => r.unmodelled), marker).not.toContain(false);
+    for (const marker of ['par {', "parallel 'Fan-out' {", "opt 'Maybe' {", "alt 'Outcome' {", 'try {']) {
+      const references = referencesIn(flows, 'views2.c4', blockLines(views, marker));
+      expect(references.length, marker).toBeGreaterThan(0);
+      expect(references.map((r) => r.unmodelled), marker).not.toContain(true);
     }
     const global = referencesIn(flows, 'specification.c4', blockLines(FLOWS.files['specification.c4']!, 'global {'));
     expect(global.length).toBeGreaterThan(0);
@@ -203,13 +201,17 @@ describe('catalogue equals the linker (row 3)', () => {
     const stray = { name: 'refs-flows, stray when', files: edited(FLOWS.files, 'views2.c4', "    break 'Stop' {", "    when 'stray' {\n      client -> platform.api\n    }\n    break 'Stop' {") };
     expect(await validateLikeC4(stray.files)).not.toEqual([]);
     const strayWhen = referencesIn(await oracle(stray), 'views2.c4', blockLines(stray.files['views2.c4']!, "when 'stray' {"));
-    expect(strayWhen.map((r) => r.unmodelled)).not.toContain(false);
+    expect(strayWhen.map(({ role, text, target, unmodelled }) => [role, text, target, unmodelled])).toEqual([
+      ['step-endpoint', 'client', { model: 'client' }, false],
+      ['step-endpoint', 'platform.api', { model: 'platform.api' }, false],
+    ]);
+    expect(catalogue(stray.files).filter((entry) => strayWhen.some((reference) => reference.file === entry.file && reference.offset === entry.offset)).map(tuple))
+      .toEqual(strayWhen.map(tuple));
     const imports = (await oracle(IMPORT)).filter((r) => IMPORT.files[r.file]!.split(/\r?\n/)[r.line - 1]!.startsWith('import'));
     expect(imports.length).toBeGreaterThan(0);
     expect(imports.map((r) => r.unmodelled)).not.toContain(false);
 
-    // P: on the roles they share, the oracle agrees with the legacy helpers; by design a step or
-    // `navigateTo` in an opaque block is `opaque-flow`, and a `navigateTo` in a `global` block `navigate-to`.
+    // The oracle and the earlier linker helpers agree on every shared role.
     for (const workspace of [CATALOG, FLOWS]) {
       // The legacy helpers read rule items in views and the deployment model only, but a `navigateTo`
       // everywhere: the other modelled references inside `global { }` (lc4m-15.32.1 D184) are outside
@@ -231,7 +233,7 @@ describe('catalogue equals the linker (row 3)', () => {
         ]),
         `${workspace.name}: linkedReferences`,
       ).toEqual({ legacyOnly: [], oracleOnly: [] });
-      const navigate = ['navigate-to', 'opaque-flow'];
+      const navigate = ['navigate-to'];
       const viewLegacy = (await linkedViewReferences(workspace.files)).map((r) => ({ ...r, group: r.role as string }));
       expect(
         unmatched(
@@ -241,14 +243,14 @@ describe('catalogue equals the linker (row 3)', () => {
             of: ['view-of'],
             extends: ['view-extends'],
             rule: ['predicate-item', 'style-target', 'rank-target'],
-            step: ['step-endpoint', 'opaque-flow'],
+            step: ['step-endpoint'],
             elementWithNavigateTo: navigate,
             relationWithNavigateTo: navigate,
             stepNavigateTo: navigate,
             relationshipNavigateTo: navigate,
             deploymentRelationshipNavigateTo: navigate,
           },
-          ['view-of', 'view-extends', 'predicate-item', 'rank-target', 'step-endpoint', 'navigate-to', 'opaque-flow'],
+          ['view-of', 'view-extends', 'predicate-item', 'rank-target', 'step-endpoint', 'navigate-to'],
         ),
         `${workspace.name}: linkedViewReferences`,
       ).toEqual({ legacyOnly: [], oracleOnly: [] });
@@ -517,22 +519,54 @@ describe('a view of an element whose descendant repeats the first segment (rows 
   });
 });
 
-describe('a par block inside an opaque block (row 3)', () => {
+describe('recovered roles in a diagnosed parallel branch', () => {
   const NESTED: Workspace = {
     name: 'par-in-alt',
     files: {
-      'm.c4': "specification {\n  element s\n}\nmodel {\n  a = s\n  b = s\n}\nviews {\n  dynamic view d {\n    a -> b\n    alt 'x' {\n      par {\n        b -> a\n      }\n    }\n  }\n}\n",
+      'm.c4': "specification {\n  element s\n}\nmodel {\n  a = s\n  b = s\n}\nviews {\n  dynamic view keep { a -> b }\n  dynamic view d {\n    a -> b\n    alt 'x' {\n      par {\n        b -> ghost { navigateTo keep }\n      }\n    }\n  }\n}\n",
     },
   };
 
-  it('treats the steps of the par block as unmodelled, as the oracle does', async () => {
+  it('lists recovered endpoints and navigation at their own locations', async () => {
     const references = await oracle(NESTED);
-    // P: the oracle reports the steps inside the alt block as unmodelled.
-    const inside = referencesIn(references, 'm.c4', blockLines(NESTED.files['m.c4']!, "alt 'x' {"));
-    expect(inside.length).toBeGreaterThan(0);
-    expect(inside.map((r) => [r.unmodelled, r.role])).toEqual(inside.map(() => [true, 'opaque-flow']));
+    const source = NESTED.files['m.c4']!;
+    expect(await validateLikeC4(NESTED.files)).not.toEqual([]);
+    const inside = referencesIn(references, 'm.c4', blockLines(source, "alt 'x' {"));
+    expect(inside.map(({ offset, role, text, target, unmodelled }) => [offset, role, text, target, unmodelled])).toEqual([
+      [source.indexOf('b -> ghost'), 'step-endpoint', 'b', { model: 'b' }, false],
+      [source.indexOf('ghost'), 'step-endpoint', 'ghost', null, false],
+      [source.indexOf('navigateTo keep') + 'navigateTo '.length, 'navigate-to', 'keep', { view: 'keep' }, false],
+    ]);
     expect(catalogue(NESTED.files).map(tuple).sort()).toEqual(references.map(tuple).sort());
   });
+});
+
+it('root and parallel reference catalogue keeps repeated step occurrences distinct', () => {
+  const source = `specification { element s }
+model { app = s { api = s } a = s b = s }
+views {
+  dynamic view d {
+    a -> api
+    par {
+      api -> b
+      a -> api -> a
+    }
+  }
+}
+`;
+  const root = source.indexOf('a -> api\n');
+  const parallel = source.indexOf('api -> b');
+  const chain = source.indexOf('a -> api -> a');
+  expect(catalogue({ 'm.c4': source }).filter(({ role }) => role === 'step-endpoint')
+    .map(({ file, role, offset, end, text, target }) => [file, role, offset, end, text, target])).toEqual([
+      ['m.c4', 'step-endpoint', root, root + 1, 'a', { model: 'a' }],
+      ['m.c4', 'step-endpoint', root + 5, root + 8, 'api', { model: 'app.api' }],
+      ['m.c4', 'step-endpoint', parallel, parallel + 3, 'api', { model: 'app.api' }],
+      ['m.c4', 'step-endpoint', parallel + 7, parallel + 8, 'b', { model: 'b' }],
+      ['m.c4', 'step-endpoint', chain, chain + 1, 'a', { model: 'a' }],
+      ['m.c4', 'step-endpoint', chain + 5, chain + 8, 'api', { model: 'app.api' }],
+      ['m.c4', 'step-endpoint', chain + 12, chain + 13, 'a', { model: 'a' }],
+    ]);
 });
 
 describe('references to global definitions (row 12, lc4m-15.32.1)', () => {
