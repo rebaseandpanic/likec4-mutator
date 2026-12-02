@@ -17,8 +17,8 @@ import { LikeC4Mutator, type ViewStepSpec } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import type { ViewStepInfo, ViewStepStatementInfo } from '../../src/query/types.js';
-import { computedViews, expectValidLikeC4, parsedStepAt, plainText } from '../helpers/likec4-model.js';
-import { expectStepSequence, expectValidViewWrite, stepSequence, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
+import { computedViews, expectValidLikeC4, observeDynamicFlow, parsedStepAt, plainText } from '../helpers/likec4-model.js';
+import { expectFlowTree, expectStepSequence, expectValidViewWrite, stepSequence, type SequenceGroup, type SequenceStep } from '../helpers/view-writes.js';
 
 // Each accepted write is checked against several LikeC4 builds.
 const SLOW = { timeout: 120_000 };
@@ -403,6 +403,56 @@ describe('every step field (row 75)', SLOW, () => {
 // Row 76: rejections
 // ---------------------------------------------------------------------------
 
+describe('nested step insertion boundaries', SLOW, () => {
+  it('inserts before the first leaf of a written opt', async () => {
+    const m = LikeC4Mutator.fromFiles(BASE);
+    const inserted = m.addViewStep('flow', { source: 'user', target: 'app.db', title: 'First' }, { path: [3, 0] });
+    const expected = workspace(FLOW.replace('    opt {\n      app.db', "    opt {\n      user -> app.db 'First'\n      app.db"));
+    expect(inserted.changedFiles).toEqual(['m.c4']);
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView('flow')!.steps![3]).toMatchObject({ path: [3], flow: { statements: [
+      { path: [3, 0], text: "user -> app.db 'First'" }, { path: [3, 1], text: 'app.db -> user' },
+    ] } });
+    const observed = await observeDynamicFlow(expected, 'flow');
+    expect(observed.diagnostics).toEqual([]);
+    expectFlowTree(observed.computed.filter(({ type }) => type === 'opt'), [{ type: 'opt', children: [
+      { type: 'step', step: { source: 'user', target: 'app.db', label: 'First' } },
+      { type: 'step', step: { source: 'app.db', target: 'user' } },
+    ] }], 'opt step order');
+  });
+
+  it('inserts and appends in finally at part index one when catch is absent', async () => {
+    const body = "    try 'Work' {\n      user -> app.api\n    } finally 'Close' {\n      app.db -> user 'Original'\n    }\n";
+    const prefix = '  dynamic view flow {\n    user -> app.api\n    app.api -> app.db\n';
+    const m = LikeC4Mutator.fromFiles(workspace(prefix + body + '  }\n'));
+    m.addViewStep('flow', { source: 'app.api', target: 'app.db', title: 'First' }, { path: [2, 1, 0] });
+    m.addViewStep('flow', { source: 'user', target: 'app.db', title: 'Last' }, { path: [2, 1, 2] });
+    const expected = workspace(prefix + [
+      "    try 'Work' {", '      user -> app.api', "    } finally 'Close' {",
+      "      app.api -> app.db 'First'", "      app.db -> user 'Original'", "      user -> app.db 'Last'", '    }', '  }', '',
+    ].join('\n'));
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView('flow')!.steps![2]).toMatchObject({ path: [2], flow: { parts: [
+      { keyword: 'try', path: [2, 0], statements: [{ path: [2, 0, 0] }] },
+      { keyword: 'finally', path: [2, 1], statements: [
+        { path: [2, 1, 0], text: "app.api -> app.db 'First'" },
+        { path: [2, 1, 1], text: "app.db -> user 'Original'" },
+        { path: [2, 1, 2], text: "user -> app.db 'Last'" },
+      ] },
+    ] } });
+    const observed = await observeDynamicFlow(expected, 'flow');
+    expect(observed.diagnostics).toEqual([]);
+    expectFlowTree(observed.computed.slice(2), [{ type: 'try', children: [
+      { type: 'try-block', title: 'Work', children: [{ type: 'step', step: { source: 'user', target: 'app.api' } }] },
+      { type: 'try-finally', title: 'Close', children: [
+        { type: 'step', step: { source: 'app.api', target: 'app.db', label: 'First' } },
+        { type: 'step', step: { source: 'app.db', target: 'user', label: 'Original' } },
+        { type: 'step', step: { source: 'user', target: 'app.db', label: 'Last' } },
+      ] },
+    ] }], 'try part order');
+  });
+});
+
 describe('addViewStep rejections (row 76)', SLOW, () => {
   it.each([
     { name: 'an ambiguous endpoint', rejected: { source: 'api', target: 'user' }, field: 'step.source', accepted: { source: 'app.api', target: 'user' }, entry: step('app.api', 'user', null) },
@@ -431,7 +481,6 @@ describe('addViewStep rejections (row 76)', SLOW, () => {
     { name: 'a path inside a par block that does not exist', path: [1, 5] },
     { name: 'a path into a single step', path: [0, 0] },
     { name: 'a path into a chain', path: [2, 0] },
-    { name: 'a path into a stage-6 block', path: [3, 0] },
     { name: 'a path that is not a list of indices', path: [-1] },
   ])('rejects $name on path', ({ path }) => {
     const m = LikeC4Mutator.fromFiles(BASE);
