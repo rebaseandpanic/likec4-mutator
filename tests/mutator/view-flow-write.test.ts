@@ -81,12 +81,12 @@ describe('authoring written flow statements and parts', together, () => {
   it('opens a bodyless view with ordered repeated alternative branches', async () => {
     const input = workspace('', '  dynamic view d\n', '}\n');
     const m = LikeC4Mutator.fromFiles(input);
-    m.addViewFlow('d', [0], { keyword: 'alt', parts: [
+    m.addViewFlow('d', [0], { keyword: 'alt', title: 'Checkout outcome', parts: [
       { keyword: 'if', statements: [ah] }, { keyword: 'if', statements: [bh] },
       { keyword: 'when', statements: [ch] }, { keyword: 'when', statements: [ah] },
       { keyword: 'else', statements: [bh] },
     ] });
-    const expected = workspace(`    alt {
+    const expected = workspace(`    alt 'Checkout outcome' {
       if {
         a -> b
       }
@@ -105,7 +105,7 @@ describe('authoring written flow statements and parts', together, () => {
     }
 `);
     expect(m.serialize()).toEqual(expected);
-    await model(expected, [{ type: 'alt', children: [
+    await model(expected, [{ type: 'alt', title: 'Checkout outcome', children: [
       { type: 'alt-if', children: [hop('a', 'b')] }, { type: 'alt-if', children: [hop('b', 'c')] },
       { type: 'alt-when', children: [hop('c', 'd')] }, { type: 'alt-when', children: [hop('a', 'b')] },
       { type: 'alt-else', children: [hop('b', 'c')] },
@@ -226,19 +226,20 @@ describe('title editing and strict authoring', together, () => {
     expect(m.serialize()).toEqual(original);
 
     expect(m.updateViewFlow('d', { path: [0], text: flowText }, { title: '' }).changedFiles).toEqual(['main.c4']);
-    const title = "A 'quote' and \"quote\" \\ next\nline";
+    const title = "A 'quote' and \"quote\" \\ next\rline\nend";
+    const writtenTry = String.raw`try 'A \'quote\' and "quote" \\ next\rline\nend' { a -> b }`;
     m.updateViewFlow('d', { path: [1] }, { title });
     m.updateViewFlowPart('d', { path: [1, 1], text: catchText }, { title: null });
     m.updateViewFlowPart('d', { path: [1, 2], text: "finally 'Close' { inner -> c }" }, { title: 'Done' });
     const expected = workspace(
-      "    opt '' { d -> a }\n" + "    try 'A \\'quote\\' and \"quote\" \\\\ next\\nline' { a -> b }\n" +
+      `    opt '' { d -> a }\n    ${writtenTry}\n` +
       beforeCatch + '    catch { b -> inner }\n' + beforeFinally + "    finally 'Done' { inner -> c }\n",
     );
     expect(m.serialize()).toEqual(expected);
     expect(flow(m).title).toBe('');
     expect(flow(m, 1).title).toBe(title);
     expect(flow(m, 1).parts.map(({ title, text }) => [title, text])).toEqual([
-      [title, "try 'A \\'quote\\' and \"quote\" \\\\ next\\nline' { a -> b }"],
+      [title, writtenTry],
       [undefined, 'catch { b -> inner }'], ['Done', "finally 'Done' { inner -> c }"],
     ]);
 
