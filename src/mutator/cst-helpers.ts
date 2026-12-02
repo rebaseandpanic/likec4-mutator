@@ -175,7 +175,7 @@ export function removalEditsForRanges(
       last.keepLineComments = range.keepLineComments;
       continue;
     }
-    spans.push({ offset: range.offset, end: range.end });
+    spans.push({ offset: range.offset, end: range.end, keepLineComments: range.keepLineComments });
   }
   return spans.map((span) => {
     const { offset, end, newText } = buildRemovalEdit(fullText, span.offset, span.end, {
