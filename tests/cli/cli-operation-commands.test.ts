@@ -119,6 +119,8 @@ const MODELS = {
   structuredStranded: { 'model.c4': flowModel(FLOW_NESTED + FLOW_ROOT) },
   structuredSuppressed: { 'model.c4': flowModel(FLOW_ROOT + '    try { } finally { db -> ext }\n' + "    ext -> app 'Healthy'\n") },
   structuredInvalid: { 'model.c4': flowModel('    when { app -> ext\n      app -> api }\n' + FLOW_ALT + FLOW_ROOT) },
+  structuredUnknownColor: { 'model.c4': flowModel('    when { app -> ext { color nocolor } }\n' + FLOW_ALT + FLOW_ROOT) },
+  structuredBackwardChain: { 'model.c4': flowModel('    when { app <- db -> ext }\n' + FLOW_ALT + FLOW_ROOT) },
   structuredDuplicate: { 'model.c4': flowModel(FLOW_BODY), 'duplicate.c4': 'views { dynamic view flow { app -> db } }\n' },
   handlerCascade: {
     'model.c4': HANDLER_PREFIX + '  removed = system\n' + HANDLER_PRIMARY +
@@ -2107,6 +2109,10 @@ const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('moveViewStep', 'structuredInvalid', { from: recover, to: [1, 0] },
     flowArgs('move-view-step', ['--from', recover], ['--to', [1, 0]]), 'to',
     (m) => m.moveViewStep('flow', recover, [1, 0])),
+  ...(['structuredUnknownColor', 'structuredBackwardChain'] as const).map((model) =>
+    exactFailure('moveViewStep', model, { from: recover, to: [1, 0] },
+      flowArgs('move-view-step', ['--from', recover], ['--to', [1, 0]]), 'to',
+      (m) => m.moveViewStep('flow', recover, [1, 0]))),
   exactFailure('moveViewStep', 'structuredStranded', { from: extract, to: [2] },
     flowArgs('move-view-step', ['--from', extract], ['--to', [2]]), 'from',
     (m) => m.moveViewStep('flow', extract, [2])),

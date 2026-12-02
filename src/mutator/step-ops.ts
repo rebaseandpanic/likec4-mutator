@@ -6,6 +6,8 @@ import { commentRanges, isLikeC4Id, isReferenceForm } from '../parser/grammar.js
 import type { ParsedDocument } from '../parser/types.js';
 import type { ImplicitFlowRemoval } from '../query/types.js';
 import { resolveFqnRef } from '../query/fqn.js';
+import { readMarkdownOrString } from '../query/likec4-text.js';
+import { readKindRelationshipStyle } from '../query/style-read.js';
 import type { ViewAstNode, ViewDeclaration, ViewStepParent, ViewStepStatementEntry } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
@@ -717,27 +719,48 @@ export function checkActivatedStep(
 ): void {
   const endpoint = (node: ViewAstNode | undefined): string => resolveFqnRef(node?.modelElement);
   let previous: string | undefined;
-  for (const segment of statement.segments) {
-    const step = writtenStep(segment.node);
-    const left = previous ?? endpoint(step.left);
-    const right = endpoint(step.right);
-    const direction = step.backward ? 'backward' : 'forward';
-    const properties = (segment.node.custom as { props?: ViewAstNode[] } | undefined)?.props ?? [];
-    const navigations = properties.filter((prop) => prop.$type === 'RelationNavigateToProperty');
-    try {
-      checkViewStep(view, { source: left, target: right, direction, kind: step.kind, kindForm: step.kindForm }, resolver, workspace, field);
-      for (const prop of navigations) {
-        const value = prop.value as { view?: { $refText?: string } } | undefined;
-        if (resolver.resolveViewText(value?.view?.$refText ?? '', 'dynamic') === undefined) {
-          throw new InvalidWriteError(field, 'navigateTo must name a declared dynamic view');
+  try {
+    for (const { node } of statement.segments) {
+      const step = writtenStep(node);
+      const left = previous ?? endpoint(step.left);
+      const right = endpoint(step.right);
+      checkViewStep(view, {
+        source: step.backward ? right : left,
+        target: step.backward ? left : right,
+        direction: step.backward ? 'backward' : 'forward',
+        kind: step.kind,
+        kindForm: step.kindForm,
+        title: step.title,
+      }, resolver, workspace, field);
+      // Check every authored property occurrence, including values superseded later in the body.
+      const props = (node.custom as { props?: ViewAstNode[] } | undefined)?.props ?? [];
+      for (const prop of props) {
+        const values = activatedStepProperty(prop);
+        if (values) {
+          checkViewStep(view, { source: left, target: right, ...values }, resolver, workspace, field, new Set(Object.keys(values)));
         }
       }
-    } catch (error) {
-      if (error instanceof InvalidWriteError) throw new InvalidWriteError(field, error.detail);
-      throw error;
+      previous = right;
     }
-    previous = right;
+    if (statement.form === 'chain' && !resolver.stepContribution(view).intrinsic(statement)) {
+      throw new InvalidWriteError(field, 'the written chain would not contribute to the computed view');
+    }
+  } catch (error) {
+    if (error instanceof InvalidWriteError) throw new InvalidWriteError(field, error.detail);
+    throw error;
   }
+}
+
+function activatedStepProperty(prop: ViewAstNode): Partial<ViewStepSpec> | undefined {
+  if (prop.$type === 'RelationNavigateToProperty') {
+    const value = prop.value as { view?: { $refText?: string } } | undefined;
+    return { navigateTo: value?.view?.$refText ?? '' };
+  }
+  if (prop.$type === 'RelationStringProperty' || prop.$type === 'NotesProperty' || prop.$type === 'NotationProperty') {
+    const value = readMarkdownOrString(prop);
+    return { [String(prop.key)]: value?.markdown !== undefined ? { md: value.markdown } : value?.text };
+  }
+  return readKindRelationshipStyle([prop]);
 }
 
 /**

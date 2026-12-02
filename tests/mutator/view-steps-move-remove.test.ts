@@ -300,13 +300,20 @@ describe('recovery and preservation in flow transfers', SLOW, () => {
     ['navigation to a static view', 'c -> d { navigateTo index }'],
     ['unresolved endpoint', 'unknown -> d'],
     ['newly active parent-child step', 'a -> leaf'],
+    ['undeclared color', 'c -> d { color nocolor }'],
+    ['undeclared color before a later valid color', 'c -> d { color nocolor color red }'],
+    ['chain after a backward step', 'a <- b -> c'],
   ])('rejects recovery that activates %s', async (_name, invalid) => {
     const input = nestedFiles("    when 'Recover' {\n      a -> b\n      " + invalid + '\n    }\n' + alternate);
     const m = LikeC4Mutator.fromFiles(input);
     const references = await linkedViewReferences(input);
+    const before = await observeDynamicFlow(input, 'v');
+    expect(before.edgeEndpoints).toEqual([['c', 'd'], ['d', 'a']]);
     expectRejected(m, () => m.moveViewStep('v', { path: [0] }, destination), 'to');
     expect(m.serialize()).toEqual(input);
     expect(await linkedViewReferences(m.serialize())).toEqual(references);
+    const after = await observeDynamicFlow(m.serialize(), 'v');
+    expect(after.computed).toEqual(before.computed);
   });
 
   it('rejects grouping a misplaced branch on its selected index and keeps valid root grouping behavior', () => {

@@ -479,4 +479,15 @@ describe('nested StepSeries writes and validation', SLOW, () => {
     expect(removed.serialize()).toEqual(nested(prefix + suffix));
     expect((await observeDynamicFlow(removed.serialize(), 'flow')).diagnostics).toEqual([]);
   });
+
+  it('rejects repairing a primary endpoint when that would activate an invalid catch', async () => {
+    const input = nested('    user -> app.api\n    try { unknown -> app.db }\n    catch { app.db -> user { color nocolor } }\n');
+    const before = await observeDynamicFlow(input, 'flow');
+    expect(before.edgeEndpoints).toEqual([['user', 'app.api']]);
+    const m = LikeC4Mutator.fromFiles(input);
+    const address = { path: [1, 0, 0], text: 'unknown -> app.db' };
+    expectRejected(m, () => m.updateViewStep('flow', address, { source: 'user' }), 'patch');
+    expect(m.serialize()).toEqual(input);
+    expect((await observeDynamicFlow(m.serialize(), 'flow')).computed).toEqual(before.computed);
+  });
 });

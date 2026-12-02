@@ -451,6 +451,42 @@ describe('nested step insertion boundaries', SLOW, () => {
       ] },
     ] }], 'try part order');
   });
+
+  it.each([
+    ['a handler with an undeclared color', "app.db -> user { color nocolor }"],
+    ['a handler with a chain after a backward step', 'app.db <- user -> app.api'],
+  ])('rejects filling an empty primary when it would activate %s', async (_name, hidden) => {
+    const prefix = '  dynamic view flow {\n    user -> app.api\n    try { }\n';
+    const input = workspace(prefix + "    finally 'Close' { " + hidden + " }\n  }\n");
+    const before = await observeDynamicFlow(input, 'flow');
+    expect(before.edgeEndpoints).toEqual([['user', 'app.api']]);
+    const m = LikeC4Mutator.fromFiles(input);
+    expectRejected(m, () => m.addViewStep('flow', { source: 'app.api', target: 'app.db' }, { path: [1, 0, 0] }), 'step');
+    expect(m.serialize()).toEqual(input);
+    const after = await observeDynamicFlow(m.serialize(), 'flow');
+    expect(after.computed).toEqual(before.computed);
+  });
+
+  it('activates a handler with valid written style, text and navigation when its primary gains a step', async () => {
+    const primary = '    try { }\n';
+    const handler = "    finally 'Close' { app.db -> user { color brand line dotted head vee tail crow notes \"\"\"**End**\"\"\" technology 'HTTP' navigateTo later } }\n";
+    const prefix = '  dynamic view flow {\n    user -> app.api\n';
+    const input = workspace(prefix + primary + handler + '  }\n');
+    expect((await observeDynamicFlow(input, 'flow')).edgeEndpoints).toEqual([['user', 'app.api']]);
+    const m = LikeC4Mutator.fromFiles(input);
+    m.addViewStep('flow', { source: 'app.api', target: 'app.db', title: 'Enables cleanup' }, { path: [1, 0, 0] });
+    const expected = workspace(prefix + "    try {\n      app.api -> app.db 'Enables cleanup'\n    }\n" + handler + '  }\n');
+    expect(m.serialize()).toEqual(expected);
+    const completed = await observeDynamicFlow(expected, 'flow');
+    expect(completed.diagnostics).toEqual([]);
+    expectFlowTree(completed.computed, [
+      { type: 'step', step: { source: 'user', target: 'app.api' } },
+      { type: 'try', children: [
+        { type: 'try-block', children: [{ type: 'step', step: { source: 'app.api', target: 'app.db', label: 'Enables cleanup' } }] },
+        { type: 'try-finally', title: 'Close', children: [{ type: 'step', step: { source: 'app.db', target: 'user', technology: 'HTTP' } }] },
+      ] },
+    ], 'activation by adding the first primary step');
+  });
 });
 
 describe('addViewStep rejections (row 76)', SLOW, () => {
