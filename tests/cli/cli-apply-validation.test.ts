@@ -69,6 +69,83 @@ function runApply(mutationsFile: unknown, model: string = source, priorOutput?: 
 
 const validAdd = { op: 'addElement', parent: 'app', kind: 'service', id: 'ok', title: 'Ok' };
 
+describe('whole-batch publication for nested flow writes', () => {
+  const files = {
+    'model.c4': 'specification { element system }\nmodel { a = system b = system c = system }\n',
+    'first.c4': [
+      'views {', '  dynamic view first {', "    alt 'Dispatch' {",
+      "      when 'Primary' { a -> b 'Before' }", '    }', '  }', '}', '',
+    ].join('\n'),
+    'second.c4': 'views {\n  dynamic view second\n}\n',
+  };
+  const prefix = [
+    { op: 'updateViewStep', id: 'first', address: { path: [0, 0, 0], text: "a -> b 'Before'" }, patch: { title: 'First write' } },
+    { op: 'addViewFlow', id: 'second', path: [0], flow: { keyword: 'opt', statements: [{ source: 'b', target: 'c' }] } },
+  ];
+  const updated = {
+    'model.c4': files['model.c4'],
+    'first.c4': files['first.c4'].replace("a -> b 'Before'", "a -> b 'First write'"),
+    'second.c4': 'views {\n  dynamic view second {\n    opt {\n      b -> c\n    }\n  }\n}\n',
+  };
+
+  it.each([
+    {
+      name: 'recursively malformed authored step',
+      later: { op: 'addViewFlow', id: 'second', path: [1], flow: { keyword: 'alt', parts: [
+        { keyword: 'when', statements: [{ source: 'b', target: 'c', unsupported: true }] },
+      ] } },
+      field: 'flow.parts[0].statements[0].unsupported',
+    },
+    {
+      name: 'well-formed guard that is stale after the prefix',
+      later: { op: 'updateViewStep', id: 'first', address: { path: [0, 0, 0], text: "a -> b 'Before'" }, patch: { title: 'Later write' } },
+      field: 'address.text',
+    },
+  ])('keeps both source files and all output destinations with a $name', async ({ later, field }) => {
+    const root = mkdtempSync(join(tmpdir(), 'likec4-flow-batch-'));
+    const read = (path: string) => Object.fromEntries(readdirSync(path).map((file) => [file, readFileSync(join(path, file), 'utf8')]));
+    const input = join(root, 'input');
+    const mutationsFile = join(root, 'mutations.json');
+    const preview = join(root, 'preview');
+    const absent = join(root, 'absent');
+    const existing = join(root, 'existing');
+    async function apply(mutations: object[], destination: string[]) {
+      writeFileSync(mutationsFile, JSON.stringify({ mutations }), 'utf8');
+      let stdout = '';
+      let stderr = '';
+      const program = buildProgram({ stdout: { write: (s) => { stdout += s; } }, stderr: { write: (s) => { stderr += s; } } });
+      const status = await program.run(['apply', '--dir', input, '--mutations', mutationsFile, ...destination]);
+      return { status, stdout, stderr };
+    }
+    try {
+      mkdirSync(input);
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(input, name), text, 'utf8');
+      mkdirSync(existing);
+      writeFileSync(join(existing, 'sentinel.txt'), 'keep existing output\n', 'utf8');
+
+      const control = await apply(prefix, ['--output', preview]);
+      expect(control.status, control.stderr).toBe(0);
+      expect(control.stderr).toBe('');
+      expect(control.stdout).toBe('Applied 2 mutation(s) successfully\n');
+      expect(read(preview)).toEqual(updated);
+      expect(read(input)).toEqual(files);
+
+      for (const destination of [['--in-place'], ['--output', absent], ['--output', existing]]) {
+        const rejected = await apply([...prefix, later], destination);
+        expect(rejected.status).toBe(1);
+        expect(rejected.stdout).toBe('');
+        expect(rejected.stderr.startsWith('Error: mutations[2].' + field + ': '), rejected.stderr).toBe(true);
+        expect(read(input)).toEqual(files);
+        expect(read(preview)).toEqual(updated);
+        expect(existsSync(absent)).toBe(false);
+        expect(read(existing)).toEqual({ 'sentinel.txt': 'keep existing output\n' });
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('Indexed errors for changed operation fields', () => {
   it.each([
     [{ op: 'addView', id: 'study', type: 'element', title: { md: 'a', txt: 'b' } }, 'title'],
