@@ -7,7 +7,7 @@
 `steps` lists the step statements of a dynamic view in source order, each with `path`, `text` and `sourceRange`:
 
 - `step` — a single step;
-- `chain` — `a -> b -> c`, its `segments` in order, each with its `segment` number and the text from its connector on;
+- `chain` — `a -> b -> c`, with ordered `segments` and a zero-based `segment` number on each. Segment 0 has the exact source text `a -> b`. Each later segment starts at the end of the previous one and includes the intervening whitespace, so segment 1 has ` -> c`;
 - `parallel` — a `par` / `parallel` block (`keyword` as written) with its `statements`, addressed `[i, j]`; `inModel` is `false` when the block contributes no step to LikeC4 (`par { }`, or a block holding only blocks LikeC4 discards, such as `par { opt { } }`), which LikeC4 drops;
 - `opaque` — a recovered flow block with its legacy `keyword`, `path`, `text`, `sourceRange` and `inModel`. Its `flow` data exposes the written tree for `opt`, `loop`, `break`, `alt` and `try`, including recovered loose branches.
 
@@ -72,6 +72,20 @@ mutator.addViewStep('checkout', { source: 'web', target: 'api', direction: 'back
 ```typescript
 mutator.updateViewStep('checkout', { path: [0] }, { title: 'Pays', technology: null, color: 'green' });
 mutator.updateViewStep('checkout', { path: [1] }, { direction: 'backward', kind: null }); // api <- web
+```
+
+For a chain at `[0]`, use the selected segment's exact `text` from `getView` as the guard. Preserve its whitespace.
+
+```typescript
+const chain = mutator.getView('checkout')?.steps?.[0];
+const i = 1;
+if (chain?.type === 'chain' && chain.segments[i]) {
+  mutator.updateViewStep(
+    'checkout',
+    { path: chain.path, segment: i, text: chain.segments[i].text },
+    { title: 'Confirms' },
+  );
+}
 ```
 
 - On a segment of a chain only the title, the kind, body strings, `navigateTo` and style change; changing its endpoints or direction is rejected (`patch.source`, `patch.target`, `patch.direction`), as they belong to the chain. A segment LikeC4 reads as returning stays returning.

@@ -919,7 +919,12 @@ export interface ViewStepInfo {
   sequence?: { step: number; parallel?: number };
   /** 0-based segment number inside a chain; absent for a single step */
   segment?: number;
-  /** Source text of the step, or of the segment from its connector on */
+  /**
+   * Exact source text of a step or chain segment, including whitespace.
+   * In `a -> b -> c`, segment 0 is `a -> b`. A later segment starts at the
+   * previous segment's end, so segment 1 is ` -> c` with the leading space.
+   * Use this string verbatim as an address guard for the segment.
+   */
   text: string;
   sourceRange: SourceRange;
 }
