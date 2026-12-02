@@ -15,7 +15,7 @@ import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import { DeploymentIndex } from '../../src/query/deployment-index.js';
 import { toSourceRange } from '../../src/query/source-range.js';
-import type { ViewRuleInfo, ViewStepInfo, ViewStepStatementInfo } from '../../src/query/types.js';
+import type { ViewFlowInfo, ViewRuleInfo, ViewStepInfo, ViewStepStatementInfo } from '../../src/query/types.js';
 import { ViewIndex } from '../../src/query/view-index.js';
 import { buildViewRules, buildViewSteps } from '../../src/query/view-query.js';
 import { ViewReferenceResolver } from '../../src/query/view-resolver.js';
@@ -76,6 +76,11 @@ function stepsOf(files: Record<string, string>, id: string): ViewStepStatementIn
 function single(statement: ViewStepStatementInfo | undefined): ViewStepInfo {
   expect(statement?.type).toBe('step');
   return (statement as Extract<ViewStepStatementInfo, { type: 'step' }>).step;
+}
+
+function flow(statement: ViewStepStatementInfo | undefined): ViewFlowInfo {
+  expect(statement).toMatchObject({ type: 'opaque', flow: expect.any(Object) });
+  return (statement as Extract<ViewStepStatementInfo, { type: 'opaque' }>).flow!;
 }
 
 const SPEC = `specification {
@@ -417,11 +422,161 @@ describe('addresses and source-only step fields (row 18)', () => {
     ]);
   });
 
-  it('stage-6 blocks are opaque, with keyword and text, without addressable inner paths', () => {
+  it('preserves the legacy opaque envelope and exposes the written flow structure', () => {
     const opaque = statements.filter((s): s is Extract<ViewStepStatementInfo, { type: 'opaque' }> => s.type === 'opaque');
     expect(opaque.map((s) => s.keyword)).toEqual(['opt', 'loop', 'alt', 'try', 'break']);
     expect(opaque.map((s) => s.text.split(/\s*\{/)[0])).toEqual(["opt 'Optional'", 'loop', "alt 'Outcome'", 'try', "break 'Stop'"]);
     expect(opaque.every((s) => !('statements' in s))).toBe(true);
+    expect(opaque.map(({ path, inModel }) => [path, inModel])).toEqual([
+      [[11], true], [[12], true], [[13], true], [[14], true], [[15], true],
+    ]);
+    expect(opaque.map((entry) => flow(entry).path)).toEqual([[11], [12], [13], [14], [15]]);
+    expect(flow(opaque[0]).statements[0]).toMatchObject({ path: [11, 0], type: 'step' });
+    expect(flow(opaque[2]).parts.map(({ keyword, path, title }) => [keyword, path, title])).toEqual([
+      ['if', [13, 0], 'ok'], ['when', [13, 1], 'retry'], ['else', [13, 2], undefined],
+    ]);
+    expect(flow(opaque[3]).parts.map(({ keyword, path, title }) => [keyword, path, title])).toEqual([
+      ['try', [14, 0], undefined], ['catch', [14, 1], 'error'], ['finally', [14, 2], undefined],
+    ]);
+    expect(flow(opaque[4]).sourceRange).toEqual(opaque[4]!.sourceRange);
+  });
+});
+
+describe('written flow paths and effective presence', () => {
+  it('keeps repeated branches, exact part spans and nested chain properties', () => {
+    const inline = ["try '' { app.web -> app.api }", "catch 'Inline' { app.api -> ext }", 'finally { ext -> app.web }'];
+    const multiline = ["try 'Work' {\n      app.web -> app.db\n    }", "finally 'Close' {\n      app.db -> ext\n    }"];
+    const hop = " -[async]-> app.api 'Returns' { description 'Response' technology 'HTTPS' notes 'Retry' notation 'Return' navigateTo next color red line dotted head vee tail crow }";
+    const files = dynamic(`    include app
+    alt 'Choice' {
+      if '' { app.web -> app.api }
+      if { app.web -> app.db }
+      when {
+        parallel '' { app.api -> app.db${hop} }
+      }
+      when 'Last' { ext -> app.web }
+    }
+    ${inline.join(' ')}
+    // before work
+    ${multiline[0]}
+    // before cleanup
+    ${multiline[1]}`, '  dynamic view next\n');
+    const entries = stepsOf(files, 'd');
+    expect(entries.map(({ path }) => path)).toEqual([[0], [1], [2]]);
+    const choice = flow(entries[0]);
+    expect(choice).toMatchObject({ keyword: 'alt', title: 'Choice', path: [0] });
+    expect(choice.parts.map(({ keyword, path, title }) => [keyword, path, title])).toEqual([
+      ['if', [0, 0], ''], ['if', [0, 1], undefined], ['when', [0, 2], undefined], ['when', [0, 3], 'Last'],
+    ]);
+    const parallel = choice.parts[2]!.statements[0] as Extract<ViewStepStatementInfo, { type: 'parallel' }>;
+    expect(parallel).toMatchObject({ type: 'parallel', keyword: 'parallel', title: '', path: [0, 2, 0] });
+    const chain = parallel.statements[0] as Extract<ViewStepStatementInfo, { type: 'chain' }>;
+    expect(chain).toMatchObject({ type: 'chain', path: [0, 2, 0, 0] });
+    expect(chain.segments).toHaveLength(2);
+    expect(chain.segments[0]).toMatchObject({
+      source: { text: 'app.api', target: 'app.api' }, target: { text: 'app.db', target: 'app.db' },
+      text: 'app.api -> app.db', arrow: '->', segment: 0,
+    });
+    expect(chain.segments[1]).toMatchObject({
+      source: { text: 'app.db', target: 'app.db' }, target: { text: 'app.api', target: 'app.api' },
+      text: hop, arrow: '-[async]->', direction: 'backward', kind: { name: 'async', form: 'bracket' }, segment: 1, title: 'Returns',
+      body: {
+        description: { txt: 'Response' }, technology: 'HTTPS', notes: { txt: 'Retry' }, notation: 'Return',
+        navigateTo: { text: 'next', target: 'next' }, style: { color: 'red', line: 'dotted', head: 'vee', tail: 'crow' },
+      },
+    });
+    const source = files['a.c4'];
+    const hopOffset = source.indexOf(hop);
+    expect(chain.segments[1]!.sourceRange).toMatchObject({ offset: hopOffset, end: hopOffset + hop.length });
+    for (const [index, texts] of [[1, inline], [2, multiline]] as const) {
+      const parts = flow(entries[index]).parts;
+      expect(parts.map(({ text }) => text)).toEqual(texts);
+      for (const [partIndex, part] of parts.entries()) {
+        const expected = texts[partIndex]!;
+        const offset = source.indexOf(expected);
+        expect(part.sourceRange).toMatchObject({ offset, end: offset + expected.length });
+        expect(part.path).toEqual([index, partIndex]);
+      }
+    }
+    expect(flow(entries[1]).parts.map(({ keyword, title }) => [keyword, title])).toEqual([
+      ['try', ''], ['catch', 'Inline'], ['finally', undefined],
+    ]);
+    const cleanup = flow(entries[2]).parts[1]!;
+    expect(cleanup).toMatchObject({ keyword: 'finally', title: 'Close', path: [2, 1] });
+    expect(cleanup.statements[0]).toMatchObject({ path: [2, 1, 0], text: 'app.db -> ext' });
+  });
+
+  it('projects ancestor-sensitive presence without creating new sequence identities', async () => {
+    const files = dynamic(`    when 'Loose' { app.web -> ext }
+    try { } finally { app.db -> ext }
+    par {
+      opt {
+        parallel 'Nested' { app.api -> app.db -> app.api }
+      }
+    }
+    ext -> app.web`);
+    const [loose, handled, outer, last] = stepsOf(files, 'd');
+    const dropped = flow(loose);
+    expect(dropped.inModel).toBe(false);
+    expect(single(dropped.statements[0])).toMatchObject({ inModel: false, source: { target: 'app.web' }, target: { target: 'ext' } });
+    const suppressed = flow(handled).parts[1]!;
+    expect(suppressed.inModel).toBe(false);
+    expect(single(suppressed.statements[0]).inModel).toBe(false);
+    const top = outer as Extract<ViewStepStatementInfo, { type: 'parallel' }>;
+    expect(top).toMatchObject({ type: 'parallel', inModel: true, path: [2] });
+    const inner = flow(top.statements[0]).statements[0] as Extract<ViewStepStatementInfo, { type: 'parallel' }>;
+    expect(inner).toMatchObject({ type: 'parallel', inModel: true, path: [2, 0, 0] });
+    const chain = inner.statements[0] as Extract<ViewStepStatementInfo, { type: 'chain' }>;
+    expect(chain.path).toEqual([2, 0, 0, 0]);
+    expect(chain.segments.map(({ inModel, source, target }) => [inModel, source.target, target.target])).toEqual([
+      [true, 'app.api', 'app.db'], [true, 'app.db', 'app.api'],
+    ]);
+    for (const segment of chain.segments) {
+      expect(segment).not.toHaveProperty('sequence');
+      expect(segment).not.toHaveProperty('edgeId');
+    }
+    expect(single(last).sequence).toEqual({ step: 2 });
+    const result = await observeDynamicFlow(files, 'd');
+    expectFlowTree(result.computed, [
+      { type: 'par', children: [{ type: 'opt', children: [{ type: 'par', title: 'Nested', children: [
+        { type: 'step', step: { source: 'app.api', target: 'app.db' } },
+        { type: 'step', step: { source: 'app.db', target: 'app.api' } },
+      ] }] }] },
+      { type: 'step', step: { source: 'ext', target: 'app.web' } },
+    ], 'computed tree omits the misplaced branch and suppressed try');
+    const offset = files['a.c4'].indexOf("when 'Loose'");
+    expect(result.diagnostics.map(({ file, severity, offset, end }) => ({ file, severity, offset, end }))).toEqual([
+      { file: 'a.c4', severity: 1, offset, end: offset + 'when'.length },
+    ]);
+  });
+
+  it('returns independently owned paths, parts and segment data on every read', () => {
+    const files = dynamic("    alt { when 'Keep' { app.api -> app.db -> ext 'End' } }");
+    const first = LikeC4Mutator.fromFiles(files);
+    const returned = first.getView('d')!.steps![0]!;
+    const block = flow(returned);
+    const part = block.parts[0]!;
+    returned.path.push(7);
+    expect(block.path).toEqual([0]);
+    part.path[1] = 42;
+    const chain = part.statements[0] as Extract<ViewStepStatementInfo, { type: 'chain' }>;
+    expect(chain.path).toEqual([0, 0, 0]);
+    chain.segments[1]!.target.text = 'wrong';
+    chain.segments.pop();
+    part.statements.splice(0, 1);
+    block.parts.length = 0;
+
+    for (const instance of [first, LikeC4Mutator.fromFiles(files)]) {
+      const original = instance.getView('d')!.steps![0]!;
+      expect(original.path).toEqual([0]);
+      const originalPart = flow(original).parts[0]!;
+      expect(originalPart).toMatchObject({ path: [0, 0], keyword: 'when', title: 'Keep' });
+      const originalChain = originalPart.statements[0] as Extract<ViewStepStatementInfo, { type: 'chain' }>;
+      expect(originalChain.path).toEqual([0, 0, 0]);
+      expect(originalChain.segments.map(({ target, title }) => [target.text, title])).toEqual([
+        ['app.db', undefined], ['ext', 'End'],
+      ]);
+    }
   });
 });
 
