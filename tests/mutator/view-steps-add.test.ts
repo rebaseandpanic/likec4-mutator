@@ -76,6 +76,29 @@ const OTHER = 'model {\n  ext = system {\n    deep = service\n  }\n}\n';
 const workspace = (flow = FLOW): Record<string, string> => ({ 'm.c4': `${MODEL}views {\n${flow}${OTHER_VIEWS}}\n`, 'n.c4': OTHER });
 const BASE = workspace();
 
+it('existing step insertion and segment selection', () => {
+  const m = LikeC4Mutator.fromFiles(BASE);
+  m.addViewStep('flow', { source: 'app.db', target: 'user', title: 'reply' }, { path: [1, 1] });
+  m.updateViewStep('flow', { path: [2], segment: 1, text: ' -> app.db' }, { title: 'writes' });
+  const expected = workspace(`  dynamic view flow {
+    user -> app.api
+    par {
+      app.api -> app.db
+      app.db -> user 'reply'
+    }
+    user -> app.api -> app.db 'writes'
+    opt {
+      app.db -> user
+    }
+    include app
+    autoLayout TopBottom
+  }
+`);
+  expect(m.serialize()).toEqual(expected);
+  expectRejected(m, () => m.updateViewStep('flow', { path: [2], segment: 1, text: ' -> app.db' }, { title: 'stale' }), 'text');
+  expect(m.serialize()).toEqual(expected);
+});
+
 /** A computed step entry, as the sequence comparison sees it. */
 const step = (source: string, target: string, title: string | null, extra: Partial<SequenceStep> = {}): SequenceStep => ({
   source,
