@@ -558,6 +558,16 @@ describe('written flow paths and effective presence', () => {
     expect(result.diagnostics.map(({ file, severity, offset, end }) => ({ file, severity, offset, end }))).toEqual([
       { file: 'a.c4', severity: 1, offset, end: offset + 'when'.length },
     ]);
+
+    const recovered = dynamic('    alt { opt { app.web -> ext } when { ext -> app.web } }');
+    const alternative = flow(stepsOf(recovered, 'd')[0]);
+    expect(alternative.parts.map(({ keyword, path, inModel, statements }) => [keyword, path, inModel, single(statements[0]).inModel])).toEqual([
+      ['opt', [0, 0], false, false], ['when', [0, 1], true, true],
+    ]);
+    const independent = await observeDynamicFlow(recovered, 'd');
+    expectFlowTree(independent.computed, [{ type: 'alt', children: [
+      { type: 'alt-when', children: [{ type: 'step', step: { source: 'ext', target: 'app.web' } }] },
+    ] }], 'only the recognized branch survives an alternative');
   });
 
   it('returns independently owned paths, parts and segment data on every read', () => {
