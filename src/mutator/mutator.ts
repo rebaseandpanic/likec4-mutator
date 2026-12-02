@@ -1297,8 +1297,8 @@ export class LikeC4Mutator {
    * Throw when σ would make a relationship or a dynamic step join an
    * element and its ancestor (LikeC4: `Invalid parent-child relationship`):
    * the model relationships of every file (at any nesting level and in
-   * `extend` bodies, a sourceless one starting at its owner) and the steps
-   * of dynamic views at modelled places.
+   * `extend` bodies, a sourceless one starting at its owner) and each
+   * recovered transition of a dynamic view, including later chain segments.
    *
    * @throws {InvalidWriteError} on `field`
    */
@@ -1317,17 +1317,25 @@ export class LikeC4Mutator {
         if (relation.resolved && joins(relation.sourceFqn, relation.targetFqn)) reject('relationship', file, relation.sourceFqn, relation.targetFqn);
       }
     }
-    const steps = new Map<object, CatalogueEntry[]>();
+    const statements = new Map<ViewStepStatementEntry, string>();
+    const targets = new Map<ViewAstNode, string>();
     for (const entry of this.referenceCatalogue().entries()) {
-      const step = entry.node.$container?.$container;
-      if (entry.role !== 'step-endpoint' || !step || entry.target === undefined || !('model' in entry.target)) continue;
-      steps.set(step, [...(steps.get(step) ?? []), entry]);
+      if (entry.stepReference?.role !== 'step-endpoint') continue;
+      statements.set(entry.stepReference.statement, entry.file);
+      if (entry.target && 'model' in entry.target) targets.set(entry.node, entry.target.model);
     }
-    for (const endpoints of steps.values()) {
-      for (let i = 1; i < endpoints.length; i++) {
-        const source = (endpoints[i - 1]!.target as { model: string }).model;
-        const target = (endpoints[i]!.target as { model: string }).model;
-        if (joins(source, target)) reject('step', endpoints[i]!.file, source, target);
+    const endpoint = (ref: ViewAstNode | undefined): string | undefined => {
+      const node = ref?.modelElement as ViewAstNode | undefined;
+      return node && targets.get(node);
+    };
+    for (const [statement, file] of statements) {
+      let previous: string | undefined;
+      for (const { node } of statement.segments) {
+        const step = writtenStep(node);
+        const source = step.left ? endpoint(step.left) : previous;
+        const target = endpoint(step.right);
+        if (source !== undefined && target !== undefined && joins(source, target)) reject('step', file, source, target);
+        previous = target;
       }
     }
   }

@@ -26,6 +26,7 @@ import {
   expectValidLikeC4,
   linkedCatalogueReferences,
   type LinkedCatalogueReference,
+  validateLikeC4,
 } from '../helpers/likec4-model.js';
 
 // Each accepted write is checked against several LikeC4 builds.
@@ -752,6 +753,40 @@ ${place !== 'global' ? `    ${place === 'finally' ? 'try { } finally' : 'opt'} {
     await expectValidLikeC4(files);
     const mutator = LikeC4Mutator.fromFiles(files);
     expectRejected(mutator, () => mutator.moveElement('app.api', { parent: 'core' }), 'parent');
+  });
+
+  const chain = (model: string, steps: string): Files => ({
+    'm.c4': `${SPEC}model {\n${model}\n}\nviews {\n  dynamic view d {\n    opt { ${steps} }\n  }\n}\n`,
+  });
+  const roots = '  a = system\n  b = system\n  c = system';
+
+  it('rejects a new parent-child relationship in the second hop of an opt chain', async () => {
+    const files = chain(roots, 'a -> b -> c');
+    await expectValidLikeC4(files);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expectRejected(mutator, () => mutator.moveElement('c', { parent: 'b' }), 'parent');
+  });
+
+  it('leaves earlier diagnostics and unresolved endpoints in nested chains on legal element moves', SLOW, async () => {
+    const links = async (files: Files) => (await linkedCatalogueReferences(files))
+      .filter(({ role }) => role === 'step-endpoint').map(({ target }) => target);
+    const gap = chain(roots, 'b -> missing -> c');
+    expect(await links(gap)).toEqual([{ model: 'b' }, null, { model: 'c' }]);
+    const throughGap = LikeC4Mutator.fromFiles(gap);
+    expect(throughGap.moveElement('c', { parent: 'b' }).fqn).toBe('b.c');
+    expect(throughGap.serialize()).toEqual(chain('  a = system\n  b = system {\n    c = system\n  }', 'b -> missing -> c'));
+    expect(await links(throughGap.serialize())).toEqual([{ model: 'b' }, null, { model: 'b.c' }]);
+
+    const diagnosed = chain('  a = system\n  b = system {\n    child = service\n  }\n  c = system', 'b -> child -> a');
+    expect(await validateLikeC4(diagnosed)).not.toEqual([]);
+    expect(await links(diagnosed)).toEqual([{ model: 'b' }, { model: 'b.child' }, { model: 'a' }]);
+    const withDiagnostic = LikeC4Mutator.fromFiles(diagnosed);
+    expect(withDiagnostic.moveElement('b', { parent: 'c' }).fqn).toBe('c.b');
+    expect(withDiagnostic.serialize()).toEqual(chain(
+      '  a = system\n  c = system {\n    b = system {\n      child = service\n    }\n  }',
+      'b -> child -> a',
+    ));
+    expect(await links(withDiagnostic.serialize())).toEqual([{ model: 'c.b' }, { model: 'c.b.child' }, { model: 'a' }]);
   });
 
   // Inside `global { }` the references are modelled (lc4m-15.32.1 D184): they keep their targets under σ, as in views.
