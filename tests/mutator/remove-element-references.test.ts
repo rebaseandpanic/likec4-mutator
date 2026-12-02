@@ -23,6 +23,7 @@ import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator, type RemoveElementResult } from '../../src/mutator/mutator.js';
 import { InvalidWriteError, ReferencedRemovalError, type RemovalReference } from '../../src/mutator/write-checks.js';
 import { ReferencedRemovalError as ExportedError } from '../../src/index.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import {
   computedViews,
   expectAcceptedWrite,
@@ -928,6 +929,21 @@ ${lead}${flow}  }
     expect((await computedViews(after)).d!.steps.map(({ source, target }) => [source, target])).toEqual([
       ['other', 'app.db'],
     ]);
+
+    const stable = '    other -> app.db\n';
+    const handlers = '    try { app.api -> other } catch { app.api -> app.db }\n';
+    const beforeTry = view(stable, handlers);
+    const expected = view(stable, '')['m.c4'].replace('    api = service\n', '');
+    await expectValidLikeC4(beforeTry);
+    const fullyEmptied = remove(beforeTry, 'app.api', true);
+    expect(fullyEmptied.result.implicitFlowRemovals).toEqual([
+      { kind: 'catch', view: 'd', path: [1, 1] },
+      { kind: 'try', view: 'd', path: [1] },
+    ]);
+    expect(fullyEmptied.after).toEqual({ 'm.c4': expected });
+    expect((await computedViews(fullyEmptied.after)).d!.steps.map(({ source, target }) => [source, target])).toEqual([
+      ['other', 'app.db'],
+    ]);
   });
 
   it('rejects when the only written survivor is in a suppressed handler', async () => {
@@ -1111,6 +1127,23 @@ describe('affected mode: the names of the subtree at unmodelled places (row 51)'
     for (const cascade of [false, true]) {
       expect(expectRRE(files, 'app.api', cascade).references).toEqual([ref(files, 'b.c4', 'other.api', 'unrecovered', false)]);
     }
+
+    const writtenTarget = 'app.api -> other';
+    const incomplete = `views {
+  dynamic view d {
+    try { other -> app.db }
+    catch /* retained comment */${writtenTarget}
+    }
+  }
+}
+`;
+    const tokenOffset = incomplete.indexOf(writtenTarget);
+    const { errors } = new C4Parser().parse(incomplete);
+    expect(errors.some(({ offset, length }) => offset <= tokenOffset && tokenOffset < offset + length)).toBe(true);
+    const recovered = { 'm.c4': SPEC + MODEL, 'b.c4': incomplete };
+    expect(expectRRE(recovered, 'app.api', false).references).toEqual([
+      ref(recovered, 'b.c4', writtenTarget, 'step-endpoint', true, 'd'),
+    ]);
   });
 
   it('an imported name', async () => {
