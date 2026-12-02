@@ -383,6 +383,21 @@ describe('title editing and strict authoring', together, () => {
     expect(separate.serialize()).toEqual({ ...split, 'main.c4': workspace("    opt 'New' { a -> b }\n")['main.c4'] });
     const observed = await observeDynamicFlow(separate.serialize() as Files, 'd');
     expect(observed.diagnostics.map(({ file }) => file)).toEqual(['separate.c4']);
+
+    const unclosed = workspace('    alt { when { d -> a } when { a -> b', undefined, '');
+    const partial = LikeC4Mutator.fromFiles(unclosed);
+    expect(flow(partial).parts[1]).toMatchObject({ keyword: 'when', path: [0, 1] });
+    expect(flow(partial).parts[1]).not.toHaveProperty('text');
+    rejects(partial, 'path', () => partial.addViewFlowPart('d', [0, 1], { keyword: 'when', statements: [bh] }));
+    rejects(partial, 'address', () => partial.removeViewFlowPart('d', { path: [0, 1] }));
+    expect(partial.serialize()).toEqual(unclosed);
+
+    const unclosedTry = workspace('    try { a -> b', undefined, '');
+    const partialTry = LikeC4Mutator.fromFiles(unclosedTry);
+    expect(flow(partialTry).parts[0]).toMatchObject({ keyword: 'try', path: [0, 0] });
+    expect(flow(partialTry).parts[0]).not.toHaveProperty('text');
+    rejects(partialTry, 'path', () => partialTry.addViewFlowPart('d', [0], { keyword: 'finally', statements: [bh] }));
+    expect(partialTry.serialize()).toEqual(unclosedTry);
   });
 });
 
@@ -436,6 +451,23 @@ describe('explicit and implicit flow removal', together, () => {
     expect(kept.removeViewStep('d', { path: [0] })).not.toHaveProperty('implicitFlowRemovals');
     expect(kept.serialize()).toEqual(workspace(stable));
     await model(workspace(stable), [hop('d', 'a')]);
+
+    const finallyAfter = ' finally { c -> d }\n';
+    const excluded = workspace('    try { missing -> b }' + finallyAfter + stable);
+    const before = await observeDynamicFlow(excluded, 'd');
+    expect(before.edgeEndpoints).toEqual([['d', 'a']]);
+    const recovered = LikeC4Mutator.fromFiles(excluded);
+    const cleanup = recovered.removeViewStep('d', { path: [0, 0, 0] });
+    expect(cleanup.changedFiles).toEqual(['main.c4']);
+    expect(cleanup.removedParallelBlocks).toEqual([]);
+    expect(cleanup).not.toHaveProperty('implicitFlowRemovals');
+    const expected = workspace('    try { }' + finallyAfter + stable);
+    expect(recovered.serialize()).toEqual(expected);
+    expect(flow(recovered).parts).toMatchObject([
+      { keyword: 'try', path: [0, 0], statements: [] },
+      { keyword: 'finally', path: [0, 1], inModel: false, statements: [{ text: 'c -> d' }] },
+    ]);
+    await model(expected, [hop('d', 'a')]);
   });
 
   it('preserves source in a suppressed finally and refuses the same removal in an active finally', async () => {
