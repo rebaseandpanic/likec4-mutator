@@ -10,7 +10,7 @@ import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
 import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
 import { GLOBAL_AST_TYPES, GLOBAL_NAMESPACE, GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
-import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepParent, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
+import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepBlockPart, type ViewStepParent, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
 import { buildGlobalsInfo } from '../query/globals-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
@@ -201,7 +201,9 @@ import {
   flowRemoval,
   insertStepEdits,
   isOwnBoundary,
+  keptBefore,
   outerFlowRemovals,
+  pathAfterFlowRemoval,
   planFlowRemoval,
   stepBoundaryAfterRemoval,
   stepPlacementIssue,
@@ -221,6 +223,7 @@ import {
   checkFlowPath,
   checkFlowTitlePatch,
   checkStepOptions,
+  checkParallelOptions,
   checkStructuredStep,
   checkViewFlowPartSpec,
   checkViewFlowSpec,
@@ -3306,15 +3309,7 @@ export class LikeC4Mutator {
       if (field !== 'step' && !presence.effective(inserted)) {
         throw new InvalidWriteError(field, 'the authored flow or part does not contribute in this body');
       }
-      const depth = path.length - 1;
-      const parent = path.slice(0, depth);
-      this.validateActivatedViewSteps(view, before, field, (previous) => {
-        const current = [...previous];
-        if (current.length > depth && parent.every((index, i) => index === current[i]) && current[depth]! >= path[depth]!) {
-          current[depth] = current[depth]! + 1;
-        }
-        return current;
-      });
+      this.validateActivatedViewSteps(view, before, field, (entry) => pathIncludingInsertion(entry.path, path));
       return {};
     });
     return { changedFiles: [file] };
@@ -3322,7 +3317,7 @@ export class LikeC4Mutator {
 
   private validateActivatedViewSteps(
     view: ViewDeclaration, before: ViewReferenceResolver, field: string,
-    candidatePath: (path: number[]) => number[] = (path) => path,
+    candidatePath: (entry: ViewStepStatementEntry) => number[] | undefined = (entry) => entry.path,
   ): void {
     const oldPresence = before.stepContribution(view);
     const updated = dynamicView(this.views, view.id!);
@@ -3330,8 +3325,12 @@ export class LikeC4Mutator {
     const presence = resolver.stepContribution(updated);
     const visit = (entry: ViewStepParent): void => {
       if ('form' in entry && entry.segments.length && !oldPresence.effective(entry)) {
-        const leaf = stepAt(updated, { path: candidatePath(entry.path) }, field, 'written').statement;
-        if (presence.effective(leaf)) checkActivatedStep(leaf, updated, resolver, this.workspace, field);
+        const path = candidatePath(entry);
+        if (!path) return;
+        const leaf = stepAt(updated, { path }, field, 'written').statement;
+        if (presence.effective(leaf) || (presence.activeContext(leaf) && !oldPresence.activeContext(entry))) {
+          checkActivatedStep(leaf, updated, resolver, this.workspace, field);
+        }
       }
       entry.statements.forEach(visit);
       if ('form' in entry) entry.parts.forEach(visit);
@@ -3472,52 +3471,79 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Move the step statement at `from` — a single step, a whole chain, a
-   * `par` block or a stage-6 block — to the boundary `to` of the named
-   * dynamic view `id` (US-11, D37).  Both are paths in the view as it is
-   * before the move: `to` is "before the statement at this path" (`[n]`
-   * after the last top-level statement, `[i, n]` at the end of the `par`
-   * block at `i`).  A move to the statement's own boundary (`to` equal to
-   * `from` or to the next path at its level) changes nothing.
+   * Move a written step, chain or whole flow within a dynamic view. Paths
+   * are relative to the pre-edit tree. The final index of `to` selects an
+   * insertion boundary, including append. The boundaries immediately
+   * before and after a statement at its current position are no-ops.
    *
-   * Leaving a `par` block (D40): a block the move empties is removed in the
-   * same write and its pre-write path reported in `removedParallelBlocks`; a
-   * move that would leave it holding only statements LikeC4 discards (such
-   * as an empty `opt { }`) is rejected on `from`, naming the block.
-   *
-   * Rejected, with nothing changed: `id` as for {@link LikeC4Mutator.addViewStep}, a view that is not a dynamic view included; a
-   * `from` that does not exist or a `text` that does not match (`from`,
-   * `text`); a single segment of a chain (`segment`); a `to` that does not
-   * exist, lies inside the moved statement, or puts a `par` block into a
-   * `par` block (`to`; LikeC4: Nested parallel blocks are not allowed).
+   * A whole misplaced branch can use a branch-list boundary in an alt.
+   * Destination placement and newly activated steps are checked on `to`.
+   * Extraction that would strand contributing content fails on `from`.
+   * Implicit cleanup reports the original paths, including the legacy
+   * `removedParallelBlocks` result.
    */
   moveViewStep(id: string, from: ViewStepAddress, to: number[]): ViewStepWriteResult {
     const view = dynamicView(this.views, id);
-    const source = this.statementAddress(view, from, 'from');
-    const insertion = stepInsertion(view, to, 'to');
-    const fromPath = source.statement.path!;
-    if (isOwnBoundary(fromPath, to)) return { changedFiles: [], removedParallelBlocks: [] };
-    if (insertion.parallel === source.statement) {
-      throw new InvalidWriteError('to', `${JSON.stringify(to)} lies inside the moved statement at ${JSON.stringify(fromPath)}`);
+    const source = this.statementAddress(view, from, 'from', 'written').statement;
+    const destination = stepBoundary(view, to, 'to');
+    const parent = destination.parent;
+    if (destination.kind === 'try-parts') throw new InvalidWriteError('to', 'a try part boundary does not accept a statement');
+    if (destination.kind === 'statements' && isOwnBoundary(source.path, to)) return { changedFiles: [], removedParallelBlocks: [] };
+    if (parent && source.path.length <= parent.path.length && source.path.every((index, i) => index === parent.path[i])) {
+      throw new InvalidWriteError('to', `${JSON.stringify(to)} lies inside the moved statement at ${JSON.stringify(source.path)}`);
     }
-    if (source.statement.form === 'parallel' && insertion.parallel && insertion.parallel !== source.statement.parent) {
+    const sameParent = source.parent === parent;
+    if (source.form === 'parallel' && parent && 'form' in parent && parent.form === 'parallel' && !sameParent) {
       throw new InvalidWriteError('to', `${JSON.stringify(to)} is inside a par block: a par block cannot go into a par block (LikeC4: Nested parallel blocks are not allowed)`);
+    }
+    let branch: ViewStepBlockPart | undefined;
+    if (destination.kind === 'branches') {
+      const keyword = source.keyword;
+      if (keyword !== 'if' && keyword !== 'when' && keyword !== 'else') {
+        throw new InvalidWriteError('to', 'only a misplaced branch can go into an alternative branch list');
+      }
+      branch = { keyword, parent: destination.parent, node: source.node, path: to, statements: source.statements };
     }
     const file = this.viewFile(view);
     const doc = this.document(file);
     const resolver = this.viewResolver();
-    const sameParent = source.statement.parent === insertion.parallel;
-    const selected = new Set<ViewStepParent>([source.statement]);
-    const plan = sameParent ? { removed: selected, ledger: [] } : planFlowRemoval(view, selected, resolver, 'from');
-    const target = stepBoundaryAfterRemoval(view, insertion, plan.removed);
-    const transfer = stepTransfer(doc, source.statement);
+    const selected = new Set<ViewStepParent>([source]);
+    const plan = planFlowRemoval(view, selected, resolver, 'from', parent && { parent, entry: branch ?? source });
+    const transfer = stepTransfer(doc, source);
     const outer = outerFlowRemovals(plan.removed);
-    const cuts = outer[0] === source.statement ? [transfer.removal]
+    const cuts = outer[0] === source ? [transfer.removal]
       : removalEditsForRanges(doc.fullText, outer.map((node) => flowRemoval(node, 'from')));
-    const carried: CarriedStep = { statement: source.statement, path: target.path, sameParent, field: 'to' };
-    const edits = insertStepEdits(doc, view, target.insertion, (indent) => (carried.rendered = transfer.render(indent)).text, cuts);
-    this.writeViewEdits(file, edits, new Set(), 'to', undefined, () => this.pairTransferredSteps(view, resolver, [carried]));
-    return { changedFiles: [file], removedParallelBlocks: parallelRemovalPaths(plan.ledger) };
+    let rendered: CarriedStep['rendered'];
+    const render = (indent: string) => (rendered = transfer.render(indent)).text;
+    let path: number[];
+    let edits: TextEdit[];
+    if (destination.kind === 'branches') {
+      const { parent, entries, index } = destination;
+      const before = entries.slice(index).find((entry) => !plan.removed.has(entry));
+      const boundary = before ? entries.indexOf(before) : entries.length;
+      path = [...pathAfterFlowRemoval(view, parent, plan.removed), keptBefore(entries, index, plan.removed)];
+      edits = flowPartInsertionEdits(doc, parent, boundary, render, cuts);
+    } else {
+      const target = stepBoundaryAfterRemoval(view, {
+        container: destination.parent, before: destination.entries[destination.index],
+      }, plan.removed);
+      path = target.path;
+      edits = insertStepEdits(doc, view, target.insertion, render, cuts);
+    }
+    this.writeViewEdits(file, edits, new Set(), 'to', undefined, () => {
+      const pairing = this.pairTransferredSteps(view, resolver, [{ statement: source, path, sameParent, field: 'to', branch: branch !== undefined, rendered }]);
+      this.validateActivatedViewSteps(view, resolver, 'to', (entry) => {
+        for (let ancestor: ViewStepParent | undefined = entry; ancestor; ancestor = ancestor.parent) {
+          if (plan.removed.has(ancestor)) return undefined;
+        }
+        return pathIncludingInsertion(pathAfterFlowRemoval(view, entry, plan.removed), path);
+      });
+      return pairing;
+    });
+    return {
+      changedFiles: [file], removedParallelBlocks: parallelRemovalPaths(plan.ledger),
+      ...(plan.ledger.length > 0 && { implicitFlowRemovals: plan.ledger }),
+    };
   }
 
   /**
@@ -3579,15 +3605,15 @@ export class LikeC4Mutator {
     opts: { path?: number[]; statements?: number[][]; steps?: ViewStepSpec[] } = {},
   ): ViewWriteResult {
     const view = dynamicView(this.views, id);
-    const statements = opts.statements ?? [];
-    const steps = opts.steps ?? [];
+    checkParallelOptions(opts);
+    const { statements = [], steps = [] } = opts;
     if (!Array.isArray(statements)) throw new InvalidWriteError('statements', `expected a list of top-level paths, got ${JSON.stringify(statements)}`);
     if (!Array.isArray(steps)) throw new InvalidWriteError('steps', `expected a list of steps, got ${JSON.stringify(steps)}`);
     if (statements.length + steps.length === 0) {
       throw new InvalidWriteError('statements', 'a par block needs at least one statement or step: LikeC4 drops an empty block');
     }
     const moved: ViewStepStatementEntry[] = [];
-    statements.forEach((path, i) => {
+    for (const [i, path] of statements.entries()) {
       const field = `statements[${i}]`;
       if (!Array.isArray(path) || path.length !== 1 || !Number.isInteger(path[0]) || path[0]! < 0) {
         throw new InvalidWriteError(field, `${JSON.stringify(path)} is not a top-level path [i]: only top-level statements go into a new par block`);
@@ -3601,9 +3627,13 @@ export class LikeC4Mutator {
       const issue = stepPlacementIssue(entry);
       if (issue) throw new InvalidWriteError(field, issue);
       moved.push(entry);
-    });
+    }
     const resolver = this.viewResolver();
-    const fields = steps.map((step, i) => checkViewStep(view, step, resolver, this.workspace, `steps[${i}]`));
+    const fields = Array.from(steps, (step, i) => {
+      const field = `steps[${i}]`;
+      checkStructuredStep(step, field);
+      return checkViewStep(view, step, resolver, this.workspace, field);
+    });
     if (fields.length === 0 && !moved.some((entry) => contributesSteps(entry, view, resolver))) {
       throw new InvalidWriteError(
         'statements',
@@ -3715,8 +3745,8 @@ export class LikeC4Mutator {
     const view = dynamicView(this.views, before.id!);
     const resolver = this.viewResolver();
     const oldPresence = oldResolver.stepContribution(before);
-    const ranges = carried.map(({ statement, path, rendered, sameParent, field }) => {
-      const { statement: candidate } = stepAt(view, { path }, field, 'written');
+    const ranges = carried.map(({ statement, path, rendered, sameParent, field, branch }) => {
+      const candidate = branch ? stepPartAt(view, { path }, field) : stepAt(view, { path }, field, 'written').statement;
       validateStepTransfer(statement, candidate, oldPresence, view, resolver, this.workspace, sameParent, field);
       const original = statement.node.$cstNode!;
       const start = rendered?.offsetOf(original.offset);
@@ -5762,7 +5792,17 @@ interface CarriedStep {
   path: number[];
   sameParent: boolean;
   field: string;
+  branch?: boolean;
   rendered?: ReturnType<ReturnType<typeof stepTransfer>['render']>;
+}
+
+function pathIncludingInsertion(previous: readonly number[], inserted: readonly number[]): number[] {
+  const path = [...previous];
+  const depth = inserted.length - 1;
+  if (path.length > depth && inserted.slice(0, depth).every((index, i) => path[i] === index) && path[depth]! >= inserted[depth]!) {
+    path[depth] = path[depth]! + 1;
+  }
+  return path;
 }
 
 function parallelRemovalPaths(ledger: readonly ImplicitFlowRemoval[]): number[][] {

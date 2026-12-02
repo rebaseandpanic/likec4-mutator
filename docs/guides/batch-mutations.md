@@ -279,11 +279,13 @@ Every view write of the library is an op with the same fields as its arguments �
 | `removeViewFlowPart` | `address` (`path` and optional exact `text` of a branch, catch or finally) |
 | `addViewStep` | `step` `{ source, target, direction?, kind?, kindForm?, title?, description?, technology?, notes?, notation?, navigateTo?, color?, line?, head?, tail? }`, `path` |
 | `updateViewStep` | `address` `{ path, segment?, text? }`, `patch` (the step fields; `null` removes `kind`, `title`, a body string, `navigateTo` or a style field) |
-| `moveViewStep` | `from` (a step address), `to` (a path) |
+| `moveViewStep` | `from` (a whole statement address), `to` (a pre-edit statement boundary, or an alternative branch boundary for a misplaced branch) |
 | `removeViewStep` | `address` |
 | `addViewParallel` | `path`, `statements` (top-level paths), `steps`; at least one of the last two |
 
 Flow mutations use the same nested shapes as the library. A stale retitle guard is reported as `mutations[i].address.text`. A title or payload problem identifies its own field, for example `mutations[i].flow.parts[0].statements[1].source`.
+
+Later mutations address the tree produced by the preceding mutations. Moving a branch from `[0]` to the alternative boundary at `[1, 0]` places the branch at `[0, 0]`. A later patch can address the branch's first step at `[0, 0, 0]`. A move failure identifies `mutations[i].from`, `mutations[i].from.text` or `mutations[i].to` as applicable.
 
 The `views` block ops address a block instead of a view: `block` `{ file, index }` in place of `id` (see [View folders and views blocks](views.md#view-folders-and-views-blocks)):
 
@@ -312,7 +314,7 @@ The global ops name a definition by `name` (see [Global block](view-rules.md#glo
 { "op": "addViewStep", "id": "checkout", "step": { "source": "web", "target": "api", "title": "Pays" }, "path": [2, 0] }
 ```
 
-The whole file is checked before any file is touched: unknown fields (also inside `rule`, `address`, `before`, `step`, `patch`, `links`), values of the wrong type and missing required fields are rejected with their full JSON path, such as `mutations[1].address.path[0]`. The checks that need the loaded files — references, declared kinds, tags and colors, the `par` block rules — run when the op is applied; a rejected op exits 1, names `mutations[i].<path>` and writes nothing. `moveViewStep` and `removeViewStep` print the `par` blocks they removed.
+The whole file is checked before any file is touched: unknown fields (also inside `rule`, `address`, `before`, `step`, `patch`, `links`), values of the wrong type and missing required fields are rejected with their full JSON path, such as `mutations[1].address.path[0]`. The checks that need the loaded files — references, declared kinds, tags and colors, the `par` block rules — run when the op is applied; a rejected op exits 1, names `mutations[i].<path>` and writes nothing. The move and removal commands report implicit cleanup with the pre-edit paths.
 
 ### Deployment operations
 

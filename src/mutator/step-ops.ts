@@ -569,6 +569,7 @@ export function planFlowRemoval(
   selected: ReadonlySet<ViewStepParent>,
   resolver: ViewReferenceResolver,
   field: string,
+  arrival?: { parent: ViewStepParent; entry: ViewStepParent },
 ) {
   const projection = resolver.stepContribution(view);
   const removed = new Set<ViewStepParent>();
@@ -578,8 +579,12 @@ export function planFlowRemoval(
       removed.add(node);
       return undefined;
     }
-    const statements = kept(node.statements);
-    const parts = 'form' in node ? kept(node.parts) : undefined;
+    let statements = kept(node.statements);
+    let parts = 'form' in node ? kept(node.parts) : undefined;
+    if (arrival?.parent === node) {
+      if ('form' in arrival.entry) statements = [...statements, arrival.entry];
+      else parts = [...parts!, arrival.entry];
+    }
     if (statements === node.statements && (!('form' in node) || parts === node.parts)) return node;
 
     const keyword = node.keyword;
@@ -634,29 +639,35 @@ export function outerFlowRemovals(removed: ReadonlySet<ViewStepParent>): ViewSte
   });
 }
 
+/** The address of the same written node after implicit and explicit cuts. */
+export function pathAfterFlowRemoval(view: ViewDeclaration, node: ViewStepParent, removed: ReadonlySet<ViewStepParent>): number[] {
+  const parent = node.parent;
+  const siblings: readonly ViewStepParent[] = 'form' in node ? (parent?.statements ?? view.steps) : node.parent.parts;
+  const index = siblings.indexOf(node);
+  return [...(parent ? pathAfterFlowRemoval(view, parent, removed) : []), keptBefore(siblings, index, removed)];
+}
+
+export function keptBefore(entries: readonly ViewStepParent[], index: number, removed: ReadonlySet<ViewStepParent>): number {
+  return entries.slice(0, index).filter((node) => !removed.has(node)).length;
+}
+
 /** Resolve a pre-edit insertion boundary after the selected source has been cut. */
 export function stepBoundaryAfterRemoval(view: ViewDeclaration, insertion: StepInsertion, removed: ReadonlySet<ViewStepParent>) {
   const parent = insertion.container ?? insertion.parallel;
   const peers = (node: ViewStepParent | undefined) => node?.statements ?? view.steps;
   const siblings = peers(parent);
   const boundary = insertion.before ? siblings.indexOf(insertion.before) : siblings.length;
-  const preceding = (nodes: readonly ViewStepParent[], index: number) => nodes.slice(0, index).filter((node) => !removed.has(node)).length;
-  const path = (node: ViewStepParent): number[] => {
-    const container = node.parent;
-    const siblings: readonly ViewStepParent[] = 'form' in node ? peers(container) : node.parent.parts;
-    return [...(container ? path(container) : []), preceding(siblings, siblings.indexOf(node))];
-  };
   const before = siblings.slice(boundary).find((step) => !removed.has(step));
   return {
-    path: [...(parent ? path(parent) : []), preceding(siblings, boundary)],
+    path: [...(parent ? pathAfterFlowRemoval(view, parent, removed) : []), keptBefore(siblings, boundary, removed)],
     insertion: { ...insertion, before },
   };
 }
 
 /** Check the part of a moved tree whose placement or activation could have changed. */
 export function validateStepTransfer(
-  before: ViewStepStatementEntry,
-  after: ViewStepStatementEntry,
+  before: ViewStepParent,
+  after: ViewStepParent,
   oldPresence: ReturnType<ViewReferenceResolver['stepContribution']>,
   view: ViewDeclaration,
   resolver: ViewReferenceResolver,
@@ -664,19 +675,20 @@ export function validateStepTransfer(
   sameParent: boolean,
   field: string,
 ): void {
-  const issue = stepPlacementIssue(after);
-  if (issue && (!sameParent || issue !== stepPlacementIssue(before))) throw new InvalidWriteError(field, issue);
+  const issue = 'form' in after ? stepPlacementIssue(after) : undefined;
+  if (issue && (!sameParent || !('form' in before) || issue !== stepPlacementIssue(before))) throw new InvalidWriteError(field, issue);
   const presence = resolver.stepContribution(view);
-  if (presence.effective(after) && !oldPresence.effective(before)) checkActivatedStep(after, view, resolver, workspace, field);
-  if (before.statements.length !== after.statements.length || before.parts.length !== after.parts.length) {
+  if ('form' in after && (presence.activeContext(after) && !oldPresence.activeContext(before) ||
+      presence.effective(after) && !oldPresence.effective(before))) {
+    checkActivatedStep(after, view, resolver, workspace, field);
+  }
+  const beforeParts = 'form' in before ? before.parts : [];
+  const afterParts = 'form' in after ? after.parts : [];
+  if (before.keyword !== after.keyword || before.statements.length !== after.statements.length || beforeParts.length !== afterParts.length) {
     throw new InvalidWriteError(field, 'the transferred statement changed shape');
   }
   before.statements.forEach((child, i) => validateStepTransfer(child, after.statements[i]!, oldPresence, view, resolver, workspace, true, field));
-  before.parts.forEach((part, index) => {
-    const counterpart = after.parts[index]!;
-    if (part.statements.length !== counterpart.statements.length) throw new InvalidWriteError(field, 'the transferred part changed shape');
-    part.statements.forEach((child, i) => validateStepTransfer(child, counterpart.statements[i]!, oldPresence, view, resolver, workspace, true, field));
-  });
+  beforeParts.forEach((part, i) => validateStepTransfer(part, afterParts[i]!, oldPresence, view, resolver, workspace, true, field));
 }
 
 /** Direct containment violations of LikeC4's dynamic-view validator. */
@@ -722,11 +734,6 @@ export function checkActivatedStep(
   }
 }
 
-/** The top-level index and, inside a `par` block, the inner index of `path`. */
-function levelOf(path: readonly number[]): { top: number; inner?: number } {
-  return path.length === 2 ? { top: path[0]!, inner: path[1]! } : { top: path[0]! };
-}
-
 /**
  * The top-level boundary `path` (`[i]`, `[n]` to append) as an insertion,
  * skipping the statements in `moved`: a boundary at a statement that leaves
@@ -749,8 +756,6 @@ export function topLevelInsertion(
 /** Whether moving the statement at `from` to the boundary `to` leaves it where it is. */
 export function isOwnBoundary(from: readonly number[], to: readonly number[]): boolean {
   if (from.length !== to.length) return false;
-  const a = levelOf(from);
-  const b = levelOf(to);
-  if (a.inner === undefined) return b.top === a.top || b.top === a.top + 1;
-  return a.top === b.top && (b.inner === a.inner || b.inner === a.inner! + 1);
+  const index = from.at(-1)!;
+  return from.slice(0, -1).every((part, i) => part === to[i]) && (to.at(-1) === index || to.at(-1) === index + 1);
 }

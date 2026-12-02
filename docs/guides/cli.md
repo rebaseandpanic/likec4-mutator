@@ -81,6 +81,8 @@ The command of an operation is the operation name in kebab-case, except the five
 
 The fields of each operation are described in [Batch mutations format](batch-mutations.md#batch-mutations-format); `likec4-mutator <command> --help` lists the flags of a command.
 
+`move-view-step --id checkout --from '{"path":[0]}' --to '[1,0]'` can recover a misplaced branch at the root by placing it first in the alternative at `[1]`. Both paths refer to the current source. A stale guard is reported on `--from.text`. A destination that introduces illegal placement or activates an invalid step is reported on `--to`.
+
 ### Flags
 
 A command's flags are its operation's fields in kebab-case (`viewId` → `--view-id`, `matchKind` → `--match-kind`), plus `--dir`, `--output` and `--json`. A value is encoded by the kind of the field:

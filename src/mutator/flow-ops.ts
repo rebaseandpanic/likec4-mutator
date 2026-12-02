@@ -78,6 +78,10 @@ export function checkStepOptions(value: unknown): void {
   fields(record(value, 'opts'), ['path'], 'opts');
 }
 
+export function checkParallelOptions(value: unknown): void {
+  fields(record(value, 'opts'), ['path', 'statements', 'steps'], 'opts');
+}
+
 function checkTitle(value: unknown, field: string): void {
   if (value === undefined) return;
   if (typeof value !== 'string') throw new InvalidWriteError(field, 'expected a plain string');
@@ -231,6 +235,7 @@ function isParallel(keyword: string | undefined): boolean {
 
 export function flowPartInsertionEdits(
   doc: ParsedDocument, parent: ViewStepStatementEntry, index: number, render: Renderer,
+  otherEdits: readonly TextEdit[] = [],
 ): TextEdit[] {
   const { fullText } = doc;
   const eol = lineEndingOf(fullText);
@@ -243,7 +248,7 @@ export function flowPartInsertionEdits(
     const snippet = render(inserts.innerIndent) + eol;
     if (next?.span) inserts.before(attachedStepStart(fullText, next.span.offset), snippet);
     else inserts.append(snippet);
-    return inserts.apply([]);
+    return inserts.apply(otherEdits);
   }
 
   const previous = parent.parts[index - 1]?.span;

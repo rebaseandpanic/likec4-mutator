@@ -325,6 +325,19 @@ export class StepContribution {
     return result;
   }
 
+  /** Whether the containing bodies would compute a valid step written here. */
+  activeContext(node: ViewStepParent): boolean {
+    const parent = node.parent;
+    if (!parent) return true;
+    const keyword = parent.keyword;
+    if ('form' in parent && (keyword === 'if' || keyword === 'when' || keyword === 'else')) return false;
+    if (!('form' in parent)) {
+      if (parent.parent.keyword === 'alt' && keyword !== 'if' && keyword !== 'when' && keyword !== 'else') return false;
+      if ((keyword === 'catch' || keyword === 'finally') && !this.intrinsic(parent.parent)) return false;
+    }
+    return this.activeContext(parent);
+  }
+
   private contributes(node: ViewStepParent): boolean {
     const any = (statements: readonly ViewStepParent[]) => statements.some((entry) => this.intrinsic(entry));
     if (!('form' in node)) {

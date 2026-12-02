@@ -238,7 +238,8 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
 
 type WrittenStepList =
   | { kind: 'statements'; parent?: ViewStepParent; entries: readonly ViewStepStatementEntry[] }
-  | { kind: 'branches' | 'try-parts'; parent: ViewStepStatementEntry; entries: readonly ViewStepBlockPart[] };
+  | { kind: 'branches'; parent: ViewStepStatementEntry; entries: readonly ViewStepBlockPart[] }
+  | { kind: 'try-parts'; parent: ViewStepStatementEntry; entries: readonly ViewStepBlockPart[] };
 
 function writtenStepList(view: ViewDeclaration, path: readonly number[], field: string): WrittenStepList {
   let list: WrittenStepList = { kind: 'statements', entries: view.steps };
@@ -250,7 +251,9 @@ function writtenStepList(view: ViewDeclaration, path: readonly number[], field: 
         throw new InvalidWriteError(field, `the statement at ${quote(parent.path)} has no child statements`);
       }
       if (parent.keyword === 'alt' || parent.keyword === 'try') {
-        list = { kind: parent.keyword === 'alt' ? 'branches' : 'try-parts', parent, entries: parent.parts };
+        list = parent.keyword === 'alt'
+          ? { kind: 'branches', parent, entries: parent.parts }
+          : { kind: 'try-parts', parent, entries: parent.parts };
         continue;
       }
     }

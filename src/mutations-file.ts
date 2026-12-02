@@ -1084,25 +1084,6 @@ const RULE_SPEC_FIELDS: Readonly<Record<ViewRuleSpec['kind'], ReadonlyArray<stri
 
 const RANK_VALUES = ['same', 'min', 'max', 'source', 'sink'] as const;
 const STEP_ADDRESS_FIELDS = ['path', 'segment', 'text'] as const satisfies ReadonlyArray<keyof ViewStepAddress>;
-const STEP_TEXT_FIELDS = ['title', 'description', 'technology', 'notes', 'notation'] as const;
-const STEP_STRING_FIELDS = [
-  'navigateTo',
-  'color',
-  'line',
-  'head',
-  'tail',
-] as const satisfies ReadonlyArray<keyof ViewStepSpec>;
-const STEP_FIELDS = [
-  'source',
-  'target',
-  'direction',
-  'kind',
-  'kindForm',
-  ...STEP_TEXT_FIELDS,
-  ...STEP_STRING_FIELDS,
-] as const satisfies ReadonlyArray<keyof ViewStepSpec>;
-const DIRECTIONS = ['forward', 'backward'] as const;
-const KIND_FORMS = ['bracket', 'dot'] as const;
 
 /** A rule (a {@link ViewRuleSpec}) at `obj[key]` (required). */
 function requireRule(obj: JsonObject, key: string, path: string): void {
@@ -1310,27 +1291,14 @@ function requireStepAddress(obj: JsonObject, key: string, path: string): void {
   optionalString(address, 'text', at);
 }
 
-/** A step object at `at`: `source` and `target` strings, enums, optional strings. */
-function checkStepObject(step: unknown, at: string): void {
-  if (!isObject(step)) {
-    throw new MutationsFileError(at, `expected a step { source, target, ... }, got ${describeValue(step)}`);
-  }
-  rejectUnknownFields(step, STEP_FIELDS, at, 'a step');
-  requireString(step, 'source', at);
-  requireString(step, 'target', at);
-  optionalEnum(step, 'direction', at, DIRECTIONS);
-  optionalEnum(step, 'kindForm', at, KIND_FORMS);
-  optionalString(step, 'kind', at);
-  for (const key of STEP_TEXT_FIELDS) optionalText(step, key, at);
-  for (const key of STEP_STRING_FIELDS) optionalString(step, key, at);
-}
-
 /** The new steps at `obj.steps`: an array of step objects. */
 function optionalSteps(obj: JsonObject, path: string): void {
   const value = obj.steps;
   if (value === undefined) return;
   if (!Array.isArray(value)) throw new MutationsFileError(`${path}.steps`, `expected an array of steps, got ${describeValue(value)}`);
-  value.forEach((step, i) => checkStepObject(step, `${path}.steps[${i}]`));
+  formChecks('addViewParallel', path, () => {
+    value.forEach((step, i) => checkStructuredStep(step, `steps[${i}]`));
+  });
 }
 
 /** The statements at `obj.statements`: an array of paths. */
