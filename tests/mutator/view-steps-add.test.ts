@@ -493,4 +493,34 @@ describe('bodyless, one-line and CRLF dynamic views (row 77)', SLOW, () => {
     expect(/(?<!\r)\n/.test(text)).toBe(false);
     await expectAccepted(m, before, 'd', (g) => [...g, { parallel: false, steps: [ENTRY] }]);
   });
+
+  const crlfHead = `${MODEL}views {\n  dynamic view d {\n`.replace(/\n/g, '\r\n');
+  const crlfTail = '  }\r\n  dynamic view later {\r\n    user -> app.db\r\n  }\r\n}\r\n';
+  const carriedLiteral = "'''\n        Original\n        continuation\n      '''";
+  const existing = "    user -> app.api {\r\n      description " + carriedLiteral + "\r\n    }\r\n";
+  const detailedStep: ViewStepSpec = {
+    ...NEW, description: 'Recorded response', navigateTo: 'later', line: 'dotted',
+  };
+
+  it.each([
+    {
+      name: 'addViewStep',
+      write: (m: LikeC4Mutator) => m.addViewStep('d', detailedStep),
+      expected: existing + "    app.db -> user {\r\n      description 'Recorded response'\r\n      navigateTo later\r\n      line dotted\r\n    }\r\n",
+    },
+    {
+      name: 'addViewParallel',
+      write: (m: LikeC4Mutator) => m.addViewParallel('d', { statements: [[0]], steps: [detailedStep] }),
+      expected: '    par {\r\n' +
+        "      user -> app.api {\r\n        description " + carriedLiteral + "\r\n      }\r\n" +
+        "      app.db -> user {\r\n        description 'Recorded response'\r\n        navigateTo later\r\n        line dotted\r\n      }\r\n" +
+        '    }\r\n',
+    },
+  ])('writes generated step bodies with CRLF through $name and preserves existing literal bytes', async ({ write, expected }) => {
+    const m = LikeC4Mutator.fromFiles({ 'm.c4': crlfHead + existing + crlfTail });
+    expect(write(m).changedFiles).toEqual(['m.c4']);
+    const actual = m.serialize();
+    expect(actual).toEqual({ 'm.c4': crlfHead + expected + crlfTail });
+    await expectValidLikeC4(actual);
+  });
 });

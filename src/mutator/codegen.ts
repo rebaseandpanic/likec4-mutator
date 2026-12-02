@@ -730,11 +730,11 @@ export function generateStep(opts: GenerateStepOpts, lineEnding: LineEnding = '\
     if (value === undefined || (value === '' && key !== 'title')) continue;
     const literal = formatStepText(key, value, { indent: innerIndent, lineEnding });
     if (key === 'title' && !usesMarkdown(value)) result += ` ${literal}`;
-    else lines.push(`${innerIndent}${key} ${literal}\n`);
+    else lines.push(`${innerIndent}${key} ${literal}`);
   }
-  if (opts.navigateTo) lines.push(`${innerIndent}navigateTo ${opts.navigateTo}\n`);
-  for (const [key, value] of style ? relationshipStyleEntries(style) : []) lines.push(`${innerIndent}${key} ${value}\n`);
-  if (lines.length > 0) result += ` {\n${lines.join('')}${indent}}`;
+  if (opts.navigateTo) lines.push(`${innerIndent}navigateTo ${opts.navigateTo}`);
+  for (const [key, value] of style ? relationshipStyleEntries(style) : []) lines.push(`${innerIndent}${key} ${value}`);
+  if (lines.length > 0) result += ` {${lineEnding}${lines.join(lineEnding)}${lineEnding}${indent}}`;
   return result;
 }
 
