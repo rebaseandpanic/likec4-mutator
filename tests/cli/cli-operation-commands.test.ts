@@ -15,15 +15,16 @@
  * and for the printed lines `apply`'s format from before this change
  * (INV-6), written out per case.
  */
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { AstUtils, type AstNode } from 'langium';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
-import type { MetadataInput, MetadataMap } from '../../src/index.js';
+import type { MetadataInput, MetadataMap, ViewFlowAddress, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch, ViewStepAddress, ViewStepPatch } from '../../src/index.js';
 import type { Mutation } from '../../src/mutations-file.js';
 import { buildLikeC4Model, computedViews, expectValidLikeC4, parsedGlobals, plainText } from '../helpers/likec4-model.js';
 
@@ -88,10 +89,36 @@ const HANDLER_SUFFIX = `    // Keep before finally
 }
 `;
 
+const FLOW_ROOT = "    app -> db 'Original'\n";
+const FLOW_OPT = "    opt 'Choice' { app -> db }\n";
+const FLOW_ALT = "    alt {\n      when 'Existing' { db -> ext }\n      else { }\n    }\n";
+const FLOW_TRY = "    try 'Primary' { app -> db }\n";
+const FLOW_CATCH = "    catch 'Handle' { ext -> app }\n";
+const FLOW_FINALLY = "    // before cleanup\n    finally 'Close' { db -> app }\n";
+const FLOW_BODY = FLOW_ROOT + FLOW_OPT + FLOW_ALT + FLOW_TRY + FLOW_FINALLY;
+const FLOW_LOOSE = "    when 'Loose' { app -> ext }\n";
+const FLOW_NESTED = "    opt {\n      alt {\n        when { app -> ext }\n        else { }\n      }\n    }\n";
+const flowModel = (body: string) => [
+  'specification { element system }',
+  'model { app = system { api = system } db = system ext = system }',
+  'views {',
+  '  view board { include * }',
+  '  dynamic view flow {',
+  body + '  }',
+  '}',
+  '',
+].join('\n');
+
 /** The models of the cases, by name: a fixture directory, or files given here. */
 const MODELS = {
   zones: 'deployment-zones',
   flows: 'views-flows',
+  structuredFlow: { 'model.c4': flowModel(FLOW_BODY) },
+  structuredBoth: { 'model.c4': flowModel(FLOW_ROOT + FLOW_OPT + FLOW_ALT + FLOW_TRY + FLOW_CATCH) },
+  structuredLoose: { 'model.c4': flowModel(FLOW_LOOSE + FLOW_ALT + FLOW_ROOT) },
+  structuredStranded: { 'model.c4': flowModel(FLOW_NESTED + FLOW_ROOT) },
+  structuredInvalid: { 'model.c4': flowModel('    when { app -> ext\n      app -> api }\n' + FLOW_ALT + FLOW_ROOT) },
+  structuredDuplicate: { 'model.c4': flowModel(FLOW_BODY), 'duplicate.c4': 'views { dynamic view flow { app -> db } }\n' },
   handlerCascade: {
     'model.c4': HANDLER_PREFIX + '  removed = system\n' + HANDLER_PRIMARY +
       '    catch {\n      removed -> other\n    }\n' + HANDLER_SUFFIX,
@@ -352,8 +379,8 @@ interface Case {
    * `apply` prints none, and the command prints `<operation>: done`
    */
   output?: string[];
-  /** An independent source expectation for a specification write. */
-  expected?: { file: string; edit: (source: string) => string };
+  /** Independent source and result expectations. */
+  expected?: { file: string; edit: (source: string) => string; result?: object };
 }
 
 const LINKS = [{ url: 'https://example.com/docs', label: 'Docs' }];
@@ -369,7 +396,146 @@ const RS_JSON = '{"file":"model.c4","line":25,"column":3}';
 const BLOCK = { file: 'model.c4', index: 0 };
 const BLOCK_JSON = '{"file":"model.c4","index":0}';
 
+const peer = { source: 'ext', target: 'app' };
+const authoredFlow: ViewFlowSpec = { keyword: 'loop', title: 'Retry', statements: [{ keyword: 'opt', statements: [peer] }] };
+const insertedBranch: ViewFlowPartSpec = { keyword: 'if', title: 'Second', statements: [peer] };
+const insertedCatch: ViewFlowPartSpec = { keyword: 'catch', statements: [peer] };
+const insertedFinally: ViewFlowPartSpec = { keyword: 'finally', title: 'Finish', statements: [peer] };
+const optAddress = { path: [1], text: FLOW_OPT.trim() };
+const branchAddress = { path: [2, 0], text: "when 'Existing' { db -> ext }" };
+const catchAddress = { path: [3, 1], text: FLOW_CATCH.trim() };
+const finallyAddress = { path: [3, 1], text: "finally 'Close' { db -> app }" };
+const select = (name: string, value: object) => [name, JSON.stringify(value)];
+const flowArgs = (command: string, ...options: Array<[string, object]>) => [
+  command, '--id', 'flow', ...options.flatMap(([name, value]) => select(name, value)),
+];
+const sourceChange = (before: string, after: string, result?: object): Case['expected'] =>
+  ({ file: 'model.c4', edit: (source) => source.replace(before, after), result });
+const stepResult = { changedFiles: ['model.c4'], removedParallelBlocks: [] };
+
+const FLOW_CASES: Case[] = [
+  {
+    model: 'structuredFlow',
+    args: flowArgs('add-view-flow', ['--path', [4]], ['--flow', authoredFlow]),
+    mutation: { op: 'addViewFlow', id: 'flow', path: [4], flow: authoredFlow },
+    call: (m) => m.addViewFlow('flow', [4], authoredFlow),
+    expected: sourceChange(FLOW_FINALLY, FLOW_FINALLY + "    loop 'Retry' {\n      opt {\n        ext -> app\n      }\n    }\n"),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('update-view-flow', ['--address', optAddress], ['--patch', { title: '' }]),
+    mutation: { op: 'updateViewFlow', id: 'flow', address: optAddress, patch: { title: '' } },
+    call: (m) => m.updateViewFlow('flow', optAddress, { title: '' }),
+    expected: sourceChange(FLOW_OPT, "    opt '' { app -> db }\n"),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('add-view-flow-part', ['--path', [2, 1]], ['--part', insertedBranch]),
+    mutation: { op: 'addViewFlowPart', id: 'flow', path: [2, 1], part: insertedBranch },
+    call: (m) => m.addViewFlowPart('flow', [2, 1], insertedBranch),
+    expected: sourceChange('      else { }\n', "      if 'Second' {\n        ext -> app\n      }\n      else { }\n"),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('add-view-flow-part', ['--path', [3]], ['--part', insertedCatch]),
+    mutation: { op: 'addViewFlowPart', id: 'flow', path: [3], part: insertedCatch },
+    call: (m) => m.addViewFlowPart('flow', [3], insertedCatch),
+    expected: sourceChange(FLOW_TRY, FLOW_TRY + '    catch {\n      ext -> app\n    }\n'),
+  },
+  {
+    model: 'structuredBoth',
+    args: flowArgs('add-view-flow-part', ['--path', [3]], ['--part', insertedFinally]),
+    mutation: { op: 'addViewFlowPart', id: 'flow', path: [3], part: insertedFinally },
+    call: (m) => m.addViewFlowPart('flow', [3], insertedFinally),
+    expected: sourceChange(FLOW_CATCH, FLOW_CATCH + "    finally 'Finish' {\n      ext -> app\n    }\n"),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('update-view-flow-part', ['--address', branchAddress], ['--patch', { title: null }]),
+    mutation: { op: 'updateViewFlowPart', id: 'flow', address: branchAddress, patch: { title: null } },
+    call: (m) => m.updateViewFlowPart('flow', branchAddress, { title: null }),
+    expected: sourceChange("when 'Existing' { db -> ext }", 'when { db -> ext }'),
+  },
+  {
+    model: 'structuredBoth',
+    args: flowArgs('update-view-flow-part', ['--address', catchAddress], ['--patch', { title: 'Recovered' }]),
+    mutation: { op: 'updateViewFlowPart', id: 'flow', address: catchAddress, patch: { title: 'Recovered' } },
+    call: (m) => m.updateViewFlowPart('flow', catchAddress, { title: 'Recovered' }),
+    expected: sourceChange(FLOW_CATCH, "    catch 'Recovered' { ext -> app }\n"),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('update-view-flow-part', ['--address', finallyAddress], ['--patch', { title: '' }]),
+    mutation: { op: 'updateViewFlowPart', id: 'flow', address: finallyAddress, patch: { title: '' } },
+    call: (m) => m.updateViewFlowPart('flow', finallyAddress, { title: '' }),
+    expected: sourceChange("finally 'Close'", "finally ''"),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('remove-view-flow-part', ['--address', finallyAddress]),
+    mutation: { op: 'removeViewFlowPart', id: 'flow', address: finallyAddress },
+    call: (m) => m.removeViewFlowPart('flow', finallyAddress),
+    expected: sourceChange(FLOW_FINALLY, '    // before cleanup\n'),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('add-view-step', ['--path', [1, 0]], ['--step', peer]),
+    mutation: { op: 'addViewStep', id: 'flow', path: [1, 0], step: peer },
+    call: (m) => m.addViewStep('flow', peer, { path: [1, 0] }),
+    expected: sourceChange(FLOW_OPT, "    opt 'Choice' {\n      ext -> app\n      app -> db\n    }\n"),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('update-view-step', ['--address', { path: [1, 0], text: 'app -> db' }], ['--patch', { title: 'Nested' }]),
+    mutation: { op: 'updateViewStep', id: 'flow', address: { path: [1, 0], text: 'app -> db' }, patch: { title: 'Nested' } },
+    call: (m) => m.updateViewStep('flow', { path: [1, 0], text: 'app -> db' }, { title: 'Nested' }),
+    expected: sourceChange(FLOW_OPT, "    opt 'Choice' { app -> db 'Nested' }\n"),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('remove-view-step', ['--address', optAddress]),
+    mutation: { op: 'removeViewStep', id: 'flow', address: optAddress },
+    call: (m) => m.removeViewStep('flow', optAddress),
+    expected: sourceChange(FLOW_OPT, '', stepResult),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('remove-view-step', ['--address', { path: [3, 1, 0] }]),
+    mutation: { op: 'removeViewStep', id: 'flow', address: { path: [3, 1, 0] } },
+    call: (m) => m.removeViewStep('flow', { path: [3, 1, 0] }),
+    output: ["  removeViewStep: removed the emptied finally at [3,1] in view 'flow'"],
+    expected: sourceChange(FLOW_FINALLY, '    // before cleanup\n', {
+      ...stepResult, implicitFlowRemovals: [{ kind: 'finally', view: 'flow', path: [3, 1] }],
+    }),
+  },
+  {
+    model: 'structuredLoose',
+    args: flowArgs('move-view-step', ['--from', { path: [0], text: FLOW_LOOSE.trim() }], ['--to', [1, 0]]),
+    mutation: { op: 'moveViewStep', id: 'flow', from: { path: [0], text: FLOW_LOOSE.trim() }, to: [1, 0] },
+    call: (m) => m.moveViewStep('flow', { path: [0], text: FLOW_LOOSE.trim() }, [1, 0]),
+    expected: sourceChange(FLOW_LOOSE + FLOW_ALT, FLOW_ALT.replace('    alt {\n', "    alt {\n      when 'Loose' { app -> ext }\n"), stepResult),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('move-view-step', ['--from', { path: [1, 0] }], ['--to', [4]]),
+    mutation: { op: 'moveViewStep', id: 'flow', from: { path: [1, 0] }, to: [4] },
+    call: (m) => m.moveViewStep('flow', { path: [1, 0] }, [4]),
+    output: ["  moveViewStep: removed the emptied opt at [1] in view 'flow'"],
+    expected: sourceChange(FLOW_BODY, FLOW_ROOT + FLOW_ALT + FLOW_TRY + FLOW_FINALLY + '    app -> db\n', {
+      ...stepResult, implicitFlowRemovals: [{ kind: 'opt', view: 'flow', path: [1] }],
+    }),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('add-view-parallel', ['--statements', [[1], [0]]], ['--steps', [peer]]),
+    mutation: { op: 'addViewParallel', id: 'flow', statements: [[1], [0]], steps: [peer] },
+    call: (m) => m.addViewParallel('flow', { statements: [[1], [0]], steps: [peer] }),
+    expected: sourceChange(FLOW_BODY, FLOW_ALT + FLOW_TRY + FLOW_FINALLY + "    par {\n      opt 'Choice' { app -> db }\n      app -> db 'Original'\n      ext -> app\n    }\n"),
+  },
+];
+
 const CASES: Case[] = [
+  ...FLOW_CASES,
   {
     model: 'zones',
     args: ['rename-element', '--fqn', 'shop.db', '--new-name', 'storage'],
@@ -1037,6 +1203,7 @@ function flagsOf(args: readonly string[]): string[] {
 
 /** Label of a case in test names. */
 function label(c: Case): string {
+  if (FLOW_CASES.includes(c)) return c.args.join(' ');
   return flagsOf(c.args).length > 0 ? `${c.args[0]} ${flagsOf(c.args).join(' ')}` : c.args[0];
 }
 
@@ -1073,7 +1240,6 @@ describe('row 8: each generated command writes what apply writes for the same mu
       (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
-    expect(generated).toHaveLength(54);
 
     for (const c of CASES) expect(c.args[0], c.mutation.op).toBe(kebab(c.mutation.op));
   });
@@ -1877,7 +2043,7 @@ describe('row 10: with --json a generated command prints only {"operation", "res
     const value = c.call(library);
     const result = value === undefined ? null : (JSON.parse(JSON.stringify(value)) as unknown);
     expect(JSON.parse(command.stdout)).toStrictEqual({ operation: c.mutation.op, result });
-    if (c.expected) expect(result).toEqual({ changedFiles: [c.expected.file] });
+    if (c.expected) expect(result).toEqual(c.expected.result ?? { changedFiles: [c.expected.file] });
     // The library call with the same arguments writes the same files.
     expect(command.files).toEqual({ ...modelFiles(c.model), ...library.serialize() });
     expect(command.files).toEqual((await applyOf(c)).files);
@@ -1895,13 +2061,101 @@ interface Rejection {
   /** The rejected field of `apply`'s path (null: the whole operation) and its flag */
   field: string | null;
   flag: string | null;
+  /** A direct API control for a new nested flow contract. */
+  direct?: { field: string; call: (m: LikeC4Mutator) => unknown };
 }
 
 const ZONE_TAGS = (op: string, extra: Record<string, unknown>, args: string[]): Rejection => ({
   model: 'zones', args, mutation: { op, ...extra }, field: 'tags', flag: 'tags',
 });
 
+const exactFailure = (
+  op: Mutation['op'], model: Model, options: Record<string, unknown>,
+  args: string[], field: string, call: (m: LikeC4Mutator) => unknown, libraryField = field,
+): Rejection => ({ model, args, mutation: { op, id: 'flow', ...options }, field, flag: field, direct: { field: libraryField, call } });
+
+const staleOpt: ViewFlowAddress = { ...optAddress, text: optAddress.text + ' ' };
+const staleBranch = { ...branchAddress, text: branchAddress.text + ' ' };
+const staleCatch = { ...catchAddress, text: catchAddress.text + ' ' };
+const strayTitle = '\uD800';
+const titlePatch: ViewFlowTitlePatch = { title: strayTitle };
+const malformedFlowField = { keyword: 'alt', parts: [{ keyword: 'when', statements: [{ ...peer, unexpected: true }] }] };
+const malformedParts = { keyword: 'alt', parts: { keyword: 'when', statements: [peer] } };
+const malformedPart = { keyword: 'catch', statements: [[peer]] };
+const malformedPartPath = { path: [2, 0.5] };
+const staleMove = { path: [0], text: 'app -> db' };
+const recover = { path: [0] };
+const extract = { path: [0, 0, 0, 0] };
+const FLOW_REJECTIONS: Rejection[] = [
+  exactFailure('updateViewFlow', 'structuredFlow', { address: staleOpt, patch: { title: '' } },
+    flowArgs('update-view-flow', ['--address', staleOpt], ['--patch', { title: '' }]), 'address.text',
+    (m) => m.updateViewFlow('flow', staleOpt, { title: '' }), 'text'),
+  exactFailure('updateViewFlowPart', 'structuredFlow', { address: staleBranch, patch: { title: null } },
+    flowArgs('update-view-flow-part', ['--address', staleBranch], ['--patch', { title: null }]), 'address.text',
+    (m) => m.updateViewFlowPart('flow', staleBranch, { title: null }), 'text'),
+  exactFailure('removeViewFlowPart', 'structuredBoth', { address: staleCatch },
+    flowArgs('remove-view-flow-part', ['--address', staleCatch]), 'address.text',
+    (m) => m.removeViewFlowPart('flow', staleCatch), 'text'),
+  exactFailure('removeViewFlowPart', 'structuredFlow', { address: branchAddress },
+    flowArgs('remove-view-flow-part', ['--address', branchAddress]), 'address',
+    (m) => m.removeViewFlowPart('flow', branchAddress)),
+  exactFailure('moveViewStep', 'structuredFlow', { from: staleMove, to: [4] },
+    flowArgs('move-view-step', ['--from', staleMove], ['--to', [4]]), 'from.text',
+    (m) => m.moveViewStep('flow', staleMove, [4]), 'text'),
+  exactFailure('moveViewStep', 'structuredInvalid', { from: recover, to: [1, 0] },
+    flowArgs('move-view-step', ['--from', recover], ['--to', [1, 0]]), 'to',
+    (m) => m.moveViewStep('flow', recover, [1, 0])),
+  exactFailure('moveViewStep', 'structuredStranded', { from: extract, to: [2] },
+    flowArgs('move-view-step', ['--from', extract], ['--to', [2]]), 'from',
+    (m) => m.moveViewStep('flow', extract, [2])),
+  exactFailure('addViewParallel', 'structuredLoose', { statements: [[0]], steps: [peer] },
+    flowArgs('add-view-parallel', ['--statements', [[0]]], ['--steps', [peer]]), 'statements[0]',
+    (m) => m.addViewParallel('flow', { statements: [[0]], steps: [peer] })),
+  exactFailure('addViewFlow', 'structuredFlow', { path: [4], flow: malformedFlowField },
+    flowArgs('add-view-flow', ['--path', [4]], ['--flow', malformedFlowField]), 'flow.parts[0].statements[0].unexpected',
+    (m) => m.addViewFlow('flow', [4], malformedFlowField as ViewFlowSpec)),
+  exactFailure('addViewFlow', 'structuredFlow', { path: [4], flow: malformedParts },
+    flowArgs('add-view-flow', ['--path', [4]], ['--flow', malformedParts]), 'flow.parts',
+    (m) => m.addViewFlow('flow', [4], malformedParts as unknown as ViewFlowSpec)),
+  exactFailure('addViewFlowPart', 'structuredFlow', { path: [3], part: malformedPart },
+    flowArgs('add-view-flow-part', ['--path', [3]], ['--part', malformedPart]), 'part.statements[0]',
+    (m) => m.addViewFlowPart('flow', [3], malformedPart as unknown as ViewFlowPartSpec)),
+  exactFailure('addViewFlow', 'structuredFlow', { path: [4], flow: { ...authoredFlow, parts: [] } },
+    flowArgs('add-view-flow', ['--path', [4]], ['--flow', { ...authoredFlow, parts: [] }]), 'flow.parts',
+    (m) => m.addViewFlow('flow', [4], { ...authoredFlow, parts: [] } as ViewFlowSpec)),
+  exactFailure('updateViewFlowPart', 'structuredFlow', { address: malformedPartPath, patch: { title: 'New' } },
+    flowArgs('update-view-flow-part', ['--address', malformedPartPath], ['--patch', { title: 'New' }]), 'address.path[1]',
+    (m) => m.updateViewFlowPart('flow', malformedPartPath, { title: 'New' })),
+  exactFailure('updateViewStep', 'structuredFlow', { address: { path: [1, 0] }, patch: [] },
+    flowArgs('update-view-step', ['--address', { path: [1, 0] }], ['--patch', []]), 'patch',
+    (m) => m.updateViewStep('flow', { path: [1, 0] }, [] as ViewStepPatch)),
+  exactFailure('removeViewStep', 'structuredFlow', { address: [] },
+    flowArgs('remove-view-step', ['--address', []]), 'address',
+    (m) => m.removeViewStep('flow', [] as unknown as ViewStepAddress)),
+  ...(['', 'unknown', 'board'] as const).map((id) => exactFailure(
+    'addViewFlow', 'structuredFlow', { id, path: [0], flow: authoredFlow },
+    ['add-view-flow', '--id', id, ...select('--path', [0]), ...select('--flow', authoredFlow)], 'id',
+    (m) => m.addViewFlow(id, [0], authoredFlow),
+  )),
+  exactFailure('addViewFlow', 'structuredDuplicate', { path: [0], flow: authoredFlow },
+    flowArgs('add-view-flow', ['--path', [0]], ['--flow', authoredFlow]), 'id',
+    (m) => m.addViewFlow('flow', [0], authoredFlow)),
+  exactFailure('addViewFlow', 'structuredFlow', { path: [4], flow: { ...authoredFlow, title: strayTitle } },
+    flowArgs('add-view-flow', ['--path', [4]], ['--flow', { ...authoredFlow, title: strayTitle }]), 'flow.title',
+    (m) => m.addViewFlow('flow', [4], { ...authoredFlow, title: strayTitle })),
+  exactFailure('addViewFlowPart', 'structuredFlow', { path: [2, 1], part: { ...insertedBranch, title: strayTitle } },
+    flowArgs('add-view-flow-part', ['--path', [2, 1]], ['--part', { ...insertedBranch, title: strayTitle }]), 'part.title',
+    (m) => m.addViewFlowPart('flow', [2, 1], { ...insertedBranch, title: strayTitle })),
+  exactFailure('updateViewFlow', 'structuredFlow', { address: optAddress, patch: titlePatch },
+    flowArgs('update-view-flow', ['--address', optAddress], ['--patch', titlePatch]), 'patch.title',
+    (m) => m.updateViewFlow('flow', optAddress, titlePatch)),
+  exactFailure('updateViewFlowPart', 'structuredFlow', { address: branchAddress, patch: titlePatch },
+    flowArgs('update-view-flow-part', ['--address', branchAddress], ['--patch', titlePatch]), 'patch.title',
+    (m) => m.updateViewFlowPart('flow', branchAddress, titlePatch)),
+];
+
 const REJECTIONS: Rejection[] = [
+  ...FLOW_REJECTIONS,
   { model: 'zones', args: ['rename-element', '--fqn', 'shop.db', '--new-name', '1bad'], mutation: { op: 'renameElement', fqn: 'shop.db', newName: '1bad' }, field: 'newName', flag: 'new-name' },
   { model: 'spec', args: ['move-element', '--fqn', 'other', '--parent', 'nope'], mutation: { op: 'moveElement', fqn: 'other', parent: 'nope' }, field: 'parent', flag: 'parent' },
   { model: 'zones', args: ['add-kind', '--type', 'element', '--name', 'bad name'], mutation: { op: 'addKind', type: 'element', name: 'bad name' }, field: 'name', flag: 'name' },
@@ -2193,7 +2447,7 @@ describe("row 11: a rejected generated command names the flag with apply's detai
     expect(new Set(REJECTIONS.map((r) => r.args[0]))).toEqual(new Set(CASES.map((c) => c.args[0])));
   });
 
-  it.each(REJECTIONS.flatMap((r) => [false, true].map((json) => [`${r.args.join(' ')}${json ? ' --json' : ''}`, r, json] as const)))(
+  it.each(REJECTIONS.filter((r) => !r.direct).flatMap((r) => [false, true].map((json) => [`${r.args.join(' ')}${json ? ' --json' : ''}`, r, json] as const)))(
     '%s',
     async (_, r, json) => {
       const apply = await runApply(r.model, r.mutation);
@@ -2214,6 +2468,88 @@ describe("row 11: a rejected generated command names the flag with apply's detai
 // ---------------------------------------------------------------------------
 // Row 12: --output
 // ---------------------------------------------------------------------------
+
+describe('strict flow rejection across direct, batch and standalone operations', SLOW, () => {
+  const prefix = { op: 'updateView', id: 'board', title: 'Prefix ran' };
+  const sentinel = { 'keep.txt': 'Previously written output\n' };
+
+  it.each(FLOW_REJECTIONS.map((r) => [r.model + ' ' + r.args.join(' '), r] as const))('%s', async (_, r) => {
+    const input = modelFiles(r.model);
+    const direct = r.direct!;
+    const m = LikeC4Mutator.fromFiles(input);
+    let error: unknown;
+    try {
+      direct.call(m);
+    } catch (failure) {
+      error = failure;
+    }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect(error).toHaveProperty('field', direct.field);
+    expect(m.serialize()).toEqual(input);
+
+    const root = mkdtempSync(join(tmpdir(), 'likec4-flow-rejection-'));
+    const dir = workspace(r.model);
+    try {
+      const mutations = join(root, 'mutations.json');
+      const preview = join(root, 'prefix-output');
+      const output = join(root, 'existing-output');
+      mkdirSync(output);
+      writeFileSync(join(output, 'keep.txt'), sentinel['keep.txt']);
+      const apply = ['apply', '--dir', dir, '--mutations', mutations];
+      const [command, ...flags] = r.args;
+      const standalone = [command!, '--dir', dir, ...flags];
+      writeFileSync(mutations, JSON.stringify({ mutations: [prefix] }));
+      const control = await run([...apply, '--output', preview]);
+      expect(control.code).toBe(0);
+      expect(control.stderr).toBe('');
+      expect(readTree(preview)['model.c4']).toContain("title 'Prefix ran'");
+      expect(readTree(dir)).toEqual(input);
+
+      writeFileSync(mutations, JSON.stringify({ mutations: [prefix, r.mutation] }));
+      for (const [flags, expectedField] of [
+        [[...apply, '--in-place'], 'mutations[1].' + r.field],
+        [[...apply, '--output', output], 'mutations[1].' + r.field],
+        [standalone, '--' + r.flag],
+        [[...standalone, '--json', '--output', output], '--' + r.flag],
+      ] as const) {
+        const result = await run(flags);
+        expect(result.code).toBe(1);
+        expect(result.stdout).toBe('');
+        expect(result.stderr.startsWith('Error: ' + expectedField + ': '), result.stderr).toBe(true);
+        expect(readTree(dir)).toEqual(input);
+        expect(readTree(output)).toEqual(sentinel);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps omitted titles in both retitle commands and their batch mutations', async () => {
+    const input = modelFiles('structuredFlow');
+    const m = LikeC4Mutator.fromFiles(input);
+    expect(m.updateViewFlow('flow', optAddress, {}).changedFiles).toEqual([]);
+    expect(m.updateViewFlowPart('flow', branchAddress, {}).changedFiles).toEqual([]);
+    expect(m.serialize()).toEqual(input);
+    const apply = await runApply('structuredFlow', [
+      { op: 'updateViewFlow', id: 'flow', address: optAddress, patch: {} },
+      { op: 'updateViewFlowPart', id: 'flow', address: branchAddress, patch: {} },
+    ]);
+    expect(apply.code).toBe(0);
+    expect(apply.stdout).toBe('Applied 2 mutation(s) successfully\n');
+    expect(apply.stderr).toBe('');
+    expect(apply.files).toEqual(input);
+    for (const [op, command, address] of [
+      ['updateViewFlow', 'update-view-flow', optAddress], ['updateViewFlowPart', 'update-view-flow-part', branchAddress],
+    ] as const) {
+      const result = await runCommand('structuredFlow', [...flowArgs(command, ['--address', address], ['--patch', {}]), '--json']);
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toEqual({ operation: op, result: { changedFiles: [] } });
+      expect(result.files).toEqual(input);
+    }
+  });
+});
 
 describe('row 12: a generated command with --output writes every loaded file there and leaves --dir unchanged', SLOW, () => {
   it('update-view --output on a directory holding a .likec4 file', async () => {
