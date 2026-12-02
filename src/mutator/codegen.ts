@@ -739,22 +739,15 @@ export function generateStep(opts: GenerateStepOpts, lineEnding: LineEnding = '\
 }
 
 /**
- * Generate a `par` block holding `statements` (D40: at least one).  Each
- * statement text starts with its first token and has its further lines
- * indented relative to that first line; every line is indented one level
- * deeper than `indent` (empty lines stay empty).  Lines are joined with
- * `\n`; the mutator writes the file's line ending.
+ * Generate a `par` block holding at least one statement. The renderers
+ * receive the indent of the body and preserve their own literal bytes.
  *
  * @throws {Error} when `statements` is empty: LikeC4 drops an empty block
  */
-export function generateParallel(indent: string, statements: readonly string[], newSteps: ReadonlyArray<(indent: string) => string> = []): string {
-  if (statements.length + newSteps.length === 0) throw new Error('A par block needs at least one statement: LikeC4 drops an empty block');
-  const innerIndent = indent + '  ';
-  const moved = statements
-    .flatMap((statement) => statement.split(LINE_BREAK))
-    .map((line) => (line === '' ? '' : innerIndent + line));
-  const body = [...moved, ...newSteps.map((step) => step(innerIndent))].join('\n');
-  return `${indent}par {\n${body}\n${indent}}`;
+export function generateParallel(indent: string, statements: ReadonlyArray<(indent: string) => string>, eol: LineEnding): string {
+  if (statements.length === 0) throw new Error('A par block needs at least one statement: LikeC4 drops an empty block');
+  const body = statements.map((statement) => statement(indent + '  ')).join(eol);
+  return `${indent}par {${eol}${body}${eol}${indent}}`;
 }
 
 // ---------------------------------------------------------------------------

@@ -12,6 +12,8 @@ export interface TextEdit {
   end: number;
   /** Replacement text (empty string = deletion) */
   newText: string;
+  /** Replacement already has its layout EOL and may contain verbatim literal bytes. */
+  preserveLineEndings?: boolean;
 }
 
 /**
@@ -77,5 +79,5 @@ export function lineEndingOf(text: string): LineEnding {
  */
 export function withLineEnding(edits: readonly TextEdit[], eol: LineEnding): TextEdit[] {
   if (eol === '\n') return [...edits];
-  return edits.map((e) => ({ ...e, newText: e.newText.replace(/(?<!\r)\n/g, eol) }));
+  return edits.map((e) => e.preserveLineEndings ? e : { ...e, newText: e.newText.replace(/(?<!\r)\n/g, eol) });
 }

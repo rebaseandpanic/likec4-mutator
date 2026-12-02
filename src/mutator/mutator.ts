@@ -191,12 +191,11 @@ import {
 import { containerAllows, viewContainer } from './rule-specs.js';
 import {
   checkViewStep,
-  indentedText,
   insertStepEdits,
   isOwnBoundary,
   leaveParallel,
   removeStatementEdit,
-  statementText,
+  stepTransfer,
   topLevelInsertion,
   stepInsertion,
   stepText,
@@ -3361,7 +3360,9 @@ export class LikeC4Mutator {
         }
       }
     }
-    const edits = insertStepEdits(doc, view, target, indentedText(statementText(doc, source.statement)), [removeStatementEdit(doc, removedNode)]);
+    const transfer = stepTransfer(doc, source.statement);
+    const cut = removedNode === source.statement.node ? transfer.removal : removeStatementEdit(doc, removedNode);
+    const edits = insertStepEdits(doc, view, target, (indent) => transfer.render(indent).text, [cut]);
     this.writeViewEdits(file, edits, new Set(), 'to');
     return { changedFiles: [file], removedParallelBlocks };
   }
@@ -3446,9 +3447,13 @@ export class LikeC4Mutator {
     const insertion = topLevelInsertion(view, opts.path, new Set(moved), 'path');
     const file = this.viewFile(view);
     const doc = this.document(file);
-    const texts = moved.map((entry) => statementText(doc, entry));
-    const rendered = fields.map((step) => stepText(step, lineEndingOf(doc.fullText)));
-    const edits = insertStepEdits(doc, view, insertion, (indent) => generateParallel(indent, texts, rendered), moved.map((entry) => removeStatementEdit(doc, entry.node)));
+    const transfers = moved.map((entry) => stepTransfer(doc, entry));
+    const eol = lineEndingOf(doc.fullText);
+    const render = [
+      ...transfers.map((transfer) => (indent: string) => transfer.render(indent).text),
+      ...fields.map((step) => stepText(step, eol)),
+    ];
+    const edits = insertStepEdits(doc, view, insertion, (indent) => generateParallel(indent, render, eol), transfers.map((transfer) => transfer.removal));
     this.writeViewEdits(file, edits, new Set(), 'statements');
     return { changedFiles: [file] };
   }

@@ -21,7 +21,7 @@
  *   edits of the operation applied to it, goes on its own lines between
  *   `{` and `}`, the new lines around it.
  */
-import { applyEdits, type TextEdit } from './text-edit.js';
+import { applyEdits, type LineEnding, type TextEdit } from './text-edit.js';
 import { findClosingBraceOffset, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 
 /**
@@ -57,6 +57,7 @@ export class BodyInsertions {
   constructor(
     private readonly fullText: string,
     private readonly block: BraceBlock,
+    private readonly lineEnding?: LineEnding,
   ) {}
 
   /**
@@ -103,10 +104,10 @@ export class BodyInsertions {
    * Insertions into a keyword block such as `model { ... }` or
    * `views { ... }`: its first `{` token and its closing `}`.
    */
-  static forBlock(cst: CstNodeLike, fullText: string, indent: string): BodyInsertions {
+  static forBlock(cst: CstNodeLike, fullText: string, indent: string, lineEnding?: LineEnding): BodyInsertions {
     const open = firstToken(cst, '{');
     if (open === undefined) throw new Error('internal: block without an opening brace');
-    return new BodyInsertions(fullText, { open, close: findClosingBraceOffset(cst), indent });
+    return new BodyInsertions(fullText, { open, close: findClosingBraceOffset(cst), indent }, lineEnding);
   }
 
   /**
@@ -124,6 +125,7 @@ export class BodyInsertions {
     body: { $cstNode?: CstNodeLike; rules?: ReadonlyArray<{ $cstNode?: CstNodeLike }>; steps?: ReadonlyArray<{ $cstNode?: CstNodeLike }> },
     fullText: string,
     indent: string,
+    lineEnding?: LineEnding,
   ): BodyInsertions {
     const cst = body.$cstNode;
     const open = cst && firstToken(cst, '{');
@@ -138,7 +140,7 @@ export class BodyInsertions {
       close: findClosingBraceOffset(cst),
       indent,
       ...(firstChild !== undefined && { firstChild }),
-    });
+    }, lineEnding);
   }
 
   /**
@@ -177,6 +179,14 @@ export class BodyInsertions {
   /** Indentation of the block's own lines (owner's indentation + one level). */
   get innerIndent(): string {
     return this.block.indent + '  ';
+  }
+
+  private get eol(): LineEnding {
+    return this.lineEnding ?? '\n';
+  }
+
+  private replacement(offset: number, end: number, newText: string): TextEdit {
+    return { offset, end, newText, ...(this.lineEnding !== undefined && { preserveLineEndings: true }) };
   }
 
   /** Lines that must open the body (tags). */
@@ -237,12 +247,12 @@ export class BodyInsertions {
     const { open, close } = this.block;
     if (this.block.create) {
       const lines = [...this.start, ...this.properties, ...this.positioned.map((p) => p.snippet), ...this.end].join('');
-      return [...edits, { offset: open, end: open, newText: ' {\n' + lines + this.block.indent + '}' }];
+      return [...edits, this.replacement(open, open, ' {' + this.eol + lines + this.block.indent + '}')];
     }
     const interior = fullText.substring(open + 1, close);
     if (/^\s*$/.test(interior)) {
       const lines = [...this.start, ...this.properties, ...this.positioned.map((p) => p.snippet), ...this.end].join('');
-      return [...edits, { offset: open + 1, end: close, newText: '\n' + lines + this.block.indent }];
+      return [...edits, this.replacement(open + 1, close, this.eol + lines + this.block.indent)];
     }
     if (this.isLaidOutOverLines()) return [...edits, ...this.insertIntoLines(edits)];
     return this.rewriteBlock(edits);
@@ -267,14 +277,17 @@ export class BodyInsertions {
       // At the end of the `{` line (before a trailing comment's line break).
       let at = fullText.indexOf('\n', open + 1);
       if (fullText[at - 1] === '\r') at--;
-      edits.push({ offset: at, end: at, newText: '\n' + withoutFinalNewline(this.start.join('')) });
+      edits.push(this.replacement(at, at, this.eol + withoutFinalNewline(this.start.join(''))));
     }
-    for (const [offset, lines] of this.anchored()) edits.push(insertBefore(fullText, offset, lines, others));
+    for (const [offset, lines] of this.anchored()) {
+      const edit = insertBefore(fullText, offset, lines, others, this.eol);
+      edits.push(this.replacement(edit.offset, edit.end, edit.newText));
+    }
     let atEnd = this.propertiesAtEnd() ? this.properties.join('') : '';
     atEnd += this.end.join('');
     if (atEnd !== '') {
       const at = lineStart(fullText, close);
-      edits.push({ offset: at, end: at, newText: atEnd });
+      edits.push(this.replacement(at, at, atEnd));
     }
     return edits;
   }
@@ -311,7 +324,7 @@ export class BodyInsertions {
       const local = own.map((e) => ({ offset: e.offset - start, end: e.end - start, newText: e.newText }));
       return applyEdits(fullText.substring(start, stop), local).trim();
     };
-    const asLines = (text: string): string => (text === '' ? '' : this.innerIndent + text + '\n');
+    const asLines = (text: string): string => (text === '' ? '' : this.innerIndent + text + this.eol);
     let content = '';
     let start = from;
     for (const [offset, lines] of anchored) {
@@ -320,8 +333,8 @@ export class BodyInsertions {
     }
     content += asLines(part(start, close));
     const atEnd = this.propertiesAtEnd() ? this.properties.join('') : '';
-    const newText = '\n' + this.start.join('') + content + atEnd + this.end.join('') + indent;
-    return [...outside, { offset: from, end: close, newText }];
+    const newText = this.eol + this.start.join('') + content + atEnd + this.end.join('') + indent;
+    return [...outside, this.replacement(from, close, newText)];
   }
 }
 
@@ -332,7 +345,7 @@ function lineStart(text: string, offset: number): number {
 
 /** `snippet` without its last line break. */
 function withoutFinalNewline(snippet: string): string {
-  return snippet.endsWith('\n') ? snippet.slice(0, -1) : snippet;
+  return snippet.replace(/\r?\n$/, '');
 }
 
 /**
@@ -342,7 +355,7 @@ function withoutFinalNewline(snippet: string): string {
  * between that code and the construct are replaced, unless another edit of
  * the operation (`others`) already touches them.
  */
-function insertBefore(text: string, offset: number, lines: string, others: readonly TextEdit[]): TextEdit {
+function insertBefore(text: string, offset: number, lines: string, others: readonly TextEdit[], eol: LineEnding): TextEdit {
   const start = lineStart(text, offset);
   const leading = text.substring(start, offset);
   if (/^[ \t]*$/.test(leading)) return { offset: start, end: start, newText: lines };
@@ -350,7 +363,7 @@ function insertBefore(text: string, offset: number, lines: string, others: reado
   while (wsStart > start && (text[wsStart - 1] === ' ' || text[wsStart - 1] === '\t')) wsStart--;
   if (others.some((e) => e.offset < offset && e.end > wsStart)) wsStart = offset;
   const indent = /^[ \t]*/.exec(lines)?.[0] ?? '';
-  return { offset: wsStart, end: offset, newText: '\n' + lines + indent };
+  return { offset: wsStart, end: offset, newText: eol + lines + indent };
 }
 
 /** Offset of the first non-hidden token of `node` whose text is `text`. */

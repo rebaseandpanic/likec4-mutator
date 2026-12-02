@@ -1,9 +1,10 @@
 /**
  * Text-edit operations and checks that target the steps of dynamic views.
  */
-import { isLikeC4Id, isReferenceForm } from '../parser/grammar.js';
+import { CstUtils, type CstNode } from 'langium';
+import { commentRanges, isLikeC4Id, isReferenceForm } from '../parser/grammar.js';
 import type { ParsedDocument } from '../parser/types.js';
-import type { ViewAstNode, ViewDeclaration, ViewStepStatementEntry } from '../query/view-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewStepParent, ViewStepStatementEntry } from '../query/view-index.js';
 import { contributesSteps, type ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
@@ -159,6 +160,8 @@ export function checkViewStep(
 export interface StepInsertion {
   /** The `par` block it goes into; undefined at the top level */
   parallel?: ViewStepStatementEntry;
+  /** A written statement body, including a separately addressed part. */
+  container?: ViewStepParent;
   /** The statement it goes before; undefined to append (after the last statement of its level) */
   before?: ViewStepStatementEntry;
 }
@@ -199,24 +202,27 @@ export function insertStepEdits(
 ): TextEdit[] {
   const { fullText } = doc;
   const indent = getNodeIndent(view.node, fullText);
+  const eol = lineEndingOf(fullText);
   if (!view.body) {
     const end = view.node.$cstNode?.end;
     if (end === undefined) throw new Error(`internal: view '${view.id}' has no CST node`);
-    return [{ offset: end, end, newText: ` {\n${text(indent + '  ')}\n${indent}}` }];
+    return [{ offset: end, end, newText: ` {${eol}${text(indent + '  ')}${eol}${indent}}`, preserveLineEndings: true }];
   }
-  if (insertion.parallel) {
-    const block = insertion.parallel.node;
+  const container = insertion.container ?? insertion.parallel;
+  if (container) {
+    const block = 'form' in container ? container.node : container.owner;
+    if (!block) throw new Error('internal: step body without an AST node');
     const cst = block.$cstNode;
     if (!cst) throw new Error('internal: par block without a CST node');
-    const inserts = BodyInsertions.forBlock(cst as Parameters<typeof BodyInsertions.forBlock>[0], fullText, getNodeIndent(block, fullText));
-    const line = text(inserts.innerIndent) + '\n';
+    const inserts = BodyInsertions.forBlock(cst as Parameters<typeof BodyInsertions.forBlock>[0], fullText, getNodeIndent(block, fullText), eol);
+    const line = text(inserts.innerIndent) + eol;
     const anchor = insertion.before?.node.$cstNode?.offset;
     if (anchor === undefined) inserts.append(line);
     else inserts.before(anchor, line);
     return inserts.apply(others);
   }
-  const inserts = BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, indent);
-  const line = text(inserts.innerIndent) + '\n';
+  const inserts = BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, indent, eol);
+  const line = text(inserts.innerIndent) + eol;
   let anchor = insertion.before?.node.$cstNode?.offset;
   if (insertion.before === undefined) {
     const items = [...view.rules.map((r) => ({ node: r.node, layout: r.kind === 'autoLayout' })), ...view.steps.map((s) => ({ node: s.node, layout: false }))].sort(
@@ -467,29 +473,61 @@ function mergeAtSameOffset(edits: TextEdit[]): TextEdit[] {
 // Moving and removing step statements; par blocks (US-11, D37, D40)
 // ---------------------------------------------------------------------------
 
-/**
- * The text of the statement `entry` with the indentation of its first line
- * taken off its further lines, so that it can be written at another level
- * (see {@link indentedText}).
- */
-export function statementText(doc: ParsedDocument, entry: ViewStepStatementEntry): string {
-  const cst = entry.node.$cstNode;
+/** A carried statement and its attached comments, using the original source coordinates. */
+export function stepTransfer(doc: ParsedDocument, entry: ViewStepStatementEntry) {
+  const cst = entry.node.$cstNode as CstNode | undefined;
   if (!cst) throw new Error('internal: step statement without a CST node');
-  const indent = getNodeIndent(entry.node, doc.fullText);
-  return doc.fullText
-    .slice(cst.offset, cst.end)
-    .split(/\r?\n/)
-    .map((line, i) => (i === 0 || !line.startsWith(indent) ? (i === 0 ? line : line.trimStart()) : line.slice(indent.length)))
-    .join('\n');
-}
+  const { fullText } = doc;
+  const lineStart = (offset: number) => fullText.lastIndexOf('\n', offset - 1) + 1;
+  let offset = cst.offset;
+  if (/^[ \t]*$/.test(fullText.slice(lineStart(offset), offset))) {
+    const comments = commentRanges(fullText);
+    for (const comment of comments.filter((item) => item.end <= offset).reverse()) {
+      if (!/^[ \t]*\r?\n[ \t]*$/.test(fullText.slice(comment.end, offset)) ||
+          !/^[ \t]*$/.test(fullText.slice(lineStart(comment.offset), comment.offset))) break;
+      offset = comment.offset;
+    }
+  }
+  const trailing = /^[ \t]*\/\/[^\r\n]*/.exec(fullText.slice(cst.end));
+  const end = cst.end + (trailing?.[0].length ?? 0);
+  const originalIndent = getNodeIndent(entry.node, fullText).length;
+  const eol = lineEndingOf(fullText);
+  // The bytes inside a multiline token are part of its value, including line endings.
+  const tokens = [...CstUtils.streamCst(cst.root)]
+    .filter((node) => !('content' in node) && node.offset >= offset && node.end <= end && node.range.start.line !== node.range.end.line);
+  const verbatim = (position: number) => tokens.some((token) => token.offset < position && position < token.end);
+  const lines = fullText.slice(offset, end).match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const removal = buildRemovalEdit(fullText, offset, end);
 
-/** `text` (see {@link statementText}) written at `indent`: every line indented, empty lines kept empty. */
-export function indentedText(text: string): (indent: string) => string {
-  return (indent) =>
-    text
-      .split('\n')
-      .map((line) => (line === '' ? '' : indent + line))
-      .join('\n');
+  return {
+    offset,
+    end,
+    removal,
+    render(indent: string) {
+      let text = '';
+      let start = offset;
+      const anchors: Array<{ start: number; end: number; shift: number }> = [];
+      for (const line of lines) {
+        const newline = /\r?\n$/.exec(line)?.[0] ?? '';
+        const body = line.slice(0, line.length - newline.length);
+        const contentEnd = start + body.length;
+        const insideToken = verbatim(start);
+        const strip = insideToken ? 0 : Math.min(/^[ \t]*/.exec(body)![0].length, originalIndent);
+        const prefix = insideToken || body.trim() === '' ? '' : indent;
+        anchors.push({ start: start + strip, end: contentEnd, shift: text.length + prefix.length - start - strip });
+        text += prefix + body.slice(strip);
+        if (newline !== '') text += verbatim(contentEnd) ? newline : eol;
+        start += line.length;
+      }
+      return {
+        text,
+        offsetOf(sourceOffset: number) {
+          const line = anchors.find(({ start, end }) => start <= sourceOffset && sourceOffset <= end);
+          return line && sourceOffset + line.shift;
+        },
+      };
+    },
+  };
 }
 
 /** The edit that removes the statement or block `node` with the lines it fills. */
