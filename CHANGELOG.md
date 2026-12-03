@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.15.0]
+## [0.15.0] - 2026-12-03
 
 Nested dynamic view flows for LikeC4 1.60.0. [Dynamic view steps](docs/guides/dynamic-view-steps.md)
 
