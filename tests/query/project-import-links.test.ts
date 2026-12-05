@@ -130,12 +130,20 @@ model { client = service; client -> remote.alphaLeaf; client -> orphan; client -
 });
 
 it('R02 requires an explicit import from the nested owner even under an include path', async () => {
-  const files = {
-    'parent/likec4.config.json': '{name:"parent",include:{paths:["./child"]}}',
-    'parent/child/likec4.config.json': '{name:"child"}',
-    'parent/child/model.c4': 'specification { element service }\nmodel { nestedRoot = service }',
-    'parent/imported.c4': "import nestedRoot from 'child'\nspecification { element service }\nmodel { origin = service; origin -> nestedRoot }",
-    'parent/plain.c4': 'model { origin -> nestedRoot }',
+  const parentConfig = { name: 'parent', include: { paths: ['./child'] } };
+  const childConfig = { name: 'child' };
+  const nestedFile = 'parent/child/model.c4';
+  const entryFile = 'parent/imported.c4';
+  const sources = {
+    [nestedFile]: 'specification { element service }\nmodel { nestedRoot = service { leaf = service } }',
+    [entryFile]: `import nestedRoot from 'child'
+specification { element service }
+model { origin = service; origin -> nestedRoot; origin -> nestedRoot.leaf }`,
+    'parent/plain.c4': 'model { origin -> nestedRoot; origin -> nestedRoot.leaf }',
+  };
+  const files = { ...sources,
+    'parent/likec4.config.json': JSON.stringify(parentConfig),
+    'parent/child/likec4.config.json': JSON.stringify(childConfig),
   };
   const directory = mkdtempSync(join(tmpdir(), 'likec4-nested-import-'));
   try {
@@ -144,10 +152,28 @@ it('R02 requires an explicit import from the nested owner even under an include 
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, source);
     }
-    const parent = (await LikeC4Workspace.fromDirectory(directory)).bind('parent');
+    const workspace = await LikeC4Workspace.fromDirectory(directory);
+    const parent = workspace.bind('parent');
     expect(parent.project?.files).toEqual(['parent/imported.c4', 'parent/plain.c4']);
-    expect(parent.listImports()[0]?.items[0]?.target).toMatchObject({ project: 'child', fqn: '@child.nestedRoot', file: 'parent/child/model.c4' });
-    expect(parent.getRelationships({ sourceFqn: 'origin' }).map(relation => relation.targetFqn)).toEqual(['@child.nestedRoot', 'nestedRoot']);
+    expect(parent.listImports()[0]?.items[0]?.target).toMatchObject({ project: 'child', fqn: '@child.nestedRoot', file: nestedFile });
+    expect(parent.getRelationships({ sourceFqn: 'origin' }).map(relation => relation.targetFqn))
+      .toEqual(['@child.nestedRoot', '@child.nestedRoot.leaf', 'nestedRoot', 'nestedRoot.leaf']);
+    expect(parent.getRelationships({ targetFqn: '@child.nestedRoot.leaf' })).toHaveLength(1);
+    const child = workspace.bind('child');
+    expect(child.project?.files).toEqual([nestedFile]);
+    const leaf = child.getElement('nestedRoot.leaf')!;
+    expect(sources[nestedFile].slice(leaf.sourceRange.offset, leaf.sourceRange.end)).toBe('leaf = service');
+
+    // LikeC4's projectDocuments also admits the nested file through the parent's directory.
+    // The strict ownership rule above supplies the control for the file with no import.
+    const linked = await linkedCatalogueReferences(sources, { configuredProjects: [
+      { root: 'parent', config: parentConfig },
+      { root: 'parent/child', config: childConfig },
+    ] });
+    expect(linked.find(ref => ref.file === entryFile && ref.role === 'global-or-import' && ref.text === 'nestedRoot')?.target)
+      .toEqual({ model: 'nestedRoot' });
+    expect(linked.filter(ref => ref.file === entryFile && ref.role === 'relationship-endpoint' && ref.text.startsWith('nestedRoot'))
+      .map(ref => ref.target)).toEqual([{ model: 'nestedRoot' }, { model: 'nestedRoot.leaf' }]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
