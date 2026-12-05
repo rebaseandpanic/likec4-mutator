@@ -133,6 +133,7 @@ import {
   declarationBodyInsertEdit,
   deploymentInsertEdit,
   instanceDeclaration,
+  instanceTargetEdits,
   isInSubtree,
   isNestedInSubtree,
   endpointText,
@@ -4232,7 +4233,7 @@ export class LikeC4Mutator {
    */
   addDeploymentInstance(nodeId: string, opts: AddDeploymentInstanceOpts): string {
     if (opts.name !== undefined) checkElementName(opts.name);
-    checkReferenceForm(opts.element, 'element');
+    checkReferenceInput(opts.element, 'element');
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'element', this.workspace);
     checkMetadata(opts.metadata);
@@ -4246,7 +4247,8 @@ export class LikeC4Mutator {
     if (node.file === undefined) throw new Error(`Internal error: declaration of '${nodeId}' has no file name`);
     this.requireEditable(node.file, 'node');
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    if (resolver.resolveElementText(opts.element, node.node) === undefined) {
+    const element = resolver.resolveElementInput(opts.element, node.node);
+    if (element === undefined) {
       throw new InvalidWriteError(
         'element',
         `'${opts.element}' does not resolve to one element from '${nodeId}': instanceOf is looked up in the ` +
@@ -4254,7 +4256,7 @@ export class LikeC4Mutator {
           `(LikeC4 would report: Could not resolve reference)`,
       );
     }
-    const name = opts.name ?? opts.element.slice(opts.element.lastIndexOf('.') + 1);
+    const name = opts.name ?? element.spelling.slice(element.spelling.lastIndexOf('.') + 1);
     const id = `${nodeId}.${name}`;
     if (this.deployments.has(id)) {
       // LikeC4 reports a duplicate for two nodes or instances of one id
@@ -4272,12 +4274,14 @@ export class LikeC4Mutator {
     const { file: _file, ...props } = opts;
     const doc = this.document(node.file);
     const edit = declarationBodyInsertEdit(doc, node.node, (indent) =>
-      generateDeployedInstance({ indent, ...props }, lineEndingOf(doc.fullText)),
+      generateDeployedInstance({ indent, ...props, element: element.spelling }, lineEndingOf(doc.fullText)),
     );
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      this.applyEdit(node.file, edit, 'name');
+      this.applyEditGroups(new Map([[node.file, [edit]]]), 'name', undefined, (_next, catalogue) => {
+        if (catalogue.instanceElement(id) !== element.fqn) throw new InvalidWriteError('element', 'the written instance does not resolve to its requested element');
+      });
       this.rejectChangedReferences(before, new Map([[node.file, insertedRanges(doc.fullText, [edit])]]), id);
     } catch (err) {
       this.restore(snapshot);
@@ -4290,8 +4294,10 @@ export class LikeC4Mutator {
    * Update the properties of deployed instance `id` (see
    * {@link getDeploymentInstance}).  The instance must be declared exactly
    * once; an instance declared in an `extend` block is addressed by its id
-   * like any other.  Only the instance's declaration is edited: the element
-   * it deploys is never changed, and neither is its `instanceOf` target.
+   * like any other. Edits apply to the instance's declaration.
+   *
+   *  - `element`: REPLACE the logical target, keeping the deployment id.
+   *    A surviving reference through the instance must retain its target.
    *
    *  - `title`, `summary`, `description`, `technology`: REPLACE the
    *    instance's own values, inline and in the body.  A new title is written
@@ -4352,32 +4358,57 @@ export class LikeC4Mutator {
     }
 
     const node = declaration.node as Parameters<typeof deployedInstanceInlineAnchor>[0];
-    let editsPatch = patch;
+    const { element: target, ...properties } = patch;
+    let editsPatch = properties;
+    const resolver = new DeploymentResolver(this.deployments, this.workspace);
+    let targetEdits: TextEdit[] = [];
+    let nextElement = resolver.instanceElement(declaration.node);
+    if (target !== undefined) {
+      checkReferenceInput(target, 'element');
+      const resolved = resolver.resolveElementInput(target, declaration.node);
+      if (!resolved) throw new InvalidWriteError('element', `'${target}' has no visible spelling in '${declaration.file}'`);
+      if (resolved.fqn !== nextElement) targetEdits = instanceTargetEdits(declaration, resolved.spelling);
+      nextElement = resolved.fqn;
+    }
     let inheritedMetadata: MetadataSourceMap | undefined;
     let retained: MetadataMap | undefined;
     if (patch.metadata && metadataKeys.length > 0 && readContribution(declaration.node.body).metadata === undefined) {
-      const instance = this.getDeploymentInstance(id);
-      const read = instance?.metadata ?? {};
+      const element = nextElement && this.getElement(nextElement);
+      const read = (element && element.metadata) || {};
       const changesEffective = Object.entries(patch.metadata).some(([key, value]) => value !== null || Object.hasOwn(read, key));
       if (!changesEffective) {
-        editsPatch = { ...patch, metadata: undefined };
-      } else if (instance?.metadata) {
-        const fqn = instance.element;
-        const modelFile = this.findFileContaining(fqn);
-        const modelBody = modelFile && buildFqnIndex(this.document(modelFile).ast).get(fqn)?.node.body;
-        const extensions = this.workspace.extendBlocks(fqn).map((block) => block.node.body);
+        editsPatch = { ...properties, metadata: undefined };
+      } else if (element && element.metadata) {
+        const origin = element.importedFrom;
+        const fqn = origin?.localFqn ?? element.fqn;
+        const modelFile = origin?.file ?? this.findFileContaining(fqn);
+        const modelDoc = modelFile ? this.documents.get(modelFile) ?? this.providerDocuments.get(modelFile) : undefined;
+        const modelBody = modelDoc && buildFqnIndex(modelDoc.ast).get(fqn)?.node.body;
+        const index = origin ? this.projectIndexes!.get(origin.project)! : this.workspace;
+        const extensions = index.extendBlocks(fqn).map((block) => block.node.body);
         inheritedMetadata = effectiveMetadataSource(modelBody, extensions);
-        retained = instance.metadata;
+        retained = element.metadata;
       }
     }
     const doc = this.document(declaration.file);
-    const edits = updateDeclarationEdits(node, doc, editsPatch, deployedInstanceInlineAnchor(node), {
+    const edits = [...targetEdits, ...updateDeclarationEdits(node, doc, editsPatch, deployedInstanceInlineAnchor(node), {
       styleIconInBodyIcon: true,
       inheritedMetadata,
-    });
+    })];
 
     const snapshot = this.snapshot();
-    const changedFiles = this.applyEditGroups(new Map(edits.length > 0 ? [[declaration.file, edits]] : []));
+    const file = declaration.file;
+    let verify: VerifyReferenceGeneration | undefined;
+    if (targetEdits.length > 0) {
+      const before = this.referenceSnapshot();
+      const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]));
+      verify = (after, catalogue) => {
+        if (catalogue.instanceElement(id) !== nextElement) throw new InvalidWriteError('element', 'the written instance does not resolve to its requested element');
+        const offending = changedContributionReference(before, after, carry, () => true);
+        if (offending) throw projectReferenceError(this.boundProject?.id ?? 'default', 'element', offending.entry);
+      };
+    }
+    const changedFiles = this.applyEditGroups(new Map(edits.length > 0 ? [[file, edits]] : []), targetEdits.length > 0 ? 'element' : 'file', undefined, verify);
     try {
       if (patch.metadata) this.rejectUnreadMetadata(id, patch.metadata, lineEndingOf(doc.fullText), retained);
     } catch (err) {
@@ -4989,6 +5020,10 @@ export class LikeC4Mutator {
     }
     if (staged.size === 0) return [];
     if (this.boundProject) this.rejectUnstableProjectReferences(staged, carryLocations(copies), field, moved, verify);
+    else if (verify) {
+      const next = planGeneration(new Map([...this.documents, ...staged]));
+      verify(next.snapshot, next.catalogue);
+    }
     const previous = this.snapshot();
     try {
       for (const [file, doc] of staged) {

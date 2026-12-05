@@ -211,7 +211,8 @@ export class DeploymentQuery {
     // `DeployedInstanceModel`: own value, else the element's; the own tags
     // first, then the element's; an own metadata map replaces the element's.
     const tags = unique([...(contribution.tags ?? []), ...(element?.tags ?? [])]);
-    const style = mergeStyle(this.elementStyle(fqn), readElementStyle(node.body?.['props'] as unknown[] | undefined));
+    const elementStyle = element?.importedFrom ? element.style : this.elementStyle(fqn);
+    const style = mergeStyle(elementStyle, readElementStyle(node.body?.['props'] as unknown[] | undefined));
 
     return {
       id,

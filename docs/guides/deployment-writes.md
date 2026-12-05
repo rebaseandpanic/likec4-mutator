@@ -98,14 +98,14 @@ mutator.addDeploymentInstance('prod.eu.vm1', { element: 'shop.api', name: 'api3'
 //   }
 ```
 
-- **`element`** is written as given and resolved as LikeC4 links `instanceOf` from the node: in the model blocks of the node's file and among the root elements, then each further segment among the unique descendants of the previous one. Nodes and instances are never candidates, so `instanceOf vm1` does not name the instance `vm1`.
+- **`element`** accepts a visible written reference or an imported identity such as `@catalogue.platform.api`. The library writes an element reference that resolves from the node's own file. LikeC4 resolves each further segment among the unique descendants of the previous one.
 - **Without `name`** the instance is unnamed, and LikeC4 names it after the last segment of `element` as written (`instanceOf shop.db` is `db`). That id must be free; when a node or instance already has it, give a `name`.
 - **Rejected**, with nothing changed: a `name` that is not one identifier or is reserved, or an id — given or implicit — already used by a node or instance of a loaded file, children declared in `extend` blocks included (`name`); an `element` that is not identifiers joined by `.`, or does not resolve to exactly one element (`element`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); a `nodeId` that is not declared, is an instance or is declared more than once (`node`, naming the declarations); any `file` (`file`).
 - **References stay as they are**, as for [nodes](#adding-nodes): the write is rejected on `name` when a reference that resolved before would then resolve to another target or not at all. With `n1 { instanceOf app.db }` and a top-level `n2.web -> db`, `db` links to the only instance named `db`; an unnamed `instanceOf app.db` in another node would make it ambiguous, while `db2 = instanceOf app.db` is accepted. A rule of a deployment view that names an instance by its name alone is protected the same way.
 
 ## Updating instances
 
-`updateDeploymentInstance(id, patch)` patches an instance and returns `{ changedFiles }`. Only the instance's declaration is edited: the element it deploys and its `instanceOf` target are never changed, and instances have no `extend` blocks.
+`updateDeploymentInstance(id, patch)` patches an instance and returns `{ changedFiles }`. An `element` patch changes `instanceOf` using the same reference forms as creation. It keeps the deployment id, adding the old implicit name explicitly when needed. It rejects the patch on `element` if a surviving reference through the instance would lose or change its logical target.
 
 - `title`, `summary`, `description` and `technology` replace the instance's own values and accept `TextInput`. A new plain title goes inline and Markdown uses the body. Edits preserve existing body placement.
 - `tags` replace the instance's own tags. LikeC4 always appends the element's tags, so they stay in the read value: an element tagged `#public` reads `['replica', 'public']` after `tags: ['replica']`, and `['public']` after `tags: []`.
@@ -161,6 +161,8 @@ Each endpoint is `{ id, element? }`, the form `listDeploymentRelationships` repo
 
 - **`id`** is written as given and must resolve, from the place it is written and the way LikeC4 links deployment references, to a node or an instance: the full id (`prod.eu.vm1`) or a shorter reference LikeC4 links there (`vm1` where that name is unique). A logical element (`shop.api`) is not an endpoint.
 - **`element`** steps into the element the instance deploys. It is the FQN of an element below that element (as reads report it), and it is written as the path from the instance's element: with `api = instanceOf shop.api`, `{ id: 'prod.eu.vm1.api', element: 'shop.api.handler' }` is written `prod.eu.vm1.api.handler`.
+
+For a descendant of an imported instance target, pass the canonical FQN in `element` and the deployment id in `id`. Direct references to logical elements fail on `source.id` or `target.id`.
 
 ```typescript
 mutator.addDeploymentRelationship({ id: 'prod.eu.vm2.web' }, { id: 'prod.eu.vm1.db' }, {

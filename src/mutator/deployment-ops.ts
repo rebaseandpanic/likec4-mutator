@@ -25,7 +25,7 @@ import type { BodyOwnerNode, CstNodeLike } from './cst-helpers.js';
 import type { ElementStyle, RelationshipStyle } from './codegen.js';
 import type { UpdateElementPatch } from './element-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
-import { checkFile, checkReferenceForm, InvalidWriteError } from './write-checks.js';
+import { checkFile, checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
 
 /** Options of `LikeC4Mutator.addDeploymentNode`. */
 export interface AddDeploymentNodeOpts {
@@ -60,9 +60,8 @@ export interface AddDeploymentNodeOpts {
 /** Options of `LikeC4Mutator.addDeploymentInstance`. */
 export interface AddDeploymentInstanceOpts {
   /**
-   * The deployed element, written after `instanceOf` as given (`app.api`)
-   * and resolved as LikeC4 links `instanceOf`: the document's model scope
-   * and the root elements, then unique descendants
+   * A written element reference (`app.api`) or a canonical imported identity
+   * visible where `instanceOf` is written.
    */
   element: string;
   /**
@@ -215,7 +214,27 @@ export type UpdateDeploymentNodePatch = Omit<UpdateElementPatch, 'bodyIcon'>;
  * style merges per field into its own style, and metadata is patched on the
  * instance's effective map (see the method).
  */
-export type UpdateDeploymentInstancePatch = Omit<UpdateElementPatch, 'bodyIcon'>;
+export type UpdateDeploymentInstancePatch = Omit<UpdateElementPatch, 'bodyIcon'> & {
+  /** New logical target, with the same reference forms as creation. */
+  element?: string;
+};
+
+/** Replace the target of an instance while preserving its deployment id. */
+export function instanceTargetEdits(declaration: DeploymentDeclaration, spelling: string): TextEdit[] {
+  const node = declaration.node as {
+    name?: string;
+    $cstNode?: CstNodeLike;
+    target?: { $cstNode?: CstNodeLike };
+  };
+  const target = node.target?.$cstNode;
+  const start = node.$cstNode?.offset;
+  if (!target || start === undefined) throw new InvalidWriteError('element', 'the instance has no recovered target token');
+  const edits: TextEdit[] = [{ offset: target.offset, end: target.end, newText: spelling }];
+  if (!node.name && spelling.split('.').at(-1) !== declaration.name) {
+    edits.push({ offset: start, end: start, newText: `${declaration.name} = ` });
+  }
+  return edits;
+}
 
 /**
  * Choose where a root deployment construct is written (D4, D11): the
@@ -270,7 +289,7 @@ export function checkEndpointForm(endpoint: DeploymentEndpoint, field: string): 
     throw new InvalidWriteError(field, `expected an endpoint { id, element? }, got ${JSON.stringify(endpoint)}`);
   }
   checkReferenceForm(endpoint.id, `${field}.id`);
-  if (endpoint.element !== undefined) checkReferenceForm(endpoint.element, `${field}.element`);
+  if (endpoint.element !== undefined) checkReferenceInput(endpoint.element, `${field}.element`);
 }
 
 /**
