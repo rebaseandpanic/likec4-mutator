@@ -152,7 +152,8 @@ model {
     const app = ws.bind(project);
     const model = oracle(project);
     expect(app.project?.files).toEqual(['shared/services.c4']);
-    expect(app.getElement('aliased')).toMatchObject({ file: 'shared/services.c4', bodyIcon: '@media/logo.svg', ownStyle: { icon: '@media/logo.svg' } });
+    expect(app.getElementSource('aliased')).toBe('aliased = service { icon @media/logo.svg }');
+    expect(app.getElement('aliased')).toMatchObject({ bodyIcon: '@media/logo.svg', ownStyle: { icon: '@media/logo.svg' } });
     expect(app.getElement('aliased')?.style?.icon).toBe('@media/logo.svg');
     expect(model.element('aliased').technology ?? undefined).toBe(aliasTechnology);
     expect(app.getElement('aliased')?.technology).toBe(aliasTechnology);
