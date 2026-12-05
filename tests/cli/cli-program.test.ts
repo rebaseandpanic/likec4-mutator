@@ -12,12 +12,11 @@
  * 2, INV-7, Edge cases, Constraints); written models are also checked with
  * the LikeC4 oracle.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
-import { writeOutput } from '../../src/cli/files.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
@@ -278,13 +277,37 @@ describe('a directory with no LikeC4 files (row 6)', SLOW, () => {
   });
 });
 
-describe('the path-traversal guard of output writing (row 7)', () => {
-  it('rejects a file name resolving outside the output directory and writes nothing outside it', () => {
+describe('C04 physical output preflight (row 7)', () => {
+  it('rejects a late symlink escape before writing an earlier safe target', async () => {
     const root = mkdtempSync(join(tmpdir(), 'likec4-mutator-program-traversal-'));
+    const input = join(root, 'input');
     const out = join(root, 'out');
-    mkdirSync(out);
-    const mutator = LikeC4Mutator.fromFiles({ '../outside.c4': 'model {\n}\n' });
-    expect(() => writeOutput(mutator, out)).toThrow();
-    expect(existsSync(join(root, 'outside.c4'))).toBe(false);
+    const outside = join(root, 'outside');
+    const first = 'specification { element service }\nmodel { app = service }\n';
+    const last = 'model { other = service }\n';
+    try {
+      mkdirSync(join(input, 'a-safe'), { recursive: true });
+      mkdirSync(join(input, 'z-late'));
+      mkdirSync(out);
+      mkdirSync(outside);
+      writeFileSync(join(input, 'a-safe', 'first.c4'), first);
+      writeFileSync(join(input, 'z-late', 'model.c4'), last);
+      writeFileSync(join(out, 'keep.txt'), 'keep output');
+      writeFileSync(join(outside, 'model.c4'), 'keep external target');
+      symlinkSync(outside, join(out, 'z-late'), 'junction');
+
+      const result = await run('update-element', '--dir', input, '--fqn', 'app', '--title', 'Changed', '--output', out);
+      expect(readFileSync(join(input, 'a-safe', 'first.c4'), 'utf-8')).toBe(first);
+      expect(readFileSync(join(input, 'z-late', 'model.c4'), 'utf-8')).toBe(last);
+      expect(readFileSync(join(out, 'keep.txt'), 'utf-8')).toBe('keep output');
+      expect({
+        code: result.code,
+        stdout: result.stdout,
+        earlierDirectory: existsSync(join(out, 'a-safe')),
+        external: readFileSync(join(outside, 'model.c4'), 'utf-8'),
+      }).toEqual({ code: 1, stdout: '', earlierDirectory: false, external: 'keep external target' });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
