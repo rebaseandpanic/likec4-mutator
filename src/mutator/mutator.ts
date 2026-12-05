@@ -89,8 +89,10 @@ import type {
 } from '../query/types.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { checkLikeC4, type ValidationRecord } from '../validation/likec4-check.js';
+import { randomUUID } from 'node:crypto';
 import { applyEdits, lineEndingOf, withLineEnding, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
+import { readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
 import type { TextInput } from './text-values.js';
 import {
   addElementEdit,
@@ -566,6 +568,8 @@ function hasPosition(value: number): boolean {
 export class LikeC4Mutator {
   /** filename -> current source text */
   private sources: Map<string, string>;
+  private revisions = new Map<string, number>();
+  private addressIssuer?: string;
   private parser: C4Parser;
   /** filename -> latest parsed document in the selected model */
   private documents: Map<string, ParsedDocument>;
@@ -627,6 +631,14 @@ export class LikeC4Mutator {
 
   get project(): WorkspaceProject | undefined {
     return this.boundProject;
+  }
+
+  /** Import declarations in the selected model, in source order. */
+  listImports(): ImportDeclaration[] {
+    const project = this.boundProject?.id ?? 'default';
+    const issuer = this.addressIssuer ??= randomUUID();
+    return [...this.documents].flatMap(([file, doc]) =>
+      readImportDeclarations(doc, file, project, { issuer, version: this.revisions.get(file) ?? 0 }));
   }
 
   // ---------------------------------------------------------------------------
@@ -4782,6 +4794,7 @@ export class LikeC4Mutator {
       for (const [file, doc] of staged) {
         this.sources.set(file, doc.fullText);
         this.documents.set(file, doc);
+        this.revisions.set(file, (this.revisions.get(file) ?? 0) + 1);
       }
       this.rebuildQueries();
     } catch (error) {
@@ -5787,13 +5800,14 @@ export class LikeC4Mutator {
 
   /** Capture the mutable state so that a multi-step operation can roll back. */
   private snapshot(): MutatorSnapshot {
-    return { sources: new Map(this.sources), documents: new Map(this.documents) };
+    return { sources: new Map(this.sources), documents: new Map(this.documents), revisions: new Map(this.revisions) };
   }
 
   /** Restore state captured by {@link snapshot}. */
   private restore(state: MutatorSnapshot): void {
     this.sources = state.sources;
     this.documents = state.documents;
+    this.revisions = state.revisions;
     this.rebuildQueries();
   }
 
@@ -5883,6 +5897,7 @@ function refusedOn<T>(field: string, write: () => T): T {
 interface MutatorSnapshot {
   sources: Map<string, string>;
   documents: Map<string, ParsedDocument>;
+  revisions: Map<string, number>;
 }
 
 /** Append `edits` to the group of `file` (empty lists are ignored). */

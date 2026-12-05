@@ -157,6 +157,17 @@ Each binding reads the selected model and owns its own mutable source snapshot.
 `serialize()` returns the complete loaded source record. The synchronous `validate()`
 checks every loaded source, including files outside the selected model.
 
+### Import declarations and source addresses
+
+`mutator.listImports()` reads import declarations in source order for the
+selected project. Each record identifies the file, provider spelling, source
+range and declaration form. The items retain their written names and order.
+
+Each item has a JSON-serializable address for its exact occurrence. The address
+records the selected project, relative file, offsets and source fingerprint.
+Addresses issued by a live mutator carry its file revision. Re-read the item
+after editing that file to obtain its new address.
+
 Project discovery recognizes `likec4.config.json`, `.likec4.config.json`, and `.likec4rc`
 as JSON5. Each project directory may have one configuration. If it omits `name`, the
 directory basename becomes the name and follows the same validation rules as an explicit
