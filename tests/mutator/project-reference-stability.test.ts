@@ -236,7 +236,13 @@ it('R05 permits a shared-file consumer to stay unresolved in its other contribut
   const files = {
     [ownerFile]: 'specification { element service }\nmodel { remote = service { inner = service { leaf = service } } }\n',
     [peerFile]: 'specification { element service }\n',
-    [sharedFile]: 'model { client = service; client -> remote.leaf }\n',
+    [sharedFile]: `model { client = service; client -> remote.leaf }
+views {
+  view sharedView {
+    include client, remote.inner.leaf
+  }
+}
+`,
   };
   const appConfig = config('app', true);
   const peerConfig = config('peer', true);
@@ -255,8 +261,16 @@ it('R05 permits a shared-file consumer to stay unresolved in its other contribut
   expect(app.project?.files).toEqual([ownerFile, sharedFile]);
   expect(peer.project?.files).toEqual([sharedFile, peerFile]);
   const targets = (selected: LikeC4Mutator) => selected.getRelationships({ sourceFqn: 'client' }).map(relation => relation.targetFqn);
+  const assertSharedPredicate = (selected: LikeC4Mutator, target: string | null) => {
+    expect(selected.getView('sharedView')).toMatchObject({ file: sharedFile, rules: [{ items: [
+      { expression: { ref: { text: 'client', target: 'client' } } },
+      { expression: { ref: { text: 'remote.inner.leaf', target } } },
+    ] }] });
+  };
   expect(targets(app)).toEqual(['remote.inner.leaf']);
   expect(targets(peer)).toEqual(['remote.leaf']);
+  assertSharedPredicate(app, 'remote.inner.leaf');
+  assertSharedPredicate(peer, null);
 
   app.updateElement('remote.inner.leaf', { title: 'Still linked' });
   const updated = app.serialize();
@@ -264,7 +278,10 @@ it('R05 permits a shared-file consumer to stay unresolved in its other contribut
   expect(updated[peerFile]).toBe(files[peerFile]);
   expect(app.getElement('remote.inner.leaf')?.title).toBe('Still linked');
   expect(targets(app)).toEqual(['remote.inner.leaf']);
-  expect(targets((await open(updated)).bind('peer'))).toEqual(['remote.leaf']);
+  assertSharedPredicate(app, 'remote.inner.leaf');
+  const updatedPeer = (await open(updated)).bind('peer');
+  expect(targets(updatedPeer)).toEqual(['remote.leaf']);
+  assertSharedPredicate(updatedPeer, null);
 
   // The installed linker builds one physical shared document in its first owner's scope.
   // The SDK assertions above also observe the separate unresolved peer contribution.
