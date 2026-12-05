@@ -87,20 +87,25 @@ it.each([
   const alpha = 'alpha/model.c4';
   const beta = 'beta/model.c4';
   const orphan = 'loose/orphan.c4';
+  const earlier = '0-icons/first.c4';
   const omitted = 'shared/omitted.c4';
   const files = {
     [alpha]: `specification { element service }
-likec4lib { icons { tech:alpha-mark } }
+likec4lib { icons { tech:alpha-mark tech:overlap-mark tech:postgresql } }
 model { available = service 'Alpha witness' }`,
     [beta]: `specification { element service }
 likec4lib { icons { tech:beta-mark } }
 model { other = service 'Beta witness' }`,
     [orphan]: `specification { element service }
 model { orphan = service 'Orphan witness' }`,
+    [earlier]: `likec4lib { icons { tech:overlap-mark } }
+// First declaration witness`,
     [shared]: `likec4lib { icons { tech:shared-mark } }
 model {
   common = service 'Shared witness' { icon tech:shared-mark }
-${'  common -> available\n'.repeat(repetitions)}}`,
+${'  common -> available\n'.repeat(repetitions)}  overlap = service { icon tech:overlap-mark }
+  builtinOverlap = service { icon tech:postgresql }
+}`,
     ...(filter && { [omitted]: `likec4lib { icons { tech:omitted-mark } }
 model { missing = unknownKind 'Omitted witness' }` }),
   };
@@ -108,13 +113,27 @@ model { missing = unknownKind 'Omitted witness' }` }),
     `${name}/likec4.config.json`, JSON.stringify({ name, include: { paths: ['../shared'] }, exclude: filter ? ['**/omitted.c4'] : [] }),
   ]));
   const workspace = await input(files, configs);
-  const expected = [`alpha:${alpha}`, `alpha:${shared}`, `beta:${beta}`, `beta:${shared}`, `default:${orphan}`].sort();
+  // The physical winner precedes alpha by path but belongs to the last virtual project.
+  expect(workspace.projects.map(({ id }) => id)).toEqual(['alpha', 'beta', 'default']);
+  const expected = [`alpha:${alpha}`, `alpha:${shared}`, `beta:${beta}`, `beta:${shared}`, `default:${orphan}`, `default:${earlier}`].sort();
   const inventory = workspace.projects.flatMap(project => project.files.map(file => `${project.id}:${file}`)).sort();
   expect(inventory).toEqual(expected);
+  const iconTargets = [
+    { name: 'tech:shared-mark', file: shared },
+    { name: 'tech:overlap-mark', file: earlier },
+    { name: 'tech:postgresql', file: alpha },
+  ];
+  for (const project of ['alpha', 'beta']) {
+    const bound = workspace.bind(project);
+    expect(bound.listLibraryIconUses({ file: shared })).toMatchObject(iconTargets.map(({ name, file }) => ({
+      name, target: { name, kind: 'custom', file },
+    })));
+  }
   let inspected = 0;
   probe.built = services => {
     const native = nativeFiles(services, {
-      [alpha]: 'Alpha witness', [beta]: 'Beta witness', [orphan]: 'Orphan witness', [shared]: 'Shared witness', [omitted]: 'Omitted witness',
+      [alpha]: 'Alpha witness', [beta]: 'Beta witness', [orphan]: 'Orphan witness', [shared]: 'Shared witness',
+      [earlier]: 'First declaration witness', [omitted]: 'Omitted witness',
     });
     const contributions = native.map(({ project, file }) => `${project}:${file}`).sort();
     expect(contributions).toEqual(expected);
@@ -133,12 +152,16 @@ model { missing = unknownKind 'Omitted witness' }` }),
 
     for (const document of [alphaShared, betaShared]) {
       type IconProperty = AstNode & { libicon: Reference<AstNode> };
-      const icon = AstUtils.streamAst(document.parseResult.value).find(node => node.$type === 'IconProperty') as IconProperty;
-      expect(icon.libicon.ref?.$cstNode?.text).toBe('tech:shared-mark');
+      const icons = AstUtils.streamAst(document.parseResult.value).filter(node => node.$type === 'IconProperty').toArray() as IconProperty[];
+      expect(icons.map(({ libicon }) => ({
+        name: libicon.ref?.$cstNode?.text,
+        file: libicon.ref && native.find(entry => entry.document === AstUtils.getDocument(libicon.ref!))?.file,
+      }))).toEqual(iconTargets);
+      const icon = icons[0]!;
       const scope = services.likec4.references.ScopeProvider.getScope({ container: icon, property: 'libicon', reference: icon.libicon });
-      const fixtureIcons = ['tech:alpha-mark', 'tech:beta-mark', 'tech:shared-mark', 'tech:omitted-mark'];
+      const fixtureIcons = ['tech:alpha-mark', 'tech:beta-mark', 'tech:shared-mark', 'tech:omitted-mark', 'tech:overlap-mark', 'tech:postgresql'];
       expect(scope.getAllElements().map(candidate => candidate.name).filter(name => fixtureIcons.includes(name)).toArray().sort())
-        .toEqual(['tech:alpha-mark', 'tech:beta-mark', 'tech:shared-mark']);
+        .toEqual(['tech:alpha-mark', 'tech:beta-mark', 'tech:overlap-mark', 'tech:overlap-mark', 'tech:postgresql', 'tech:postgresql', 'tech:shared-mark']);
     }
     inspected++;
   };

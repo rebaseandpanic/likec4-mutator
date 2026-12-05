@@ -1,8 +1,11 @@
-import { URI, UriUtils, type LangiumDocument } from 'langium';
+import { compareNaturalHierarchically } from '@likec4/core/utils';
+import { URI, UriUtils, stream, type LangiumDocument } from 'langium';
 import { createIsolatedServices } from '../parser/services.js';
+import { compareWorkspaceKeys } from '../workspace/paths.js';
 import type { WorkspaceProject } from '../workspace/workspace.js';
 
 export const VALIDATION_ROOT = URI.parse('file:///workspace');
+const compareSourceKeys = compareNaturalHierarchically('/');
 
 export async function initializeValidationServices() {
   const services = createIsolatedServices().likec4;
@@ -58,10 +61,18 @@ export async function buildProjectWorkspace(sources: Readonly<Record<string, str
   IndexManager.allElements = (type, uris) => {
     const descriptions = allElements(type, uris);
     if (type !== 'LibIcon') return descriptions;
-    return descriptions.distinct(description => {
-      const source = contributions.get(description.documentUri.toString());
-      return source ? JSON.stringify([source.file, description.path]) : description;
+    // The native workspace loads physical sources in caller path order, then the built-in library.
+    const icons = descriptions.map(description => ({
+      description,
+      file: contributions.get(description.documentUri.toString())?.file,
+    })).toArray().sort((a, b) => {
+      if (a.file === undefined) return b.file === undefined ? 0 : 1;
+      if (b.file === undefined) return -1;
+      return compareSourceKeys(a.file, b.file) || compareWorkspaceKeys(a.file, b.file);
     });
+    return stream(icons)
+      .distinct(({ description, file }) => file === undefined ? description : JSON.stringify([file, description.path]))
+      .map(({ description }) => description);
   };
 
   await DocumentBuilder.build(documents, { validation: true });
