@@ -976,6 +976,7 @@ export class LikeC4Mutator {
     if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon);
     const filename = this.findFileContaining(fqn);
     if (!filename) throw new Error(`Element '${fqn}' not found in any file`);
+    this.requireEditable(filename, 'fqn');
 
     const clearing = {
       tags: props.tags !== undefined,
@@ -2254,6 +2255,7 @@ export class LikeC4Mutator {
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'relationship', this.workspace);
     const { file: filename, relation } = this.selectRelationship(selector);
+    this.requireEditable(filename, selector.position === undefined ? 'source' : 'position');
     const doc = this.document(filename);
     const relationEdits = selectedRelationshipPatchEdits(doc, relation.node, patch);
 
@@ -2539,6 +2541,8 @@ export class LikeC4Mutator {
    */
   updateView(id: string, patch: UpdateViewPatch): ViewWriteResult {
     const view = namedView(this.views, id);
+    const file = this.viewFile(view);
+    this.requireEditable(file, 'id');
     if (typeof patch !== 'object' || patch === null) {
       throw new InvalidWriteError('patch', `expected an object of view properties, got ${JSON.stringify(patch)}`);
     }
@@ -2571,8 +2575,6 @@ export class LikeC4Mutator {
       checkAutoLayout(patch.autoLayout);
     }
     checkViewsFolder(patch.folder);
-    const file = view.file;
-    if (file === undefined) throw new Error(`Internal error: view '${id}' has no file`);
     const before = this.document(file).fullText;
     const edits = updateViewEdits(this.document(file), view, patch);
     const snapshot = this.snapshot();
@@ -2824,6 +2826,8 @@ export class LikeC4Mutator {
    */
   moveViewRule(id: string, from: ViewRuleAddress, to: number[]): ViewWriteResult {
     const view = namedView(this.views, id);
+    const file = this.viewFile(view);
+    this.requireEditable(file, 'id');
     const rule = ruleAt(view, from, 'from');
     const boundary = ruleBoundary(view, to, 'to');
     if (isOwnRuleBoundary(rule.path, to)) return { changedFiles: [] };
@@ -2837,7 +2841,6 @@ export class LikeC4Mutator {
         `${JSON.stringify(to)} is in ${boundary.group ? 'a group' : `a ${view.type} view`}, which does not take ${rule.kind === 'include' || rule.kind === 'exclude' || rule.kind === 'autoLayout' ? 'an' : 'a'} ${rule.kind} rule`,
       );
     }
-    const file = this.viewFile(view);
     const edits = moveViewRuleEdits(this.document(file), view, rule, {
       ...(boundary.group && { group: boundary.group }),
       ...(boundary.before && { before: boundary.before }),
@@ -3313,8 +3316,9 @@ export class LikeC4Mutator {
   }
 
   private patchFlowTitle(view: ViewDeclaration, node: ViewAstNode, keyword: string, patch: ViewFlowTitlePatch): ViewWriteResult {
-    checkFlowTitlePatch(patch);
     const file = this.viewFile(view);
+    this.requireEditable(file, 'id');
+    checkFlowTitlePatch(patch);
     const edits = flowTitleEdits(this.document(file), node, keyword, patch.title);
     if (edits.length === 0) return { changedFiles: [] };
     this.writeViewEdits(file, edits, new Set(), 'patch.title');
@@ -3430,6 +3434,8 @@ export class LikeC4Mutator {
    */
   updateViewStep(id: string, address: ViewStepAddress, patch: ViewStepPatch): ViewWriteResult {
     const view = dynamicView(this.views, id);
+    const file = this.viewFile(view);
+    this.requireEditable(file, 'id');
     const { statement, segment } = stepAt(view, address, '', 'written');
     if (statement.form !== 'step' && statement.form !== 'chain') {
       throw new InvalidWriteError('path', `${JSON.stringify(address.path)} is a ${statement.form === 'parallel' ? 'par' : (statement.keyword ?? 'stage-6')} block, not a step`);
@@ -3481,14 +3487,13 @@ export class LikeC4Mutator {
       patched,
     );
     const backward = final.direction === 'backward';
-    const update = updateStepEdits(this.document(this.viewFile(view)), node, patch, {
+    const update = updateStepEdits(this.document(file), node, patch, {
       ...(left !== undefined && { left: backward ? final.target : final.source }),
       right: left === undefined ? right : backward ? final.source : final.target,
       backward: left !== undefined && backward,
       ...(final.kind !== undefined && { kind: final.kind }),
       kindForm: final.kindForm,
     });
-    const file = this.viewFile(view);
     if (update.edits.length === 0) return { changedFiles: [] };
     const before = this.viewResolver();
     this.writeViewEdits(file, update.edits, update.removed, 'patch', undefined, () => {
@@ -3512,6 +3517,8 @@ export class LikeC4Mutator {
    */
   moveViewStep(id: string, from: ViewStepAddress, to: number[]): ViewStepWriteResult {
     const view = dynamicView(this.views, id);
+    const file = this.viewFile(view);
+    this.requireEditable(file, 'id');
     const source = this.statementAddress(view, from, 'from', 'written').statement;
     const destination = stepBoundary(view, to, 'to', 'written', 'to');
     const parent = destination.parent;
@@ -3532,7 +3539,6 @@ export class LikeC4Mutator {
       }
       branch = { keyword, parent: destination.parent, node: source.node, path: to, statements: source.statements };
     }
-    const file = this.viewFile(view);
     const doc = this.document(file);
     const resolver = this.viewResolver();
     const selected = new Set<ViewStepParent>([source]);
@@ -3951,6 +3957,7 @@ export class LikeC4Mutator {
     checkMetadata(patch.metadata, true);
     const declaration = nodeDeclaration(this.deployments, id, 'id');
     if (declaration.file === undefined) throw new Error(`Internal error: declaration of '${id}' has no file name`);
+    this.requireEditable(declaration.file, 'id');
 
     const clearing = {
       tags: patch.tags !== undefined,
@@ -4199,6 +4206,7 @@ export class LikeC4Mutator {
     checkMetadata(patch.metadata, true);
     const declaration = instanceDeclaration(this.deployments, id, 'id');
     if (declaration.file === undefined) throw new Error(`Internal error: declaration of '${id}' has no file name`);
+    this.requireEditable(declaration.file, 'id');
     const metadataKeys = patch.metadata ? Object.keys(patch.metadata) : [];
     const crossField =
       patch.tags !== undefined ? 'tags' : patch.links !== undefined ? 'links' : metadataKeys.length > 0 ? 'metadata' : undefined;
@@ -4369,6 +4377,7 @@ export class LikeC4Mutator {
       selector,
     );
     if (relation.file === undefined) throw new Error('Internal error: a deployment relationship without a file name');
+    this.requireEditable(relation.file, 'source');
 
     const crossField =
       patch.tags !== undefined ? 'tags' : patch.links !== undefined ? 'links' : patch.metadata !== undefined ? 'metadata' : undefined;

@@ -2,7 +2,10 @@ import { expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Workspace } from '../../src/index.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
-const model = (title: string) => `specification { element service }
+const model = (title: string) => `specification {
+  element service
+  deploymentNode environment
+}
 model { api = service '${title}' }
 `;
 
@@ -13,6 +16,11 @@ it('W10 places writes in editable files and preserves the snapshot on rejected d
   sharedApi -> api
 }
 views { view sharedIndex { include * } }
+deployment {
+  environment live { example = instanceOf sharedApi }
+  environment spare
+  live -> spare
+}
 `,
     'aa-shared/omit.c4': 'model { excluded = service }',
     'app/a.c4': model('App'),
@@ -64,6 +72,18 @@ views { view sharedIndex { include * } }
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'parent' }));
   expect(() => selected.updateViewsBlock({ file: 'aa-shared/shared.c4', index: 0 }, { folder: 'Denied' }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'block.file' }));
+  const noOpUpdates: ReadonlyArray<readonly [string, () => unknown]> = [
+    ['fqn', () => selected.updateElement('sharedApi', {})],
+    ['source', () => selected.updateRelationship({ source: 'sharedApi', target: 'api' }, {})],
+    ['id', () => selected.updateView('sharedIndex', {})],
+    ['id', () => selected.moveViewRule('sharedIndex', { index: 0 }, [0])],
+    ['id', () => selected.updateDeploymentNode('live', {})],
+    ['id', () => selected.updateDeploymentInstance('live.example', {})],
+    ['source', () => selected.updateDeploymentRelationship({ source: { deployment: 'live' }, target: { deployment: 'spare' } }, {})],
+  ];
+  for (const [field, write] of noOpUpdates) {
+    expect(write).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
+  }
   expect(() => selected.renameElement('api', 'renamed'))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
   expect(selected.serialize()).toEqual(updated);
