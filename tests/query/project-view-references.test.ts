@@ -6,7 +6,12 @@ it('R03 resolves view frames, globals and nested chain endpoints where they are 
   const files = {
     'provider/model.c4': `specification { element service }
 model { remote = service { api = service; db = service }; near = service }`,
-    'app/main.c4': 'specification { element service; deploymentNode zone }\nmodel { client = service }\ndeployment { zone near }',
+    'app/main.c4': `specification {
+  element service
+  deploymentNode zone
+}
+model { client = service }
+deployment { zone near }`,
     'app/framed.c4': `import remote from 'provider'
 views {
   view context of remote {
