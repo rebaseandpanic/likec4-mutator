@@ -1,0 +1,176 @@
+import { compareNaturalHierarchically } from '@likec4/core/utils';
+import { readFileSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { getServices } from '../parser/services.js';
+import { isProjectConfig, loadProjectConfigs } from './config.js';
+import {
+  addWorkspaceCandidate,
+  compareWorkspaceKeys,
+  isWithinPath,
+  workspaceKey,
+  WorkspacePathError,
+  WorkspacePaths,
+  type WorkspaceCandidate,
+} from './paths.js';
+import { registerWorkspaceProjects, type RegisteredProject } from './registry.js';
+
+const compareSourceKeys = compareNaturalHierarchically('/');
+
+export function likec4FileExtensions(): readonly string[] {
+  return getServices().likec4.LanguageMetaData.fileExtensions;
+}
+
+function isLikeC4Source(key: string): boolean {
+  return likec4FileExtensions().includes(extname(key));
+}
+
+export interface ProjectMembership extends RegisteredProject {
+  readonly files: readonly string[];
+  readonly editableFiles: readonly string[];
+}
+
+export interface DiscoveredWorkspace {
+  readonly projects: readonly ProjectMembership[];
+  readonly sources: Readonly<Record<string, string>>;
+  readonly candidates: readonly WorkspaceCandidate[];
+}
+
+export interface SuppliedWorkspaceInput {
+  readonly rootName: string;
+  readonly files: Readonly<Record<string, string>>;
+  readonly configs?: Readonly<Record<string, string>>;
+}
+
+interface DiscoveryInput {
+  readonly rootName: string;
+  readonly root: WorkspaceCandidate;
+  readonly candidates: readonly WorkspaceCandidate[];
+  locateDirectory(directory: string, relativePath?: string): WorkspaceCandidate;
+  resolveExtends(candidate: WorkspaceCandidate, path: string): WorkspaceCandidate;
+  scanInclude(root: WorkspaceCandidate, depth: number): readonly WorkspaceCandidate[];
+  read(candidate: WorkspaceCandidate): string;
+}
+
+function isMissing(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
+}
+
+export async function discoverDirectory(directory: string): Promise<DiscoveredWorkspace> {
+  const paths = new WorkspacePaths(directory);
+  const root = paths.locate(paths.root);
+  return discover({
+    rootName: basename(paths.root),
+    root,
+    candidates: paths.walk(key => isLikeC4Source(key) || isProjectConfig(key)),
+    locateDirectory(directory, path = '.') {
+      const absolute = resolve(paths.root, directory, path);
+      try {
+        return paths.locate(absolute);
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+        const key = relative(paths.root, absolute).split(sep).join('/');
+        return { key, physicalPath: resolve(paths.physicalRoot, key) };
+      }
+    },
+    resolveExtends(declaring, path) {
+      return paths.locate(resolve(paths.root, dirname(declaring.key), path));
+    },
+    scanInclude(root, depth) {
+      try {
+        return paths.walk(isLikeC4Source, root.key, depth);
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+        return [];
+      }
+    },
+    read: ({ physicalPath }) => readFileSync(physicalPath, 'utf-8'),
+  });
+}
+
+export async function discoverSupplied(input: SuppliedWorkspaceInput): Promise<DiscoveredWorkspace> {
+  const virtualRoot = resolve(sep, 'workspace');
+  const content = new Map<string, string>();
+  const candidates = new Map<string, WorkspaceCandidate>();
+
+  function append(files: Readonly<Record<string, string>>, matches: (key: string) => boolean): void {
+    for (const [original, text] of Object.entries(files)) {
+      const key = workspaceKey(original);
+      const physicalPath = resolve(virtualRoot, key);
+      if (content.has(physicalPath)) {
+        throw new WorkspacePathError(original, `duplicate input path '${key}'`);
+      }
+      content.set(physicalPath, text);
+      if (matches(key)) candidates.set(physicalPath, { key, physicalPath });
+    }
+  }
+  append(input.files, isLikeC4Source);
+  append(input.configs ?? {}, isProjectConfig);
+
+  function locate(directory: string, path: string): WorkspaceCandidate {
+    const physicalPath = resolve(virtualRoot, directory, path);
+    if (isAbsolute(path) || !isWithinPath(virtualRoot, physicalPath)) {
+      throw new WorkspacePathError(path, 'resolves outside the workspace');
+    }
+    return { key: relative(virtualRoot, physicalPath).split(sep).join('/'), physicalPath };
+  }
+
+  return discover({
+    rootName: input.rootName,
+    root: locate('', '.'),
+    candidates: [...candidates.values()],
+    locateDirectory: (directory, path = '.') => locate(directory, path),
+    resolveExtends: (declaring, path) => locate(dirname(declaring.key), path),
+    scanInclude: () => [],
+    read({ physicalPath, key }) {
+      const text = content.get(physicalPath);
+      if (text === undefined) throw new WorkspacePathError(key, 'file not supplied');
+      return text;
+    },
+  });
+}
+
+async function discover(input: DiscoveryInput): Promise<DiscoveredWorkspace> {
+  const configs = loadProjectConfigs(input);
+  const projects = await registerWorkspaceProjects(configs, input.root, input.locateDirectory);
+  const candidates = new Map<string, WorkspaceCandidate>();
+  for (const candidate of input.candidates) {
+    if (isLikeC4Source(candidate.key)) addWorkspaceCandidate(candidates, candidate);
+  }
+  for (const project of projects) {
+    for (const root of project.includeRoots) {
+      for (const candidate of input.scanInclude(root, project.includeDepth)) {
+        addWorkspaceCandidate(candidates, candidate);
+      }
+    }
+  }
+
+  const membership = projects.map(project => ({ ...project, files: [] as string[], editableFiles: [] as string[] }));
+  const named = membership.slice(0, -1);
+  const implicit = membership.at(-1)!;
+  const owners = [...named].sort((a, b) => b.root.physicalPath.length - a.root.physicalPath.length);
+  const ordered = [...candidates.values()].sort((a, b) =>
+    compareSourceKeys(a.key, b.key) || compareWorkspaceKeys(a.key, b.key));
+  const loaded: WorkspaceCandidate[] = [];
+
+  for (const candidate of ordered) {
+    const { key, physicalPath } = candidate;
+    const owner = owners.find(project => isWithinPath(project.root.physicalPath, physicalPath));
+    const shared = owner ? [] : named.filter(project => project.includeRoots.some(root =>
+      isWithinPath(root.physicalPath, physicalPath)));
+    const contributions = owner ? [owner] : shared.length > 0 ? shared : [implicit];
+    let admitted = false;
+    for (const project of contributions) {
+      if (project.excludes(physicalPath)) continue;
+      project.files.push(key);
+      if (project === owner || project === implicit) project.editableFiles.push(key);
+      admitted = true;
+    }
+    if (admitted) loaded.push(candidate);
+  }
+
+  return {
+    projects: membership,
+    candidates: loaded,
+    sources: Object.fromEntries(loaded.map(candidate => [candidate.key, input.read(candidate)])),
+  };
+}

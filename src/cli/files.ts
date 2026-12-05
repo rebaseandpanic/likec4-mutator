@@ -5,13 +5,10 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { resolve, relative, extname, isAbsolute } from 'node:path';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
-import { getServices } from '../parser/services.js';
+import { likec4FileExtensions } from '../workspace/discovery.js';
 import { WorkspacePaths } from '../workspace/paths.js';
 
-/** The file extensions LikeC4 reads (`.c4`, `.likec4`, `.like-c4`), from its language metadata. */
-export function likec4FileExtensions(): readonly string[] {
-  return getServices().likec4.LanguageMetaData.fileExtensions;
-}
+export { likec4FileExtensions } from '../workspace/discovery.js';
 
 /** The extensions as a text for messages and option descriptions: `.c4, .likec4, .like-c4`. */
 export function likec4FileExtensionList(): string {
