@@ -104,12 +104,12 @@ mutator.addRelationship('app', 'ext', 'uses', { file: 'model/app.c4' });        
 - **`bidirectional`.** Writes `<->`, or `-[kind]<->` with a kind.
 - **`placement: 'nested'`.** Writes the relationship without a source inside the body of the source element's declaration: `-> target`, `<-> target`, `-[kind]-> target`, `-[kind]<-> target` or `.kind target`.
   - A source without a body is given one, keeping its declaration form.
-  - The target is written in the shortest form that resolves there to the requested element: its name (a sibling), else a longer tail of its FQN (`other.api`), else the FQN.
+  - A local target is written in the shortest form that resolves there to the requested element, such as its name or a longer tail of its FQN (`other.api`). An imported target uses a written reference visible there or a spelling resolved from its canonical identity.
   - `file` is rejected with `nested`: the source's declaration decides the file.
 - **`file`.** Places a top-level relationship at the end of the first `model` block of that loaded file. A `model` block is created when the file has none. Without `file`, the default file is used (see [Placement and file choice](write-behavior.md#placement-and-file-choice)).
 - **`shared`.** When an `extend a -> b` block already has the identity of the new relationship — endpoints, kind, title (the kind's title when it has none), direction — LikeC4 would apply the block's tags, links and metadata to it. Such a write is rejected on `shared`, with `related` listing the blocks (`construct: 'extend-block'`). With `shared: true` it is written, and the blocks apply.
 
-The endpoints are resolved from the first `model` block of the chosen (top-level) or default (nested) file, as for a top-level relationship.
+Top-level endpoints resolve from the chosen file's first `model` block. For `nested`, the default file's first `model` block resolves the source. In a bound project, the target resolves inside that element's body, with the scopes and imports of its declaration file. With `fromFiles`, the target input resolves from the default file's first `model` block before the writer chooses its nested spelling.
 
 ### Selecting a relationship
 
