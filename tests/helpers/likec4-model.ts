@@ -341,6 +341,8 @@ export async function expectValidLikeC4(
     projects?: readonly string[];
     configuredProjects?: readonly ConfiguredProjectFixture[];
     expectedViews?: Readonly<Record<string, readonly string[]>>;
+    /** One known native model-construction failure, after membership and diagnostics have passed. */
+    expectedNativeModelError?: { project: string; message: string };
   } = {},
 ): Promise<void> {
   if (options.configuredProjects) {
@@ -361,9 +363,15 @@ export async function expectValidLikeC4(
       .map(diagnostic => ({ file: sourceNames.get(doc.uri.toString()), message: diagnostic.message })));
     expect(errors).toEqual([]);
     const layoutedViews: Record<string, string[]> = Object.create(null);
+    const expectedNativeModelError = options.expectedNativeModelError;
+    if (expectedNativeModelError) expect(configured.map(({ id }) => id)).toContain(expectedNativeModelError.project);
     for (const id of workspace.ProjectsManager.all) {
       // The documents are built above. Compute this exact model because the
       // async builder also aliases "default" to a sole configured project.
+      if (id === expectedNativeModelError?.project) {
+        expect(() => services.likec4.ModelBuilder.unsafeSyncComputeModel(id)).toThrow(expectedNativeModelError.message);
+        continue;
+      }
       const model = services.likec4.ModelBuilder.unsafeSyncComputeModel(id);
       const layouts = await Promise.all(Object.values(model.$data.views).map(view =>
         services.likec4.Layouter.layout({ view, styles: model.$styles }),

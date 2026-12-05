@@ -52,21 +52,33 @@ deployment { zone foreign }\n`,
 
   const from = { id: 'origin' };
   const to = { id: 'prod.local', element: '@provider.remote.leaf' };
+  const checkDescendant = async () => {
+    const written = app.serialize();
+    const links = await linkedCatalogueReferences(written, { configuredProjects, declarationLocations: true });
+    expect(links.find(link => link.file === main && link.text === 'prod.local.leaf')).toMatchObject({
+      role: 'deployment-relationship-endpoint',
+      target: { deployment: 'prod.local', element: 'remote.leaf' },
+      declaration: { file: provider, offset: files[provider].indexOf('leaf = service') },
+    });
+    // The native 1.60.0 AST links to the correct provider. Its deployment model
+    // drops the project qualifier when it looks up a descendant through an instance.
+    await expectValidLikeC4(written, {
+      configuredProjects,
+      expectedNativeModelError: { project: 'app', message: 'Element remote.leaf not found' },
+    });
+  };
   app.addDeploymentRelationship(from, to, { title: 'Descendant call', file: main });
-  await valid();
+  await checkDescendant();
   expect(app.serialize()[main]).toContain("origin -> prod.local.leaf 'Descendant call'");
   const descendant = app.listDeploymentRelationships({ source: 'origin', target: 'prod.local' }).find(relation => relation.title === 'Descendant call')!;
   expect(descendant).toMatchObject({ source: from, target: to });
   expect(app.updateDeploymentRelationship({ source: descendant.source, target: descendant.target }, { title: 'Updated call' }))
     .toEqual({ changedFiles: [main] });
-  await valid();
+  await checkDescendant();
   expect(app.listDeploymentRelationships({ target: 'prod.local' }).find(relation => relation.title === 'Updated call')?.target).toEqual(to);
   const links = await linkedCatalogueReferences(app.serialize(), { configuredProjects, declarationLocations: true });
   expect(links.find(link => link.file === main && link.role === 'instance-of' && link.text === 'remote')).toMatchObject({
     target: { model: 'remote' }, declaration: { file: provider },
-  });
-  expect(links.find(link => link.file === main && link.text === 'prod.local.leaf')).toMatchObject({
-    target: { deployment: 'prod.local', element: 'remote.leaf' }, declaration: { file: provider },
   });
 
   const frozen = app.serialize();
