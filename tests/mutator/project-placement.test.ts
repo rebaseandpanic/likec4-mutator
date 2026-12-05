@@ -79,7 +79,7 @@ deployment {
     ['id', () => selected.moveViewRule('sharedIndex', { index: 0 }, [0])],
     ['id', () => selected.updateDeploymentNode('live', {})],
     ['id', () => selected.updateDeploymentInstance('live.example', {})],
-    ['source', () => selected.updateDeploymentRelationship({ source: { deployment: 'live' }, target: { deployment: 'spare' } }, {})],
+    ['source', () => selected.updateDeploymentRelationship({ source: { id: 'live' }, target: { id: 'spare' } }, {})],
   ];
   for (const [field, write] of noOpUpdates) {
     expect(write).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
