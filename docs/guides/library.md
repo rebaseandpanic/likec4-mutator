@@ -157,34 +157,110 @@ Each binding reads the selected model and owns its own mutable source snapshot.
 `serialize()` returns the complete loaded source record. The synchronous `validate()`
 checks every loaded source, including files outside the selected model.
 
-### Import declarations and source addresses
-
-`mutator.listImports()` reads import declarations in source order for the
-selected project. Each record identifies the file, provider spelling, source
-range and declaration form. The items retain their written names and order.
-
-Each item has a JSON-serializable address for its exact occurrence. The address
-records the selected project, relative file, offsets and source fingerprint.
-Addresses issued by a live mutator carry its file revision. Re-read the item
-after editing that file to obtain its new address.
+### Discovery and membership
 
 Project discovery recognizes `likec4.config.json`, `.likec4.config.json`, and `.likec4rc`
 as JSON5. Each project directory may have one configuration. If it omits `name`, the
 directory basename becomes the name and follows the same validation rules as an explicit
-name. Recognized JavaScript and TypeScript configuration filenames produce a configuration error.
+name. Repeated names in different directories get distinct IDs. Recognized JavaScript
+and TypeScript configs produce a located error so loading a workspace cannot execute project code.
 
 `extends` accepts a path or an ordered list of paths, resolved from the file that declares
 them and bounded by the workspace. Only styles are inherited. The declaring file has
 precedence, then later list entries supply defaults ahead of earlier entries. Configuration
 errors carry the file path and the applicable field, when available.
 
+The nearest configured root owns a source. A nested project has its own model scope.
+`include.paths` can contribute sources outside the configured roots as read-only
+shared files. Exclusions apply in each project. A file excluded by every matching
+include stays outside every project, including `default`. The implicit project holds
+eligible files outside configured roots and include scopes. Only admitted source
+owned by the selected project is editable.
+
 An include path may name a missing directory, which contributes no files. A file
 at an include path or an exclusion filter that LikeC4 cannot install stops loading
-with a configuration error.
+with a configuration error. The directory and include scans skip `node_modules`,
+`.git`, `.svn`, `.yarn` and `.pnpm`. An omitted `exclude` uses the native
+default filter, while `exclude: []` permits all candidates within that project's
+scope. Include and inheritance paths remain within the workspace.
+
+### Project style defaults
 
 The configuration snapshot reports the `@` image alias, which defaults to `./images`,
 and the effective values of `inferTechnologyFromIcon` and `implicitViews`, which default
-to `true` and `false` respectively. Asset and stylesheet paths stay as data.
+to `true` and `false` respectively. Reads preserve written icon URIs. Aliases are
+configuration data, so the SDK can check whether an alias is known during technology
+inference without opening the asset. Validation may compute implicit views. The view
+read and edit methods continue to address declared views with source locations.
+
+`styles.defaults` supplies missing presentation values on bound reads. The kind's
+authored values and the declaration's own values take precedence. Imported elements
+use the consumer's presentation and the provider's kind and own values. The provider's
+inference and alias settings govern their inferred technology. Deployment instances
+inherit effective values from their logical elements when they have no own value.
+
+The mutator's JSON5 loader accepts `styles.defaults.padding` and `styles.defaults.text`
+as `xs`, `sm`, `md`, `lg` or `xl`. It checks each authored value in a root config
+or inherited fragment, including values overridden later. An invalid token identifies
+the file that declares it and the exact field. The usual style inheritance precedence
+applies. SDK style reads expose these values as `padding` and `textSize`. LikeC4 1.60.0's
+standard JSON schema rejects these two fields. Its model supports both, and project-aware
+validation supplies the checked values when computing the native model.
+
+### Import declarations and source addresses
+
+`mutator.listImports()` reads import declarations of the selected project with their
+original name order, form, provider, file and ranges. Each item keeps its written name
+when resolution fails. A resolved target identifies the provider root and declaration.
+`addImport({ project, name, file?, form? })` imports a root element of another loaded
+project. The import is visible in its source file, giving access to the root and its
+descendants. The provider's own imports are separate. `removeImport({ address })`
+selects an exact occurrence. A unique `{ project, name, file? }` also works.
+
+Use `listLibraryIcons()` for custom declarations and built-ins, `getLibraryIcon(name)`
+for the current binding, and `listLibraryIconUses()` for uses. `addLibraryIcon({ name, file? })`
+adds a qualified custom name to an editable file. `removeLibraryIcon` accepts an
+address or a unique `{ name, file? }` selector. Any use that would lose its binding
+or resolve elsewhere blocks removal, including uses in other projects.
+
+Copy an occurrence's JSON `address` from the corresponding read to use it with a
+fresh CLI invocation or another binding of the same project. The address records
+the selected project, canonical relative file, offsets and source fingerprint.
+A change anywhere in the addressed file requires a fresh address. Changes to a
+different file leave the address usable. The issuing live mutator also tracks
+the file revision. [Import details](model.md#imports) · [Library icon details](model.md#library-icons)
+
+## Migrating to 0.16.0
+
+- **Input and scope.** Directory CLI reads and writes select a single project. A
+  config-free directory selects `default` and uses the built-in LikeC4 defaults.
+  Use `LikeC4Workspace.fromFiles({ rootName, files, configs })` to opt into the
+  same behavior in memory. `LikeC4Mutator.fromFiles(files)` keeps the legacy
+  source-only styles, technology and serialization shape.
+- **Effective values.** A bound element without authored or kind style can still
+  have an effective `style`. A missing or empty `technology` can be inferred
+  from an eligible library icon. Use `ownStyle`, `styleBlockIcon`, `bodyIcon`
+  and `fromSpecification` for authored and kind contributions. A project fills
+  missing relationship color, line and head after the bidirectional tail is
+  determined from the authored tail or head and the normal-arrow fallback.
+- **View and group reads.** `ViewInfo.routing` remains the written value.
+  `effectiveRouting` is available for a bound view with a body and follows
+  the written value, the last `autoLayout` rule's routing, and the project
+  default. Group rule `color`, `border` and `opacity` remain authored values.
+  `ViewRuleInfo.effectiveStyle` supplies their bound values, with effective
+  opacity clamped to 0–100% and group color falling back to the project element color.
+- **Reference identities.** Keep canonical `@<project>.<fqn>` values in resolved
+  element and endpoint fields. Pass them back to the matching query or selector.
+  A write that introduces a reference needs a visible spelling at its destination.
+  `ElementInfo.importedFrom` supplies provider identity, file, range, local name
+  and import occurrences. A write to a declaration requires selecting its owner.
+- **Diagnostics and types.** Bound and CLI validation add `ValidationRecord.project`.
+  Keep handling the optional field for legacy SDK records. CLI stderr prefixes
+  each diagnostic with `[project]`, including failures without a file position.
+  Consumers that switch on `RelatedConstruct.construct` should handle
+  `project-reference` and its optional `project` and `range`.
+
+[CLI and overlay migration](cli.md#project-selection)
 
 ## Semantic validation
 
@@ -218,6 +294,11 @@ the result keeps the linker error and suppresses the contextual duplicate.
 Separate occurrences, other projects' reports, and other errors are retained.
 A layout failure carries its project ID and can be reported alongside results
 from the other projects. With `layout: false`, language diagnostics still run.
+
+LikeC4 1.60.0 can link a deployment relationship through an instance of an
+imported element to a descendant while its model builder fails to find that
+descendant. The failure is reported for the affected project's `views` step.
+Use `layout: false` for language diagnostics alone.
 
 A source-only mutator from `LikeC4Mutator.fromFiles` returns every language-service
 error with its original location and omits `project` on all records. It returns

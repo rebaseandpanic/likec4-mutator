@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.16.0] - 2026-12-05
+
+Project-aware LikeC4 1.60.0 workspaces, imports and library icons (lc4m-15.32.4).
+
+### Added
+
+- `LikeC4Workspace` loads directory or in-memory sources and JSON5 project configuration. It exposes project IDs, inherited settings, file membership and edit eligibility. A bound mutator edits an independent snapshot of one project. [Project configuration](docs/guides/library.md#project-configuration-files)
+- Import and library-icon queries expose resolved targets, source locations and occurrence addresses. Add and remove either declaration through the SDK, a standalone command or `apply`. Later operations in a batch can use earlier declarations. [Imports and icons](docs/guides/library.md#import-declarations-and-source-addresses) · [Batch operations](docs/guides/batch-mutations.md#addimport)
+- Project-aware semantic validation uses the installed LikeC4 language services for one project or the whole workspace. Project settings include inherited `styles.defaults.padding` and `styles.defaults.text` on the mutator JSON5 input, including native view layout. The SDK exposes the text size as `style.textSize`. [Project styles and validation](docs/guides/library.md#project-style-defaults)
+
+### Breaking changes and migration
+
+- Directory CLI reads and writes select one project. Use the exact `--project` ID for multiple configured projects, or `--project default` for loose sources even when there is one named project. `validate` without a selector checks the entire workspace. Its text errors now include `[project]` and its JSON records include `project`. [CLI project selection](docs/guides/cli.md#project-selection)
+- Project-aware reads, including config-free CLI reads, apply built-in style defaults and can infer technology from icons. Consume imported reference identities as `@<project>.<fqn>`. `ElementInfo.importedFrom` identifies the provider and the import occurrences. `ViewInfo.effectiveRouting` and group `ViewRuleInfo.effectiveStyle` are separate from authored fields. Accept `project-reference` and optional project and range on related write errors. Existing `LikeC4Mutator.fromFiles` callers retain their flat style, technology and validation output. [Read and type migration](docs/guides/library.md#migrating-to-0160)
+- In-place CLI writes update only changed editable sources. A configured project's `--output` is an overlay for a matching workspace and requires a physically disjoint destination. Config-free output can be a complete copy, including a distinct nested destination. An explicit destination equal to the physical input root behaves as in-place in that mode. Target aliases are checked before publication. [Apply a configured overlay](docs/guides/cli.md#apply-a-configured-overlay)
+
 ## [0.15.0] - 2026-12-03
 
 Nested dynamic view flows for LikeC4 1.60.0. [Dynamic view steps](docs/guides/dynamic-view-steps.md)

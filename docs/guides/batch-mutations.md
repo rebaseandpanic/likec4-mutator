@@ -6,13 +6,30 @@ The JSON file contains a `mutations` array. Each mutation has an `op` field and 
 
 The whole JSON file is validated before any mutation runs. A missing required field or a value of the wrong type, such as `"tags": "internal"` instead of `["internal"]`, aborts with exit code 1 and an error naming its location, such as `mutations[2].links[0].url`.
 
-The validated operations run in order on one binding of the selected project. Later operations can use kinds, tags and colors added earlier in the batch. If an operation is rejected, source files and the output directory are unchanged and no success lines are printed. Once every operation succeeds, the CLI checks the complete destination set, then writes the files and prints the result lines. An I/O error during publication can leave some files already written. [Project selection and destination flags](cli.md#apply)
+The validated operations run in order on one binding of the selected project.
+Use `apply --project <id>` to choose an exact ID. With no selector, the CLI uses
+the sole configured project, or `default` when there are no configurations.
+Several configured projects require a selector. Later operations can use imports,
+icons, kinds, tags and colors added earlier in the batch.
+
+If an operation is rejected, source files and the output directory are unchanged
+and no success lines are printed. Once every operation succeeds, the CLI checks
+the complete destination set, then writes the files and prints the result lines.
+In-place output writes changed editable files. Configured separate output contains
+the selected project's editable files as an overlay for a matching workspace.
+An I/O error during publication can leave some files already written.
+[Destination flags](cli.md#apply) · [Overlay example](cli.md#apply-a-configured-overlay)
 
 ## Operations
 
 ### addImport
 
-Adds a named root element import to an editable file of the selected project. Required fields are `project` (the provider's exact ID) and `name` (the root's local name). Optional `file` selects the destination. Optional `form` is `single` or `list`. With no form, a compatible existing list can receive the item.
+Adds a named root element import to an editable file of the selected project.
+The operation's `project` field is the provider's exact ID, equivalent to
+`--provider` on the standalone command. Use `apply --project` for the project
+that receives the import. The required `name` is the provider root's local name.
+Optional `file` selects the destination. Optional `form` is `single` or `list`.
+With no form, a compatible existing list can receive the item.
 
 ```json
 { "op": "addImport", "project": "catalog", "name": "product", "file": "app/model.c4" }
@@ -20,7 +37,11 @@ Adds a named root element import to an editable file of the selected project. Re
 
 ### removeImport
 
-Select exactly one unused import with `project` and `name` plus optional `file`, or use `address` alone. Copy the address from the item returned by `list-imports --json`. Changing the addressed file requires reading a new address. An edit to another file leaves the address usable.
+Select exactly one unused import with the provider's `project` and `name` plus
+optional `file`, or use `address` alone. Copy the address from the item returned
+by `list-imports --json`. Changing the addressed file requires a new address even
+if the occurrence's offsets stay the same. An edit to another file leaves the
+address usable. A stale address fails on `mutations[i].address` without publication.
 
 ### addLibraryIcon
 
@@ -28,7 +49,10 @@ Adds a custom library icon with the specified qualified `name` and optional dest
 
 ### removeLibraryIcon
 
-Select one custom library icon with `name` and optional `file`, or use `address` alone from `list-library-icons --json`. Removal preserves surviving icon resolutions across projects. The same source address rules apply as for import removal.
+Select one custom library icon with `name` and optional `file`, or use `address`
+alone from `list-library-icons --json`. Removal preserves surviving icon
+resolutions across projects. A blocking use is reported with its project and
+source location. The source address rules are the same as for import removal.
 
 ### addElement
 

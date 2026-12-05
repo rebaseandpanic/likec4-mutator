@@ -66,6 +66,27 @@ npx likec4-mutator add-element --dir ./c4 --parent app --kind service \
 
 Use [`apply`](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#apply) for a sequence of operations from JSON.
 
+### Configured workspaces
+
+```bash
+npx likec4-mutator list-projects --dir ./architecture --json
+npx likec4-mutator list-elements --dir ./architecture --project storefront --json
+npx likec4-mutator validate --dir ./architecture
+```
+
+Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
+
+## Upgrading to 0.16.0
+
+Directory CLI reads now use LikeC4 project defaults even without a config. Update consumers for qualified imported identities, project-qualified diagnostics and separate authored and effective fields. Source-only SDK inputs retain their flat behavior. [Migration guide](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#migrating-to-0160)
+
+### Workspace boundaries
+
+- Project config is JSON5 data. Executable configs are rejected to avoid running project code. Source, include and inheritance paths stay inside the workspace, with physical aliases checked to protect the input boundary.
+- Image and stylesheet paths remain data. Manual layouts stay outside validation and edits to keep the model workflow independent of renderer files. View reads and writes address declarations with a source location. Validation can compute generated views.
+- Imports start at a provider's root model element and follow LikeC4's file-scoped resolution. Writes require an editable declaration so shared, foreign and excluded files stay outside the write set.
+- In-place writes update changed editable sources only. A configured copy is an overlay in a disjoint directory to prevent rediscovery inside its input and preserve its external project context. A config-free copy is a complete source tree, including at a distinct nested destination. A config-free destination at the same physical root uses in-place mode. [Output rules](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#files) · [Coverage and scope](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/likec4-coverage.md#outside-the-grammar)
+
 ## Upgrading to 0.15.0
 
 Use the [dynamic view steps guide](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/dynamic-view-steps.md) to inspect nested flows and edit them from TypeScript, JSON or the CLI. If a parallel grouping selects a misplaced branch, first move that branch into an alternative. [Migration notes](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/dynamic-view-steps.md#migrating-to-0150)

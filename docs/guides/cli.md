@@ -4,19 +4,60 @@
 
 The CLI exposes the library's reads and writes. Use an operation command for a single write, or [`apply`](#apply) to run several operations with the same fields and checks. [Read commands](#read-commands) return the library's values. `validate` checks a model the way `likec4 validate` does.
 
+## Project selection
+
+`list-projects` reports every project and its contributing and editable files.
+With `--json`, use each entry's `id` as the exact `--project` selector. Model
+reads, standalone writes and `apply` use the sole configured project by default.
+A directory with no config uses `default`. With several configured projects,
+pass `--project`. An explicit `--project default` selects loose files even when
+there is one named project. Unknown or missing required selectors report the
+available IDs. `validate` without a selector checks the whole workspace.
+
+```bash
+likec4-mutator list-projects --dir ./architecture --json
+likec4-mutator get-project-config --dir ./architecture --project storefront --json
+likec4-mutator list-elements --dir ./architecture --project storefront --json
+likec4-mutator validate --dir ./architecture --project storefront
+```
+
+Directory reads apply LikeC4 defaults even for a config-free workspace. Project
+configs use JSON5. Include and inheritance paths stay inside the workspace.
+Discovered executable configs fail with a file-specific error, so loading a
+model cannot run project code. [Project configuration](library.md#project-configuration-files) · [Read migration](library.md#migrating-to-0160)
+
 ## Files
 
 Every command discovers LikeC4 sources (`.c4`, `.likec4`, `.like-c4`) and any project configurations under `--dir`. Discovery skips `node_modules`, `.git`, `.svn`, `.yarn`, and `.pnpm` directories. It follows directory links only within the tree. A source path that leaves the tree, a directory cycle, or multiple paths to the same real source file cause loading to fail before source contents are read. References between files of different extensions resolve, and a write chooses its default file among eligible files of any extension. With no sources, `validate` exits 1, a read succeeds with an empty result, and a write fails when it needs a missing file or declaration.
 
 An in-place edit writes only changed, editable sources of the selected project. A separate destination receives all its editable sources at their original workspace-relative paths. Unchanged sources are copied byte for byte. Shared, foreign and excluded sources, configs, manual layouts and resources stay in the input workspace.
 
+Use the loaded workspace-relative names for file selectors and occurrence addresses.
+Input accepts the host path separator, including `\` on Windows. Reported file keys
+use `/`. A file excluded from a project cannot be selected for its edits.
+
 For a workspace with project configuration, use a physically separate `--output` directory that neither contains nor is inside the input workspace. Its files form an overlay to apply to a matching workspace with its existing configs, providers and shared sources. With no configuration, an explicit destination that resolves to the input directory is in-place, including through a symlink. A distinct nested destination is a copy. The CLI checks every target for escapes, invalid file or directory types, and collisions with other targets or input files before creating directories or writing files. Both modes reject an existing write target with multiple hard links.
+
+### Apply a configured overlay
+
+Export the selected project's editable sources to a separate output, then apply
+them at their original paths in a matching copy. Keep that copy's config files,
+providers and shared sources so imports and references resolve during validation.
+
+```bash
+likec4-mutator update-element --dir ./architecture --project storefront \
+  --fqn storefront --title 'Storefront API' --output ./overlay
+mkdir ./verification
+cp -R ./architecture/. ./verification/
+cp -R ./overlay/. ./verification/
+likec4-mutator validate --dir ./verification
+```
 
 ## Operation commands
 
 The command of an operation is the operation name in kebab-case, except the five commands that existed before the others (`add-element`, `add-relationship`, `update-element`, `remove-element`, `remove-relationship`), which keep their names, flags and output.
 
-Use `--project <id>` to select an exact project, including `default` for loose files. Without a selector, writes use the sole configured project or `default` in a workspace with no configuration. A workspace with several configured projects requires a selector and reports the available IDs on rejection. Standalone writes default to in-place.
+Standalone writes default to in-place. Select the editable project with `--project <id>`. [Selection rules](#project-selection)
 
 | `apply` operation | Command |
 | --- | --- |
@@ -153,7 +194,15 @@ $ likec4-mutator update-view --dir ./c4 --id index --title Overview --json
 
 A rejection prints its reason on stderr and nothing on stdout, with or without `--json`.
 
-For import operations, `--project` selects the workspace project to edit and `--provider` identifies the project written in the import. For removal, give the provider and name (or just the name for a library icon), with `--file` to distinguish occurrences. An alternative is `--address` with the JSON occurrence from `list-imports --json` or `list-library-icons --json`. [Import and icon batch fields](batch-mutations.md#addimport)
+For import operations, `--project` selects the workspace project to edit and `--provider` identifies the project written in the import. In batch JSON, the operation's `project` field names the provider, and `apply --project` selects the project to edit.
+
+For removal, give the provider and name (or just the name for a library icon),
+with `--file` to distinguish occurrences. Alternatively, pass `--address` with
+the occurrence's JSON address from `list-imports --json` or
+`list-library-icons --json`. Re-read the address after a change anywhere in its
+file. An edit to a different file leaves the address usable. A library icon use
+that blocks removal is reported with its project and source location.
+[Import and icon batch fields](batch-mutations.md#addimport)
 
 ## Read commands
 
@@ -232,7 +281,12 @@ Omit `--project` to check the whole workspace. Select an exact ID to report diag
 
 `--no-layout` skips the computation and layout of the views; only the language-service errors are reported. When the check itself cannot run, the command prints `Error: <reason>` on stderr and exits 1.
 
-Validation uses the same project membership as workspace reads. The directory scan skips `node_modules`, `.git`, `.svn`, `.yarn` and `.pnpm`. The loaded configuration is data, and manual layouts and style assets stay outside validation.
+Validation uses the same project membership as workspace reads. Config influences
+the native model, and validation leaves assets, stylesheets and manual layout
+snapshots unopened. In LikeC4 1.60.0, a deployment relationship through an instance
+of an imported element may link to a descendant and still fail during view
+computation. The CLI reports that failure under the affected project.
+[Library validation and limitations](library.md#semantic-validation)
 
 ## add-element
 
