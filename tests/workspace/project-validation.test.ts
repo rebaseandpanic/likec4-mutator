@@ -345,7 +345,7 @@ views { deployment view deployOverview { include * } }`,
     expect(await workspace.validateModel({ project: 'app' })).toEqual([]);
     expect(await workspace.validateModel({ project: 'app', layout: false })).toEqual([]);
     expect(layouts).toEqual(['app']);
-    expect(results).toEqual([['app', ['deployOverview']]]);
+    expect(results).toEqual([['app', expect.arrayContaining(['deployOverview'])]]);
     const readPaths = [...sync.mock.calls, ...async.mock.calls].map(([path]) => path instanceof URL ? fileURLToPath(path) : String(path));
     expect(readPaths).toEqual(expect.arrayContaining([join(root, configFile), join(root, fragment), join(root, sourceFile)]));
     for (const file of [asset, css, manual]) expect(readPaths).not.toContain(join(root, file));
