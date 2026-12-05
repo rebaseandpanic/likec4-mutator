@@ -109,10 +109,7 @@ export interface KindDefaults {
  * `ownStyle` and `style` are its own and effective styles (D74); see
  * {@link ElementInfo.style}.
  *
- * Not covered: notation (no field here), and the technology
- * LikeC4 derives from the element icon when the project setting
- * `inferTechnologyFromIcon` (on by default) is on and the element has no
- * technology or an empty one — the library does not read project settings.
+ * Kind notation is available through {@link ElementInfo.fromSpecification}.
  */
 export interface ElementInfo {
   /** Fully qualified name, e.g. 'app.api' or '@provider.app.api' */
@@ -149,9 +146,10 @@ export interface ElementInfo {
    * Technology as LikeC4 reads it: the one written after the summary
    * (`name = kind 'title' 'summary' 'technology'`, an empty one included),
    * otherwise the body `technology` property (the last one), otherwise the
-   * technology of its kind.  An empty own technology is reported as `''`
-   * (LikeC4 replaces it by one derived from the icon, see
-   * {@link ElementInfo}).
+   * technology of its kind. In a bound project with `inferTechnologyFromIcon`
+   * enabled, a missing or empty technology is read from the effective library
+   * icon when it supports inference. Imported elements use the source project's
+   * inference setting and aliases. Flat reads report the authored or kind value.
    *
    * `title`, `summary`, `description` and `technology` are plain strings
    * normalized as LikeC4 normalizes them: common indentation removed and

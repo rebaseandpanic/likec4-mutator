@@ -4917,7 +4917,7 @@ export class LikeC4Mutator {
     this.importedElements = undefined;
     this.icons = undefined;
     for (const [filename, doc] of this.documents) {
-      this.queries.set(filename, new C4Query(doc.ast, this.workspace, this.presentation));
+      this.queries.set(filename, new C4Query(doc.ast, this.workspace, this.presentation, this.boundProject?.config));
     }
     this.deploymentQuery = this.createDeploymentQuery();
   }
@@ -4952,9 +4952,10 @@ export class LikeC4Mutator {
           for (const child of provider.children(localFqn)) pending.push(child);
         }
       }
-      for (const file of this.projectInventory.find(member => member.id === project)!.files) {
+      const sourceProject = this.projectInventory.find(member => member.id === project)!;
+      for (const file of sourceProject.files) {
         const doc = this.documents.get(file) ?? this.providerDocuments.get(file)!;
-        const query = new C4Query(doc.ast, provider, this.presentation);
+        const query = new C4Query(doc.ast, provider, this.presentation, sourceProject.config);
         for (const localFqn of query.elementFqns()) {
           const imports = reachable.get(localFqn);
           if (!imports) continue;
@@ -4975,7 +4976,7 @@ export class LikeC4Mutator {
         : new WorkspaceIndex(project.files.map(file => ({
           file,
           ast: loaded(file).ast,
-        })));
+        })), name => this.libraryIcons().hasCustom(name));
       return [project.id, index];
     }));
     for (const { id, files } of this.projectInventory) {

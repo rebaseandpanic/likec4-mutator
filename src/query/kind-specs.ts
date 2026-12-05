@@ -11,7 +11,7 @@ import { readContribution, readDeclared, type Decorations } from './extend-merge
 import { markdownAsString, markdownOrString, readMarkdownOrString, type MarkdownOrString } from './likec4-text.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import { toSourceRange } from './source-range.js';
-import { readKindElementStyle, readKindRelationshipStyle } from './style-read.js';
+import { readKindElementStyle, readKindRelationshipStyle, styleIconCandidates, type IconCandidate } from './style-read.js';
 import { GrammarUtils, type CstNode } from 'langium';
 import type { KindDefaults, SpecificationColorDetail, SpecificationTagDetail } from './types.js';
 
@@ -27,6 +27,8 @@ export interface KindSpec {
    * kind writes none.  Not part of `defaults`, which logical reads report.
    */
   style?: ElementStyle | RelationshipStyle;
+  /** Authored library and URI candidates used for source-project technology inference. */
+  iconCandidates?: IconCandidate[];
   /** A relationship kind's `multiple` (the first one, as LikeC4 reads it); absent when not written */
   multiple?: boolean;
 }
@@ -146,6 +148,7 @@ export function readKindSpec(node: KindNode, file: string | undefined, relations
   };
   const { tags, links } = readContribution(node);
   const style = relationship ? readKindRelationshipStyle(node.props) : readKindElementStyle(node.props);
+  const iconCandidates = relationship || !style || !('icon' in style) ? [] : styleIconCandidates(node.props);
   const multiple = relationship
     ? ((node.props ?? []).find((prop) => (prop as { $type?: string }).$type === 'MultipleProperty') as { value?: unknown } | undefined)
     : undefined;
@@ -153,6 +156,7 @@ export function readKindSpec(node: KindNode, file: string | undefined, relations
     defaults,
     contribution: { ...(tags && { tags }), ...(links && { links }) },
     ...(style && { style }),
+    ...(iconCandidates.length > 0 && { iconCandidates }),
     ...(multiple && { multiple: multiple.value === true }),
   };
 }

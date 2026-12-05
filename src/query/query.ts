@@ -14,8 +14,12 @@ import {
   type MarkdownOrString,
 } from './likec4-text.js';
 import { toSourceRange } from './source-range.js';
-import { mergeStyle, presentElementStyle, presentRelationshipStyle, readElementStyleSource, readRelationshipStyle, withBidirectionalTail } from './style-read.js';
+import {
+  elementIconCandidates, inferTechnologyFromIcons, mergeStyle, presentElementStyle, presentRelationshipStyle,
+  readElementStyleSource, readRelationshipStyle, withBidirectionalTail,
+} from './style-read.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
+import type { EffectiveProjectConfig } from '../workspace/config.js';
 
 /**
  * Minimal structural shape of the parsed LikeC4 document AST consumed by
@@ -49,7 +53,12 @@ export class C4Query {
    *                    only the `extend` blocks of `ast` are merged and
    *                    `ElementInfo.extendedBy[].file` is absent.
    */
-  constructor(ast: LikeC4DocumentAst, workspace?: WorkspaceIndex, private readonly presentation?: LikeC4StyleDefaults) {
+  constructor(
+    ast: LikeC4DocumentAst,
+    workspace?: WorkspaceIndex,
+    private readonly presentation?: LikeC4StyleDefaults,
+    private readonly sourceConfig?: Pick<EffectiveProjectConfig, 'inferTechnologyFromIcon' | 'imageAliases'>,
+  ) {
     this.ast = ast;
     this.fqnIndex = buildFqnIndex(ast);
     this.workspace = workspace ?? new WorkspaceIndex([ast]);
@@ -174,7 +183,15 @@ export class C4Query {
     const title = (ownTitle || defaults?.title || entry.name).replaceAll('\\/', '/');
     const summary = ownSummary ?? defaults?.summary;
     const description = ownDescription ?? defaults?.description;
-    const technology = ownTechnology ?? defaults?.technology;
+    const declaredTechnology = ownTechnology ?? defaults?.technology;
+    const styleProps = node.body?.props as unknown[] | undefined;
+    const technology = !declaredTechnology && this.sourceConfig?.inferTechnologyFromIcon
+      ? inferTechnologyFromIcons(
+        [...elementIconCandidates(styleProps), ...(kind?.iconCandidates ?? [])],
+        this.sourceConfig.imageAliases,
+        this.workspace.hasCustomLibraryIcon,
+      )
+      : declaredTechnology;
 
     // Tags / links / metadata: the kind's defaults, then the declaration,
     // merged with every `extend` block of the element, as LikeC4 does.
@@ -192,7 +209,7 @@ export class C4Query {
     // Styles (D74): own — the first `style { }` plus a body `icon` — and the
     // kind's style overridden by it (`MergedSpecification.toModelElement`).
     const kindStyle = kind?.style as ElementStyle | undefined;
-    const { ownStyle, bodyIcon, styleBlockIcon } = readElementStyleSource(node.body?.props as unknown[] | undefined);
+    const { ownStyle, bodyIcon, styleBlockIcon } = readElementStyleSource(styleProps);
     const storedStyle = mergeStyle(kindStyle, ownStyle);
     const style = this.presentation ? presentElementStyle(this.presentation, storedStyle) : storedStyle;
 

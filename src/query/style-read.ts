@@ -23,6 +23,7 @@
  */
 import { LikeC4Styles, type LikeC4StyleDefaults } from '@likec4/core/styles';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
+import { libraryIconNames } from '../parser/grammar.js';
 import type { EffectiveProjectConfig } from '../workspace/config.js';
 
 /** Structural view of a style property node. */
@@ -34,6 +35,12 @@ interface StylePropNode {
   customColor?: { $refText?: string };
   libicon?: { $refText?: string };
   props?: unknown[];
+}
+
+/** Authored icon candidate and its grammar branch, in precedence order. */
+export interface IconCandidate {
+  text: string;
+  library: boolean;
 }
 
 /** LikeC4 `parseAstSizeValue`: the long aliases map to the short tokens. */
@@ -90,6 +97,44 @@ export function readElementStyleSource(props: readonly unknown[] | undefined): {
  */
 export function readKindElementStyle(props: readonly unknown[] | undefined): ElementStyle | undefined {
   return nonEmpty(readElementStyleBlock(props));
+}
+
+/** The first style block supplies icons from the last eligible property backwards. */
+export function styleIconCandidates(props: readonly unknown[] | undefined): IconCandidate[] {
+  return (elementStyleBlockProps(props) ?? []).slice().reverse().flatMap(raw => {
+    const prop = raw as StylePropNode;
+    const icon = prop.$type === 'IconProperty' && readIcon(prop);
+    return icon ? [{ text: icon, library: prop.libicon !== undefined }] : [];
+  });
+}
+
+/** The first body icon takes precedence over the style block. */
+export function elementIconCandidates(props: readonly unknown[] | undefined): IconCandidate[] {
+  const icons = styleIconCandidates(props);
+  const body = props?.find(raw => (raw as StylePropNode).$type === 'IconProperty') as StylePropNode | undefined;
+  const icon = body && readIcon(body);
+  if (icon) icons.unshift({ text: icon, library: body.libicon !== undefined });
+  return icons;
+}
+
+/** LikeC4's technology inference uses the first icon that the source project accepts. */
+export function inferTechnologyFromIcons(
+  candidates: readonly IconCandidate[],
+  aliases: Readonly<Record<string, string>>,
+  hasCustomIcon: ((name: string) => boolean) | undefined,
+): string | undefined {
+  const icon = candidates.find(({ text, library }) => {
+    if (library) return libraryIconNames().has(text) || hasCustomIcon?.(text) === true;
+    if (text.startsWith('@')) {
+      const alias = text.split('/', 1)[0]!;
+      return Object.hasOwn(aliases, alias) && !!aliases[alias];
+    }
+    return !text.startsWith('file:');
+  });
+  if (!icon?.library) return undefined;
+  const technology = /^(?:aws|azure|gcp|tech):(.+)$/.exec(icon.text)?.[1];
+  return technology?.replace(/-icon$/, '').split('-')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
 /**
@@ -162,10 +207,14 @@ export function presentRelationshipStyle(defaults: LikeC4StyleDefaults, stored?:
 }
 
 function readElementStyleBlock(props: readonly unknown[] | undefined): ElementStyle {
+  return elementStyleOf(elementStyleBlockProps(props));
+}
+
+function elementStyleBlockProps(props: readonly unknown[] | undefined): readonly unknown[] | undefined {
   const block = (props ?? []).find((p) => (p as StylePropNode).$type === 'ElementStyleProperty') as
     | StylePropNode
     | undefined;
-  return elementStyleOf(block?.props);
+  return block?.props;
 }
 
 /**

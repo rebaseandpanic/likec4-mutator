@@ -54,7 +54,7 @@ Rules (LikeC4's own, applied before any `extend` block):
 | `title` | own when non-empty (after dedent and trim); else the kind's when non-empty; else the element **name** — so an element `title` is always defined | own when non-empty; else the kind's; else own (`''` or none) |
 | `summary` | own, else the kind's. An empty summary written after the title (`x = s 'T' ''`) is no summary; an empty body `summary ''` is a summary | — (a relationship kind has none) |
 | `description` | own (an empty body `description ''` included), else the kind's | own (an empty one in the body included; an empty one written after the title is none), else the kind's |
-| `technology` | own (`''` included), else the kind's | own (`''` included), else the kind's |
+| `technology` | own (`''` included), else the kind's, with icon inference on bound reads | own (`''` included), else the kind's |
 | `tags` | the kind's, then own, then `extend` blocks — without duplicates | same |
 | `links` | own; the kind's only when the element has none of its own; then `extend` blocks | same, with the `extend` link rule for relationships |
 | `metadata` | not affected (a kind declares none) | not affected |
@@ -65,7 +65,8 @@ Rules (LikeC4's own, applied before any `extend` block):
 
 A bound project uses `project.config.styles` together with LikeC4's built-in presentation defaults. The effective model element style applies the declaration's kind and own values on top. Imported elements keep their provider's own and kind values and use the selected project's presentation. Relationships fill missing `color`, `line` and `head` after computing the bidirectional tail from the own or kind `tail`, then the own or kind `head`, then `normal`. `ownStyle`, `fromSpecification.style` and `project.config.styles` expose the individual inputs. Flat `fromFiles` reads keep the own and kind merge.
 - Kind notation is available in `getSpecification()` through `elementKindDetails`, `deploymentNodeKindDetails` and `relationshipKindDetails`. Reads of elements, deployment nodes and model or deployment relationships with a declared kind can also use `fromSpecification.notation`.
-- With the project setting `inferTechnologyFromIcon` (on by default), LikeC4 replaces an element's missing or empty technology with one derived from its icon (`tech:postgresql` → `Postgresql`). The library reports the technology as written or inherited from the kind. An own `technology ''` reads as `''`.
+
+For bound elements, `inferTechnologyFromIcon` defaults to `true`. If technology is missing or empty, the effective icon can supply it (`tech:postgresql` gives `Postgresql`). A valid body icon takes precedence over a style block icon, then a kind icon. A configured image alias or `icon none` supplies no technology. An unknown alias allows the next icon to take precedence. The source project supplies the setting and aliases for imported elements. Aliases are read as configuration data and icon strings stay as written. Flat reads keep the written or kind technology, including `''`.
 
 ## Writing
 

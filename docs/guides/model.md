@@ -143,13 +143,13 @@ Deployment relationships have their own selector (see [Updating deployment relat
 
 ### Reading styles
 
-`getElement` / `listElements` and `getRelationships` report styles as LikeC4 1.60.0's model holds them before theme defaults:
+`getElement`, `listElements` and `getRelationships` expose the authored styles, kind styles and effective styles.
 
 ```typescript
 const api = mutator.getElement('app.api')!;
 api.ownStyle;                 // { color: 'red', icon: 'tech:go' } — the first style { } block, then a body-level icon
 api.fromSpecification?.style; // the kind's style { } block
-api.style;                    // effective: the kind's style overridden field by field by the own style
+api.style;                    // effective style for the selected context
 
 const [rel] = mutator.getRelationships({ sourceFqn: 'app.api' });
 rel.ownStyle;                    // { line: 'dashed' } — the relationship's first style { } block
@@ -159,8 +159,9 @@ rel.style;                       // effective; a bidirectional relationship alwa
 ```
 
 - **Element.** The own style is the first `style { }` block (a later property overrides an earlier one), then a body-level `icon`. The body `icon` wins over `style { icon }`, as in LikeC4.
-- **Relationship.** The effective style is the kind's `line`, `color`, `head` and `tail` overridden by the relationship's own. A bidirectional relationship gets a `tail`: the one written, else the `head`, else `'normal'`.
-- **Values.** As written: opacity as `'40%'`, a size alias as its token. Theme defaults and configured `styles.defaults` are not applied. An absent field is no value.
+- **Relationship.** The relationship's own `line`, `color`, `head` and `tail` override the kind's. A bidirectional relationship gets the written or kind `tail`, then the written or kind `head`, then `'normal'` in order of preference.
+- **Project defaults.** Bound reads fill missing fields from the selected project's configuration and LikeC4's built-in defaults. Flat reads use the kind and own style values. Authored opacity and icons are reported in their written form.
+- **Technology.** A bound element with missing or empty technology can inherit technology from its effective library icon. The element's source project controls inference and alias lookup, including when it is imported. Authored icon values remain available in the style reads.
 - **Where kind styles appear.** The kind's style and `multiple` are reported in `fromSpecification` and in the appropriate `getSpecification()` detail array. A view override has its own rule style, separate from the model or deployment style.
 
 #### Migrating model element icons
