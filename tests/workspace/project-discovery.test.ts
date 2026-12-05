@@ -93,7 +93,7 @@ it('W01 preserves native relative file names for the legacy CLI selector', async
     stderr: { write: text => { errors += text; } },
   });
   const code = await program.run([
-    'add-element', '--dir', root, '--file', relativeFile, '--name', 'added', '--kind', 'service',
+    'add-element', '--dir', root, '--file', relativeFile, '--id', 'added', '--kind', 'service',
   ]);
   expect(code, errors).toBe(0);
   expect(readFileSync(join(root, relativeFile), 'utf8')).toContain('added = service');
