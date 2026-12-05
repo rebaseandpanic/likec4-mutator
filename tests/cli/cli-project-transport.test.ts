@@ -392,18 +392,49 @@ it.each(paths.flatMap(transport => (['import', 'icon'] as const).flatMap(kind =>
   ]));
 });
 
-it.each(['import', 'icon'] as const)('C11 rejects a stale %s address standalone and late in a batch', async kind => {
+const staleEdit = { op: 'updateElement', fqn: 'app', title: 'Modified' };
+const editedAddressFile = appBytes.replace("'Original'", "'Modified'");
+const removal = {
+  import: { op: 'removeImport', command: 'remove-import' },
+  icon: { op: 'removeLibraryIcon', command: 'remove-library-icon' },
+};
+
+function expectUnshiftedAddress(address: SourceAddress, refreshed: SourceAddress) {
+  expect(address.end).toBeLessThan(appBytes.indexOf("'Original'"));
+  expect(editedAddressFile).not.toBe(appBytes);
+  expect(refreshed).toMatchObject({ offset: address.offset, end: address.end });
+  expect(refreshed.fingerprint).not.toBe(address.fingerprint);
+}
+
+it.each(['import', 'icon'] as const)('C11 rejects a stale %s address after a same-width disk edit', async kind => {
   const box = sandbox(inputFiles);
   const address = await readAddress(box, kind);
-  const changed = '// Source changed after reading its address\n' + appBytes;
-  writeFileSync(join(box.input, appFile), changed);
-  writeTree(box.out, { 'sentinel.txt': 'keep output' });
-  const remove = kind === 'import' ? { op: 'removeImport', command: 'remove-import' } : { op: 'removeLibraryIcon', command: 'remove-library-icon' };
-  expectField(await run(box.input, remove.command, '--project', 'app', '--address', JSON.stringify(address), '--output', box.out, '--json'), '--address');
+  writeFileSync(join(box.input, appFile), editedAddressFile);
+  expectUnshiftedAddress(address, await readAddress(box, kind));
+  expectField(await run(box.input, removal[kind].command, '--project', 'app', '--address', JSON.stringify(address),
+    '--output', box.out, '--json'), '--address');
+  expect(readTree(box.input)).toEqual({ ...inputFiles, [appFile]: editedAddressFile });
+  expect(existsSync(box.out)).toBe(false);
+});
+
+it.each(['import', 'icon'] as const)('C11 rejects a %s address made stale by the preceding batch edit', async kind => {
+  const box = sandbox(inputFiles);
+  const address = await readAddress(box, kind);
+  const control = sandbox(inputFiles);
+  const result = await apply(control, 'app', [staleEdit]);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  const changed = readTree(control.input);
+  expect(changed).toEqual({ ...inputFiles, [appFile]: editedAddressFile });
+  expectUnshiftedAddress(address, await readAddress(control, kind));
+  await expectValidLikeC4(sources(changed), { configuredProjects });
+
+  const sentinel = { 'sentinel.txt': 'keep output' };
+  writeTree(box.out, sentinel);
   expectField(await apply(box, 'app', [
-    { op: 'addLibraryIcon', name: 'tech:fixture', file: otherFile },
-    { op: remove.op, address },
+    staleEdit,
+    { op: removal[kind].op, address },
   ], box.out), 'mutations[1].address');
-  expect(readTree(box.input)).toEqual({ ...inputFiles, [appFile]: changed });
-  expect(readTree(box.out)).toEqual({ 'sentinel.txt': 'keep output' });
+  expect(readTree(box.input)).toEqual(inputFiles);
+  expect(readTree(box.out)).toEqual(sentinel);
+  expect(existsSync(join(box.out, 'app'))).toBe(false);
 });
