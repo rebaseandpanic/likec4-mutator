@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { LikeC4Workspace } from '../../src/index.js';
-import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
+import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const configs = {
   'app/likec4.config.json': '{name:"app"}',
@@ -56,6 +56,44 @@ model { remote = service { leaf = service }; peer = service; duplicate = service
   expect(oracle.filter(entry => entry.file === 'app/model.c4').map(({ text, target }) => [text, target])).toEqual([
     ['remote', { model: 'remote' }], ['peer', { model: 'peer' }], ['leaf', null], ['unknown', null],
   ]);
+});
+
+it('R01 preserves the full address across another file edit and revises it after a same-file edit', async () => {
+  const files = {
+    'app/a.c4': "import remote from 'beta'\nspecification { element service }\nmodel { first = service }\n",
+    'app/b.c4': "import remote from 'beta'\nmodel { second = service }\n",
+    'beta/model.c4': 'specification { element service }\nmodel { remote = service }\n',
+  };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': configs['app/likec4.config.json'],
+    'beta/likec4.config.json': configs['beta/likec4.config.json'],
+  } })).bind('app');
+  const configuredProjects = [
+    { root: 'app', config: { name: 'app' }, members: ['app/a.c4', 'app/b.c4'] },
+    { root: 'beta', config: { name: 'beta' }, members: ['beta/model.c4'] },
+  ];
+  const item = (file: string) => app.listImports().find(declaration => declaration.file === file)!.items[0]!;
+  const first = item('app/a.c4');
+  const second = item('app/b.c4');
+  expect(first.address.revision).toMatchObject({ version: 0 });
+
+  app.updateElement('second', { title: 'Second' });
+  expect(item('app/a.c4').address).toEqual(first.address);
+  const secondEdited = item('app/b.c4');
+  expect(secondEdited.address.revision).toEqual({ issuer: second.address.revision!.issuer, version: 1 });
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
+
+  app.updateElement('first', { title: 'First' });
+  expect(item('app/b.c4').address).toEqual(secondEdited.address);
+  const revised = item('app/a.c4');
+  expect(revised.target).toEqual(first.target);
+  expect(revised.address).toEqual({
+    ...first.address,
+    fingerprint: expect.any(String),
+    revision: { issuer: first.address.revision!.issuer, version: 1 },
+  });
+  expect(revised.address.fingerprint).not.toBe(first.address.fingerprint);
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
 });
 
 it('R02 resolves by source file with local precedence, cycles and explicit default', async () => {
