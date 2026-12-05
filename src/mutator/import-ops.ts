@@ -1,10 +1,10 @@
-import { commentRanges, isSingleImport } from '../parser/grammar.js';
+import { isSingleImport } from '../parser/grammar.js';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
 import type { ImportDeclaration, ImportItem } from '../query/import-index.js';
 import type { SourceAddress } from '../workspace/source-address.js';
 import { escapeString } from './codegen.js';
-import { buildRemovalEdit } from './cst-helpers.js';
+import { buildRemovalEdit, removeBlockKeepingComments } from './cst-helpers.js';
 import type { TextEdit } from './text-edit.js';
 import { InvalidWriteError } from './write-checks.js';
 
@@ -59,9 +59,7 @@ export function removeImportEdits(doc: ParsedDocument, declaration: ImportDeclar
   const { fullText } = doc;
   const { offset, end } = declaration.range;
   if (declaration.items.length === 1) {
-    const comments = commentRanges(fullText.slice(offset, end)).map(range => fullText.slice(offset + range.offset, offset + range.end));
-    if (comments.length > 0) return [{ offset, end, newText: comments.join('\n') }];
-    return [buildRemovalEdit(fullText, offset, end, { keepLineComments: true })];
+    return [removeBlockKeepingComments(fullText, offset, end)];
   }
   const commas = separators(fullText, declaration).filter(token => token.text === ',');
   const following = commas.find(token => token.offset >= item.range.end);

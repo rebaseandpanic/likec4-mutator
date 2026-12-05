@@ -3,7 +3,8 @@
  * metadata-ops.  These are intentionally low-level and AST-agnostic — they
  * operate on offsets, raw text, and minimal AST shapes.
  */
-import { sourceCopies, type TextEdit } from './text-edit.js';
+import { commentRanges } from '../parser/grammar.js';
+import { lineEndingOf, sourceCopies, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { escapeString, formatLinkUrl, formatTag } from './codegen.js';
 
@@ -148,6 +149,17 @@ export function buildRemovalEdit(
   const needsSeparator =
     before !== undefined && after !== undefined && !/\s/.test(before) && !/\s/.test(after);
   return { offset: start, end: stop, newText: needsSeparator ? ' ' : '', wholeLines: false };
+}
+
+/** Delete a wrapper while retaining its comments and the original source after it. */
+export function removeBlockKeepingComments(fullText: string, offset: number, end: number): TextEdit {
+  const original = fullText.slice(offset, end);
+  const comments = commentRanges(original).map(range => original.slice(range.offset, range.end));
+  if (comments.length === 0) return buildRemovalEdit(fullText, offset, end, { keepLineComments: true });
+
+  const eol = lineEndingOf(fullText);
+  const needsNewline = comments.at(-1)!.startsWith('//') && !/^[\t ]*(?:\r?\n|$)/.test(fullText.slice(end));
+  return { offset, end, newText: comments.join(eol) + (needsNewline ? eol : ''), preserveLineEndings: true };
 }
 
 /**

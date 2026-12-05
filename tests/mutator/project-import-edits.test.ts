@@ -55,6 +55,17 @@ it('I01 edits one source occurrence and keeps the other file linked', async () =
   expect(app.serialize()[provider]).toBe(base[provider]);
 });
 
+it('C1 keeps the declaration after a removed import with inner comments', async () => {
+  const head = 'specification { element service }\n';
+  const tail = ' model { client = service }\nviews { view kept { include client } }\n';
+  const source = `${head}import { /* block */ peer // line\n} from 'provider'${tail}`.replaceAll('\n', '\r\n');
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: { ...base, [a]: source }, configs })).bind('app');
+  expect(app.removeImport({ project: 'provider', name: 'peer', file: a })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()[a]).toBe(`${head}/* block */\n// line\n${tail}`.replaceAll('\n', '\r\n'));
+  expect(app.getElement('client')?.fqn).toBe('client');
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
+});
+
 it('I02 rejects collisions, unavailable roots and removal of a live binding atomically', async () => {
   const source = `import { remote } from 'provider'\n${base[a].replace('client = service', 'client = service\n  client -> remote.leaf')}`;
   const files = {
