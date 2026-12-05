@@ -5,8 +5,8 @@ import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
 it('R03 resolves view frames, globals and nested chain endpoints where they are written', async () => {
   const files = {
     'provider/model.c4': `specification { element service }
-model { remote = service { api = service; db = service } }`,
-    'app/main.c4': 'specification { element service }\nmodel { client = service }',
+model { remote = service { api = service; db = service }; near = service }`,
+    'app/main.c4': 'specification { element service; deploymentNode zone }\nmodel { client = service }\ndeployment { zone near }',
     'app/framed.c4': `import remote from 'provider'
 views {
   view context of remote {
@@ -22,10 +22,11 @@ views {
   style remote.api { color secondary }
 }
 `,
-    'app/globals.c4': `import remote from 'provider'
+    'app/globals.c4': `import { remote, near } from 'provider'
 global {
   predicateGroup shared { include remote.api }
   style emphasis remote.db { color amber }
+  style nodePriority near { color amber }
 }
 `,
     'app/consumer.c4': `views {
@@ -66,6 +67,7 @@ global {
     expression: element('remote.api', { model: '@provider.remote.api' }),
   }] }] });
   expect(globals.styles[0]).toMatchObject({ targets: [{ expression: element('remote.db', { model: '@provider.remote.db' }) }] });
+  expect(globals.styles[1]).toMatchObject({ targets: [{ expression: { ref: { text: 'near', target: { deployment: 'near' } } } }] });
   expect(app.listViewsBlocks({ file: 'app/framed.c4' })[0]?.styles).toMatchObject([
     { targets: [{ expression: element('remote.api', { model: '@provider.remote.api' }) }] },
   ]);
@@ -81,6 +83,7 @@ global {
   const target = (file: string, text: string) => links.find(link => link.file === file && link.text === text)?.target;
   expect(target('app/framed.c4', 'remote.db')).toEqual({ model: 'remote.db' });
   expect(target('app/globals.c4', 'remote.api')).toEqual({ model: 'remote.api' });
+  expect(links.find(link => link.file === 'app/globals.c4' && link.text === 'near' && !link.unmodelled)?.target).toEqual({ deployment: 'near' });
   expect(target('app/consumer.c4', 'api')).toEqual({ model: 'remote.api' });
   expect(target('app/consumer.c4', 'remote.api')).toBeNull();
 });

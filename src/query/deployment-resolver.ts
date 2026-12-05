@@ -36,7 +36,7 @@
  * An unknown or ambiguous name resolves to nothing, as LikeC4 leaves such a
  * reference unlinked.
  */
-import { readStrictFqnRef, resolveFqnRef } from './fqn.js';
+import { readStrictFqnRef, resolveFqnRef, splitImportedFqn } from './fqn.js';
 import type { DeploymentAstNode, DeploymentDeclaration, DeploymentExtendRef, DeploymentIndex, DeploymentRelationRef } from './deployment-index.js';
 import { DocumentReferenceResolver, type WorkspaceIndex } from './workspace-index.js';
 
@@ -259,7 +259,7 @@ export class DeploymentResolver {
   /**
    * What a parsed `FqnRef` written in a `global` block or a `views`-block
    * style rule links to.  LikeC4 offers a parentless name there as an
-   * element, then a deployment node, then a deployed instance
+   * local element, then a deployment node, then a deployed instance, then an import
    * (`genScopeForParentlessFqnRef`, `isFqnRefInsideGlobals`), so the target
    * is a logical element, a node or instance, or an element reached through
    * an instance.  Undefined when it does not resolve.
@@ -360,8 +360,9 @@ export class DeploymentResolver {
       if (found || mode === 'deployment') return found;
     }
     const element = this.elementOf(name, from);
-    if (element || mode !== 'global') return element;
-    return deployed();
+    if (mode !== 'global') return element;
+    if (element?.type === 'Element' && !splitImportedFqn(element.fqn)) return element;
+    return deployed() ?? element;
   }
 
   /** The logical element visible under `name` at this source site. */

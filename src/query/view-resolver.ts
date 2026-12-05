@@ -187,8 +187,8 @@ export class ViewReferenceResolver {
 
   /**
    * What a parsed `FqnRef` written in a `views`-block style rule or inside
-   * `global { }` links to: an element in the document scope, then a
-   * deployment node, then an instance (P5, as LikeC4 scopes them there).
+   * `global { }` links to: a local element, then a deployment node, then
+   * an instance, then an import (P5, as LikeC4 scopes them there).
    */
   resolveGlobalScopeRef(ref: unknown): LinkedTarget | undefined {
     return this.deploymentResolver.resolveGlobalReference(ref as Parameters<DeploymentResolver['resolveGlobalReference']>[0]);

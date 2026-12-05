@@ -76,7 +76,7 @@ mutator.removeViewRule('appView', { path: [2, 0] });
 
 Names are case-sensitive and project-wide; predicate groups of both kinds share one namespace, global styles and style groups another, so `predicateGroup g` and `style g` coexist.  A name defined more than once in its namespace (LikeC4's `Duplicate …` error) is reported for each definition, with `declarationCount` above 1.  A definition LikeC4 drops — a repeated name, or a group written empty — is reported as written.  References inside resolve as LikeC4 scopes `global { }`: an element in the document scope, then a deployment node, then an instance (`target` `{ model }` or `{ deployment }`).
 
-Element references in a named global use the imports of the file that defines it, even when a view in another file refers to that global. Shared styles in a `views` block use the imports of the file that contains the block.
+Element references in a named global use the imports of the file that defines it, even when a view in another file refers to that global. Shared styles in a `views` block use the imports of the file that contains the block. In these positions, an import follows local elements, deployment nodes and instances in lookup order.
 
 ```typescript
 const { predicateGroups, styles } = mutator.getGlobals();
