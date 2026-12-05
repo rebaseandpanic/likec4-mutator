@@ -15,7 +15,8 @@
  * the record of `LikeC4Mutator.validateModel`, which runs this check.
  */
 import { URI, UriUtils } from 'langium';
-import { createIsolatedServices, withConsoleDiscarded } from '../parser/services.js';
+import { withConsoleDiscarded } from '../parser/services.js';
+import { initializeValidationServices, VALIDATION_ROOT } from './project-workspace.js';
 
 /** One failure of the check. */
 export interface ValidationRecord {
@@ -41,8 +42,7 @@ export interface LikeC4CheckOptions {
   projects?: readonly string[];
 }
 
-const WORKSPACE = URI.parse('file:///workspace');
-const SOURCES = UriUtils.joinPath(WORKSPACE, 'src');
+const SOURCES = UriUtils.joinPath(VALIDATION_ROOT, 'src');
 
 /**
  * The document URI of a loaded file name (or of a project folder): one path
@@ -70,11 +70,8 @@ export async function checkLikeC4(files: Record<string, string>, options: LikeC4
 }
 
 async function runCheck(files: Record<string, string>, options: LikeC4CheckOptions): Promise<ValidationRecord[]> {
-  const services = createIsolatedServices().likec4;
+  const services = await initializeValidationServices();
   const workspace = services.shared.workspace;
-  const folder = { name: 'workspace', uri: WORKSPACE.toString() };
-  workspace.WorkspaceManager.initialize({ capabilities: {}, processId: null, rootUri: folder.uri, workspaceFolders: [folder] });
-  await workspace.WorkspaceManager.initializeWorkspace([folder]);
   const projects = options.projects ?? [];
   for (const name of projects) {
     await workspace.ProjectsManager.registerProject({ config: { name }, folderUri: documentUri(name) });
