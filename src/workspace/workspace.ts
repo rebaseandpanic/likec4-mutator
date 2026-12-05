@@ -1,0 +1,52 @@
+import { LikeC4Mutator } from '../mutator/mutator.js';
+import type { EffectiveProjectConfig } from './config.js';
+import { discoverDirectory, discoverSupplied, type DiscoveredWorkspace, type SuppliedWorkspaceInput } from './discovery.js';
+import { selectWorkspaceProject } from './registry.js';
+
+export interface WorkspaceProject {
+  /** Exact selector, including any suffix assigned by LikeC4. */
+  readonly id: string;
+  /** Configured name before suffix allocation. */
+  readonly name: string;
+  /** Workspace-relative directory. The workspace root is the empty string. */
+  readonly root: string;
+  readonly configFile?: string;
+  readonly config: EffectiveProjectConfig;
+  readonly files: readonly string[];
+  readonly editableFiles: readonly string[];
+}
+
+/** A loaded source and configuration snapshot. Each binding can be edited independently. */
+export class LikeC4Workspace {
+  readonly projects: readonly WorkspaceProject[];
+  readonly sources: Readonly<Record<string, string>>;
+
+  private constructor(discovered: DiscoveredWorkspace) {
+    this.projects = Object.freeze(discovered.projects.map((project): WorkspaceProject => Object.freeze({
+      id: project.id,
+      name: project.config.name,
+      root: project.root.key,
+      ...(project.file === undefined ? {} : { configFile: project.file }),
+      config: project.config,
+      files: Object.freeze([...project.files]),
+      editableFiles: Object.freeze([...project.editableFiles]),
+    })));
+    this.sources = Object.freeze(discovered.sources);
+  }
+
+  static async fromDirectory(directory: string): Promise<LikeC4Workspace> {
+    return new LikeC4Workspace(await discoverDirectory(directory));
+  }
+
+  static async fromFiles(input: SuppliedWorkspaceInput): Promise<LikeC4Workspace> {
+    return new LikeC4Workspace(await discoverSupplied(input));
+  }
+
+  select(project?: string): WorkspaceProject {
+    return selectWorkspaceProject(this.projects, project);
+  }
+
+  bind(project?: string): LikeC4Mutator {
+    return LikeC4Mutator.fromWorkspace(this, project);
+  }
+}

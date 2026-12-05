@@ -90,6 +90,7 @@ import type {
 import type { ParsedDocument } from '../parser/types.js';
 import { checkLikeC4, type ValidationRecord } from '../validation/likec4-check.js';
 import { applyEdits, lineEndingOf, withLineEnding, type TextEdit } from './text-edit.js';
+import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
 import type { TextInput } from './text-values.js';
 import {
   addElementEdit,
@@ -566,8 +567,11 @@ export class LikeC4Mutator {
   /** filename -> current source text */
   private sources: Map<string, string>;
   private parser: C4Parser;
-  /** filename -> latest ParsedDocument */
+  /** filename -> latest parsed document in the selected model */
   private documents: Map<string, ParsedDocument>;
+  /** Loaded context outside the selected model, retained for workspace syntax validation. */
+  private readonly providerDocuments = new Map<string, ParsedDocument>();
+  private boundProject: WorkspaceProject | undefined;
   /** filename -> latest C4Query */
   private queries: Map<string, C4Query>;
   /** Element index over all documents, used to resolve relationship endpoints */
@@ -605,6 +609,22 @@ export class LikeC4Mutator {
    */
   static fromFiles(files: Record<string, string>): LikeC4Mutator {
     return new LikeC4Mutator(files);
+  }
+
+  static fromWorkspace(workspace: LikeC4Workspace, selection?: string): LikeC4Mutator {
+    const project = workspace.select(selection);
+    const selectedSources = Object.fromEntries(project.files.map(file => [file, workspace.sources[file]!]));
+    const mutator = new LikeC4Mutator(selectedSources);
+    mutator.boundProject = project;
+    mutator.sources = new Map(Object.entries(workspace.sources));
+    for (const [file, source] of mutator.sources) {
+      if (!mutator.documents.has(file)) mutator.providerDocuments.set(file, mutator.parser.parse(source));
+    }
+    return mutator;
+  }
+
+  get project(): WorkspaceProject | undefined {
+    return this.boundProject;
   }
 
   // ---------------------------------------------------------------------------
@@ -4506,7 +4526,8 @@ export class LikeC4Mutator {
   validate(): string[] {
     const errors: string[] = [];
     for (const [filename, source] of this.sources) {
-      errors.push(...this.fileErrors(filename, source, this.document(filename)));
+      const document = this.providerDocuments.get(filename) ?? this.document(filename);
+      errors.push(...this.fileErrors(filename, source, document));
     }
     return errors;
   }

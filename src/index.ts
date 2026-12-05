@@ -94,6 +94,11 @@ export type { GlobalRuleAddress, GlobalStylePatch, GlobalStyleSpec } from './mut
 export type { ViewFlowBodySpec, ViewFlowBranchSpec, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch } from './mutator/flow-ops.js';
 export type { ValidationRecord } from './validation/likec4-check.js';
 export { InvalidWriteError, ReferencedRemovalError } from './mutator/write-checks.js';
+export { LikeC4Workspace, type WorkspaceProject } from './workspace/workspace.js';
+export { WorkspaceConfigError, type EffectiveProjectConfig } from './workspace/config.js';
+export type { SuppliedWorkspaceInput } from './workspace/discovery.js';
+export { WorkspacePathError } from './workspace/paths.js';
+export { WorkspaceProjectError } from './workspace/registry.js';
 export { RelationshipAmbiguityError } from './mutator/relationship-selector.js';
 export type { RelatedConstruct, RemovalReference, RemovalReferenceRole, ViewRuleText } from './mutator/write-checks.js';
 export type {

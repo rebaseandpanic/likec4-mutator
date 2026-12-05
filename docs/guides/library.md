@@ -131,6 +131,32 @@ const files = mutator.serialize(); // { 'model.c4': '...' }
 
 ## Project configuration files
 
+Use a workspace to inspect project membership and bind a mutator to one project.
+
+```typescript
+import { LikeC4Workspace } from 'likec4-mutator';
+
+const workspace = await LikeC4Workspace.fromDirectory('./architecture');
+const projects = workspace.projects;
+const mutator = workspace.bind('storefront');
+const storefront = mutator.getElement('storefront');
+```
+
+With in-memory input, use `LikeC4Workspace.fromFiles({ rootName, files, configs })`.
+`files` maps workspace-relative names to LikeC4 source text. The optional `configs`
+record maps names to JSON5 text and includes any fragments referenced by `extends`.
+`rootName` supplies the virtual directory basename for a config at the workspace root.
+
+Each inventory entry contains the assigned `id`, configured `name`, relative `root`,
+`configFile` when present, effective `config`, contributing `files` and `editableFiles`.
+`workspace.select(id)` returns the matching entry. An exact `default` selects the
+implicit project. Omit the ID to select the sole configured project, or the implicit
+project when there are no configurations. With several configured projects, supply an ID.
+
+Each binding reads the selected model and owns its own mutable source snapshot.
+`serialize()` returns the complete loaded source record. The synchronous `validate()`
+checks every loaded source, including files outside the selected model.
+
 Project discovery recognizes `likec4.config.json`, `.likec4.config.json`, and `.likec4rc`
 as JSON5. Each project directory may have one configuration. If it omits `name`, the
 directory basename becomes the name and follows the same validation rules as an explicit
