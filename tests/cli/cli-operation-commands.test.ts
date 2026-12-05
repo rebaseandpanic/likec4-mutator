@@ -24,6 +24,7 @@ import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
+import { LikeC4Workspace } from '../../src/index.js';
 import type { MetadataInput, MetadataMap, ViewFlowAddress, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch, ViewStepAddress, ViewStepPatch } from '../../src/index.js';
 import type { Mutation } from '../../src/mutations-file.js';
 import { buildLikeC4Model, computedViews, expectValidLikeC4, parsedGlobals, plainText } from '../helpers/likec4-model.js';
@@ -123,7 +124,28 @@ const flowModel = (body: string) => [
 ].join('\n');
 
 /** The models of the cases, by name: a fixture directory, or files given here. */
+const transportFile = 'consumer/model.c4';
+const transportModel = 'specification { element service }\nmodel { consumerRoot = service }\n';
+const transportImport = "import providerRoot from 'provider'\n";
+const transportIcon = 'likec4lib {\n  icons {\n    tech:parity-mark\n  }\n}\n';
+const transportConfigs = {
+  'consumer/likec4.config.json': '{name:"consumer"}',
+  'provider/likec4.config.json': '{name:"provider"}',
+};
+const transportProviders = {
+  ...transportConfigs,
+  'provider/model.c4': 'specification { element service }\nmodel { providerRoot = service }\n',
+};
+const transportProjects = [
+  { root: 'consumer', config: { name: 'consumer' }, members: ['consumer/model.c4'] },
+  { root: 'provider', config: { name: 'provider' }, members: ['provider/model.c4'] },
+];
+const dslSources = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([file]) => file.endsWith('.c4')));
+
 const MODELS = {
+  transport: { ...transportProviders, [transportFile]: transportModel },
+  transportImport: { ...transportProviders, [transportFile]: transportImport + transportModel },
+  transportIcon: { ...transportProviders, [transportFile]: transportIcon + transportModel },
   zones: 'deployment-zones',
   flows: 'views-flows',
   structuredFlow: { 'model.c4': flowModel(FLOW_BODY) },
@@ -249,6 +271,7 @@ deployment {
 } as const satisfies Record<string, string | Record<string, string>>;
 
 type Model = keyof typeof MODELS;
+const transportModels: readonly Model[] = ['transport', 'transportImport', 'transportIcon'];
 
 /** Every file under `dir`, by path relative to `dir`. */
 function readTree(dir: string): Record<string, string> {
@@ -320,7 +343,8 @@ async function runApply(model: Model, mutation: object | readonly object[]): Pro
   const dir = workspace(model);
   const mutations = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-operation-mutations-')), 'mutations.json');
   writeFileSync(mutations, JSON.stringify({ mutations: Array.isArray(mutation) ? mutation : [mutation] }), 'utf-8');
-  const result = await run(['apply', '--dir', dir, '--mutations', mutations, '--in-place']);
+  const project = transportModels.includes(model) ? ['--project', 'consumer'] : [];
+  const result = await run(['apply', '--dir', dir, '--mutations', mutations, '--in-place', ...project]);
   return { ...result, files: readTree(dir) };
 }
 
@@ -553,6 +577,38 @@ const FLOW_CASES: Case[] = [
 
 const CASES: Case[] = [
   ...FLOW_CASES,
+  {
+    model: 'transport',
+    args: ['add-import', '--project', 'consumer', '--provider', 'provider', '--name', 'providerRoot', '--file', transportFile],
+    mutation: { op: 'addImport', project: 'provider', name: 'providerRoot', file: transportFile },
+    call: m => m.addImport({ project: 'provider', name: 'providerRoot', file: transportFile }),
+    output: ["  addImport: imported 'providerRoot' from 'provider'"],
+    expected: { file: transportFile, edit: () => transportModel + transportImport },
+  },
+  {
+    model: 'transportImport',
+    args: ['remove-import', '--project', 'consumer', '--provider', 'provider', '--name', 'providerRoot', '--file', transportFile],
+    mutation: { op: 'removeImport', project: 'provider', name: 'providerRoot', file: transportFile },
+    call: m => m.removeImport({ project: 'provider', name: 'providerRoot', file: transportFile }),
+    output: ["  removeImport: removed an import from 'consumer/model.c4'"],
+    expected: { file: transportFile, edit: () => transportModel },
+  },
+  {
+    model: 'transport',
+    args: ['add-library-icon', '--project', 'consumer', '--name', 'tech:parity-mark', '--file', transportFile],
+    mutation: { op: 'addLibraryIcon', name: 'tech:parity-mark', file: transportFile },
+    call: m => m.addLibraryIcon({ name: 'tech:parity-mark', file: transportFile }),
+    output: ["  addLibraryIcon: declared 'tech:parity-mark'"],
+    expected: { file: transportFile, edit: () => transportModel + '\n' + transportIcon },
+  },
+  {
+    model: 'transportIcon',
+    args: ['remove-library-icon', '--project', 'consumer', '--name', 'tech:parity-mark', '--file', transportFile],
+    mutation: { op: 'removeLibraryIcon', name: 'tech:parity-mark', file: transportFile },
+    call: m => m.removeLibraryIcon({ name: 'tech:parity-mark', file: transportFile }),
+    output: ["  removeLibraryIcon: removed an icon from 'consumer/model.c4'"],
+    expected: { file: transportFile, edit: () => transportModel },
+  },
   {
     model: 'zones',
     args: ['rename-element', '--fqn', 'shop.db', '--new-name', 'storage'],
@@ -1275,7 +1331,13 @@ describe('row 8: each generated command writes what apply writes for the same mu
       const before = modelFiles(c.model);
       expect(command.files).toEqual({ ...before, [c.expected.file]: c.expected.edit(before[c.expected.file]!) });
     }
-    await expectValidLikeC4(command.files);
+    if (transportModels.includes(c.model)) {
+      for (const result of [command, apply]) {
+        await expectValidLikeC4(dslSources(result.files), { configuredProjects: transportProjects });
+      }
+    } else {
+      await expectValidLikeC4(command.files);
+    }
   });
 });
 
@@ -2095,14 +2157,19 @@ describe('row 10: with --json a generated command prints only {"operation", "res
     const command = await runCommand(c.model, [...c.args, '--json']);
     expect(command.stderr).toBe('');
     expect(command.code).toBe(0);
-    const library = LikeC4Mutator.fromFiles(modelFiles(c.model));
+    const before = modelFiles(c.model);
+    const configured = transportModels.includes(c.model);
+    const library = configured
+      ? (await LikeC4Workspace.fromFiles({ rootName: 'fixture', files: dslSources(before), configs: transportConfigs })).bind('consumer')
+      : LikeC4Mutator.fromFiles(before);
     const value = c.call(library);
     const result = value === undefined ? null : (JSON.parse(JSON.stringify(value)) as unknown);
     expect(JSON.parse(command.stdout)).toStrictEqual({ operation: c.mutation.op, result });
     if (c.expected) expect(result).toEqual(c.expected.result ?? { changedFiles: [c.expected.file] });
     // The library call with the same arguments writes the same files.
-    expect(command.files).toEqual({ ...modelFiles(c.model), ...library.serialize() });
+    expect(command.files).toEqual({ ...before, ...library.serialize() });
     expect(command.files).toEqual((await applyOf(c)).files);
+    if (configured) await expectValidLikeC4(dslSources(command.files), { configuredProjects: transportProjects });
   });
 });
 
@@ -2238,6 +2305,30 @@ const FLOW_REJECTIONS: Rejection[] = [
 ];
 
 const REJECTIONS: Rejection[] = [
+  {
+    model: 'transport',
+    args: ['add-import', '--project', 'consumer', '--provider', 'missing', '--name', 'providerRoot'],
+    mutation: { op: 'addImport', project: 'missing', name: 'providerRoot' },
+    field: 'project', flag: 'provider',
+  },
+  {
+    model: 'transportImport',
+    args: ['remove-import', '--project', 'consumer', '--provider', 'provider', '--name', 'missing'],
+    mutation: { op: 'removeImport', project: 'provider', name: 'missing' },
+    field: 'name', flag: 'name',
+  },
+  {
+    model: 'transport',
+    args: ['add-library-icon', '--project', 'consumer', '--name', 'tech:postgresql'],
+    mutation: { op: 'addLibraryIcon', name: 'tech:postgresql' },
+    field: 'name', flag: 'name',
+  },
+  {
+    model: 'transport',
+    args: ['remove-library-icon', '--project', 'consumer', '--name', 'tech:missing'],
+    mutation: { op: 'removeLibraryIcon', name: 'tech:missing' },
+    field: 'name', flag: 'name',
+  },
   ...FLOW_REJECTIONS,
   { model: 'zones', args: ['rename-element', '--fqn', 'shop.db', '--new-name', '1bad'], mutation: { op: 'renameElement', fqn: 'shop.db', newName: '1bad' }, field: 'newName', flag: 'new-name' },
   { model: 'spec', args: ['move-element', '--fqn', 'other', '--parent', 'nope'], mutation: { op: 'moveElement', fqn: 'other', parent: 'nope' }, field: 'parent', flag: 'parent' },
