@@ -196,11 +196,10 @@ export interface ElementInfo {
   /** `icon` written in the first `style` block of the model element. */
   styleBlockIcon?: string;
   /**
-   * Effective style, as LikeC4's model holds it before theme defaults: the
-   * style of the element's kind ({@link ElementKindDefaults.style})
-   * overridden field by field by {@link ElementInfo.ownStyle}, so a body
-   * `icon` wins over `style { icon }`.  Theme defaults and configured
-   * `styles.defaults` are not applied (D74); absent when no field is set
+   * Effective style. A bound project starts with its presentation defaults,
+   * then applies the declaration's kind style and {@link ElementInfo.ownStyle}.
+   * Imported elements use the selected project's presentation and the
+   * provider's authored styles. Flat reads start with the kind style.
    */
   style?: ElementStyle;
   /**
@@ -300,11 +299,10 @@ export interface RelationshipInfo {
    */
   ownStyle?: RelationshipStyle;
   /**
-   * Effective style, as LikeC4's model holds it before theme defaults: the
-   * style of its kind ({@link RelationshipKindDefaults.style}) overridden
-   * field by field by {@link RelationshipInfo.ownStyle}.  A bidirectional
-   * relationship always has a `tail`: the one written, else the `head`,
-   * else `'normal'`.  No theme defaults (D74); absent when no field is set
+   * Effective style, with own fields overriding the relationship kind.
+   * A bidirectional `tail` falls back to the authored head from those two
+   * layers, then `'normal'`. A bound project fills missing color, line and
+   * head from its presentation defaults after the tail has been determined.
    */
   style?: RelationshipStyle;
   /**
@@ -876,6 +874,8 @@ export interface ViewRuleInfo {
   border?: string;
   /** `group`: `opacity` as written (`'20%'`) */
   opacity?: string;
+  /** `group`: effective color, border and opacity in the selected project. */
+  effectiveStyle?: Pick<Required<ElementStyle>, 'color' | 'border' | 'opacity'>;
   /** `group`: its rules in source order */
   rules?: ViewRuleInfo[];
   /** `rank`: the value when written; `includeAncestors`: its boolean */
@@ -1033,6 +1033,8 @@ export interface ViewInfo {
   order?: ViewOrder;
   /** The view's own `routing` property (the first one written); not the routing LikeC4 derives from the last `autoLayout` */
   routing?: ViewRouting;
+  /** A declared view's routing with its last layout rule and project default applied. */
+  effectiveRouting?: ViewRouting;
   /** Dynamic views: the `variant` property (the first one written) */
   variant?: ViewVariant;
   /** Rules in source order (for dynamic views, without the steps) */

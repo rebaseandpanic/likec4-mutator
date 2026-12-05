@@ -1,3 +1,4 @@
+import type { LikeC4StyleDefaults } from '@likec4/core/styles';
 import { buildFqnIndex, type FqnEntry } from './fqn.js';
 import { WorkspaceIndex, resolveRelations, type ResolvedRelation } from './workspace-index.js';
 import { mergeRelationContributions, relationIdentity } from './relation-extends.js';
@@ -13,7 +14,7 @@ import {
   type MarkdownOrString,
 } from './likec4-text.js';
 import { toSourceRange } from './source-range.js';
-import { mergeStyle, readElementStyleSource, readRelationshipStyle, withBidirectionalTail } from './style-read.js';
+import { mergeStyle, presentElementStyle, presentRelationshipStyle, readElementStyleSource, readRelationshipStyle, withBidirectionalTail } from './style-read.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 
 /**
@@ -48,7 +49,7 @@ export class C4Query {
    *                    only the `extend` blocks of `ast` are merged and
    *                    `ElementInfo.extendedBy[].file` is absent.
    */
-  constructor(ast: LikeC4DocumentAst, workspace?: WorkspaceIndex) {
+  constructor(ast: LikeC4DocumentAst, workspace?: WorkspaceIndex, private readonly presentation?: LikeC4StyleDefaults) {
     this.ast = ast;
     this.fqnIndex = buildFqnIndex(ast);
     this.workspace = workspace ?? new WorkspaceIndex([ast]);
@@ -115,7 +116,7 @@ export class C4Query {
    */
   getRelationships(opts?: { sourceFqn?: string; targetFqn?: string }): RelationshipInfo[] {
     const relations = resolveRelations(this.ast, this.workspace).map((r) =>
-      toRelationshipInfo(r, this.workspace),
+      toRelationshipInfo(r, this.workspace, this.presentation),
     );
 
     return relations.filter((r) => {
@@ -192,7 +193,8 @@ export class C4Query {
     // kind's style overridden by it (`MergedSpecification.toModelElement`).
     const kindStyle = kind?.style as ElementStyle | undefined;
     const { ownStyle, bodyIcon, styleBlockIcon } = readElementStyleSource(node.body?.props as unknown[] | undefined);
-    const style = mergeStyle(kindStyle, ownStyle);
+    const storedStyle = mergeStyle(kindStyle, ownStyle);
+    const style = this.presentation ? presentElementStyle(this.presentation, storedStyle) : storedStyle;
 
     return {
       fqn: entry.fqn,
@@ -226,7 +228,7 @@ export class C4Query {
  * Build the public {@link RelationshipInfo} for a `Relation` AST node whose
  * endpoints have already been resolved to FQNs.
  */
-function toRelationshipInfo(resolved: ResolvedRelation, workspace: WorkspaceIndex): RelationshipInfo {
+function toRelationshipInfo(resolved: ResolvedRelation, workspace: WorkspaceIndex, presentation?: LikeC4StyleDefaults): RelationshipInfo {
   const { sourceFqn, targetFqn } = resolved;
   const item = resolved.node as {
     title?: string;
@@ -296,7 +298,8 @@ function toRelationshipInfo(resolved: ResolvedRelation, workspace: WorkspaceInde
   const bidirectional = (item as { isBidirectional?: boolean }).isBidirectional === true;
   const kindStyle = kindSpec?.style as RelationshipStyle | undefined;
   const ownStyle = readRelationshipStyle(item.body?.props as unknown[] | undefined);
-  const style = withBidirectionalTail(mergeStyle(kindStyle, ownStyle), bidirectional);
+  const storedStyle = withBidirectionalTail(mergeStyle(kindStyle, ownStyle), bidirectional);
+  const style = presentation ? presentRelationshipStyle(presentation, storedStyle) : storedStyle;
 
   return {
     sourceFqn,

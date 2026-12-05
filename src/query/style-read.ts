@@ -21,7 +21,9 @@
  * library does not).  A color written as a hex or rgb value inside a style
  * block is no theme or custom color and is ignored, as LikeC4 ignores it.
  */
+import { LikeC4Styles, type LikeC4StyleDefaults } from '@likec4/core/styles';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
+import type { EffectiveProjectConfig } from '../workspace/config.js';
 
 /** Structural view of a style property node. */
 interface StylePropNode {
@@ -131,6 +133,32 @@ export function mergeStyle<T extends ElementStyle | RelationshipStyle>(
  */
 export function withBidirectionalTail(style: RelationshipStyle | undefined, bidirectional: boolean): RelationshipStyle | undefined {
   return bidirectional ? { ...style, tail: style?.tail ?? style?.head ?? 'normal' } : style;
+}
+
+/** Normalize the project's inherited styles with the installed LikeC4 defaults. */
+export function projectStyleDefaults(config: EffectiveProjectConfig): LikeC4StyleDefaults {
+  return LikeC4Styles.from(config.styles).defaults;
+}
+
+/** Apply the presentation layer used for model elements and deployment nodes. */
+export function presentElementStyle(defaults: LikeC4StyleDefaults, style?: ElementStyle): ElementStyle {
+  return {
+    shape: defaults.shape,
+    color: defaults.color,
+    size: defaults.size,
+    ...(defaults.border !== undefined && { border: defaults.border }),
+    ...(defaults.opacity !== undefined && { opacity: `${defaults.opacity}%` }),
+    ...(defaults.padding !== undefined && { padding: defaults.padding }),
+    ...(defaults.text !== undefined && { textSize: defaults.text }),
+    ...(defaults.iconPosition !== undefined && { iconPosition: defaults.iconPosition }),
+    ...style,
+  };
+}
+
+/** Apply getter defaults after the relationship has acquired its stored arrow tail. */
+export function presentRelationshipStyle(defaults: LikeC4StyleDefaults, stored?: RelationshipStyle): RelationshipStyle {
+  const { color, line, arrow } = defaults.relationship;
+  return { color, line, head: arrow, ...stored };
 }
 
 function readElementStyleBlock(props: readonly unknown[] | undefined): ElementStyle {

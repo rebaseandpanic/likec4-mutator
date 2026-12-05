@@ -14,6 +14,7 @@
  * view.
  */
 import type { LexerResult } from 'langium';
+import type { LikeC4StyleDefaults } from '@likec4/core/styles';
 import { getServices } from '../parser/services.js';
 import type { LinkedTarget } from './deployment-resolver.js';
 import { resolveFqnRef } from './fqn.js';
@@ -66,7 +67,7 @@ import type { ViewReferenceResolver, ViewTargetRole } from './view-resolver.js';
  * targets as written and resolved; its rules and, for a dynamic view, its
  * steps.  Values inherited through `extends` are not applied.
  */
-export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceResolver): ViewInfo {
+export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceResolver, presentation?: LikeC4StyleDefaults): ViewInfo {
   const props = ((view.body?.props ?? []) as ViewAstNode[]);
   const strings = new Map<string, ViewAstNode>();
   for (const prop of props) if (prop.$type === 'ViewStringProperty') strings.set(String(prop.key), prop);
@@ -86,6 +87,10 @@ export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceReso
   const orderNode = view.properties.order[0];
   const order = orderNode && readViewOrder(orderNode).order;
   const routing = view.properties.routing[0]?.value;
+  const lastLayout = presentation ? view.rules.filter(rule => rule.kind === 'autoLayout').at(-1) : undefined;
+  const effectiveRouting = presentation && view.body !== undefined
+    ? (routing ?? lastLayout?.node.routing ?? presentation.view.routing) as ViewRouting
+    : undefined;
   const variant = view.properties.variant[0]?.value;
   return {
     id: view.id ?? null,
@@ -102,8 +107,9 @@ export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceReso
     inModel: view.body !== undefined,
     ...(order && { order }),
     ...(typeof routing === 'string' && { routing: routing as ViewRouting }),
+    ...(effectiveRouting !== undefined && { effectiveRouting }),
     ...(typeof variant === 'string' && { variant: variant as ViewVariant }),
-    rules: buildViewRules(view, resolver),
+    rules: buildViewRules(view, resolver, presentation),
     ...(view.type === 'dynamic' && { steps: buildViewSteps(view, resolver) }),
   };
 }
@@ -158,13 +164,13 @@ function viewTitle(value: unknown): string | undefined {
  * kind, a group's rules nested in it.  Rules of the enclosing
  * `views { style … }` block are not rules of the view and are not listed.
  */
-export function buildViewRules(view: ViewDeclaration, resolver: ViewReferenceResolver): ViewRuleInfo[] {
+export function buildViewRules(view: ViewDeclaration, resolver: ViewReferenceResolver, presentation?: LikeC4StyleDefaults): ViewRuleInfo[] {
   const reader = new PredicateReader(view, resolver);
   const globalReference = (kind: 'globalPredicate' | 'globalStyle', name: string): ViewGlobalReference => {
     const definition = resolver.resolveGlobalReference(view, kind, name);
     return { text: name, target: definition ? { type: definition.type, name: definition.name } : null };
   };
-  return view.rules.map((rule) => buildRuleInfo(rule, reader, globalReference));
+  return view.rules.map((rule) => buildRuleInfo(rule, reader, globalReference, presentation));
 }
 
 /**
@@ -181,6 +187,7 @@ export function buildRuleInfo(
   rule: ViewRuleEntry,
   reader: Pick<PredicateReader, 'item' | 'elementExpression'>,
   globalReference: (kind: 'globalPredicate' | 'globalStyle', name: string) => ViewGlobalReference,
+  presentation?: LikeC4StyleDefaults,
 ): ViewRuleInfo {
   const node = rule.node;
   const cst = node.$cstNode;
@@ -230,7 +237,15 @@ export function buildRuleInfo(
       if (props?.color !== undefined) info.color = props.color;
       if (props?.border !== undefined) info.border = props.border;
       if (props?.opacity !== undefined) info.opacity = props.opacity;
-      info.rules = rule.members.map((member) => buildRuleInfo(member, reader, globalReference));
+      if (presentation) {
+        const group = presentation.group;
+        info.effectiveStyle = {
+          color: info.color ?? group.color ?? presentation.color,
+          border: info.border ?? group.border,
+          opacity: info.opacity ?? `${group.opacity}%`,
+        };
+      }
+      info.rules = rule.members.map((member) => buildRuleInfo(member, reader, globalReference, presentation));
       break;
     }
     case 'rank':

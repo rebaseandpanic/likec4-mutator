@@ -41,6 +41,8 @@ import { buildReferenceCatalogue, type CatalogueEntry, type CatalogueRole, type 
 import { affectedNameHits, newNameCaptures, unmodelledInventory, type UnmodelledName, type UnmodelledNameClass } from '../query/unmodelled.js';
 import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
 import { isSameHierarchy } from '@likec4/core/utils';
+import type { LikeC4StyleDefaults } from '@likec4/core/styles';
+import { projectStyleDefaults } from '../query/style-read.js';
 import { GrammarUtils, type CstNode } from 'langium';
 import { kindPlaces, type KindPlace } from '../query/kind-places.js';
 import { readKindSpec } from '../query/kind-specs.js';
@@ -588,6 +590,7 @@ export class LikeC4Mutator {
   /** Loaded context outside the selected model, retained for workspace syntax validation. */
   private readonly providerDocuments = new Map<string, ParsedDocument>();
   private boundProject: WorkspaceProject | undefined;
+  private presentation?: LikeC4StyleDefaults;
   private projectInventory?: readonly WorkspaceProject[];
   private projectIndexes?: ReadonlyMap<string, WorkspaceIndex>;
   private editableFiles: ReadonlySet<string> | undefined;
@@ -637,13 +640,14 @@ export class LikeC4Mutator {
     const selectedSources = Object.fromEntries(project.files.map(file => [file, workspace.sources[file]!]));
     const mutator = new LikeC4Mutator(selectedSources);
     mutator.boundProject = project;
+    mutator.presentation = projectStyleDefaults(project.config);
     mutator.projectInventory = workspace.projects;
     mutator.editableFiles = new Set(project.editableFiles);
     mutator.sources = new Map(Object.entries(workspace.sources));
     for (const [file, source] of mutator.sources) {
       if (!mutator.documents.has(file)) mutator.providerDocuments.set(file, mutator.parser.parse(source));
     }
-    mutator.rebuildProjectIndexes();
+    mutator.rebuildQueries();
     return mutator;
   }
 
@@ -992,7 +996,7 @@ export class LikeC4Mutator {
     return this.views
       .declarations()
       .filter((view) => (opts?.type === undefined || view.type === opts.type) && (opts?.file === undefined || view.file === opts.file))
-      .map((view) => buildViewInfo(view, resolver));
+      .map((view) => buildViewInfo(view, resolver, this.presentation));
   }
 
   /**
@@ -1003,7 +1007,7 @@ export class LikeC4Mutator {
    */
   getView(id: string): ViewInfo | null {
     const view = this.views.declarationsOf(id)[0];
-    return view ? buildViewInfo(view, this.viewResolver()) : null;
+    return view ? buildViewInfo(view, this.viewResolver(), this.presentation) : null;
   }
 
   /**
@@ -4913,13 +4917,9 @@ export class LikeC4Mutator {
     this.importedElements = undefined;
     this.icons = undefined;
     for (const [filename, doc] of this.documents) {
-      this.queries.set(filename, new C4Query(doc.ast, this.workspace));
+      this.queries.set(filename, new C4Query(doc.ast, this.workspace, this.presentation));
     }
     this.deploymentQuery = this.createDeploymentQuery();
-  }
-
-  private rebuildProjectIndexes(): void {
-    this.projectIndexes = this.buildProjectIndexes(this.documents, this.workspace);
   }
 
   private importedElementIndex(): NonNullable<LikeC4Mutator['importedElements']> {
@@ -4954,7 +4954,7 @@ export class LikeC4Mutator {
       }
       for (const file of this.projectInventory.find(member => member.id === project)!.files) {
         const doc = this.documents.get(file) ?? this.providerDocuments.get(file)!;
-        const query = new C4Query(doc.ast, provider);
+        const query = new C4Query(doc.ast, provider, this.presentation);
         for (const localFqn of query.elementFqns()) {
           const imports = reachable.get(localFqn);
           if (!imports) continue;

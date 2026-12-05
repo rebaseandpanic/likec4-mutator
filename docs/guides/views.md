@@ -27,6 +27,7 @@ A view reports its own values, as LikeC4 parses the declaration:
 - `inModel` — `false` for a declaration without a body (`view v`): LikeC4 builds no view from it;
 - `order` — `{ value?, inModel }`: `value` is the numeric literal as written after the keyword (`3`, `-1`, `1.5`; absent when none is written), `inModel` whether LikeC4 applies it — a negative or non-integer `order` is a LikeC4 error that drops the property (with a comment between `order` and `-1`, LikeC4 applies `1`);
 - `routing` — the view's own `routing` property, `spline` or `ortho`; when it is absent, LikeC4 uses the routing of the last `autoLayout` rule, which is reported on that rule (both written: LikeC4 uses the property and warns);
+- `effectiveRouting` — in a bound project, the declared view's routing after applying its own `routing`, the routing of its last `autoLayout` rule, and the project default in that order of precedence;
 - `variant` — a dynamic view's `variant`, `diagram` or `sequence`;
 - `rules` — [view rules](view-rules.md#reading-view-rules); `steps` — [dynamic view steps](dynamic-view-steps.md#reading-steps), for dynamic views only.
 
@@ -35,6 +36,8 @@ A view reports its own values, as LikeC4 parses the declaration:
 Absent fields mean the view declares none.  Values a view gets through `extends` from its parent, the element title LikeC4 shows for an untitled `view of X`, and the default title of `index` are not applied.  Views LikeC4 generates — an `index` when none is declared, implicit views — are not listed.  An id declared more than once (a LikeC4 error) is listed once per declaration; `getView` reports its first declaration in LikeC4 document order.
 
 Reads are best effort on files with syntax errors: views the parser recovers are listed.
+
+In a bound project, a `group` rule also reports `effectiveStyle` with its color, border and opacity. The group's written fields remain available on the rule. Missing fields use the configured group defaults, and a missing group color falls back to the project element color.
 
 ### `views` blocks
 
