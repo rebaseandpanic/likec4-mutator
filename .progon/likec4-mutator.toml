@@ -1,0 +1,74 @@
+schema = 1
+root = ".."
+
+[[source]]
+repo = "."
+dest = "."
+exclude = [".progon", "AGENTS.md", "*_GUIDELINES.md"]
+
+[limits]
+max_timeout_seconds = 50400
+
+[defaults]
+image = "node:22-bookworm"
+network = "grant"
+quota_wait_seconds = 900
+
+[kind.unit]
+adapter = "js"
+cpu = 2
+memory_mib = 4096
+timeout_seconds = 3600
+
+[kind.unit.options]
+runner = "vitest"
+args = ["--maxWorkers=1"]
+
+[kind.mutation]
+adapter = "stryker-js"
+cpu = 8
+memory_mib = 12288
+timeout_seconds = 50400
+prepare = ['''
+set -e
+cat > stryker.config.json <<'STRYKER'
+{
+  "testRunner": "vitest",
+  "vitest": { "configFile": "stryker-vitest.config.ts" },
+  "coverageAnalysis": "perTest",
+  "mutate": ["src/**/*.ts"],
+  "timeoutMS": 60000,
+  "dryRunTimeoutMinutes": 120,
+  "disableTypeChecks": "src/**/*.ts",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "tsconfigFile": "stryker-no-tsconfig.json",
+  "ignoreStatic": true
+}
+STRYKER
+cat > stryker-vitest.config.ts <<'VITEST'
+import { configDefaults, mergeConfig } from 'vitest/config';
+import projectConfig from './vitest.config';
+
+export default mergeConfig(projectConfig, {
+  test: {
+    // A CLI subprocess cannot see the active mutant in the test runner.
+    exclude: [
+      ...configDefaults.exclude,
+      'tests/cli/cli-apply-{deployment,extended,references,relationship-selector,rename-move,specification,validation,view-includes,views}.test.ts',
+      'tests/cli/cli-extend.test.ts',
+      'tests/cli/cli-spec-defaults.test.ts',
+      'tests/cli/cli.test.ts',
+    ],
+    testTimeout: 60000,
+  },
+});
+VITEST
+''']
+
+[kind.mutation.options]
+workers = 7
+config = "stryker.config.json"
+since_paths = ["src/"]
+# Unit runs use the locked Vitest. This runner uses the latest Vitest 4 release
+# to activate mutants. Stryker and its plugin are installed from the project lockfile.
+install = "npm ci --no-audit --no-fund && npm install --no-save --legacy-peer-deps --no-audit --no-fund vitest@4"

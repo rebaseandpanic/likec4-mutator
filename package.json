@@ -35,6 +35,8 @@
     "strip-indent": "^4.1.1"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^22.0.0",
     "langium": "4.4.0",
     "tsdown": "^0.23.0",
