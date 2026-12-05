@@ -93,6 +93,64 @@ const descendantConsumers: ReadonlyArray<{ name: string; dsl: string; read: (app
   },
 ];
 
+it('R05 keeps a live import and its descendant bound when the same root moves to another owned file', async () => {
+  const destination = 'provider/destination.c4';
+  const files = {
+    [providerFile]: providerSource,
+    [destination]: 'model { auxiliary = service }\n',
+    [appFile]: `${appSource}model { client -> remote.leaf }\n`,
+  };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  const provider = workspace.bind('provider');
+  expect(workspace.bind('app').listImports()[0]?.items[0]?.target).toMatchObject({ project: 'provider', file: providerFile, fqn: '@provider.remote' });
+  expect(workspace.bind('app').getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.leaf');
+
+  expect(provider.moveElement('remote', { parent: null, file: destination })).toMatchObject({ fqn: 'remote' });
+  const updated = provider.serialize();
+  expect(updated[providerFile]).not.toContain('remote = service');
+  expect(updated[destination]).toContain('leaf = service');
+  expect(updated[appFile]).toBe(files[appFile]);
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: updated, configs })).bind('app');
+  expect(app.listImports()[0]?.items[0]?.target).toMatchObject({ project: 'provider', file: destination, fqn: '@provider.remote' });
+  expect(app.getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.leaf');
+  await expectValidLikeC4(updated, { configuredProjects: [
+    { root: 'app', config: config('app'), members: [appFile] },
+    { root: 'provider', config: config('provider'), members: [destination, providerFile] },
+  ] });
+});
+
+it('R05 retains live bindings through compact-body formatting and refuses a subsequent descendant retarget', async () => {
+  const source = `${appSource}model { client -> remote.leaf }\n`;
+  const files = {
+    [providerFile]: `import client from 'app'
+specification { element service }
+model { remote = service { branch = service { leaf = service 'leaf' }; leafReplica = service; leafReplica -> client } }
+`,
+    [appFile]: source,
+  };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  const provider = workspace.bind('provider');
+  expect(provider.getRelationships({ sourceFqn: 'remote.leafReplica' })[0]?.targetFqn).toBe('@app.client');
+  expect(workspace.bind('app').getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.branch.leaf');
+
+  expect(provider.addElement('remote', { name: 'peer', kind: 'service' })).toBe('remote.peer');
+  const updated = provider.serialize();
+  expect(updated[providerFile]).toContain('remote = service {\n');
+  expect(updated[appFile]).toBe(source);
+  expect(provider.getRelationships({ sourceFqn: 'remote.leafReplica' })[0]?.targetFqn).toBe('@app.client');
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: updated, configs })).bind('app');
+  expect(app.getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.branch.leaf');
+  await expectValidLikeC4(updated, { configuredProjects: [
+    { root: 'app', config: config('app'), members: [appFile] },
+    { root: 'provider', config: config('provider'), members: [providerFile] },
+  ] });
+
+  assertBlockedAt(() => provider.addElement('remote', { name: 'leaf', kind: 'service' }), 'name', 'app', appFile, source, 'remote.leaf');
+  expect(provider.serialize()).toEqual(updated);
+  expect(provider.getElement('remote.branch.leaf')?.title).toBe('leaf');
+  expect(provider.getElement('remote.leaf')).toBeNull();
+});
+
 it.each(descendantConsumers)('R05 keeps the import root and rolls back the live $name', async ({ dsl, read, target }) => {
   const source = `${appSource}${dsl}\n`;
   const files = {

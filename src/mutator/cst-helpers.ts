@@ -3,7 +3,7 @@
  * metadata-ops.  These are intentionally low-level and AST-agnostic — they
  * operate on offsets, raw text, and minimal AST shapes.
  */
-import type { TextEdit } from './text-edit.js';
+import { sourceCopies, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { escapeString, formatLinkUrl, formatTag } from './codegen.js';
 
@@ -219,6 +219,14 @@ export function composeEdits(base: readonly TextEdit[], later: readonly TextEdit
       const insertion = edit.offset === edit.end;
       // An insertion touching a base edit's new text, or an edit inside it, is written into it.
       if ((insertion && edit.offset >= start && edit.offset <= stop) || (!insertion && edit.offset >= start && edit.end <= stop)) {
+        if (b.copies) {
+          const surviving = sourceCopies(b.newText, 0, b.newText.length, [translateSource(edit, start)]);
+          b.copies = b.copies.flatMap((copy) => surviving.flatMap((next) => {
+            const from = Math.max(copy.at, next.offset);
+            const to = Math.min(copy.at + copy.end - copy.offset, next.end);
+            return from < to ? [{ offset: copy.offset + from - copy.at, end: copy.offset + to - copy.at, at: next.at + from - next.offset }] : [];
+          }));
+        }
         b.newText = b.newText.slice(0, edit.offset - start) + edit.newText + b.newText.slice(edit.end - start);
         spliced = true;
         break;
@@ -230,10 +238,20 @@ export function composeEdits(base: readonly TextEdit[], later: readonly TextEdit
       }
       throw new Error(`Internal error: a planned edit [${edit.offset}, ${edit.end}) crosses an earlier edit`);
     }
-    if (!spliced) added.push({ offset: edit.offset - shift, end: edit.end - shift, newText: edit.newText });
+    if (!spliced) added.push(translateSource(edit, shift));
   }
   // `added` was filled backwards; applyEdits keeps insertions at one offset in list order.
   return [...composed, ...added.reverse()];
+}
+
+/** Express an edit and its original source spans in the containing input's coordinates. */
+function translateSource(edit: TextEdit, origin: number): TextEdit {
+  return {
+    ...edit,
+    offset: edit.offset - origin,
+    end: edit.end - origin,
+    ...(edit.copies && { copies: edit.copies.map(copy => ({ ...copy, offset: copy.offset - origin, end: copy.end - origin })) }),
+  };
 }
 
 /**

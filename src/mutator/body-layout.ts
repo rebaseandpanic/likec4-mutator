@@ -21,7 +21,7 @@
  *   edits of the operation applied to it, goes on its own lines between
  *   `{` and `}`, the new lines around it.
  */
-import { applyEdits, type LineEnding, type TextEdit } from './text-edit.js';
+import { applyEdits, sourceCopies, type LineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import { findClosingBraceOffset, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 
 /**
@@ -317,24 +317,40 @@ export class BodyInsertions {
         throw new Error('internal: an edit overlaps the nested item it inserts before');
       }
     }
-    const part = (start: number, stop: number): string => {
+    const copies: SourceCopy[] = [];
+    let newText = this.eol + this.start.join('');
+    const appendPart = (start: number, stop: number): void => {
       const own = inside.filter((e) =>
         e.offset === e.end ? e.offset >= start && (e.offset < stop || stop === close) : e.offset >= start && e.end <= stop,
       );
       const local = own.map((e) => ({ offset: e.offset - start, end: e.end - start, newText: e.newText }));
-      return applyEdits(fullText.substring(start, stop), local).trim();
+      const rendered = applyEdits(fullText.substring(start, stop), local);
+      const content = rendered.trim();
+      if (content === '') return;
+      const leading = rendered.length - rendered.trimStart().length;
+      const trailing = leading + content.length;
+      newText += this.innerIndent;
+      for (const copy of sourceCopies(fullText, start, stop, own)) {
+        const begin = Math.max(leading, copy.at);
+        const end = Math.min(trailing, copy.at + copy.end - copy.offset);
+        if (begin < end) copies.push({
+          offset: copy.offset + begin - copy.at,
+          end: copy.offset + end - copy.at,
+          at: newText.length + begin - leading,
+        });
+      }
+      newText += content + this.eol;
     };
-    const asLines = (text: string): string => (text === '' ? '' : this.innerIndent + text + this.eol);
-    let content = '';
     let start = from;
     for (const [offset, lines] of anchored) {
-      content += asLines(part(start, offset)) + lines;
+      appendPart(start, offset);
+      newText += lines;
       start = offset;
     }
-    content += asLines(part(start, close));
+    appendPart(start, close);
     const atEnd = this.propertiesAtEnd() ? this.properties.join('') : '';
-    const newText = this.eol + this.start.join('') + content + atEnd + this.end.join('') + indent;
-    return [...outside, this.replacement(from, close, newText)];
+    newText += atEnd + this.end.join('') + indent;
+    return [...outside, { ...this.replacement(from, close, newText), copies }];
   }
 }
 

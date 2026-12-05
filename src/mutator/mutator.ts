@@ -30,7 +30,9 @@ import {
   referencePrefix,
   sameReferenceLocation,
   takeReferenceSnapshot,
+  type CarryReferenceLocation,
   type PairingOptions,
+  type ReferenceLocation,
   type ReferenceRecord,
   type ReferenceSnapshot,
   type TextRange,
@@ -93,7 +95,7 @@ import type {
 import type { ParsedDocument } from '../parser/types.js';
 import { checkLikeC4, type ValidationRecord } from '../validation/likec4-check.js';
 import { randomUUID } from 'node:crypto';
-import { applyEdits, lineEndingOf, withLineEnding, type TextEdit } from './text-edit.js';
+import { applyEdits, lineEndingOf, sourceCopies, withLineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
 import { importBindings, readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
 import type { TextInput } from './text-values.js';
@@ -3845,7 +3847,7 @@ export class LikeC4Mutator {
     const snapshot = this.snapshot();
     try {
       refusedOn(field, () => this.applyEditsToFile(file, edits, field));
-      const ordered = withLineEnding(edits, lineEndingOf(doc.fullText)).sort((a, b) => a.offset - b.offset || a.end - b.end);
+      const copies = this.boundProject ? copiedFileRanges(doc.fullText, edits) : undefined;
       const options = validateCandidate?.() ?? pairing;
       this.rejectChangedReferences(
         before,
@@ -3855,7 +3857,7 @@ export class LikeC4Mutator {
         this.boundProject ? {
           ...options,
           sameBinding: (old, current) => sameReferenceLocation(old.entry.importBinding, current.entry.importBinding,
-            (sourceFile, range) => sourceFile === file ? carryReferenceRange(range, doc.fullText, ordered) : range),
+            carryLocations(new Map([[file, copies!]]))),
         } : options,
       );
     } catch (err) {
@@ -4827,10 +4829,10 @@ export class LikeC4Mutator {
    *
    * @returns The files whose text changed, in load order.
    */
-  private applyEditGroups(editsByFile: Map<string, TextEdit[]>, field = 'file'): string[] {
+  private applyEditGroups(editsByFile: Map<string, TextEdit[]>, field = 'file', moved?: MovedDeclarations): string[] {
     for (const file of editsByFile.keys()) this.requireEditable(file, field);
     const staged = new Map<string, ParsedDocument>();
-    const normalized = new Map<string, TextEdit[]>();
+    const copies = new Map<string, SourceCopy[]>();
     for (const [file, source] of this.sources) {
       const edits = editsByFile.get(file);
       if (edits === undefined) continue;
@@ -4840,11 +4842,11 @@ export class LikeC4Mutator {
         this.checkEditedDocument(file, source, this.document(file));
       } else {
         staged.set(file, this.parseEdited(file, updated));
-        normalized.set(file, written.sort((a, b) => a.offset - b.offset || a.end - b.end));
+        if (this.boundProject) copies.set(file, sourceCopies(source, 0, source.length, written));
       }
     }
     if (staged.size === 0) return [];
-    if (this.boundProject) this.rejectUnstableProjectReferences(staged, normalized, field);
+    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carryLocations(copies), field, moved);
     const previous = this.snapshot();
     try {
       for (const [file, doc] of staged) {
@@ -4863,15 +4865,16 @@ export class LikeC4Mutator {
   /** Check all contributions against their own indexes before publishing the staged documents. */
   private rejectUnstableProjectReferences(
     staged: ReadonlyMap<string, ParsedDocument>,
-    edits: ReadonlyMap<string, TextEdit[]>,
+    carry: CarryReferenceLocation,
     field: string,
+    moved?: MovedDeclarations,
   ): void {
     const documents = new Map([...this.documents, ...staged]);
     const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
     const indexes = this.buildProjectIndexes(documents, workspace)!;
-    const carry = (file: string, range: TextRange): TextRange | undefined => {
-      const change = edits.get(file);
-      return change ? carryReferenceRange(range, this.sources.get(file)!, change) : range;
+    const carryDeclaration: CarryReferenceLocation = (old) => {
+      const pair = old.file === moved?.from ? moved.names.get(old.range.offset) : undefined;
+      return pair?.original.end === old.range.end ? pair.current : carry(old);
     };
     for (const project of this.projectInventory!) {
       const selected = project.id === this.boundProject!.id;
@@ -4880,7 +4883,7 @@ export class LikeC4Mutator {
       const before = selected ? this.referenceSnapshot() : planGeneration(current, this.projectIndexes!.get(project.id), project.id).snapshot;
       const after = planGeneration(prospective, indexes.get(project.id), project.id).snapshot;
       const offending = changedContributionReference(before, after, carry, entry =>
-        !selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item');
+        !selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item', carryDeclaration);
       if (!offending) continue;
       throw projectReferenceError(project.id, field, offending.entry);
     }
@@ -5493,6 +5496,7 @@ export class LikeC4Mutator {
     const planned = new Map(this.sources);
     const parsed = new Map(this.documents);
     const composed = new Map<string, TextEdit[]>();
+    let movedDeclarations: MovedDeclarations | undefined;
     let generation = { catalogue, snapshot: before };
     const step = (groups: Map<string, TextEdit[]>): void => {
       if (groups.size === 0) return;
@@ -5501,6 +5505,14 @@ export class LikeC4Mutator {
         const text = planned.get(file)!;
         const written = withLineEnding(edits, lineEndingOf(text));
         const doc = this.parseEdited(file, applyEdits(text, written));
+        if (file === moved?.destination && movedDeclarations) {
+          const copies = sourceCopies(text, 0, text.length, written);
+          for (const pair of movedDeclarations.names.values()) {
+            const range = carryReferenceRange(pair.current.range, copies);
+            if (!range) throw new Error('Internal error: a reference rewrite replaced a moved declaration name');
+            pair.current = { file, range };
+          }
+        }
         planned.set(file, doc.fullText);
         parsed.set(file, doc);
         composed.set(file, composeEdits(composed.get(file) ?? [], written));
@@ -5516,6 +5528,18 @@ export class LikeC4Mutator {
       if (moved) {
         const declaration = buildFqnIndex(parsed.get(moved.destination)!.ast).get(moved.fqn)?.node.$cstNode;
         if (!declaration) throw new Error(`Internal error: the moved element '${moved.fqn}' is not found in '${moved.destination}'`);
+        if (this.boundProject) {
+          const destinationSource = state.documents.get(moved.destination)!.fullText;
+          const inserted = insertedRanges(destinationSource, composed.get(moved.destination) ?? []);
+          if (!inserted.some(range => declaration.offset >= range.offset && declaration.end <= range.end)) {
+            throw new Error('Internal error: the moved declaration was not found in the planned insertion');
+          }
+          movedDeclarations = pairMovedDeclarationNames(state.documents.get(moved.file)!, moved, parsed.get(moved.destination)!, declaration);
+          const cut = copiedFileRanges(state.documents.get(moved.file)!.fullText, composed.get(moved.file) ?? []);
+          if ([...movedDeclarations.names.values()].some(({ original }) => carryReferenceRange(original, cut))) {
+            throw new Error('Internal error: the move plan retained a declaration name at the source');
+          }
+        }
         const inside = (records: readonly ReferenceRecord[], file: string, range: TextRange): ReferenceRecord[] =>
           records
             .filter((record) => record.file === file && record.offset !== undefined && record.offset >= range.offset && record.offset < range.end)
@@ -5554,16 +5578,14 @@ export class LikeC4Mutator {
       // One group of edits per changed file, written once.
       let changedFiles: string[] = [];
       refusedOn(write.field, () => {
-        changedFiles = this.applyEditGroups(composed, write.field);
+        changedFiles = this.applyEditGroups(composed, write.field, movedDeclarations);
       });
-      for (const edits of composed.values()) edits.sort((a, b) => a.offset - b.offset || a.end - b.end);
+      const carry = this.boundProject && carryLocations(new Map([...composed].map(([file, edits]) =>
+        [file, copiedFileRanges(state.sources.get(file)!, edits)])));
       const [change] = compareReferenceSnapshots(before, this.referenceSnapshot(), new Map(), {
         expectedPrefix: (record) => expectedPrefix(record, stage(true)),
         expectedTarget: (record) => sigma.key(record.target!.key),
-        sameBinding: (old, current) => sameReferenceLocation(old.entry.importBinding, current.entry.importBinding, (file, range) => {
-          const edits = composed.get(file);
-          return edits ? carryReferenceRange(range, state.sources.get(file)!, edits) : range;
-        }),
+        ...(carry && { sameBinding: (old, current) => sameReferenceLocation(old.entry.importBinding, current.entry.importBinding, carry) }),
       });
       if (change) {
         if (this.boundProject) throw projectReferenceError(this.boundProject.id, write.field, change.original);
@@ -6005,6 +6027,56 @@ interface MutatorSnapshot {
   sources: Map<string, string>;
   documents: Map<string, ParsedDocument>;
   revisions: Map<string, number>;
+}
+
+/** The exact declaration name tokens transported by the move plan. */
+interface MovedDeclarations {
+  from: string;
+  names: ReadonlyMap<number, { original: TextRange; current: ReferenceLocation }>;
+}
+
+function pairMovedDeclarationNames(
+  before: ParsedDocument,
+  moved: { file: string; destination: string } & TextRange,
+  after: ParsedDocument,
+  inserted: TextRange,
+): MovedDeclarations {
+  const subtree = (doc: ParsedDocument, root: TextRange) => {
+    const declarations: Array<{ fqn: string; range: TextRange }> = [];
+    forEachElementDeclaration(doc.ast, (node, fqn) => {
+      const cst = node.$cstNode;
+      if (!cst || cst.offset < root.offset || cst.end > root.end) return;
+      const name = GrammarUtils.findNodeForProperty(cst, 'name');
+      if (!name) throw new Error('Internal error: a declaration in the moved subtree has no name token');
+      declarations.push({ fqn, range: { offset: name.offset, end: name.end } });
+    });
+    return declarations;
+  };
+  const original = subtree(before, moved);
+  const current = subtree(after, inserted);
+  const oldRoot = original[0]?.fqn;
+  const newRoot = current[0]?.fqn;
+  if (!oldRoot || !newRoot || original.length !== current.length || original.some((old, i) => {
+    const next = current[i]!;
+    return old.fqn.slice(oldRoot.length) !== next.fqn.slice(newRoot.length) ||
+      before.fullText.slice(old.range.offset, old.range.end) !== after.fullText.slice(next.range.offset, next.range.end);
+  })) throw new Error('Internal error: the inserted elements differ from the moved declaration tree');
+  return { from: moved.file, names: new Map(original.map(({ range }, i) => [
+    range.offset, { original: range, current: { file: moved.destination, range: current[i]!.range } },
+  ])) };
+}
+
+function copiedFileRanges(source: string, edits: readonly TextEdit[]): SourceCopy[] {
+  return sourceCopies(source, 0, source.length, withLineEnding(edits, lineEndingOf(source)));
+}
+
+function carryLocations(copies: ReadonlyMap<string, readonly SourceCopy[]>): CarryReferenceLocation {
+  return (old) => {
+    const spans = copies.get(old.file);
+    if (!spans) return old; // this physical file is outside the write set
+    const range = carryReferenceRange(old.range, spans);
+    return range && { file: old.file, range };
+  };
 }
 
 function projectReferenceError(project: string, field: string, entry: CatalogueEntry): InvalidWriteError {

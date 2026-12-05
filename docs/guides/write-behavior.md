@@ -105,6 +105,8 @@ Every write that adds, removes, renames or moves an element, a deployment node o
 
 In a bound workspace, the library checks surviving links in each project contribution before committing an edit. That includes imports and their uses in other projects and each project's interpretation of a shared file. A rejected edit reports the operation field and a `related` entry with the originating `project`, physical `file`, and zero-based source `range`. Existing rewrite and cascade policies apply to editable sources in the selected project.
 
+An exported root can move between editable files of its project when the move preserves its FQN and surviving bindings. Import reads then report the root's new declaration file.
+
 ## Removing referenced elements
 
 `removeElement(fqn, { cascade? })` removes the element with its subtree and what it owns, in both modes: the relationships with an endpoint in the subtree (and those declared in it), the `extend` blocks of the subtree, and the `extend a -> b` blocks that lose an endpoint or their relationship. Every other reference into the subtree follows the [reference policy](#reference-policy):

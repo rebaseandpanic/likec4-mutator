@@ -12,8 +12,48 @@ export interface TextEdit {
   end: number;
   /** Replacement text (empty string = deletion) */
   newText: string;
+  /** Source spans copied into this replacement, with offsets relative to newText. */
+  copies?: readonly SourceCopy[];
   /** Replacement already has its layout EOL and may contain verbatim literal bytes. */
   preserveLineEndings?: boolean;
+}
+
+export interface SourceCopy {
+  offset: number;
+  end: number;
+  at: number;
+}
+
+/** Map original text into a rendered range using the copies declared by each edit. */
+export function sourceCopies(source: string, from: number, to: number, edits: readonly TextEdit[]): SourceCopy[] {
+  const copies: SourceCopy[] = [];
+  let offset = from;
+  let at = 0;
+  const append = (copy: SourceCopy): void => {
+    const previous = copies.at(-1);
+    if (previous?.end === copy.offset && previous.at + previous.end - previous.offset === copy.at) previous.end = copy.end;
+    else copies.push(copy);
+  };
+  const copyUntil = (end: number): void => {
+    if (end > offset) append({ offset, end, at });
+    at += end - offset;
+    offset = end;
+  };
+  for (const edit of orderedTextEdits(edits)) {
+    copyUntil(edit.offset);
+    if (!edit.copies && edit.newText === source.slice(edit.offset, edit.end)) copyUntil(edit.end);
+    else {
+      for (const copy of edit.copies ?? []) append({ ...copy, at: at + copy.at });
+      offset = edit.end;
+      at += edit.newText.length;
+    }
+  }
+  copyUntil(to);
+  return copies;
+}
+
+export function orderedTextEdits<T extends Pick<TextEdit, 'offset' | 'end'>>(edits: readonly T[]): T[] {
+  return [...edits].sort((a, b) => a.offset - b.offset || a.end - b.end);
 }
 
 /**
@@ -79,5 +119,19 @@ export function lineEndingOf(text: string): LineEnding {
  */
 export function withLineEnding(edits: readonly TextEdit[], eol: LineEnding): TextEdit[] {
   if (eol === '\n') return [...edits];
-  return edits.map((e) => e.preserveLineEndings ? e : { ...e, newText: e.newText.replace(/(?<!\r)\n/g, eol) });
+  const write = (text: string) => text.replace(/(?<!\r)\n/g, eol);
+  return edits.map((edit) => {
+    if (edit.preserveLineEndings) return edit;
+    if (!edit.copies) return { ...edit, newText: write(edit.newText) };
+    let start = 0;
+    let newText = '';
+    const copies = [...edit.copies].sort((a, b) => a.at - b.at).map((copy) => {
+      newText += write(edit.newText.slice(start, copy.at));
+      const at = newText.length;
+      start = copy.at + copy.end - copy.offset;
+      newText += edit.newText.slice(copy.at, start);
+      return { ...copy, at };
+    });
+    return { ...edit, newText: newText + write(edit.newText.slice(start)), copies, preserveLineEndings: true };
+  });
 }
