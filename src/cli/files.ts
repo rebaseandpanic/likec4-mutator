@@ -54,6 +54,8 @@ function prepareOutput(workspace: LikeC4Workspace, mutator: LikeC4Mutator, outpu
   const inputs = getDirectoryInputs(workspace);
   const project = mutator.project;
   if (!inputs || !project) throw new Error('Output requires a project bound to a directory workspace');
+  const batch = batchFile === undefined ? undefined : physicalOutputPath(resolve(batchFile));
+  const batchIdentity = batch?.stat && fileIdentity(batch.stat);
   const configured = workspace.projects.some(entry => entry.configFile !== undefined);
   const root = output === undefined ? { path: inputs.root } : physicalOutputPath(resolve(output));
   if (root.stat && !root.stat.isDirectory()) throw new Error(`Output root is not a directory: ${root.path}`);
@@ -73,8 +75,6 @@ function prepareOutput(workspace: LikeC4Workspace, mutator: LikeC4Mutator, outpu
     if (names) names.push(key);
     else inputByIdentity.set(identity, [key]);
   }
-  const batch = batchFile === undefined ? undefined : physicalOutputPath(resolve(batchFile));
-  const batchIdentity = batch?.stat && fileIdentity(batch.stat);
   const destinations = new Set<string>();
   const destinationIdentities = new Set<string>();
   const writes: OutputFile[] = [];
