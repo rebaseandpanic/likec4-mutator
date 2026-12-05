@@ -197,6 +197,7 @@ interface ValidationRecord {
   file?: string;   // located records: the file name as loaded
   line?: number;   // 1-based
   column?: number; // 1-based
+  project?: string; // reporting project on project-aware reads
 }
 ```
 
@@ -205,6 +206,15 @@ interface ValidationRecord {
 - The result is empty when LikeC4 accepts the files; language-service records come first, in document order.
 - The sources are copied when the method is called: mutations made while the check runs do not change its result, and concurrent calls, on one instance or on several, are independent.
 - The promise rejects when the check cannot run (LikeC4's services cannot be built); that is not a record.
+
+`workspace.validateModel()` checks every project, including `default`. Use
+`workspace.validateModel({ project: 'default' })` to check only that exact project.
+A mutator bound with `workspace.bind(...)` checks its selected project's current
+sources. Providers supply references in either case. Diagnostics for a shared file
+use the original file path and the ID of the project that reported them. A layout
+failure carries its project ID and can be reported alongside results from the other
+projects. With `layout: false`, language diagnostics still run. A source-only
+mutator from `LikeC4Mutator.fromFiles` returns the original records without `project`.
 
 ```typescript
 const records = await mutator.validateModel({ layout: false });

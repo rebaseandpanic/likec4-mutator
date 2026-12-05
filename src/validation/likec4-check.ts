@@ -14,9 +14,10 @@
  * Internal module: the package entry exports only {@link ValidationRecord},
  * the record of `LikeC4Mutator.validateModel`, which runs this check.
  */
-import { URI, UriUtils } from 'langium';
+import { DocumentValidator, GrammarUtils, URI, UriUtils, type LangiumDocument } from 'langium';
 import { withConsoleDiscarded } from '../parser/services.js';
-import { initializeValidationServices, VALIDATION_ROOT } from './project-workspace.js';
+import type { WorkspaceProject } from '../workspace/workspace.js';
+import { buildProjectWorkspace, initializeValidationServices, VALIDATION_ROOT } from './project-workspace.js';
 
 /** One failure of the check. */
 export interface ValidationRecord {
@@ -29,6 +30,15 @@ export interface ValidationRecord {
   line?: number;
   /** 1-based column of the diagnostic's range start (located records only) */
   column?: number;
+  /** Reporting project on project-aware reads. */
+  project?: string;
+}
+
+export interface ProjectValidationOptions {
+  /** Exact project ID. By default, every loaded project is checked. */
+  project?: string;
+  /** Compute and lay out views (default `true`). */
+  layout?: boolean;
 }
 
 export interface LikeC4CheckOptions {
@@ -69,6 +79,35 @@ export async function checkLikeC4(files: Record<string, string>, options: LikeC4
   return withConsoleDiscarded(() => runCheck(files, options));
 }
 
+export function checkProjectWorkspace(
+  sources: Readonly<Record<string, string>>,
+  projects: readonly WorkspaceProject[],
+  { project, layout }: ProjectValidationOptions,
+): Promise<ValidationRecord[]> {
+  return withConsoleDiscarded(async () => {
+    const { services, documents, contributions, ids } = await buildProjectWorkspace(sources, projects);
+    const records: ValidationRecord[] = [];
+    for (const document of documents) {
+      const contribution = contributions.get(document.uri.toString())!;
+      if (project !== undefined && project !== contribution.project) continue;
+      for (const diagnostic of languageErrors(document, contribution.shared)) {
+        records.push({ ...locatedRecord(contribution.file, diagnostic), project: contribution.project });
+      }
+    }
+    if (layout !== false) {
+      for (const [name, id] of ids) {
+        if (project !== undefined && project !== name) continue;
+        try {
+          await services.likec4.LanguageServices.diagrams(id);
+        } catch (error) {
+          records.push({ origin: 'views', message: errorMessage(error), project: name });
+        }
+      }
+    }
+    return records;
+  });
+}
+
 async function runCheck(files: Record<string, string>, options: LikeC4CheckOptions): Promise<ValidationRecord[]> {
   const services = await initializeValidationServices();
   const workspace = services.shared.workspace;
@@ -91,16 +130,8 @@ async function runCheck(files: Record<string, string>, options: LikeC4CheckOptio
   for (const document of workspace.LangiumDocuments.userDocuments) {
     const file = names.get(document.uri.toString());
     if (file === undefined) continue;
-    for (const diagnostic of document.diagnostics ?? []) {
-      if (diagnostic.severity !== ERROR_SEVERITY) continue;
-      records.push({
-        origin: 'language-services',
-        // LSP 3.18 allows a markup message; its text is the message.
-        message: typeof diagnostic.message === 'string' ? diagnostic.message : diagnostic.message.value,
-        file,
-        line: diagnostic.range.start.line + 1,
-        column: diagnostic.range.start.character + 1,
-      });
+    for (const diagnostic of languageErrors(document)) {
+      records.push(locatedRecord(file, diagnostic));
     }
   }
 
@@ -110,8 +141,64 @@ async function runCheck(files: Record<string, string>, options: LikeC4CheckOptio
     try {
       for (const projectId of projectIds) await services.likec4.LanguageServices.diagrams(projectId);
     } catch (e) {
-      records.push({ origin: 'views', message: e instanceof Error ? e.message : String(e) });
+      records.push({ origin: 'views', message: errorMessage(e) });
     }
   }
   return records;
+}
+
+type Diagnostic = NonNullable<LangiumDocument['diagnostics']>[number];
+
+function languageErrors(document: LangiumDocument, shared = false): Diagnostic[] {
+  const errors = (document.diagnostics ?? []).filter(diagnostic => diagnostic.severity === ERROR_SEVERITY);
+  if (!shared || errors.length < 2) return errors;
+
+  const linking = new Set(errors.filter(diagnostic => diagnostic.data?.code === DocumentValidator.LinkingError)
+    .map(diagnostic => rangeKey(diagnostic.range)));
+  const unresolvedEndpoints = new Set<string>();
+  for (const reference of document.references) {
+    const range = reference.$refNode?.range;
+    if (range === undefined || !linking.has(rangeKey(range))) continue;
+    for (let node = reference.error?.info.container; node?.$container; node = node.$container) {
+      const { $container: parent, $containerProperty: role } = node;
+      if (role !== 'source' && role !== 'target') continue;
+      if (parent.$type !== 'Relation' && parent.$type !== 'ExtendRelation' && parent.$type !== 'DeploymentRelation') continue;
+      const endpoint = GrammarUtils.findNodeForProperty(parent.$cstNode, role);
+      if (endpoint) unresolvedEndpoints.add(`${role}:${rangeKey(endpoint.range)}`);
+      break;
+    }
+  }
+
+  return errors.filter(diagnostic => {
+    if (diagnostic.data?.code === DocumentValidator.LinkingError) return true;
+    // LikeC4's contextual checks have no diagnostic code in 1.60.0.
+    const message = diagnosticMessage(diagnostic);
+    const role = message === 'Source not resolved' || message === 'DeploymentRelation source not resolved' ? 'source'
+      : message === 'Target not resolved' || /^DeploymentRelation target '[\s\S]*' not resolved$/.test(message) ? 'target'
+      : undefined;
+    return role === undefined || !unresolvedEndpoints.has(`${role}:${rangeKey(diagnostic.range)}`);
+  });
+}
+
+function rangeKey({ start, end }: Diagnostic['range']): string {
+  return `${start.line}:${start.character}-${end.line}:${end.character}`;
+}
+
+function diagnosticMessage(diagnostic: Diagnostic): string {
+  // LSP 3.18 allows a markup message; its text is the message.
+  return typeof diagnostic.message === 'string' ? diagnostic.message : diagnostic.message.value;
+}
+
+function locatedRecord(file: string, diagnostic: Diagnostic): ValidationRecord {
+  return {
+    origin: 'language-services',
+    message: diagnosticMessage(diagnostic),
+    file,
+    line: diagnostic.range.start.line + 1,
+    column: diagnostic.range.start.character + 1,
+  };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

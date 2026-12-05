@@ -17,6 +17,7 @@ export async function initializeValidationServices() {
 interface Contribution {
   file: string;
   project: string;
+  shared: boolean;
 }
 
 /** Build exactly the captured inventory on fresh language services. */
@@ -40,13 +41,14 @@ export async function buildProjectWorkspace(sources: Readonly<Record<string, str
   const contributions = new Map<string, Contribution>();
   const documents: LangiumDocument[] = [];
   for (const { project, root } of scopes) {
+    const editable = new Set(project.editableFiles);
     for (const [order, file] of project.files.entries()) {
       // Preserve project order and encode path segments so the native matcher sees neutral names.
       const segments = file.split('/').map(segment => `p${Buffer.from(segment, 'utf16le').toString('hex')}`);
       const location = UriUtils.joinPath(root, `d${String(order).padStart(12, '0')}`, ...segments);
       const uri = location.with({ path: `${location.path}.c4` });
       const document = LangiumDocumentFactory.fromString(sources[file]!, uri);
-      contributions.set(uri.toString(), { file, project: project.id });
+      contributions.set(uri.toString(), { file, project: project.id, shared: !editable.has(file) });
       LangiumDocuments.addDocument(document);
       documents.push(document);
     }

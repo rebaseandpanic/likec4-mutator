@@ -1,4 +1,5 @@
 import { LikeC4Mutator } from '../mutator/mutator.js';
+import { checkProjectWorkspace, type ProjectValidationOptions, type ValidationRecord } from '../validation/likec4-check.js';
 import type { EffectiveProjectConfig } from './config.js';
 import { discoverDirectory, discoverSupplied, type DiscoveredWorkspace, type SuppliedWorkspaceInput } from './discovery.js';
 import { selectWorkspaceProject } from './registry.js';
@@ -48,5 +49,11 @@ export class LikeC4Workspace {
 
   bind(project?: string): LikeC4Mutator {
     return LikeC4Mutator.fromWorkspace(this, project);
+  }
+
+  /** Validate the loaded snapshot, reporting all projects or one exact selection. */
+  async validateModel({ project, layout }: ProjectValidationOptions = {}): Promise<ValidationRecord[]> {
+    if (project !== undefined) this.select(project);
+    return checkProjectWorkspace(this.sources, this.projects, { project, layout });
   }
 }

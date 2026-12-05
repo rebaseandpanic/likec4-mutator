@@ -96,7 +96,7 @@ import type {
   ViewWriteResult,
 } from '../query/types.js';
 import type { ParsedDocument } from '../parser/types.js';
-import { checkLikeC4, type ValidationRecord } from '../validation/likec4-check.js';
+import { checkLikeC4, checkProjectWorkspace, type ValidationRecord } from '../validation/likec4-check.js';
 import { randomUUID } from 'node:crypto';
 import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, withLineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
@@ -4851,16 +4851,19 @@ export class LikeC4Mutator {
    * check cannot run (LikeC4's services cannot be built); that is not a
    * record.  {@link validate} stays the synchronous syntax check.
    *
-   * Not covered by tests, for lack of an input that triggers it: the
-   * unlocated record, the rejection, and a difference made by
-   * `layout: false`.
+   * A bound mutator reports errors and layout failures from its selected
+   * project, using the other loaded projects as reference context.
    *
    * @returns The records, language-service ones first in document order; empty when LikeC4 accepts the files
    */
   async validateModel(options: { layout?: boolean } = {}): Promise<ValidationRecord[]> {
     // Copied before the first await: the check sees the sources of this call.
     const files = this.serialize();
-    return checkLikeC4(files, { layout: options.layout !== false });
+    const layout = options.layout !== false;
+    if (this.boundProject && this.projectInventory) {
+      return checkProjectWorkspace(files, this.projectInventory, { project: this.boundProject.id, layout });
+    }
+    return checkLikeC4(files, { layout });
   }
 
   /**
