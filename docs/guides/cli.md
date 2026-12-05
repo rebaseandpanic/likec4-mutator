@@ -267,7 +267,7 @@ likec4-mutator add-relationship --dir ./c4 \
 
 ## update-element
 
-Update properties of an existing element. Only the flags you provide are changed; all other properties are left intact. `--tags` replaces all tags of the element, including those added by `extend` blocks (see [`extend` blocks](model.md#extend-blocks)). Every loaded file is written to the output directory.
+Update the properties named by the flags. `--tags` replaces all tags of the element, including those added by `extend` blocks. In-place writes update only changed editable files. A separate output receives all editable files of the selected project. [File selection and output rules](#files) · [`extend` blocks](model.md#extend-blocks)
 
 ```bash
 likec4-mutator update-element --dir ./c4 --fqn app.api \
