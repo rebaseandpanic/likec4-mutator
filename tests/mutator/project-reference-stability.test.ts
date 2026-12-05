@@ -188,11 +188,11 @@ it.each(descendantConsumers)('R05 keeps the import root and rolls back the live 
 
 it('R05 checks the shared occurrence under both project contexts', async () => {
   const sharedFile = 'shared/references.c4';
-  const shared = "import remote from 'provider'\nmodel { client = service; client -> remote.leaf }\n";
+  const shared = "import remote from 'provider'\nmodel { client -> remote.leaf }\n";
   const files = {
-    [providerFile]: providerSource,
-    [appFile]: 'specification { element service }',
-    'peer/model.c4': 'specification { element service }\nmodel { remote = service { leaf = service } }',
+    [providerFile]: `import client from 'app'\n${providerSource}model { standalone -> client 'observes' }\n`,
+    [appFile]: 'specification { element service }\nmodel { client = service }\n',
+    'peer/model.c4': 'specification { element service }\nmodel { client = service; remote = service { leaf = service } }\n',
     [sharedFile]: shared,
   };
   const withShared = {
@@ -205,10 +205,28 @@ it('R05 checks the shared occurrence under both project contexts', async () => {
   const target = (name: string) => workspace.bind(name).getRelationships({ sourceFqn: 'client' })[0]?.targetFqn;
   expect(target('app')).toBe('@provider.remote.leaf');
   expect(target('peer')).toBe('remote.leaf');
+  const leaf = provider.getElement('remote.leaf');
+  expect(leaf).toMatchObject({ fqn: 'remote.leaf', title: 'leaf' });
+  const imports = provider.listImports();
+  expect(imports[0]?.items[0]).toMatchObject({
+    address: { file: providerFile, project: 'provider', revision: { version: 0 } },
+    target: { project: 'app', file: appFile, fqn: '@app.client' },
+  });
+  const liveLink = () => provider.getRelationships({ sourceFqn: 'standalone', targetFqn: '@app.client' });
+  expect(liveLink()).toMatchObject([{ targetFqn: '@app.client', title: 'observes' }]);
+
   assertBlockedAt(() => provider.renameElement('remote.leaf', 'renamed'), 'newName', 'app', sharedFile, shared, 'remote.leaf');
   expect(provider.serialize()).toEqual(files);
-  expect(target('app')).toBe('@provider.remote.leaf');
-  expect(target('peer')).toBe('remote.leaf');
+  expect(provider.getElement('remote.leaf')).toEqual(leaf);
+  expect(provider.getElement('remote.renamed')).toBeNull();
+  expect(provider.listImports()).toEqual(imports);
+  expect(liveLink()).toMatchObject([{ targetFqn: '@app.client', title: 'observes' }]);
+
+  assertBlockedAt(() => provider.removeElement('remote.leaf', { cascade: true }), 'fqn', 'app', sharedFile, shared, 'remote.leaf');
+  expect(provider.serialize()).toEqual(files);
+  expect(provider.getElement('remote.leaf')).toEqual(leaf);
+  expect(provider.listImports()).toEqual(imports);
+  expect(liveLink()).toMatchObject([{ targetFqn: '@app.client', title: 'observes' }]);
 });
 
 it('R05 refuses a label that would change the attachment of a shared extension with an imported endpoint', async () => {
