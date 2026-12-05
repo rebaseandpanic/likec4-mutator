@@ -2342,7 +2342,7 @@ export async function expectSigmaImage(
     Object.fromEntries([...groups].map(([key, list]) => [key, list.length]));
   expect(sizes(now.groups), 'references by construct and role under σ').toEqual(sizes(was.groups));
   const mapTarget = (t: LinkedCatalogueTarget | null): LinkedCatalogueTarget | null =>
-    t === null || 'view' in t || 'global' in t ? t : (endpoint(t) as LinkedViewTarget);
+    t === null || 'view' in t || 'global' in t || 'icon' in t ? t : (endpoint(t) as LinkedViewTarget);
   const changed: string[] = [];
   for (const [key, list] of was.groups) {
     list.forEach((old, i) => {
