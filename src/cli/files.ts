@@ -114,4 +114,3 @@ export function writeWorkspaceOutput(workspace: LikeC4Workspace, mutator: LikeC4
     writeFileSync(path, content, 'utf-8');
   }
 }
-

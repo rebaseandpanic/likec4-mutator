@@ -347,4 +347,3 @@ it.each(['import', 'icon'] as const)('C11 rejects a stale %s address standalone 
   expect(readTree(box.input)).toEqual({ ...inputFiles, [appFile]: changed });
   expect(readTree(box.out)).toEqual({ 'sentinel.txt': 'keep output' });
 });
-

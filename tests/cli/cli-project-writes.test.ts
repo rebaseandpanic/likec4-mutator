@@ -249,4 +249,3 @@ it.each(conflicts.flatMap(({ name, prepare, applyOnly }) =>
     expect(existsSync(join(output, first))).toBe(output === box.input);
   },
 );
-
