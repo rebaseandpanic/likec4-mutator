@@ -13,6 +13,7 @@ type Services = ReturnType<typeof import('@likec4/language-server/module').creat
 const probe = vi.hoisted(() => ({
   built: undefined as ((services: Services) => void) | undefined,
   layout: undefined as ((project: string | undefined, model: LikeC4Model.Computed) => void) | undefined,
+  layoutResult: undefined as ((project: string | undefined, viewIds: string[]) => void) | undefined,
 }));
 
 vi.mock('@likec4/language-server/module', async importOriginal => {
@@ -37,7 +38,9 @@ vi.mock('@likec4/language-server/module', async importOriginal => {
       const diagrams = language.diagrams.bind(language);
       language.diagrams = async (project, token) => {
         if (probe.layout) probe.layout(project, await language.computedModel(project, token));
-        return diagrams(project, token);
+        const result = await diagrams(project, token);
+        probe.layoutResult?.(project, result.map(diagram => diagram.id));
+        return result;
       };
       return services;
     },
@@ -47,6 +50,7 @@ vi.mock('@likec4/language-server/module', async importOriginal => {
 afterEach(() => {
   probe.built = undefined;
   probe.layout = undefined;
+  probe.layoutResult = undefined;
 });
 
 type Files = Record<string, string>;
@@ -277,12 +281,14 @@ model {
 it('V03 lays out a nonempty deployment view with both size defaults and keeps resources inert', async () => {
   const root = fs.mkdtempSync(join(tmpdir(), 'likec4-project-validate-'));
   const configFile = 'app/likec4.config.json';
+  const fragment = 'app/style-defaults.json5';
   const sourceFile = 'app/model.c4';
   const asset = 'app/images/logo.svg';
   const css = 'app/theme.css';
   const manual = 'app/manual/deployOverview.likec4.snap';
   const fixture = {
-    [configFile]: `{name:"app",imageAliases:{"@":"./images"},manualLayouts:{outDir:"manual"},styles:{customCss:"./theme.css",defaults:{padding:"xl",text:"xs"}}}`,
+    [configFile]: `{name:"app",extends:"./style-defaults.json5",imageAliases:{"@":"./images"},manualLayouts:{outDir:"manual"},styles:{customCss:"./theme.css",defaults:{text:"xs"}}}`,
+    [fragment]: `{ styles: { defaults: { padding: 'xl', }, }, }`,
     [sourceFile]: `specification {
   element service
   deploymentNode zone
@@ -306,16 +312,19 @@ views { deployment view deployOverview { include * } }`,
   try {
     const workspace = await LikeC4Workspace.fromDirectory(root);
     const layouts: Array<string | undefined> = [];
+    const results: Array<[string | undefined, string[]]> = [];
     probe.layout = (project, model) => {
       layouts.push(project);
       expect(model.findView('deployOverview')?.$view.nodes.length).toBeGreaterThan(0);
       expect(model.$styles.defaults).toMatchObject({ padding: 'xl', text: 'xs' });
     };
+    probe.layoutResult = (project, viewIds) => results.push([project, viewIds]);
     expect(await workspace.validateModel({ project: 'app' })).toEqual([]);
     expect(await workspace.validateModel({ project: 'app', layout: false })).toEqual([]);
     expect(layouts).toEqual(['app']);
+    expect(results).toEqual([['app', ['deployOverview']]]);
     const readPaths = [...sync.mock.calls, ...async.mock.calls].map(([path]) => path instanceof URL ? fileURLToPath(path) : String(path));
-    expect(readPaths).toEqual(expect.arrayContaining([join(root, configFile), join(root, sourceFile)]));
+    expect(readPaths).toEqual(expect.arrayContaining([join(root, configFile), join(root, fragment), join(root, sourceFile)]));
     for (const file of [asset, css, manual]) expect(readPaths).not.toContain(join(root, file));
   } finally {
     sync.mockRestore();
