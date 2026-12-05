@@ -4759,9 +4759,13 @@ export class LikeC4Mutator {
     const staged = new Map<string, ParsedDocument>();
     for (const [file, source] of this.sources) {
       const edits = editsByFile.get(file);
-      if (!edits?.length) continue;
+      if (edits === undefined) continue;
       const updated = applyEdits(source, withLineEnding(edits, lineEndingOf(source)));
-      if (updated !== source) staged.set(file, this.parseEdited(file, updated));
+      if (updated === source) {
+        this.checkEditedDocument(file, source, this.document(file));
+      } else {
+        staged.set(file, this.parseEdited(file, updated));
+      }
     }
     if (staged.size === 0) return [];
     const previous = this.snapshot();
@@ -5461,13 +5465,17 @@ export class LikeC4Mutator {
    */
   private parseEdited(file: string, text: string): ParsedDocument {
     const doc = this.parser.parse(text);
+    this.checkEditedDocument(file, text, doc);
+    return doc;
+  }
+
+  private checkEditedDocument(file: string, text: string, doc: ParsedDocument): void {
     if (doc.errors.length > 0) {
       const details = doc.errors.map((e) => `  ${file}:${e.line}:${e.column}: ${e.message}`).join('\n');
       throw new EditRefusedError(`Edit produced parse errors in '${file}':\n${details}`);
     }
     const balanceError = checkBraceBalance(text);
     if (balanceError !== null) throw new EditRefusedError(`Edit produced structural errors in '${file}': ${balanceError}`);
-    return doc;
   }
 
   /** The reference catalogue of the current indices, built on first use. */
