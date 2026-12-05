@@ -98,6 +98,8 @@ import { randomUUID } from 'node:crypto';
 import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, withLineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
 import { importBindings, readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
+import { matchesSourceAddress } from '../workspace/source-address.js';
+import { addImportEdits, removeImportEdits, type AddImportOptions, type RemoveImportSelector } from './import-ops.js';
 import type { TextInput } from './text-values.js';
 import {
   addElementEdit,
@@ -273,7 +275,7 @@ import {
   type UpdateKindPatch,
   type UpdateTagPatch,
 } from './specification-ops.js';
-import { isInheritedColorName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
+import { isDeclarableName, isInheritedColorName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
 import {
   contributesAnything,
   generateElementExtend,
@@ -648,6 +650,67 @@ export class LikeC4Mutator {
     const issuer = this.addressIssuer ??= randomUUID();
     return [...this.documents].flatMap(([file, doc]) =>
       readImportDeclarations(doc, file, project, { issuer, version: this.revisions.get(file) ?? 0 }, this.projectIndexes));
+  }
+
+  /** Import one provider root into an editable source file of the selected project. */
+  addImport(options: AddImportOptions): { changedFiles: string[] } {
+    const { file } = chooseBlockPlacement('model', this.editableDocuments(), options?.file);
+    const provider = this.projectIndexes?.get(options?.project);
+    if (!provider || options.project === this.boundProject?.id) throw new InvalidWriteError('project', 'select another loaded provider project');
+    if (typeof options.name !== 'string' || !isDeclarableName(options.name) || !provider.rootDeclaration(options.name)) {
+      throw new InvalidWriteError('name', `'${options.name}' is not a unique model root of '${options.project}'`);
+    }
+    if (options.form !== undefined && options.form !== 'single' && options.form !== 'list') {
+      throw new InvalidWriteError('form', 'choose single or list');
+    }
+    const declarations = this.listImports().filter(declaration => declaration.file === file);
+    if (declarations.some(declaration => declaration.items.some(item => item.name === options.name))) {
+      throw new InvalidWriteError('name', `an import named '${options.name}' is already written in '${file}'`);
+    }
+    const edits = addImportEdits(this.document(file), declarations, options);
+    const expected = `@${options.project}.${options.name}`;
+    const changedFiles = refusedOn('name', () => this.applyEditGroups(new Map([[file, edits]]), 'name', undefined, (_after, catalogue) => {
+      const item = catalogue.entries().find(entry => entry.file === file && entry.role === 'import-item' && entry.text === options.name);
+      if (!item?.target || !('model' in item.target) || item.target.model !== expected) {
+        throw new InvalidWriteError('name', `the written import does not resolve to '${expected}'`);
+      }
+    }));
+    return { changedFiles };
+  }
+
+  /** Remove one import occurrence by source address or by its unique written provider/name/file. */
+  removeImport(selector: RemoveImportSelector): { changedFiles: string[] } {
+    const byAddress = selector?.address !== undefined;
+    const field = byAddress ? 'address' : 'name';
+    if (!this.boundProject) throw new InvalidWriteError(field, 'bind a workspace project before editing imports');
+    if (byAddress && (selector.name !== undefined || selector.project !== undefined || selector.file !== undefined)) {
+      throw new InvalidWriteError('address', 'supply an address or a provider/name selector');
+    }
+    if (!byAddress && typeof selector?.project !== 'string') throw new InvalidWriteError('project', 'supply the written provider ID');
+    const entries = this.listImports().flatMap(declaration => declaration.items.map(item => ({ declaration, item })));
+    const matches = entries.filter(({ declaration, item }) => byAddress
+      ? selector.address && matchesSourceAddress(selector.address, item.address)
+      : declaration.project === selector.project && item.name === selector.name && (selector.file === undefined || declaration.file === selector.file));
+    if (matches.length !== 1) throw new InvalidWriteError(field, 'the selector must identify one current import occurrence');
+    const { declaration, item } = matches[0]!;
+    this.requireEditable(declaration.file, byAddress ? 'address' : 'file');
+    const { file } = declaration;
+    const doc = this.document(file);
+    const edits = removeImportEdits(doc, declaration, item);
+    const siblings = entries.filter(entry => entry.item !== item && entry.declaration.file === file && entry.item.name === item.name);
+    const verify: VerifyReferenceGeneration | undefined = siblings.length > 0 ? (after) => {
+      const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]));
+      const at = new Map(after.records.map(record => [JSON.stringify([record.file, record.offset, record.role]), record]));
+      for (const old of this.referenceSnapshot().records) {
+        if (old.target) continue;
+        const location = carry({ file: old.file, range: old.entry.range });
+        if (!location) continue;
+        const next = at.get(JSON.stringify([location.file, location.range.offset, old.role]));
+        if (!next?.entry.importBinding || !siblings.some(({ item }) => sameReferenceLocation({ file, range: item.range }, next.entry.importBinding, carry))) continue;
+        throw projectReferenceError(this.boundProject!.id, field, old.entry, 'would bind to a different import occurrence');
+      }
+    } : undefined;
+    return { changedFiles: refusedOn(field, () => this.applyEditGroups(new Map([[file, edits]]), field, undefined, verify)) };
   }
 
   // ---------------------------------------------------------------------------

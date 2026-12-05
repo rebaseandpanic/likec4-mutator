@@ -13,6 +13,10 @@ names retain precedence. References through an imported root can address its
 descendants and report their project-qualified identities. A provider's own
 imports stay in that provider's files.
 
+`addImport({ project, name, file?, form? })` imports one provider root into an editable source. It appends to the provider's first braced declaration in that file when one is present. `form: 'single'` writes a separate declaration. With no suitable list, the default is a new singleton and `form: 'list'` writes braces.
+
+`removeImport({ address })` removes the occurrence read by `listImports()`. `removeImport({ project, name, file? })` selects a unique written occurrence by provider and name. The library removes the declaration when its last item goes. Both calls return `{ changedFiles }`. A rejected removal of an in-use occurrence includes the use location. Read a fresh address after editing its file.
+
 [Documentation](../README.md)
 
 ## Supported properties reference

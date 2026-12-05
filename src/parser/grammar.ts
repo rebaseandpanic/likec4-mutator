@@ -466,6 +466,14 @@ function parseClean(source: string): Record<string, unknown> | undefined {
   return result.value as unknown as Record<string, unknown>;
 }
 
+/** Check that an authored import is exactly one declaration with the intended project spelling. */
+export function isSingleImport(source: string, project: string, name: string): boolean {
+  const document = parseClean(source);
+  if (!document || !onlyBlock(document, 'imports')) return false;
+  const [declaration] = document.imports as Array<{ project?: string; imports?: { prev?: unknown; imported?: { $refText?: string } } }>;
+  return declaration?.project === project && declaration.imports?.prev === undefined && declaration.imports?.imported?.$refText === name;
+}
+
 /** True when `document` holds nothing but one non-empty array under `key`. */
 function onlyBlock(document: Record<string, unknown>, key: string): boolean {
   for (const [k, value] of Object.entries(document)) {

@@ -101,6 +101,7 @@ export { WorkspacePathError } from './workspace/paths.js';
 export { WorkspaceProjectError } from './workspace/registry.js';
 export type { SourceAddress } from './workspace/source-address.js';
 export type { ImportDeclaration, ImportItem, ImportTarget } from './query/import-index.js';
+export type { AddImportOptions, RemoveImportSelector } from './mutator/import-ops.js';
 export { RelationshipAmbiguityError } from './mutator/relationship-selector.js';
 export type { RelatedConstruct, RemovalReference, RemovalReferenceRole, ViewRuleText } from './mutator/write-checks.js';
 export type {
