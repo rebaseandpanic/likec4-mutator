@@ -89,7 +89,7 @@ A successful write in the rows below includes an assertion with `expectValidLike
 | SC-002 | W06–W09, C01 |
 | SC-003 | R01–R06, I01–I07, C09–C10 |
 | SC-004 | K01–K05, C09–C10 |
-| SC-005 | E01–E04, C03 |
+| SC-005 | E01–E04, V03, C03 |
 | SC-006 | W10, V02, C01–C02, C04–C10, C13, release metadata |
 | SC-007 | I03, K05, C11 |
 | SC-008 | W05, R05, K01, V01, C02, C06–C08 |
