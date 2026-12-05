@@ -210,7 +210,7 @@ async function buildWorkspace(
   const documents = Object.entries(files).map(([name, text]) => {
     const document = services.shared.workspace.LangiumDocumentFactory.fromString(
       text,
-      URI.parse(`${WORKSPACE}/src/${name}`),
+      URI.from({ scheme: 'file', path: `${SOURCES}${name}` }),
     );
     services.shared.workspace.LangiumDocuments.addDocument(document);
     return document;

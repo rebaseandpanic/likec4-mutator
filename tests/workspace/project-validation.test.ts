@@ -8,6 +8,7 @@ import { isLikeC4Builtin } from '@likec4/language-server/likec4lib';
 import { AstUtils, type AstNode, type LangiumDocument, type Reference } from 'langium';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LikeC4Workspace } from '../../src/index.js';
+import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 type Services = ReturnType<typeof import('@likec4/language-server/module').createLanguageServices>;
 const probe = vi.hoisted(() => ({
@@ -261,11 +262,23 @@ views { view orphanOverview { include * } }`,
 
 it('V03 keeps overlapping sources, project diagnostics and layout flags independent', async () => {
   const file = 'workspace/source %#?.c4';
+  const unchanged = {
+    'workspace/support.c4': 'specification { element service }',
+    'provider/model.c4': `specification { element service }
+model { providerRoot = service }
+views { view providerLayout { include * } }`,
+  };
   const first = (await input({
-    [file]: `specification { element service }
-model { appRoot = service { #missingTag } }
+    ...unchanged,
+    [file]: `import providerRoot from 'provider'
+model { appRoot = service { #missingTag }
+  appRoot -> providerRoot
+}
 views { view firstLayout { include * } }`,
-  }, { 'workspace/likec4.config.json': '{name:"first"}' })).bind('first');
+  }, {
+    'workspace/likec4.config.json': '{name:"first"}',
+    'provider/likec4.config.json': '{name:"provider"}',
+  })).bind('first');
   const second = (await input({
     [file]: `specification { element service }
 model {
@@ -299,6 +312,16 @@ model {
   } finally {
     output.mockRestore();
   }
+
+  const written = first.serialize();
+  expect(written).toMatchObject(unchanged);
+  await expectValidLikeC4({ ...unchanged, [file]: written[file]! }, {
+    configuredProjects: [
+      { root: 'workspace', config: { name: 'first' }, members: ['workspace/source %#?.c4', 'workspace/support.c4'] },
+      { root: 'provider', config: { name: 'provider' }, members: ['provider/model.c4'] },
+    ],
+    expectedViews: { first: ['index', 'firstLayout'], provider: ['index', 'providerLayout'], default: [] },
+  });
 });
 
 it('V03 lays out a nonempty deployment view with both size defaults and keeps resources inert', async () => {
