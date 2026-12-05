@@ -1,5 +1,5 @@
 import { compareNaturalHierarchically } from '@likec4/core/utils';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { getServices } from '../parser/services.js';
 import { isProjectConfig, loadProjectConfigs } from './config.js';
@@ -73,7 +73,11 @@ export async function discoverDirectory(directory: string): Promise<DiscoveredWo
       }
     },
     resolveExtends(declaring, path) {
-      return paths.locate(resolve(paths.root, dirname(declaring.key), path));
+      const candidate = paths.locate(resolve(paths.root, dirname(declaring.key), path));
+      if (!lstatSync(candidate.physicalPath).isFile()) {
+        throw new WorkspacePathError(candidate.key, 'expected a regular configuration data file');
+      }
+      return candidate;
     },
     scanInclude(root, depth) {
       try {

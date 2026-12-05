@@ -169,6 +169,38 @@ it.each(['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'])('W09 rejects executable .%s co
   expect(fs.existsSync(marker)).toBe(false);
 });
 
+it('W09 refuses non-data extends targets without reading their contents', async () => {
+  const direct = fixture({
+    '.likec4rc': '{extends:"node_modules/likec4.config.js"}',
+    'node_modules/likec4.config.js': '{}',
+  });
+  const indirect = fixture({
+    '.likec4rc': '{extends:"fragment.json"}',
+    'node_modules/likec4.config.ts': '{}',
+  });
+  fs.symlinkSync('node_modules/likec4.config.ts', join(indirect, 'fragment.json'));
+  const directory = fixture({ '.likec4rc': '{extends:"data"}', 'data/fragment.json': '{}' });
+  const observed = observeContentReads();
+  try {
+    for (const root of [direct, indirect, directory]) {
+      await expect(LikeC4Workspace.fromDirectory(root)).rejects.toMatchObject({
+        name: 'WorkspaceConfigError', file: '.likec4rc', field: 'extends',
+      });
+    }
+    await expect(LikeC4Workspace.fromFiles({
+      rootName: 'app',
+      files: { 'likec4.config.js': '{}' },
+      configs: { '.likec4rc': '{extends:"likec4.config.js"}' },
+    })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file: '.likec4rc', field: 'extends' });
+    for (const path of [join(direct, 'node_modules/likec4.config.js'),
+      join(indirect, 'fragment.json'), join(indirect, 'node_modules/likec4.config.ts'), join(directory, 'data')]) {
+      expect(observed.paths()).not.toContain(path);
+    }
+  } finally {
+    observed.restore();
+  }
+});
+
 it('W09 bounds lexical and symlink input, include and inheritance paths', async () => {
   const outside = fixture({ 'outside.c4': source, 'outside.json': '{styles:{defaults:{color:"red"}}}' });
   const escapedSource = join(outside, 'outside.c4');

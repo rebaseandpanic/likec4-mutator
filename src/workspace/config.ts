@@ -7,7 +7,7 @@ import {
 } from '@likec4/config';
 import { defu } from 'defu';
 import JSON5 from 'json5';
-import { posix } from 'node:path';
+import { basename, posix } from 'node:path';
 import { compareWorkspaceKeys, type WorkspaceCandidate } from './paths.js';
 
 /** A rejected configuration and the caller-facing path and field that failed. */
@@ -100,14 +100,17 @@ export function loadProjectConfigs(input: ConfigInput): readonly LoadedProjectCo
 
   const parsed = new Map<string, Record<string, unknown>>();
   const fragments = new Map<string, LikeC4ProjectConfig>();
-  function parse(candidate: WorkspaceCandidate, inherited: boolean): Record<string, unknown> {
+  function parse(candidate: WorkspaceCandidate, declaredBy?: WorkspaceCandidate): Record<string, unknown> {
     const cached = parsed.get(candidate.physicalPath);
     if (cached) return cached;
     let text: string;
     try {
       text = input.read(candidate);
     } catch (error) {
-      throw new WorkspaceConfigError(candidate.key, inherited ? 'extends' : undefined, message(error), { cause: error });
+      if (declaredBy) {
+        throw new WorkspaceConfigError(declaredBy.key, 'extends', `'${candidate.key}': ${message(error)}`, { cause: error });
+      }
+      throw new WorkspaceConfigError(candidate.key, undefined, message(error), { cause: error });
     }
     let value: unknown;
     try {
@@ -134,7 +137,13 @@ export function loadProjectConfigs(input: ConfigInput): readonly LoadedProjectCo
     for (const path of paths) {
       let ancestor: WorkspaceCandidate;
       try {
+        if (isLikeC4NonJsonConfig(basename(path))) {
+          throw new Error('executable project configurations are unsupported');
+        }
         ancestor = input.resolveExtends(candidate, path);
+        if (isLikeC4NonJsonConfig(basename(ancestor.physicalPath))) {
+          throw new Error(`'${ancestor.key}' resolves to an executable project configuration`);
+        }
       } catch (error) {
         throw new WorkspaceConfigError(candidate.key, 'extends', `'${path}': ${message(error)}`, { cause: error });
       }
@@ -144,7 +153,7 @@ export function loadProjectConfigs(input: ConfigInput): readonly LoadedProjectCo
       }
       let fragment = fragments.get(ancestor.physicalPath);
       if (!fragment) {
-        const data = parse(ancestor, true);
+        const data = parse(ancestor, candidate);
         fragment = validate(ancestor, { name: 'fragment', extends: data['extends'], styles: data['styles'] });
         fragments.set(ancestor.physicalPath, fragment);
       }
@@ -155,7 +164,7 @@ export function loadProjectConfigs(input: ConfigInput): readonly LoadedProjectCo
   }
 
   return [...roots.entries()].sort(([a], [b]) => compareWorkspaceKeys(a, b)).map(([directory, candidate]) => {
-    const { generators: _generators, ...authored } = parse(candidate, false);
+    const { generators: _generators, ...authored } = parse(candidate);
     const name = directory === '.' ? input.rootName : posix.basename(directory);
     const config = validate(candidate, { name, ...authored });
     const styles = collect(candidate, config, []);
