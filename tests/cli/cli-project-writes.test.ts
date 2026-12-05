@@ -1,0 +1,252 @@
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { buildProgram } from '../../src/cli/program.js';
+import { expectValidLikeC4 } from '../helpers/likec4-model.js';
+
+type Files = Record<string, string>;
+const paths = ['standalone', 'apply'] as const;
+type WritePath = typeof paths[number];
+const roots: string[] = [];
+const edit = { op: 'updateElement', fqn: 'app', title: 'Selected' };
+const model = (title: string) => `specification { element service }\nmodel { app = service '${title}' }\n`;
+const selected = "specification { element service }\nmodel { app = service 'Selected' }\n";
+
+afterEach(() => {
+  for (const path of roots.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+function writeTree(root: string, files: Files) {
+  mkdirSync(root, { recursive: true });
+  for (const [file, bytes] of Object.entries(files)) {
+    const path = join(root, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+  }
+}
+
+/** Record directory entries as well as bytes and symbolic links. */
+function snapshot(root: string): Files {
+  const entries: Files = {};
+  function visit(prefix: string) {
+    for (const name of readdirSync(join(root, prefix))) {
+      const key = prefix + name;
+      const path = join(root, key);
+      const stat = lstatSync(path);
+      if (stat.isDirectory()) {
+        entries[key + '/'] = '';
+        visit(key + '/');
+      } else {
+        entries[key] = stat.isSymbolicLink() ? `link to ${readlinkSync(path)}` : readFileSync(path, 'utf-8');
+      }
+    }
+  }
+  visit('');
+  return entries;
+}
+
+function filesAt(root: string): Files {
+  return Object.fromEntries(Object.entries(snapshot(root)).filter(([file]) => !file.endsWith('/')));
+}
+
+function sources(files: Files): Files {
+  return Object.fromEntries(Object.entries(files).filter(([file]) => file.endsWith('.c4')));
+}
+
+function sandbox(files: Files) {
+  const root = mkdtempSync(join(tmpdir(), 'likec4-project-write-'));
+  roots.push(root);
+  const input = join(root, 'input');
+  const out = join(root, 'out');
+  const batch = join(root, 'mutations.json');
+  writeTree(input, files);
+  writeFileSync(batch, JSON.stringify({ mutations: [edit] }));
+  return { root, input, out, batch };
+}
+
+type Sandbox = ReturnType<typeof sandbox>;
+
+async function update(kind: WritePath, box: Sandbox, project?: string, output?: string) {
+  const args = kind === 'standalone'
+    ? ['update-element', '--fqn', edit.fqn, '--title', edit.title]
+    : ['apply', '--mutations', box.batch, '--in-place'];
+  args.push('--dir', box.input);
+  if (project !== undefined) args.push('--project', project);
+  if (output !== undefined) args.push('--output', output);
+  let stdout = '';
+  let stderr = '';
+  const program = buildProgram({ stdout: { write: text => stdout += text }, stderr: { write: text => stderr += text } });
+  const code = await program.run(args);
+  return { code, stdout, stderr };
+}
+
+const alpha = {
+  'alpha/likec4.config.json': '{name:"alpha"}',
+  'alpha/model.c4': model('Alpha'),
+};
+const beta = {
+  'beta/likec4.config.json': '{name:"beta"}',
+  'beta/model.c4': model('Beta'),
+};
+const loose = { 'orphan.c4': model('Orphan') };
+const alphaProject = { root: 'alpha', config: { name: 'alpha' }, members: ['alpha/model.c4'] };
+const betaProject = { root: 'beta', config: { name: 'beta' }, members: ['beta/model.c4'] };
+
+it.each([
+  { name: 'explicit sibling with the same FQN', files: { ...alpha, ...beta, ...loose }, project: 'beta', file: 'beta/model.c4', configured: [alphaProject, betaProject] },
+  { name: 'exact default beside one named project', files: { ...alpha, ...loose }, project: 'default', file: 'orphan.c4', configured: [alphaProject] },
+  { name: 'omitted selection with one named project', files: { ...alpha, ...loose }, project: undefined, file: 'alpha/model.c4', configured: [alphaProject] },
+])('C05 selects $name in both write paths', async ({ files, project, file, configured }) => {
+  const expected = { ...files, [file]: selected };
+  const outputs: Files[] = [];
+  for (const kind of paths) {
+    const box = sandbox(files);
+    const result = await update(kind, box, project);
+    expect([result.code, result.stderr]).toEqual([0, '']);
+    const written = filesAt(box.input);
+    expect(written).toEqual(expected);
+    await expectValidLikeC4(sources(written), { configuredProjects: configured });
+    outputs.push(written);
+  }
+  expect(outputs[0]).toEqual(outputs[1]);
+});
+
+it.each(paths.flatMap(kind => [undefined, 'absent'].map(project => ({ kind, project }))))(
+  'C05 $kind rejects selector $project with available IDs before publication', async ({ kind, project }) => {
+    const box = sandbox({ ...alpha, ...beta });
+    writeTree(box.out, { 'keep.txt': 'preexisting output' });
+    const before = snapshot(box.root);
+    const result = await update(kind, box, project, box.out);
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    for (const id of ['alpha', 'beta', 'default']) expect(result.stderr).toContain(id);
+    expect(snapshot(box.root)).toEqual(before);
+  },
+);
+
+const first = 'app/a-safe/first.c4';
+const middle = 'app/y-pair/middle.c4';
+const last = 'app/z-late/last.c4';
+const overlayFiles: Files = {
+  'app/likec4.config.json': '{name:"app",include:{paths:["../shared"]},exclude:["**/excluded.c4"],manualLayouts:{outDir:"manual"}}',
+  [first]: model('Original'),
+  [middle]: '// Unchanged editable source\r\nmodel { copy = service }\r\n',
+  [last]: 'model { last = service }\n',
+  'app/manual/index.likec4.snap': '{}\n',
+  'app/images/logo.svg': '<svg/>',
+  'provider/likec4.config.json': '{name:"provider"}',
+  'provider/remote.c4': 'specification { element remoteKind }\nmodel { remote = remoteKind }\n',
+  'shared/common.c4': '// Shared contribution\nmodel { shared = service }\n',
+  'shared/excluded.c4': '// Excluded from every matching project\n',
+};
+const configured = [
+  {
+    root: 'app',
+    config: { name: 'app', include: { paths: ['../shared'] }, exclude: ['**/excluded.c4'], manualLayouts: { outDir: 'manual' } },
+    members: ['app/a-safe/first.c4', 'app/y-pair/middle.c4', 'app/z-late/last.c4', 'shared/common.c4'],
+  },
+  { root: 'provider', config: { name: 'provider' }, members: ['provider/remote.c4'] },
+];
+
+it.each(paths)('C06 %s exports only the complete editable overlay and keeps input untouched', async kind => {
+  const box = sandbox(overlayFiles);
+  const before = snapshot(box.input);
+  const result = await update(kind, box, 'app', box.out);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  const written = filesAt(box.out);
+  expect(written).toEqual({ [first]: selected, [middle]: overlayFiles[middle], [last]: overlayFiles[last] });
+  expect(snapshot(box.input)).toEqual(before);
+
+  const matching = join(box.root, 'matching');
+  writeTree(matching, overlayFiles);
+  writeTree(matching, written);
+  await expectValidLikeC4(sources(filesAt(matching)), { configuredProjects: configured });
+});
+
+it.each(paths.flatMap(kind => ['same root', 'root alias', 'no output', 'nested copy'].map(mode => ({ kind, mode }))))(
+  'C06 $kind classifies flat $mode by physical destination', async ({ kind, mode }) => {
+    const files = { 'a/model.c4': model('Original'), 'z/control.c4': '// Unchanged source\nmodel { control = service }\n' };
+    const box = sandbox(files);
+    const untouched = join(box.input, 'z/control.c4');
+    utimesSync(untouched, 1_600_000_000, 1_600_000_000);
+    const time = statSync(untouched, { bigint: true }).mtimeNs;
+    const nested = join(box.input, 'copied');
+    if (mode === 'root alias') symlinkSync(box.input, box.out, 'junction');
+    const output = mode === 'same root' ? box.input : mode === 'root alias' ? box.out : mode === 'nested copy' ? nested : undefined;
+    const result = await update(kind, box, undefined, output);
+    expect([result.code, result.stderr]).toEqual([0, '']);
+    const expected = { ...files, 'a/model.c4': selected };
+    const written = filesAt(mode === 'nested copy' ? nested : box.input);
+    expect(written).toEqual(expected);
+    expect(statSync(untouched, { bigint: true }).mtimeNs).toBe(time);
+    if (mode === 'nested copy') expect(readFileSync(join(box.input, 'a/model.c4'), 'utf-8')).toBe(files['a/model.c4']);
+    await expectValidLikeC4(written);
+  },
+);
+
+const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; applyOnly?: true }> = [
+  { name: 'configured descendant', prepare: box => join(box.input, 'new-copy') },
+  { name: 'configured ancestor', prepare: box => box.root },
+  { name: 'configured same root', prepare: box => box.input },
+  { name: 'configured aliased descendant', prepare: box => {
+    symlinkSync(join(box.input, 'app'), box.out, 'junction');
+    return join(box.out, 'new-copy');
+  } },
+  ...['provider/remote.c4', 'shared/common.c4'].map(file => ({
+    name: `target hardlinked to ${file}`,
+    prepare: (box: Sandbox) => {
+      linkSync(join(box.input, file), join(box.out, last));
+      return box.out;
+    },
+  })),
+  {
+    name: 'target hardlinked to the batch file', applyOnly: true,
+    prepare: box => {
+      linkSync(box.batch, join(box.out, last));
+      return box.out;
+    },
+  },
+  {
+    name: 'two targets hardlinked to the same file',
+    prepare: box => {
+      writeFileSync(join(box.out, last), 'destination sentinel');
+      mkdirSync(dirname(join(box.out, middle)), { recursive: true });
+      linkSync(join(box.out, last), join(box.out, middle));
+      return box.out;
+    },
+  },
+  {
+    name: 'parent is a regular file',
+    prepare: box => {
+      rmSync(dirname(join(box.out, last)));
+      writeFileSync(dirname(join(box.out, last)), 'parent sentinel');
+      return box.out;
+    },
+  },
+  {
+    name: 'target is a directory',
+    prepare: box => {
+      mkdirSync(join(box.out, last));
+      return box.out;
+    },
+  },
+];
+
+it.each(conflicts.flatMap(({ name, prepare, applyOnly }) =>
+  (applyOnly ? ['apply'] as const : paths).map(kind => ({ name, kind, prepare }))))(
+  'C07 $kind rejects $name before any publication', async ({ kind, prepare, name }) => {
+    const box = sandbox(overlayFiles);
+    if (name !== 'configured aliased descendant') {
+      writeTree(box.out, { 'keep.txt': 'keep output' });
+      mkdirSync(dirname(join(box.out, last)), { recursive: true });
+    }
+    const output = prepare(box);
+    const before = snapshot(box.root);
+    const result = await update(kind, box, 'app', output);
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    expect(result.stderr).not.toBe('');
+    expect(snapshot(box.root)).toEqual(before);
+    expect(existsSync(join(output, first))).toBe(output === box.input);
+  },
+);
+
