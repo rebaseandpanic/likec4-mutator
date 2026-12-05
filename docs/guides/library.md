@@ -252,8 +252,10 @@ the file revision. [Import details](model.md#imports) · [Library icon details](
 - **Reference identities.** Keep canonical `@<project>.<fqn>` values in resolved
   element and endpoint fields. Pass them back to the matching query or selector.
   A write that introduces a reference needs a visible spelling at its destination.
-  `ElementInfo.importedFrom` supplies provider identity, file, range, local name
-  and import occurrences. A write to a declaration requires selecting its owner.
+  `ElementInfo.importedFrom` supplies the provider project ID, the declaration's file
+  and range, and its provider-local qualified name in `localFqn`. Its `imports`
+  array lists the contributing occurrences in the consumer. A write to a
+  declaration requires selecting its owner.
 - **Diagnostics and types.** Bound and CLI validation add `ValidationRecord.project`.
   Keep handling the optional field for legacy SDK records. CLI stderr prefixes
   each diagnostic with `[project]`, including failures without a file position.
