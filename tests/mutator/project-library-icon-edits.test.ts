@@ -56,6 +56,19 @@ it('K03 creates, uses and removes one icon and preserves an existing library', a
   expect(app.serialize()[icons]).toBe(library);
 });
 
+it('C2 keeps the declaration after a removed icon library with CRLF comments', async () => {
+  const name = 'tech:storefront-last';
+  const tail = ` ${rawModel}views { view kept { include client } }\n`;
+  const source = `likec4lib { icons { /* block */ ${name} // line\n} }${tail}`.replaceAll('\n', '\r\n');
+  const files = { [icons]: source, [model]: 'model {}\r\n', [reader]: 'model {}\r\n' };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(app.removeLibraryIcon({ address: customAt(app, name).address })).toEqual({ changedFiles: [icons] });
+  expect(app.serialize()[icons]).toBe(`/* block */\n// line\n${tail}`.replaceAll('\n', '\r\n'));
+  expect(app.getElement('client')?.fqn).toBe('client');
+  expect(app.getLibraryIcon(name)).toBeNull();
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
+});
+
 it('K04 guards the exact active icon binding across projects', async () => {
   const duplicate = 'tech:storefront-duplicate';
   const foreignOnly = 'tech:storefront-live';

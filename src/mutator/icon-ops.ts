@@ -1,10 +1,9 @@
 import { GrammarUtils, type CstNode } from 'langium';
-import { commentRanges } from '../parser/grammar.js';
 import type { ParsedDocument } from '../parser/types.js';
 import type { CustomLibraryIcon } from '../query/icon-index.js';
 import type { SourceAddress } from '../workspace/source-address.js';
 import { blockInsertEdit, type BlockPlacement, type TopLevelBlockNode } from './block-placement.js';
-import { buildRemovalEdit } from './cst-helpers.js';
+import { buildRemovalEdit, removeBlockKeepingComments } from './cst-helpers.js';
 import type { TextEdit } from './text-edit.js';
 import { InvalidWriteError } from './write-checks.js';
 
@@ -52,7 +51,5 @@ export function removeLibraryIconEdit(doc: ParsedDocument, icon: CustomLibraryIc
   if (block.icons.length > 1) return buildRemovalEdit(fullText, offset, end, { keepLineComments: true });
 
   const cst = block.$cstNode;
-  const comments = commentRanges(cst.text).map(range => cst.text.slice(range.offset, range.end));
-  if (comments.length > 0) return { offset: cst.offset, end: cst.end, newText: comments.join('\n') };
-  return buildRemovalEdit(fullText, cst.offset, cst.end, { keepLineComments: true });
+  return removeBlockKeepingComments(fullText, cst.offset, cst.end);
 }
