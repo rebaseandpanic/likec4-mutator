@@ -63,6 +63,11 @@ views {
     include c
     autoLayout LeftRight ortho
   }
+  view layoutRouting {
+    include a
+    autoLayout TopBottom ortho
+    autoLayout LeftRight spline
+  }
 }`,
   };
   const projects: Projects = {
@@ -112,9 +117,14 @@ views {
   expect(overview.routing).toBeUndefined();
   expect(app.getView('override')?.effectiveRouting).toBe(model.findView('override')!.$view.routing ?? 'spline');
   expect(app.getView('override')?.routing).toBe('spline');
+  const layout = app.getView('layoutRouting')!;
+  expect(layout.routing).toBeUndefined();
+  expect(layout.rules.filter(rule => rule.kind === 'autoLayout').map(rule => rule.autoLayout?.routing)).toEqual(['ortho', 'spline']);
+  expect(layout.effectiveRouting).toBe('spline');
+  expect(layout.effectiveRouting).toBe(model.findView('layoutRouting')!.$view.routing ?? 'spline');
 
   expect(model.findView('__a')?.id).toBe('__a');
-  expect(app.listViews().map(view => view.id)).toEqual(['overview', 'override']);
+  expect(app.listViews().map(view => view.id)).toEqual(['overview', 'override', 'layoutRouting']);
   expect(app.getView('__a')).toBeNull();
   expect(() => app.updateView('__a', { title: 'Generated' })).toThrow(InvalidWriteError);
   expect(app.serialize()['app/model.c4']).toBe(files['app/model.c4']);
