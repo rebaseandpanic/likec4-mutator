@@ -29,7 +29,11 @@ The operation's `project` field is the provider's exact ID, equivalent to
 `--provider` on the standalone command. Use `apply --project` for the project
 that receives the import. The required `name` is the provider root's local name.
 Optional `file` selects the destination. Optional `form` is `single` or `list`.
-With no form, a compatible existing list can receive the item.
+When `form` is omitted or is `list`, an existing braced list for that provider
+can receive the item. If there is no matching braced list, the operation creates
+a declaration in the requested form, defaulting to a single unbraced item.
+Setting `form` to `single` always creates a separate declaration. Existing bare lists
+stay intact when adding a declaration.
 
 ```json
 { "op": "addImport", "project": "catalog", "name": "product", "file": "app/model.c4" }
@@ -37,7 +41,8 @@ With no form, a compatible existing list can receive the item.
 
 ### removeImport
 
-Select exactly one unused import with the provider's `project` and `name` plus
+Removal supports both bare and braced lists. Select exactly one unused item
+with the written provider in `project`, the item's `name` and
 optional `file`, or use `address` alone. Copy the address from the item returned
 by `list-imports --json`. Changing the addressed file requires a new address even
 if the occurrence's offsets stay the same. An edit to another file leaves the
