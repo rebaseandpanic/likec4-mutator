@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { loadDirectory } from '../../src/cli/files.js';
-import type { SpecificationInfo } from '../../src/index.js';
+import { LikeC4Workspace, type SpecificationInfo } from '../../src/index.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 300_000 };
@@ -139,8 +139,9 @@ function read(dir: string, args: readonly string[]): Promise<Run> {
   return run([command, '--dir', dir, ...flags]);
 }
 
-function mutatorOf(dir: string): LikeC4Mutator {
-  return LikeC4Mutator.fromFiles(loadDirectory(dir));
+async function mutatorOf(dir: string): Promise<LikeC4Mutator> {
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'fixture', files: loadDirectory(dir) });
+  return workspace.bind('default');
 }
 
 /** The value as JSON reads it back. */
@@ -170,7 +171,7 @@ views {
   const listed = JSON.parse(listing.stdout);
   const shown = JSON.parse(detail.stdout);
   expect(listed).toEqual([shown]);
-  expect(shown).toEqual(asJson(LikeC4Mutator.fromFiles(files).getView('d')));
+  expect(shown).toEqual(asJson((await mutatorOf(dir)).getView('d')));
   expect(shown.steps).toMatchObject([{
     type: 'opaque', keyword: 'alt',
     flow: { inModel: true, parts: [{
@@ -183,6 +184,31 @@ views {
   }]);
   expect(listText.stdout).toBe('d  [dynamic]  (m.c4)\n');
   expect(getText.stdout).toBe('ID:    d\nType:  dynamic\nFile:  m.c4:4\nRules: 0\nSteps: 1\n');
+});
+
+it('C03 config-free get-element applies native defaults to both default selections', async () => {
+  const files = {
+    'model.c4': `specification { element service }
+model { store = service 'Storage' { icon tech:postgresql } }`,
+  };
+  const dir = modelOf(files);
+  const flat = LikeC4Mutator.fromFiles(files).getElement('store');
+  expect(flat).toMatchObject({ fqn: 'store', title: 'Storage' });
+  expect(flat?.style).toEqual({ icon: 'tech:postgresql' });
+  expect(flat?.technology).toBeUndefined();
+
+  for (const selector of [[], ['--project', 'default']]) {
+    const args = ['get-element', '--fqn', 'store', ...selector];
+    const json = await read(dir, [...args, '--json']);
+    const text = await read(dir, args);
+    expect([json.code, json.stderr, text.code, text.stderr]).toEqual([0, '', 0, '']);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      fqn: 'store', title: 'Storage', technology: 'Postgresql',
+      style: { shape: 'rectangle', color: 'primary', size: 'md', icon: 'tech:postgresql' },
+      ownStyle: { icon: 'tech:postgresql' },
+    });
+    expect(text.stdout).toMatch(/^Technology:\s+Postgresql$/m);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -269,9 +295,10 @@ describe('row 27: with --json each read mode prints the value of its library met
     const result = await read(RICH, [...c.args, '--json']);
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    const value = c.call(mutatorOf(RICH));
+    const mutator = await mutatorOf(RICH);
+    const value = c.call(mutator);
     expect(value).not.toBeNull();
-    if (c.unfiltered) expect(asJson(value)).not.toEqual(asJson(c.unfiltered(mutatorOf(RICH))));
+    if (c.unfiltered) expect(asJson(value)).not.toEqual(asJson(c.unfiltered(mutator)));
     expect(JSON.parse(result.stdout)).toStrictEqual(asJson(value));
   });
 
@@ -280,7 +307,7 @@ describe('row 27: with --json each read mode prints the value of its library met
     expect(result.code).toBe(0);
     const parsed = JSON.parse(result.stdout) as unknown;
     expect(typeof parsed).toBe('string');
-    expect(parsed).toBe(mutatorOf(RICH).getElementSource('portal.gateway'));
+    expect(parsed).toBe((await mutatorOf(RICH)).getElementSource('portal.gateway'));
   });
 });
 
@@ -306,7 +333,7 @@ describe('row 28: a missing get-* exits 1; no specification and empty lists succ
 
   it('get-globals of a model without globals succeeds; --json prints four empty lists', async () => {
     const empty = { predicateGroups: [], dynamicPredicateGroups: [], styles: [], styleGroups: [] };
-    expect(mutatorOf(EMPTY).getGlobals()).toEqual(empty);
+    expect((await mutatorOf(EMPTY)).getGlobals()).toEqual(empty);
     const text = await read(EMPTY, ['get-globals']);
     expect(text.code).toBe(0);
     expect(text.stderr).toBe('');
@@ -316,7 +343,7 @@ describe('row 28: a missing get-* exits 1; no specification and empty lists succ
   });
 
   it('get-specification of a model without one succeeds; --json prints null', async () => {
-    expect(mutatorOf(EMPTY).getSpecification()).toBeNull();
+    expect((await mutatorOf(EMPTY)).getSpecification()).toBeNull();
     const text = await read(EMPTY, ['get-specification']);
     expect(text.code).toBe(0);
     expect(text.stderr).toBe('');
@@ -354,7 +381,8 @@ describe('row 28: a missing get-* exits 1; no specification and empty lists succ
 
 describe('row 29: an unnamed view is listed and not addressable', SLOW, () => {
   it('list-views holds it; get-view with the id it reports exits 1', async () => {
-    const views = mutatorOf(RICH).listViews();
+    const mutator = await mutatorOf(RICH);
+    const views = mutator.listViews();
     const unnamed = views.filter((v) => v.id === null);
     expect(unnamed).toHaveLength(1);
     const list = await read(RICH, ['list-views', '--json']);
@@ -362,7 +390,7 @@ describe('row 29: an unnamed view is listed and not addressable', SLOW, () => {
     expect(JSON.parse(list.stdout)).toStrictEqual(asJson(views));
     // The reported id is null; a flag carries it as the text "null".
     const id = String(unnamed[0].id);
-    expect(mutatorOf(RICH).getView(id)).toBeNull();
+    expect(mutator.getView(id)).toBeNull();
     const get = await read(RICH, ['get-view', '--id', id]);
     expect(get.code).toBe(1);
     expect(get.stdout).toBe('');
@@ -413,7 +441,7 @@ describe('row 30: the new read commands print readable text naming what they rea
       names: (m: LikeC4Mutator) => m.listDeploymentRelationships().flatMap((r) => [r.source.id, r.target.id]),
     },
   ])('$args.0', async ({ args, names }) => {
-    const expected = names(mutatorOf(RICH));
+    const expected = names(await mutatorOf(RICH));
     expect(expected.length).toBeGreaterThan(0);
     const result = await read(RICH, args);
     expect(result.code).toBe(0);
