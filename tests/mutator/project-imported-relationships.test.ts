@@ -1,0 +1,63 @@
+import { expect, it } from 'vitest';
+import { LikeC4Workspace } from '../../src/index.js';
+import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
+
+it('I05 round-trips a canonical endpoint without selecting the other provider', async () => {
+  const a = 'app/a.c4';
+  const b = 'app/b.c4';
+  const plain = 'app/plain.c4';
+  const alpha = 'alpha/model.c4';
+  const beta = 'beta/model.c4';
+  const files = {
+    [a]: `import remote from 'alpha'\nspecification { element service }\nmodel { client = service }\n`,
+    [b]: `import remote from 'beta'\nmodel { client -> remote.leaf 'Other provider' }\n`,
+    [plain]: 'model {}\n',
+    [alpha]: 'specification { element service }\nmodel { remote = service { leaf = service } }\n',
+    [beta]: "specification { element service }\nmodel { remote = service 'Beta' { leaf = service } }\n",
+  };
+  const configs = {
+    'app/likec4.config.json': '{name:"app"}',
+    'alpha/likec4.config.json': '{name:"alpha"}',
+    'beta/likec4.config.json': '{name:"beta"}',
+  };
+  const configuredProjects = [
+    { root: 'app', config: { name: 'app' }, members: [a, b, plain] },
+    { root: 'alpha', config: { name: 'alpha' }, members: [alpha] },
+    { root: 'beta', config: { name: 'beta' }, members: [beta] },
+  ];
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const valid = () => expectValidLikeC4(app.serialize(), { configuredProjects });
+  const imported = '@alpha.remote.leaf';
+  app.addRelationship('client', imported, 'Request', { file: a });
+  await valid();
+  const [created] = app.getRelationships({ sourceFqn: 'client', targetFqn: imported });
+  expect(created).toMatchObject({ sourceFqn: 'client', targetFqn: imported, title: 'Request' });
+  expect(app.serialize()[a]).toContain("client -> remote.leaf 'Request'");
+  const linked = await linkedCatalogueReferences(app.serialize(), { configuredProjects, declarationLocations: true });
+  expect(linked.filter(ref => ref.text === 'remote.leaf').map(({ file, declaration, target }) => [file, declaration?.file, target]))
+    .toEqual([[a, alpha, { model: 'remote.leaf' }], [b, beta, { model: 'remote.leaf' }]]);
+
+  const selector = { source: created!.sourceFqn, target: created!.targetFqn };
+  expect(app.updateRelationship(selector, { label: 'Updated' })).toEqual({ changedFiles: [a] });
+  await valid();
+  expect(app.getRelationships({ targetFqn: imported })[0]?.title).toBe('Updated');
+  app.removeRelationship(selector);
+  await valid();
+  expect(app.getRelationships({ targetFqn: imported })).toEqual([]);
+  expect(app.getRelationships({ targetFqn: '@beta.remote.leaf' })[0]?.title).toBe('Other provider');
+  expect(app.serialize()[b]).toBe(files[b]);
+
+  // The pinned language server warns when the source is imported and the target is local.
+  app.addRelationship('remote.leaf', 'client', 'Reply', { file: a });
+  await valid();
+  expect(app.getRelationships({ sourceFqn: imported }).map(({ targetFqn }) => targetFqn)).toEqual(['client']);
+  app.addRelationship('client', imported, 'Nested request', { placement: 'nested' });
+  await valid();
+  expect(app.serialize()[a]).toContain("-> remote.leaf 'Nested request'");
+  const saved = app.serialize();
+  expect(() => app.addRelationship('client', imported, 'Invisible', { file: plain }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
+  expect(() => app.addRelationship(imported, 'client', 'Foreign body', { placement: 'nested' }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'source' }));
+  expect(app.serialize()).toEqual(saved);
+});
