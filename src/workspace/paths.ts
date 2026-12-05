@@ -1,4 +1,4 @@
-import { lstatSync, readlinkSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
+import { lstatSync, readlinkSync, readdirSync, realpathSync, type BigIntStats, type Dirent } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from 'node:path';
 
 const excludedDirectories = new Set(['node_modules', '.git', '.svn', '.yarn', '.pnpm']);
@@ -46,6 +46,47 @@ export interface WorkspaceCandidate {
   readonly key: string;
   readonly physicalPath: string;
   readonly fileIdentity?: string;
+}
+
+export function fileIdentity(stat: BigIntStats): string {
+  return `${stat.dev}:${stat.ino}`;
+}
+
+interface PhysicalPath {
+  path: string;
+  stat?: BigIntStats;
+}
+
+/** Resolve an output path through its nearest existing directory without creating it. */
+export function physicalOutputPath(path: string): PhysicalPath {
+  const entry = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (entry) {
+    const actual = realpathSync.native(path);
+    return { path: actual, stat: entry.isSymbolicLink() ? lstatSync(actual, { bigint: true }) : entry };
+  }
+  const parentPath = dirname(path);
+  if (parentPath === path) throw new Error(`Output volume is unavailable: ${path}`);
+  const parent = physicalOutputPath(parentPath);
+  if (parent.stat && !parent.stat.isDirectory()) throw new Error(`Output parent is not a directory: ${parent.path}`);
+  return { path: join(parent.path, parse(path).base) };
+}
+
+/** Resolve each existing descendant against the physical output boundary. */
+export function physicalOutputFile(root: string, key: string): PhysicalPath {
+  if (workspaceKey(key) !== key) throw new WorkspacePathError(key, 'expected a workspace-relative output file');
+  let location: PhysicalPath = { path: root };
+  const components = key.split('/');
+  for (const [index, component] of components.entries()) {
+    location = physicalOutputPath(join(location.path, component));
+    if (!isWithinPath(root, location.path)) {
+      throw new WorkspacePathError(key, 'resolves outside the output directory');
+    }
+    if (index < components.length - 1 && location.stat && !location.stat.isDirectory()) {
+      throw new Error(`Output parent is not a directory: ${location.path}`);
+    }
+  }
+  if (location.stat && !location.stat.isFile()) throw new Error(`Output target is not a regular file: ${location.path}`);
+  return location;
 }
 
 export function compareWorkspaceKeys(a: string, b: string): number {
@@ -113,7 +154,7 @@ export class WorkspacePaths {
             walk(candidate, remaining - 1);
           }
         } else if (match && stat?.isFile()) {
-          addWorkspaceCandidate(files, { ...candidate, fileIdentity: `${stat.dev}:${stat.ino}` });
+          addWorkspaceCandidate(files, { ...candidate, fileIdentity: fileIdentity(stat) });
         }
       }
       visited.delete(directory.physicalPath);

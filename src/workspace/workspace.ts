@@ -1,8 +1,15 @@
 import { LikeC4Mutator } from '../mutator/mutator.js';
 import { checkProjectWorkspace, type ProjectValidationOptions, type ValidationRecord } from '../validation/likec4-check.js';
 import type { EffectiveProjectConfig } from './config.js';
-import { discoverDirectory, discoverSupplied, type DiscoveredWorkspace, type SuppliedWorkspaceInput } from './discovery.js';
+import { discoverDirectory, discoverSupplied, type DirectoryWorkspaceInputs, type DiscoveredWorkspace, type SuppliedWorkspaceInput } from './discovery.js';
 import { selectWorkspaceProject } from './registry.js';
+
+const directoryInputs = new WeakMap<LikeC4Workspace, DirectoryWorkspaceInputs>();
+
+/** Physical inputs for CLI write preparation. */
+export function getDirectoryInputs(workspace: LikeC4Workspace): DirectoryWorkspaceInputs | undefined {
+  return directoryInputs.get(workspace);
+}
 
 export interface WorkspaceProject {
   /** Exact selector, including any suffix assigned by LikeC4. */
@@ -36,7 +43,10 @@ export class LikeC4Workspace {
   }
 
   static async fromDirectory(directory: string): Promise<LikeC4Workspace> {
-    return new LikeC4Workspace(await discoverDirectory(directory));
+    const discovered = await discoverDirectory(directory);
+    const workspace = new LikeC4Workspace(discovered);
+    directoryInputs.set(workspace, discovered.directory);
+    return workspace;
   }
 
   static async fromFiles(input: SuppliedWorkspaceInput): Promise<LikeC4Workspace> {

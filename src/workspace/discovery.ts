@@ -6,6 +6,7 @@ import { isProjectConfig, loadProjectConfigs } from './config.js';
 import {
   addWorkspaceCandidate,
   compareWorkspaceKeys,
+  fileIdentity,
   isWithinPath,
   workspaceKey,
   WorkspacePathError,
@@ -35,6 +36,11 @@ export interface DiscoveredWorkspace {
   readonly candidates: readonly WorkspaceCandidate[];
 }
 
+export interface DirectoryWorkspaceInputs {
+  readonly root: string;
+  readonly files: ReadonlyMap<string, WorkspaceCandidate>;
+}
+
 export interface SuppliedWorkspaceInput {
   readonly rootName: string;
   readonly files: Readonly<Record<string, string>>;
@@ -55,13 +61,15 @@ function isMissing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
-export async function discoverDirectory(directory: string): Promise<DiscoveredWorkspace> {
+export async function discoverDirectory(directory: string): Promise<DiscoveredWorkspace & { directory: DirectoryWorkspaceInputs }> {
   const paths = new WorkspacePaths(directory);
   const root = paths.locate(paths.root);
-  return discover({
+  const candidates = paths.walk(key => isLikeC4Source(key) || isProjectConfig(key));
+  const files = new Map(candidates.map(candidate => [candidate.key, candidate]));
+  const discovered = await discover({
     rootName: basename(paths.root),
     root,
-    candidates: paths.walk(key => isLikeC4Source(key) || isProjectConfig(key)),
+    candidates,
     locateDirectory(directory, path = '.') {
       const absolute = resolve(paths.root, directory, path);
       let candidate: WorkspaceCandidate;
@@ -79,14 +87,21 @@ export async function discoverDirectory(directory: string): Promise<DiscoveredWo
     },
     resolveExtends(declaring, path) {
       const candidate = paths.locate(resolve(paths.root, dirname(declaring.key), path));
-      if (!lstatSync(candidate.physicalPath).isFile()) {
+      const stat = lstatSync(candidate.physicalPath, { bigint: true });
+      if (!stat.isFile()) {
         throw new WorkspacePathError(candidate.key, 'expected a regular configuration data file');
       }
+      files.set(candidate.key, { ...candidate, fileIdentity: fileIdentity(stat) });
       return candidate;
     },
-    scanInclude: (root, depth) => paths.walk(isLikeC4Source, root.key, depth),
+    scanInclude(root, depth) {
+      const found = paths.walk(isLikeC4Source, root.key, depth);
+      for (const candidate of found) files.set(candidate.key, candidate);
+      return found;
+    },
     read: ({ physicalPath }) => readFileSync(physicalPath, 'utf-8'),
   });
+  return { ...discovered, directory: { root: paths.physicalRoot, files } };
 }
 
 export async function discoverSupplied(input: SuppliedWorkspaceInput): Promise<DiscoveredWorkspace> {
