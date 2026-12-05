@@ -188,7 +188,7 @@ to `true` and `false` respectively. Asset and stylesheet paths stay as data.
 
 ## Semantic validation
 
-`validate()` is a synchronous syntax check. `validateModel(options?)` checks the loaded files as `likec4 validate` of LikeC4 1.60.0 does, with LikeC4's own language services, and resolves to what it reports, as `ValidationRecord[]` (the type is exported):
+`validate()` is a synchronous syntax check. `validateModel(options?)` checks the loaded files as `likec4 validate` of LikeC4 1.60.0 does, using its language services. The package exports `ValidationRecord` and `ProjectValidationOptions`.
 
 ```typescript
 interface ValidationRecord {
@@ -201,8 +201,8 @@ interface ValidationRecord {
 }
 ```
 
-- Every diagnostic of error severity — syntax errors, unresolved references, duplicate names, undeclared kinds and tags, invalid relationships — is a located record (`origin: 'language-services'`) with LikeC4's message and the position of the diagnostic's start. Warnings are not reported.
-- Unless `{ layout: false }` is given, the views are computed and laid out; an exception escaping that step is an unlocated record (`origin: 'views'`) with the exception's message only. A view LikeC4 fails to lay out without failing the step is logged by LikeC4 and is not an error, as for the command. Console output LikeC4 writes during the check is discarded. Manual layouts are not read, so layout drift is never reported.
+- A diagnostic of error severity is a located record (`origin: 'language-services'`) with LikeC4's message and the position of the diagnostic's start. This includes syntax errors, unresolved references, duplicate names, undeclared kinds and tags, and invalid relationships. The result excludes warnings and applies the shared-file exception below.
+- Unless `{ layout: false }` is given, the views are computed and laid out. An exception escaping that step produces an unlocated record (`origin: 'views'`) with its message. A view LikeC4 fails to lay out without failing the step is logged by LikeC4 and is not an error, as for the command. Console output LikeC4 writes during the check is discarded. Manual layouts are not read, so layout drift is never reported.
 - The result is empty when LikeC4 accepts the files; language-service records come first, in document order.
 - The sources are copied when the method is called: mutations made while the check runs do not change its result, and concurrent calls, on one instance or on several, are independent.
 - The promise rejects when the check cannot run (LikeC4's services cannot be built); that is not a record.
@@ -211,15 +211,24 @@ interface ValidationRecord {
 `workspace.validateModel({ project: 'default' })` to check only that exact project.
 A mutator bound with `workspace.bind(...)` checks its selected project's current
 sources. Providers supply references in either case. Diagnostics for a shared file
-use the original file path and the ID of the project that reported them. A layout
-failure carries its project ID and can be reported alongside results from the other
-projects. With `layout: false`, language diagnostics still run. A source-only
-mutator from `LikeC4Mutator.fromFiles` returns the original records without `project`.
+use the original file path and the ID of the project that reported them. Within
+one project's shared-file contribution, if the linker reports an unresolved
+relationship endpoint and LikeC4 emits a contextual error for that same endpoint,
+the result keeps the linker error and suppresses the contextual duplicate.
+Separate occurrences, other projects' reports, and other errors are retained.
+A layout failure carries its project ID and can be reported alongside results
+from the other projects. With `layout: false`, language diagnostics still run.
+
+A source-only mutator from `LikeC4Mutator.fromFiles` returns every language-service
+error with its original location and omits `project` on all records. It returns
+at most one view failure, with just `origin` and `message`.
 
 ```typescript
 const records = await mutator.validateModel({ layout: false });
 for (const r of records) {
-  console.error(r.file ? `${r.file}:${r.line}:${r.column}: ${r.message}` : r.message);
+  const project = r.project === undefined ? '' : `[${r.project}] `;
+  const location = r.file === undefined ? '' : `${r.file}:${r.line}:${r.column}: `;
+  console.error(`${project}${location}${r.message}`);
 }
 ```
 
