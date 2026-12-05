@@ -177,6 +177,33 @@ model {
   ]);
 });
 
+it('R05 rejects a carried view reference whose original physical declaration cannot be established', async () => {
+  const origin = 'provider/a.c4';
+  const destination = 'provider/z.c4';
+  const source = `specification { element service }
+views { dynamic view trace { traveler -> endpoint } }
+model {
+  endpoint = service
+  traveler = service {
+    -> endpoint { navigateTo trace }
+  }
+}
+`;
+  const files = {
+    [origin]: source,
+    [destination]: 'views { dynamic view trace { endpoint -> traveler } }\n',
+  };
+  const provider = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'provider/likec4.config.json': configs['provider/likec4.config.json'],
+  } })).bind('provider');
+  expect(provider.getView('trace')?.id).toBe('trace');
+  const linked = await linkedCatalogueReferences(files, { projects: ['provider'] });
+  expect(linked.find(ref => ref.file === origin && ref.role === 'navigate-to' && ref.text === 'trace')?.target).toEqual({ view: 'trace' });
+  assertBlockedAt(() => provider.moveElement('traveler', { parent: null, file: destination }),
+    'file', 'provider', origin, source, 'trace');
+  expect(provider.serialize()).toEqual(files);
+});
+
 it('R05 keeps a live import and its descendant bound when the same root moves to another owned file', async () => {
   const destination = 'provider/destination.c4';
   const files = {

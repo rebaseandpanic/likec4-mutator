@@ -468,7 +468,7 @@ class PlaceResolver {
     const { node } = place;
     if ('view' in target) {
       const role = node.$type === 'ViewRef' ? 'any' : node.$type === 'DynamicViewRef' ? 'dynamic' : 'element';
-      const view = this.viewResolver.viewDeclaration(target.view, role);
+      const view = this.viewResolver.uniqueViewDeclaration(target.view, role);
       const name = GrammarUtils.findNodeForProperty(view?.node.$cstNode as CstNode | undefined, 'name');
       return view?.file !== undefined && name ? {
         file: view.file,

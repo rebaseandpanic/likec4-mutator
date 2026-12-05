@@ -219,12 +219,13 @@ export class ViewReferenceResolver {
    * id has one of them; undefined otherwise.
    */
   resolveViewText(text: string, role: ViewTargetRole): string | undefined {
-    return this.viewDeclaration(text, role) ? text : undefined;
+    return this.views.declarationsOf(text).some((d) => TARGET_TYPES[role].has(d.type)) ? text : undefined;
   }
 
-  /** First view declaration of a type accepted at the reference site. */
-  viewDeclaration(text: string, role: ViewTargetRole): ViewDeclaration | undefined {
-    return this.views.declarationsOf(text).find((d) => TARGET_TYPES[role].has(d.type));
+  /** Physical declaration when only one of the named views can be the target. */
+  uniqueViewDeclaration(text: string, role: ViewTargetRole): ViewDeclaration | undefined {
+    const candidates = this.views.declarationsOf(text).filter((d) => TARGET_TYPES[role].has(d.type));
+    return candidates.length === 1 ? candidates[0] : undefined;
   }
 
   /**
