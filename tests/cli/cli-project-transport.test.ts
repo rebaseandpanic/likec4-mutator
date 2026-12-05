@@ -138,8 +138,8 @@ const creations = [
 ];
 
 it.each(paths.flatMap(kind => sharedSelections.flatMap(({ project, file }) => creations.map(creation => ({
-  kind, project, file, creation, name: `${kind} ${creation.op} in ${project} with ${file ?? 'omitted file'}`,
-})))))('C08 $name rejects a noneditable destination', async ({ kind, project, file, creation }) => {
+  kind, project, file, creation, operation: creation.op, target: file ?? 'omitted file',
+})))))('C08 $kind $operation in $project with $target rejects a noneditable destination', async ({ kind, project, file, creation }) => {
   const box = sandbox(eligible);
   const mutation = { op: creation.op, ...creation.fields, ...(file === undefined ? {} : { file }) };
   const flags = [...creation.flags, ...(file === undefined ? [] : ['--file', file])];
@@ -244,12 +244,12 @@ const invalid = [
     flags: ['remove-library-icon'], cliField: '--name',
   },
   {
-    name: 'an import address with a contradictory file',
+    name: 'a contradictory import address and file',
     mutation: { op: 'removeImport', address: {}, file: appFile }, batchField: 'address',
     flags: ['remove-import', '--address', '{}', '--file', appFile], cliField: '--address',
   },
   {
-    name: 'an icon address with a contradictory name',
+    name: 'a contradictory icon address and name',
     mutation: { op: 'removeLibraryIcon', address: {}, name: 'tech:obsolete' }, batchField: 'address',
     flags: ['remove-library-icon', '--address', '{}', '--name', 'tech:obsolete'], cliField: '--address',
   },
