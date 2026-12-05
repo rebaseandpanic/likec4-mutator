@@ -95,7 +95,8 @@ mutator.updateKind('relationship', 'async', { title: null, technology: 'Kafka' }
 | `links: L` | `L` when non-empty; `links: []` brings back the kind links |
 | element `title: ''` / relationship `label: ''` | the kind title; for an element of a kind without one, the element name |
 | element `summary: S` / `description: S` | `S`, `''` included when written in the body (an empty summary written after the title reads as the kind summary) |
-| element `technology: S`, relationship `description: S` / `technology: S` | `S`, `''` included (an empty relationship description written after the title reads as the kind description) |
+| element `technology: S` | `S`, including `''` on flat reads or when inference is disabled. An empty value on a bound read with inference enabled can derive technology from the effective icon. |
+| relationship `description: S` / `technology: S` | `S`, `''` included. An empty relationship description written after the title reads as the kind description. |
 | `metadata` | as without kind defaults |
 
 ## Palette and tag colors
