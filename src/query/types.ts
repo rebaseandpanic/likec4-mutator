@@ -513,13 +513,12 @@ export interface DeploymentNodeInfo {
  * Information about an instance of a logical element in a deployment node
  * (`instanceOf <element>`), addressed by its LikeC4 deployment id.
  *
- * The effective values follow LikeC4's computed model: the instance's own
- * value when it has one, otherwise the effective value of its element (see
- * {@link ElementInfo}), with two documented exceptions: `summary` and
- * `description` are inherited field by field, without LikeC4's display
- * fallback from one to the other, and no technology is derived from an
- * icon (the library reads no project settings).  Strings are normalized as
- * for {@link ElementInfo.technology}.  Instances cannot be extended.
+ * The instance's own values take precedence over the effective values of its
+ * logical element (see {@link ElementInfo}). Summary and description are
+ * inherited independently. On bound reads, inherited technology includes any
+ * inference from the logical element's source project. Flat reads inherit the
+ * element's authored or kind technology. Strings are normalized as for
+ * {@link ElementInfo.technology}. Instances cannot be extended.
  */
 export interface DeploymentInstanceInfo {
   /** Deployment id: the parent node's id + `.` + name, e.g. 'prod.eu.vm1.api' */
