@@ -1545,7 +1545,9 @@ export type CatalogueReferenceRole =
    * (reported only with the `globalReferences` option of
    * {@link linkedCatalogueReferences})
    */
-  | 'global-reference';
+  | 'global-reference'
+  /** A library icon occurrence, included only when explicitly requested. */
+  | 'library-icon';
 
 /** The target of a `global-reference`: the definition's namespace (predicate groups of both kinds, or styles and style groups) and name. */
 export interface LinkedGlobalTarget {
@@ -1553,7 +1555,7 @@ export interface LinkedGlobalTarget {
 }
 
 /** The target of a {@link LinkedCatalogueReference}. */
-export type LinkedCatalogueTarget = LinkedViewTarget | LinkedGlobalTarget;
+export type LinkedCatalogueTarget = LinkedViewTarget | LinkedGlobalTarget | { icon: string };
 
 /** One reference of {@link linkedCatalogueReferences}. */
 export interface LinkedCatalogueReference {
@@ -1662,6 +1664,7 @@ export async function linkedCatalogueReferences(
     configuredProjects?: readonly ConfiguredProjectFixture[];
     globalReferences?: boolean;
     declarationLocations?: boolean;
+    libraryIconReferences?: boolean;
   } = {},
 ): Promise<LinkedCatalogueReference[]> {
   const { services, documents } = await buildWorkspace(files, undefined, options.projects, options.configuredProjects);
@@ -1674,7 +1677,7 @@ export async function linkedCatalogueReferences(
 function catalogueEntries(
   services: Awaited<ReturnType<typeof buildWorkspace>>['services'],
   documents: LangiumDocument[],
-  options: { globalReferences?: boolean; declarationLocations?: boolean } = {},
+  options: { globalReferences?: boolean; declarationLocations?: boolean; libraryIconReferences?: boolean } = {},
 ): Array<{ reference: LinkedCatalogueReference; node: AstNode }> {
   const fqnIndex = services.likec4.FqnIndex;
   const fqn = (node: AstNode): string => fqnIndex.resolve(node as Parameters<typeof fqnIndex.resolve>[0]);
@@ -1765,6 +1768,16 @@ function catalogueEntries(
           const imported = (node as AstNode & { imported: LinkedRef & { $refNode?: CstNode } }).imported;
           const target = imported.ref ? { model: fqn(imported.ref) } : null;
           report(imported.$refNode!, node, () => 'global-or-import', target);
+          break;
+        }
+        case 'IconProperty': {
+          if (!options.libraryIconReferences) break;
+          const icon = (node as AstNode & { libicon?: LinkedRef & { $refNode?: CstNode } }).libicon;
+          if (icon?.$refNode) {
+            const name = (icon.ref as (AstNode & { name?: string }) | undefined)?.name;
+            report(icon.$refNode, node, () => 'library-icon', name ? { icon: name } : null,
+              options.declarationLocations ? icon.ref : undefined);
+          }
           break;
         }
         case 'ViewRuleGlobalPredicateRef':

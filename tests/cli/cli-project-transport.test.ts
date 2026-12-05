@@ -169,11 +169,46 @@ it.each(paths)('C08 %s exports the real orphan without either shared source', as
 });
 
 it('C09 consumes, releases and removes imports and icons in one overlay batch', async () => {
-  const box = sandbox(inputFiles);
-  const result = await apply(box, 'app', [
+  const introduction = [
     { op: 'addImport', project: 'provider', name: 'remote', file: appFile, form: 'single' },
     { op: 'addLibraryIcon', name: 'tech:fixture', file: appFile },
     { op: 'addView', id: 'composed', type: 'element', includes: ['remote with { icon tech:fixture }'], file: appFile },
+  ];
+  const prefix = sandbox(inputFiles);
+  const prefixResult = await apply(prefix, 'app', introduction, prefix.out);
+  expect([prefixResult.code, prefixResult.stderr]).toEqual([0, '']);
+  const prefixOverlay = readTree(prefix.out);
+  expect(Object.keys(prefixOverlay).sort()).toEqual([appFile, otherFile]);
+  expect(prefixOverlay[otherFile]).toBe(inputFiles[otherFile]);
+  expect(readTree(prefix.input)).toEqual(inputFiles);
+  const prefixMatching = join(prefix.root, 'matching');
+  writeTree(prefixMatching, inputFiles);
+  writeTree(prefixMatching, prefixOverlay);
+  const prefixSources = sources(readTree(prefixMatching));
+  const prefixApp = prefixSources[appFile]!;
+  expect(prefixApp).toContain('\n    include remote with { icon tech:fixture }\n');
+  expect(prefixApp).toContain('\n    tech:fixture\n');
+  await expectValidLikeC4(prefixSources, {
+    configuredProjects,
+    expectedViews: { app: ['index', 'composed'], provider: ['index'], default: [] },
+  });
+  const prefixLinks = await linkedCatalogueReferences(prefixSources, {
+    configuredProjects, declarationLocations: true, libraryIconReferences: true,
+  });
+  expect(prefixLinks).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      file: appFile, role: 'predicate-item', text: 'remote',
+      declaration: { file: providerFile, offset: providerBytes.indexOf('remote = service') },
+    }),
+    expect.objectContaining({
+      file: appFile, role: 'library-icon', text: 'tech:fixture', target: { icon: 'tech:fixture' },
+      declaration: { file: appFile, offset: prefixApp.indexOf('\n    tech:fixture\n') + '\n    '.length },
+    }),
+  ]));
+
+  const box = sandbox(inputFiles);
+  const result = await apply(box, 'app', [
+    ...introduction,
     { op: 'replaceViewRule', id: 'composed', address: { index: 0 }, rule: {
       kind: 'include', expression: 'app with { icon tech:postgresql }',
     } },
