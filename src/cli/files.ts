@@ -3,7 +3,7 @@
  * mutator's files back.
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { resolve, relative, extname, isAbsolute } from 'node:path';
+import { resolve, relative, extname, isAbsolute, sep } from 'node:path';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import { likec4FileExtensions } from '../workspace/discovery.js';
 import { WorkspacePaths } from '../workspace/paths.js';
@@ -26,7 +26,10 @@ export function loadDirectory(dir: string): Record<string, string> {
   }
   const extensions = likec4FileExtensions();
   const candidates = new WorkspacePaths(absDir).walk(key => extensions.includes(extname(key)));
-  return Object.fromEntries(candidates.map(({ key, physicalPath }) => [key, readFileSync(physicalPath, 'utf-8')]));
+  return Object.fromEntries(candidates.map(({ key, physicalPath }) => [
+    key.split('/').join(sep),
+    readFileSync(physicalPath, 'utf-8'),
+  ]));
 }
 
 /**

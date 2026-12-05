@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { WithFileSystem } from '@likec4/language-server/filesystem';
@@ -6,6 +6,8 @@ import { createLanguageServices, NoLikeC4ManualLayouts } from '@likec4/language-
 import { URI } from 'langium';
 import { afterEach, expect, it } from 'vitest';
 import { LikeC4Mutator, LikeC4Workspace, WorkspaceProjectError } from '../../src/index.js';
+import { loadDirectory } from '../../src/cli/files.js';
+import { buildProgram } from '../../src/cli/program.js';
 
 const directories: string[] = [];
 const source = (name: string) => `model { ${name} = service }`;
@@ -78,6 +80,24 @@ it('W02 admits deep shared input in both disk and supplied inventories', async (
   expect(editableFiles).toEqual(['project/a.c4', 'project/z.c4']);
   expect(fromDisk.projects).toEqual(supplied.projects);
   expect(fromDisk.sources).toEqual(supplied.sources);
+});
+
+it('W01 preserves native relative file names for the legacy CLI selector', async () => {
+  const relativeFile = join('nested', 'model.c4');
+  const model = 'specification { element service }\nmodel { existing = service }';
+  const root = disk({ [relativeFile]: model });
+  expect(loadDirectory(root)).toEqual({ [relativeFile]: model });
+  let errors = '';
+  const program = buildProgram({
+    stdout: { write() {} },
+    stderr: { write: text => { errors += text; } },
+  });
+  const code = await program.run([
+    'add-element', '--dir', root, '--file', relativeFile, '--name', 'added', '--kind', 'service',
+  ]);
+  expect(code, errors).toBe(0);
+  expect(readFileSync(join(root, relativeFile), 'utf8')).toContain('added = service');
+  expect((await LikeC4Workspace.fromDirectory(root)).select().files).toEqual(['nested/model.c4']);
 });
 
 it('W03 scopes overlapping parent and child models to their physical owners', async () => {
