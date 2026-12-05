@@ -295,22 +295,31 @@ deployment {
     'provider/model.c4': `specification { element service { style { shape cylinder; border solid } } }
 model { remote = service { summary 'Remote summary'; icon tech:cloudflare } }`,
   };
-  const projects: Projects = {
-    app: { name: 'app', styles: { defaults: {
-      color: 'green', size: 'lg', border: 'dashed', shape: 'rectangle', iconPosition: 'left', padding: 'lg', text: 'xs',
-    } } },
+  const presentation = { color: 'green', size: 'lg', border: 'dashed', shape: 'rectangle', iconPosition: 'left' } as const;
+  const nativeProjects: Projects = {
+    app: { name: 'app', styles: { defaults: { ...presentation, padding: 'xl', text: 'xs' } } },
     provider: { name: 'provider', styles: { defaults: { color: 'red' } } },
   };
-  const app = (await workspace(files, projects)).bind('app');
-  const oracle = await nativeModels(files, projects);
+  const appConfigFile = 'app/likec4.config.json';
+  const fragmentFile = 'styles/deployment.json';
+  const appConfig = {
+    name: 'app', extends: '../styles/deployment.json', styles: { defaults: { ...presentation, text: 'xs' } },
+  };
+  const configs = {
+    [appConfigFile]: JSON.stringify(appConfig),
+    [fragmentFile]: '{styles:{defaults:{padding:"xl",text:"md"}}}',
+    'provider/likec4.config.json': JSON.stringify(nativeProjects.provider),
+  };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const oracle = await nativeModels(files, nativeProjects);
   const model = oracle('app');
 
-  expect(app.project?.config.styles?.defaults).toMatchObject({ padding: 'lg', text: 'xs' });
-  for (const [id, expectedPadding, expectedTextSize] of [['prod', 'lg', 'xs'], ['prod.server', 'sm', 'xl']] as const) {
+  expect(app.project?.config.styles?.defaults).toMatchObject({ padding: 'xl', text: 'xs' });
+  for (const [id, expectedPadding, expectedTextSize] of [['prod', 'xl', 'xs'], ['prod.server', 'sm', 'xl']] as const) {
     const actual = app.getDeploymentNode(id);
     const { shape, color, border, size, padding, textSize, iconPosition } = model.deployment.element(id).style;
     expect({ padding, textSize }, id).toEqual({ padding: expectedPadding, textSize: expectedTextSize });
-    expect(actual?.style, id).toMatchObject({ shape, color, border, size, iconPosition, padding, textSize });
+    expect(actual?.style, id).toMatchObject({ shape, color, border, size, iconPosition, padding: expectedPadding, textSize: expectedTextSize });
   }
   const server = app.getDeploymentNode('prod.server');
   expect(server).toMatchObject({
@@ -323,13 +332,13 @@ model { remote = service { summary 'Remote summary'; icon tech:cloudflare } }`,
   expect(model.deployment.element('prod.server').style.icon).toMatch(/\/app\/server\.svg$/);
 
   for (const [id, expectedPadding, expectedTextSize] of [
-    ['prod.server.local', 'lg', 'xs'], ['prod.server.remote', 'lg', 'xs'], ['prod.server.replica', 'md', 'sm'],
+    ['prod.server.local', 'xl', 'xs'], ['prod.server.remote', 'xl', 'xs'], ['prod.server.replica', 'md', 'sm'],
   ] as const) {
     const actual = app.getDeploymentInstance(id);
     const native = model.deployment.element(id);
     const { shape, color, size, border, iconPosition, padding, textSize } = native.style;
     expect({ padding, textSize }, id).toEqual({ padding: expectedPadding, textSize: expectedTextSize });
-    expect(actual?.style, id).toMatchObject({ shape, color, size, border, iconPosition, padding, textSize });
+    expect(actual?.style, id).toMatchObject({ shape, color, size, border, iconPosition, padding: expectedPadding, textSize: expectedTextSize });
     expect(actual?.technology, id).toBe(native.technology);
   }
   const local = app.getDeploymentInstance('prod.server.local');
@@ -342,10 +351,20 @@ model { remote = service { summary 'Remote summary'; icon tech:cloudflare } }`,
   expect(replica).toMatchObject({ summary: 'Replica summary', description: 'Local description', technology: 'Written runtime', style: { icon: 'none', opacity: '055%' } });
   expect(plainText(model.deployment.element('prod.server.replica').summary.$source ?? undefined)).toBe('Replica summary');
 
-  const disabled = (await workspace(files, { ...projects, app: { ...projects.app, inferTechnologyFromIcon: false } })).bind('app');
+  const disabled = (await workspace(files, { ...nativeProjects, app: { ...nativeProjects.app, inferTechnologyFromIcon: false } })).bind('app');
   expect(disabled.getDeploymentInstance('prod.server.remote')?.technology).toBe(oracle('provider').element('remote').technology);
   expect(disabled.getDeploymentInstance('prod.server.local')?.technology).toBeUndefined();
   await expect(LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
-    'app/likec4.config.json': '{name:"app",styles:{defaults:{padding:"large"}}}',
-  } })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file: 'app/likec4.config.json', field: 'styles.defaults.padding' });
+    [appConfigFile]: '{name:"app",styles:{defaults:{padding:"large"}}}',
+  } })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file: appConfigFile, field: 'styles.defaults.padding' });
+  await expect(LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    ...configs,
+    [fragmentFile]: '{styles:{defaults:{padding:"xl",text:"large"}}}',
+  } })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file: fragmentFile, field: 'styles.defaults.text' });
+  await expect(LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    ...configs,
+    [appConfigFile]: JSON.stringify({
+      ...appConfig, styles: { defaults: { ...appConfig.styles.defaults, padding: 'xl', gutter: 'sm' } },
+    }),
+  } })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file: appConfigFile, field: 'styles.defaults' });
 });
