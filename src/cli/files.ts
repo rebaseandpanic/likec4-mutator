@@ -2,10 +2,11 @@
  * Reading a `--dir` tree into the mutator's file record and writing the
  * mutator's files back.
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync } from 'node:fs';
-import { resolve, join, relative, extname, isAbsolute } from 'node:path';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { resolve, relative, extname, isAbsolute } from 'node:path';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import { getServices } from '../parser/services.js';
+import { WorkspacePaths } from '../workspace/paths.js';
 
 /** The file extensions LikeC4 reads (`.c4`, `.likec4`, `.like-c4`), from its language metadata. */
 export function likec4FileExtensions(): readonly string[] {
@@ -22,32 +23,13 @@ export function likec4FileExtensionList(): string {
  * directory tree.  Returns a record mapping relative paths to file contents.
  */
 export function loadDirectory(dir: string): Record<string, string> {
-  const files: Record<string, string> = {};
   const absDir = resolve(dir);
-  const extensions = likec4FileExtensions();
-
   if (!existsSync(absDir)) {
     throw new Error(`Directory not found: ${absDir}`);
   }
-  if (!statSync(absDir).isDirectory()) {
-    throw new Error(`Not a directory: ${absDir}`);
-  }
-
-  function walk(currentDir: string) {
-    for (const entry of readdirSync(currentDir)) {
-      const fullPath = join(currentDir, entry);
-      const stat = statSync(fullPath);
-      if (stat.isDirectory()) {
-        walk(fullPath);
-      } else if (extensions.includes(extname(entry))) {
-        const relPath = relative(absDir, fullPath);
-        files[relPath] = readFileSync(fullPath, 'utf-8');
-      }
-    }
-  }
-
-  walk(absDir);
-  return files;
+  const extensions = likec4FileExtensions();
+  const candidates = new WorkspacePaths(absDir).walk(key => extensions.includes(extname(key)));
+  return Object.fromEntries(candidates.map(({ key, physicalPath }) => [key, readFileSync(physicalPath, 'utf-8')]));
 }
 
 /**

@@ -6,7 +6,7 @@ The CLI exposes the library's reads and writes. Use an operation command for a s
 
 ## Files
 
-Every command loads the files LikeC4 reads — `.c4`, `.likec4` and `.like-c4` (the extensions come from LikeC4's language metadata) — from the whole `--dir` tree, subdirectories included, as one model: references between files of different extensions resolve, and a write chooses its default file among all of them alike. A write command writes every loaded file back under its own relative path and extension, unchanged files byte-identical, to `--output` when given. A single-operation command writes in place without `--output`; `apply` keeps requiring `--output` or `--in-place`. A directory without such files is an empty model: `validate` fails on it with exit code 1 (`No LikeC4 files (.c4, .likec4, .like-c4) found in <dir>`), a read command succeeds with an empty result, and a write is rejected by the check of its field (no file to write to, an undeclared kind).
+Every command loads the files LikeC4 reads — `.c4`, `.likec4` and `.like-c4` (the extensions come from LikeC4's language metadata) — from the `--dir` tree as one model. Discovery skips `node_modules`, `.git`, `.svn`, `.yarn`, and `.pnpm` directories. A symlink that leaves the tree, a directory cycle, or multiple paths to the same real source path cause loading to fail before source contents are read. References between files of different extensions resolve, and a write chooses its default file among all of them alike. A write command writes every loaded file back under its own relative path and extension, unchanged files byte-identical, to `--output` when given. A single-operation command writes in place without `--output`; `apply` keeps requiring `--output` or `--in-place`. A directory without such files is an empty model: `validate` fails on it with exit code 1 (`No LikeC4 files (.c4, .likec4, .like-c4) found in <dir>`), a read command succeeds with an empty result, and a write is rejected by the check of its field (no file to write to, an undeclared kind).
 
 ## Operation commands
 
@@ -206,7 +206,7 @@ bad.likec4:2:7: Could not resolve reference to ElementKind named 'nokind'.
 
 `--no-layout` skips the computation and layout of the views; only the language-service errors are reported. When the check itself cannot run, the command prints `Error: <reason>` on stderr and exits 1.
 
-**Parity scope.** The verdict equals `likec4 validate` for the files this command loaded. LikeC4's own directory walk skips some directories (`node_modules`, `.git`, `.svn`, `.yarn`, `.pnpm`) and applies a project configuration (`likec4.config.json`); this command loads the whole `--dir` tree and reads no project configuration. Manual layouts are not read, so layout drift is never reported. A tree with such directories, a project configuration or manual layouts can therefore get a different verdict from `likec4 validate`.
+**Parity scope.** The verdict equals `likec4 validate` for the files this command loaded. Both commands skip `node_modules`, `.git`, `.svn`, `.yarn`, and `.pnpm` directories. The mutator reads neither project configurations nor manual layouts. A tree with a project configuration or manual layouts can therefore get a different verdict from `likec4 validate`.
 
 ## add-element
 

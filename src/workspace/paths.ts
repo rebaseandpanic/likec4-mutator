@@ -1,0 +1,179 @@
+import { lstatSync, readlinkSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
+import { dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from 'node:path';
+
+const excludedDirectories = new Set(['node_modules', '.git', '.svn', '.yarn', '.pnpm']);
+const pathSeparator = sep === '\\' ? /[\\/]/ : '/';
+
+function pathComponents(path: string): string[] {
+  return path.split(pathSeparator).filter(part => part !== '' && part !== '.');
+}
+
+function scanExcluded(path: string): boolean {
+  return pathComponents(path).some(part => excludedDirectories.has(part));
+}
+
+export class WorkspacePathError extends Error {
+  constructor(readonly path: string, reason: string) {
+    super(`Workspace path '${path}': ${reason}`);
+    this.name = 'WorkspacePathError';
+  }
+}
+
+export function isWithinPath(root: string, path: string): boolean {
+  const offset = relative(root, path);
+  return !isAbsolute(offset) && offset !== '..' && !offset.startsWith(`..${sep}`);
+}
+
+/** A relative key uses slash separators while following the host's path semantics. */
+export function workspaceKey(path: string): string {
+  const normalized = normalize(path);
+  if (parse(path).root || normalized === '..' || normalized.startsWith(`..${sep}`)) {
+    throw new WorkspacePathError(path, 'resolves outside the workspace');
+  }
+  if (normalized === '.' || normalized.endsWith(sep)) {
+    throw new WorkspacePathError(path, 'does not name a file');
+  }
+  return normalized.split(sep).join('/');
+}
+
+export interface WorkspaceCandidate {
+  readonly key: string;
+  readonly physicalPath: string;
+}
+
+export function compareWorkspaceKeys(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export class WorkspacePaths {
+  readonly root: string;
+  readonly physicalRoot: string;
+  private readonly directories = new Map<string, readonly Dirent[]>();
+
+  constructor(root: string) {
+    this.root = resolve(root);
+    this.physicalRoot = realpathSync.native(this.root);
+    if (!lstatSync(this.physicalRoot).isDirectory()) {
+      throw new Error(`Not a directory: ${this.root}`);
+    }
+  }
+
+  /** Resolve a caller path without following links outside the physical workspace. */
+  locate(path: string): WorkspaceCandidate {
+    const absolute = resolve(this.root, path);
+    const offset = this.relativeInput(absolute, path);
+    return {
+      key: offset.split(sep).join('/'),
+      physicalPath: this.follow(offset.split(sep), this.physicalRoot, path, new Set()),
+    };
+  }
+
+  /**
+   * Discover bounded candidates before reading their contents. A depth of zero
+   * searches the starting directory only.
+   */
+  walk(matches: (key: string) => boolean, start = this.root, depth = Infinity): WorkspaceCandidate[] {
+    const first = this.locate(start);
+    const visited = new Set<string>();
+    const files = new Map<string, WorkspaceCandidate>();
+    const walk = (directory: WorkspaceCandidate, remaining: number): void => {
+      if (visited.has(directory.physicalPath)) {
+        throw new WorkspacePathError(directory.key, 'directory symlink cycle');
+      }
+      visited.add(directory.physicalPath);
+      for (const entry of this.entries(directory.physicalPath)) {
+        const key = directory.key ? `${directory.key}/${entry.name}` : entry.name;
+        if (entry.isDirectory() && excludedDirectories.has(entry.name)) continue;
+        const match = matches(key);
+        if (!entry.isDirectory() && !entry.isSymbolicLink() && !(entry.isFile() && match)) continue;
+        if (entry.isDirectory() && remaining === 0) continue;
+        const physicalPath = entry.isSymbolicLink()
+          ? this.follow([entry.name], directory.physicalPath, key, new Set())
+          : join(directory.physicalPath, entry.name);
+        const candidate = { key, physicalPath };
+        const stat = entry.isSymbolicLink() ? lstatSync(physicalPath) : entry;
+        if (stat.isDirectory()) {
+          if (remaining > 0 && !excludedDirectories.has(entry.name)
+            && !scanExcluded(relative(this.physicalRoot, physicalPath))) {
+            walk(candidate, remaining - 1);
+          }
+        } else if (stat.isFile() && match) {
+          addWorkspaceCandidate(files, candidate);
+        }
+      }
+      visited.delete(directory.physicalPath);
+    };
+    const offset = relative(this.physicalRoot, first.physicalPath);
+    if (!scanExcluded(offset) && !scanExcluded(first.key)) {
+      walk(first, depth);
+    }
+    return [...files.values()].sort((a, b) => compareWorkspaceKeys(a.key, b.key));
+  }
+
+  private relativeInput(absolute: string, original: string): string {
+    if (isWithinPath(this.root, absolute)) return relative(this.root, absolute);
+    if (isWithinPath(this.physicalRoot, absolute)) return relative(this.physicalRoot, absolute);
+    throw new WorkspacePathError(original, 'resolves outside the workspace');
+  }
+
+  private follow(components: readonly string[], start: string, original: string, links: Set<string>): string {
+    let physical = start;
+    for (const component of components) {
+      if (component === '' || component === '.') continue;
+      const entry = join(physical, component);
+      if (!isWithinPath(this.physicalRoot, entry)) {
+        throw new WorkspacePathError(original, 'resolves outside the workspace');
+      }
+      if (!lstatSync(entry).isSymbolicLink()) {
+        physical = entry;
+        continue;
+      }
+      if (links.has(entry)) {
+        throw new WorkspacePathError(original, 'symlink cycle');
+      }
+      links.add(entry);
+      const target = readlinkSync(entry);
+      if (isAbsolute(target)) {
+        physical = this.follow(this.absoluteLinkComponents(target, original), this.physicalRoot, original, links);
+      } else {
+        physical = this.follow(pathComponents(target), dirname(entry), original, links);
+      }
+      links.delete(entry);
+    }
+    return realpathSync.native(physical);
+  }
+
+  private absoluteLinkComponents(target: string, original: string): string[] {
+    const volume = parse(target).root;
+    const parts = pathComponents(target.slice(volume.length));
+    for (const root of [this.physicalRoot, this.root]) {
+      const rootLength = pathComponents(root.slice(parse(root).root.length)).length;
+      const prefix = parts.slice(0, rootLength);
+      if (!prefix.includes('..') && relative(root, join(volume, ...prefix)) === '') {
+        return parts.slice(rootLength);
+      }
+    }
+    throw new WorkspacePathError(original, 'resolves outside the workspace');
+  }
+
+  private entries(directory: string): readonly Dirent[] {
+    const cached = this.directories.get(directory);
+    if (cached) return cached;
+    const entries = readdirSync(directory, { withFileTypes: true })
+      .sort((a, b) => compareWorkspaceKeys(a.name, b.name));
+    this.directories.set(directory, entries);
+    return entries;
+  }
+}
+
+/** Same lexical source discovery may repeat across include walks. Aliases may not. */
+export function addWorkspaceCandidate(
+  files: Map<string, WorkspaceCandidate>,
+  candidate: WorkspaceCandidate,
+): void {
+  const existing = files.get(candidate.physicalPath);
+  if (existing && existing.key !== candidate.key) {
+    throw new WorkspacePathError(candidate.key, `shares its physical path with '${existing.key}'`);
+  }
+  files.set(candidate.physicalPath, candidate);
+}
