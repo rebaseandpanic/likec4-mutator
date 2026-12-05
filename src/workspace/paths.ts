@@ -19,6 +19,12 @@ export class WorkspacePathError extends Error {
   }
 }
 
+class OutsideWorkspaceError extends WorkspacePathError {
+  constructor(path: string) {
+    super(path, 'resolves outside the workspace');
+  }
+}
+
 export function isWithinPath(root: string, path: string): boolean {
   const offset = relative(root, path);
   return !isAbsolute(offset) && offset !== '..' && !offset.startsWith(`..${sep}`);
@@ -28,7 +34,7 @@ export function isWithinPath(root: string, path: string): boolean {
 export function workspaceKey(path: string): string {
   const normalized = normalize(path);
   if (parse(path).root || normalized === '..' || normalized.startsWith(`..${sep}`)) {
-    throw new WorkspacePathError(path, 'resolves outside the workspace');
+    throw new OutsideWorkspaceError(path);
   }
   if (normalized === '.' || normalized.endsWith(sep)) {
     throw new WorkspacePathError(path, 'does not name a file');
@@ -83,13 +89,21 @@ export class WorkspacePaths {
       visited.add(directory.physicalPath);
       for (const entry of this.entries(directory.physicalPath)) {
         const key = directory.key ? `${directory.key}/${entry.name}` : entry.name;
-        if (entry.isDirectory() && excludedDirectories.has(entry.name)) continue;
+        if (!entry.isFile() && excludedDirectories.has(entry.name)) continue;
         const match = matches(key);
         if (!entry.isDirectory() && !entry.isSymbolicLink() && !(entry.isFile() && match)) continue;
         if (entry.isDirectory() && remaining === 0) continue;
-        const physicalPath = entry.isSymbolicLink()
-          ? this.follow([entry.name], directory.physicalPath, key, new Set())
-          : join(directory.physicalPath, entry.name);
+        let physicalPath = join(directory.physicalPath, entry.name);
+        if (entry.isSymbolicLink()) {
+          try {
+            physicalPath = this.follow([entry.name], directory.physicalPath, key, new Set());
+          } catch (error) {
+            // A link with no recognized source/config name is only a possible
+            // directory to search. Explicit includes and extends use locate().
+            if (!match && error instanceof OutsideWorkspaceError) continue;
+            throw error;
+          }
+        }
         const candidate = { key, physicalPath };
         const stat = entry.isSymbolicLink() ? lstatSync(physicalPath) : entry;
         if (stat.isDirectory()) {
@@ -113,7 +127,7 @@ export class WorkspacePaths {
   private relativeInput(absolute: string, original: string): string {
     if (isWithinPath(this.root, absolute)) return relative(this.root, absolute);
     if (isWithinPath(this.physicalRoot, absolute)) return relative(this.physicalRoot, absolute);
-    throw new WorkspacePathError(original, 'resolves outside the workspace');
+    throw new OutsideWorkspaceError(original);
   }
 
   private follow(components: readonly string[], start: string, original: string, links: Set<string>): string {
@@ -122,7 +136,7 @@ export class WorkspacePaths {
       if (component === '' || component === '.') continue;
       const entry = join(physical, component);
       if (!isWithinPath(this.physicalRoot, entry)) {
-        throw new WorkspacePathError(original, 'resolves outside the workspace');
+        throw new OutsideWorkspaceError(original);
       }
       if (!lstatSync(entry).isSymbolicLink()) {
         physical = entry;
@@ -134,10 +148,12 @@ export class WorkspacePaths {
       links.add(entry);
       const target = readlinkSync(entry);
       if (isAbsolute(target)) {
-        physical = this.follow(this.absoluteLinkComponents(target, original), this.physicalRoot, original, links);
+        this.follow(this.absoluteLinkComponents(target, original), this.physicalRoot, original, links);
       } else {
-        physical = this.follow(pathComponents(target), dirname(entry), original, links);
+        this.follow(pathComponents(target), dirname(entry), original, links);
       }
+      physical = realpathSync.native(entry);
+      if (!isWithinPath(this.physicalRoot, physical)) throw new OutsideWorkspaceError(original);
       links.delete(entry);
     }
     return realpathSync.native(physical);
@@ -153,7 +169,7 @@ export class WorkspacePaths {
         return parts.slice(rootLength);
       }
     }
-    throw new WorkspacePathError(original, 'resolves outside the workspace');
+    throw new OutsideWorkspaceError(original);
   }
 
   private entries(directory: string): readonly Dirent[] {
