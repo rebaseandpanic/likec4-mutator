@@ -24,6 +24,8 @@ References in rules resolve as LikeC4 scopes them inside the view: a name unique
 
 ## Writing rules
 
+In a selected project, a visible imported element resolves to `@<projectId>.<localFqn>`. A view's `of`, predicates, styles and ranks use the imports visible in the file where the reference is written. Rules can also use the scope supplied by an imported `of` target or inherited through `extends`. Reads preserve the written DSL text.
+
 `addViewRule(id, rule, opts?)`, `replaceViewRule(id, address, rule)` and `removeViewRule(id, address)` write the rules of the named view `id` and return `{ changedFiles }`. A rule is given by its kind (every kind but `autoLayout`, which is written with `updateView`):
 
 - `{ kind: 'include' | 'exclude', expression }` — the predicates written after the keyword, as given (`'app.api, app.db'`, `'* where tag is #next'`);
@@ -73,6 +75,8 @@ mutator.removeViewRule('appView', { path: [2, 0] });
 - `styles` — of a style group, its `style` rules with paths `[i]`.
 
 Names are case-sensitive and project-wide; predicate groups of both kinds share one namespace, global styles and style groups another, so `predicateGroup g` and `style g` coexist.  A name defined more than once in its namespace (LikeC4's `Duplicate …` error) is reported for each definition, with `declarationCount` above 1.  A definition LikeC4 drops — a repeated name, or a group written empty — is reported as written.  References inside resolve as LikeC4 scopes `global { }`: an element in the document scope, then a deployment node, then an instance (`target` `{ model }` or `{ deployment }`).
+
+Element references in a named global use the imports of the file that defines it, even when a view in another file refers to that global. Shared styles in a `views` block use the imports of the file that contains the block.
 
 ```typescript
 const { predicateGroups, styles } = mutator.getGlobals();

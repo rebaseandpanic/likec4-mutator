@@ -9,7 +9,8 @@
  *    `view … of X`, else the `of` element of the `extends` parent chain;
  *    dynamic views: none), then among the names unique across the
  *    document's model blocks, then among the root elements of the project
- *    (see `resolveReferenceText`).  The scopes of each document are
+ *    and finally that document's imported roots (see `DocumentReferenceResolver`).
+ *    The scopes of each document are
  *    prepared once per resolver: a resolver is bound to one generation of
  *    the indices and is replaced when they are rebuilt.
  *  - References in deployment views resolve to deployment nodes and
@@ -117,7 +118,7 @@ export class ViewReferenceResolver {
    * resolve.
    */
   resolveOfText(view: ViewDeclaration, text: string): string | undefined {
-    return this.documentResolver(view.document).resolve(text, 'views');
+    return this.documentResolver(view.document).resolveInput(text, 'views')?.fqn;
   }
 
   /** The view id written after `extends`; undefined when none. */
@@ -164,7 +165,7 @@ export class ViewReferenceResolver {
     const frame = isDeclaration(view) ? this.frame(view) : view.frame;
     const key = `${view.document}\u0000${frame ?? ''}\u0000${text}`;
     if (this.elementCache.has(key)) return this.elementCache.get(key);
-    const fqn = this.documentResolver(view.document).resolve(text, { view: frame === undefined ? {} : { frame } });
+    const fqn = this.documentResolver(view.document).resolveInput(text, { view: frame === undefined ? {} : { frame } })?.fqn;
     this.elementCache.set(key, fqn);
     return fqn;
   }

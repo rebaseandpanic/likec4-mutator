@@ -21,6 +21,8 @@ Each step (or chain segment) reports `source` and `target` in the direction Like
 
 A written parallel block directly inside another parallel block remains readable even when LikeC4 reports a placement diagnostic. The inner block can still contribute to the computed view, and its computed steps keep their legacy `sequence` values.
 
+In a selected project, endpoints resolve through the imports visible in the dynamic view's file. This applies to every hop of a chain and to steps inside nested flows. An imported endpoint keeps its written reference text and reports `@<projectId>.<localFqn>` as its resolved target.
+
 ## Creating flows and editing titles
 
 `addViewFlow(id, path, flow)` inserts a contributing flow at a written statement boundary. The required `path` is relative to the named dynamic view. `[i]` inserts before root statement `i`, and a final index equal to the length of a body appends in that body. A bodyless view gets a body.

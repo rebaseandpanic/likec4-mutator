@@ -366,7 +366,7 @@ export function buildReferenceCatalogue(
       switch (context.block) {
         case 'Globals':
         case 'ModelViews':
-          return deploymentResolver.resolveGlobalReference(node);
+          return viewResolver.resolveGlobalScopeRef(node);
         case 'ModelDeployments': {
           const instance = node.$container?.$type === 'ElementRef' ? node.$container.$container : undefined;
           if (instance?.$type === 'DeployedInstance') return model(deploymentResolver.instanceElement(instance as DeploymentAstNode));
@@ -448,7 +448,7 @@ class PlaceResolver {
     switch (context.block) {
       case 'Globals':
       case 'ModelViews':
-        return this.deploymentResolver.resolveGlobalReference(written);
+        return node.$container && this.viewResolver.resolveGlobalScopeText(text, node.$container);
       case 'ModelDeployments': {
         const instance = node.$container?.$type === 'ElementRef' ? node.$container.$container : undefined;
         if (instance?.$type === 'DeployedInstance') {
