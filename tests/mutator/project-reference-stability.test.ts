@@ -20,7 +20,10 @@ model {
 }
 `;
 const appSource = `import remote from 'provider'
-specification { element service; deploymentNode zone }
+specification {
+  element service
+  deploymentNode zone
+}
 model { client = service }
 `;
 
