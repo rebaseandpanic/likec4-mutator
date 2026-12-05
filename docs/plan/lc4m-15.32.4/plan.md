@@ -38,7 +38,9 @@ Use the pinned upstream references in the [compatibility spike](spikes/likec4-pr
 | Registration and validation adapters | Discovery needs exact upstream matching, and semantic validation needs the specification's stricter contribution boundaries and implicit identity. | Keep translation in workspace construction and validation. Use service instances and public package exports. No changed upstream source or process-wide project state. |
 | Occurrence address identity and prospective links | Ranges shift after removal and a surviving reference can rebind on either side of a project boundary. | Use the existing CST offsets and snapshot pairing. Add only project/contribution identity, declaration origin and per-file snapshot revision. |
 | Physical CLI preflight | Symlinked ancestors, real input aliases, and output roots that overlap a configured workspace can defeat lexical path checks. | Resolve each destination before creating the output tree. Keep the specification's stable-mapping precondition and pre-write failure boundary. |
-| Direct runtime declarations of locked dependencies | `@likec4/config` 1.60.0 provides exported config operations and filenames. `json5` 2.2.3 gives access to unvalidated inherited data. `defu` 6.1.7 gives the exact upstream style merge. The stock `loadConfig` opens `extends` paths itself and can execute code for its executable input branch. npm hoisting also provides no package-level import contract. | Declare only these exact versions and reuse upstream `ProjectsManager` for its `picomatch` behavior. The lockfile diff is limited to the three direct declarations and the later release version. Every resolved package entry stays identical. |
+| Exact runtime versions for the pinned LikeC4 behavior | npm installs dependencies from their published manifest and uses the consumer's root lockfile. The existing caret ranges can resolve newer LikeC4 versions with different runtime requirements. `@likec4/config` provides exported config operations and filenames, `json5` parses inherited data before project normalization, and `defu` applies the upstream style merge. The stock `loadConfig` opens `extends` paths itself and can execute source-supplied code for its executable input branch. Explicit runtime declarations keep package imports independent of npm's hoisting decisions. | Pin the existing `@likec4/core` and `@likec4/language-server` declarations to their locked 1.60.0 versions. Declare locked `@likec4/config` 1.60.0, `json5` 2.2.3 and `defu` 6.1.7. Reuse the installed `ProjectsManager` matcher. Limit changes to root manifest and lockfile declarations and the later local release version. Every resolved package entry and the supported Node range stay identical. |
+
+The 1.61.1 language server already specifies Node ≥22.23.3. T002 keeps configuration, core and the language server on the agreed 1.60.0 behavior. [npm lockfile behavior](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/#package-lockjson-vs-npm-shrinkwrapjson), [LikeC4 1.61.1 package manifest](https://github.com/likec4/likec4/blob/v1.61.1/packages/language-server/package.json).
 
 ## Decomposition
 
@@ -55,18 +57,18 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Paths** `src/workspace/paths.ts`, `src/cli/files.ts`.
 
-**Mechanism** Establish a common path model for supplied paths and filesystem-backed candidates, using it in directory file loading. Normalize workspace-relative display keys and reject escapes and aliases as a typed error. Discover DSL and known config filenames from a single candidate walk before loading their contents. Use LikeC4's language metadata and required scanner pruning. For filesystem candidates check containment, symlink ancestors, cycles and duplicate physical identity before opening source content. Apply the same boundary to include roots and config inheritance. Track the physical identities needed by T027, including config and source candidates excluded from models.
+**Mechanism** Establish a common path model for supplied paths and filesystem-backed candidates. Give the existing directory DSL loader a single path-candidate walker driven by its LikeC4 language-metadata predicate. The walker accepts a caller-supplied predicate so later consumers can recognize additional candidates during the same walk. Normalize workspace-relative display keys, keep deterministic candidate order and apply the required scanner pruning. Check containment, symlink ancestors, cycles and duplicate physical identity before opening source content. Expose the same path checks for subsequent include, config inheritance and output planning consumers.
 
-**Gate** Filesystem and in-memory candidate inventories agree for equivalent paths. Escaped or conflicting inputs fail before the outside source is read, and workspace traversal prunes the five directories in FR-002.
+**Gate** Candidate path normalization, deterministic order and DSL filtering agree for equivalent filesystem and in-memory paths. The existing directory loader prunes the five directories in FR-002 and rejects escaped or conflicting candidates before reading their contents.
 
 <a id="T002"></a>
 #### T002 — Configuration data loader
 
 **Paths** `src/workspace/config.ts`, `package.json`, `package-lock.json`, `docs/guides/library.md`.
 
-**Mechanism** Declare the existing dependencies above. Load JSON5 as data through the canonical input, reject executable and competing files, and normalize the root via `LikeC4ProjectConfigOps`. For inherited files validate `extends` and `styles` only, preserve the declaring-file location and cycle stack, and merge in traversal order using the pinned `defu` precedence. Map the config validator's field paths to typed, located configuration errors. Keep an immutable config snapshot and expose aliases, inference and implicit-view settings as their effective values. Validate dormant configuration fields but leave asset, stylesheet, generator and manual-layout data inert. Classify recognized config roots separately from fragments read only via `extends`.
+**Mechanism** Apply the exact runtime declarations in Complexity tracking. Supply the config package's filename predicate to the T001 candidate walk. Load JSON5 as data through the canonical input and reject executable and competing files. Before `LikeC4ProjectConfigOps` validates the root, supply its config-directory basename when `name` is omitted. Use the equivalent virtual basename from the in-memory caller for a config at the virtual root. Apply normal name validation to that value. For inherited files validate `extends` and `styles` only, preserve the declaring-file location and cycle stack, and collect inherited styles depth-first in declared `extends` order, appending each declaring file after its ancestors. Pass the resulting styles to the pinned `defu` in reverse order so the declaring file wins and later sibling branches fill defaults ahead of earlier branches. Map the config validator's field paths to typed, located configuration errors. Keep aliases, inference and implicit-view settings as effective values on the immutable config snapshot. Keep asset, stylesheet, generator and manual-layout data inert. Classify recognized config roots separately from fragments read only via `extends`. [LikeC4 configuration loader](https://github.com/likec4/likec4/blob/v1.60.0/packages/config/src/node/load-config.ts).
 
-**Gate** Legal JSON5 forms produce the correct root and inherited styles, and malformed, conflicting, cyclic, unreadable, executable and out-of-bound configurations fail at their input location and applicable field.
+**Gate** Legal JSON5 forms produce the validated directory-derived or explicit name and the inherited styles with declaring-file and later-sibling precedence. Malformed, conflicting, cyclic, unreadable, executable and out-of-bound configurations fail at their input location and applicable field. The manifest and root lock entries agree on the exact runtime versions, and the resolved dependency graph matches the baseline.
 
 <a id="T003"></a>
 #### T003 — Project identities and installed exclusion matching
@@ -91,18 +93,18 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Paths** `src/workspace/workspace.ts`, `src/index.ts`, `src/mutator/mutator.ts`, `docs/guides/library.md`, `tests/types/project-contract.ts`.
 
-**Mechanism** Add the workspace input and binding API, including typed inventory/effective config reads and exact project selection. Directory and in-memory entry points share the same registry. Accept virtual workspace root naming for an omitted name in a root configuration and accept inherited config data by caller path. Keep loading separate from mutator binding so inventory and semantic-only CLI validation can use the source snapshot directly. Parse each admitted physical source once when building the mutator's initial index. Feed the selected project's contributing documents into existing logical, deployment, view, specification and global indexes. Bind each mutator to an independent editable snapshot and use the full loaded source/parse cache for serialization and syntax validation. Preserve existing source-only public type signatures and result shape. Validate new type contracts with the existing compilation entry point.
+**Mechanism** Add the workspace input and binding API, including typed inventory/effective config reads and exact project selection. Directory and in-memory entry points share the same registry. Feed the caller's virtual root basename and inherited config data by caller path into the naming and loading contract in T002. Keep loading separate from mutator binding so inventory and semantic-only CLI validation can use the source snapshot directly. Parse each admitted physical source once when building the mutator's initial index. Feed the selected project's contributing documents into existing logical, deployment, view, specification and global indexes. Bind each mutator to an independent editable snapshot and use the full loaded source/parse cache for serialization and syntax validation. Preserve existing source-only public type signatures and result shape. Validate new type contracts with the existing compilation entry point.
 
 **Gate** Project-aware binding scopes actual existing SDK reads and syntax checks while admitting provider files to the latter. Legacy source-only callers continue to compile and get their original results.
 
 <a id="T006"></a>
 #### T006 — Scoped edit transaction and placement
 
-**Paths** `src/mutator/mutator.ts`, `src/mutator/text-edit.ts`, `src/query/workspace-index.ts`, `docs/guides/write-behavior.md`.
+**Paths** `src/mutator/mutator.ts`, `src/mutator/text-edit.ts`, `src/query/workspace-index.ts`, `docs/guides/write-behavior.md`, `tests/helpers/likec4-model.ts`.
 
-**Mechanism** Split the selected collection used for reads from editable placement. Apply the same write eligibility to implicit placement, explicit file fields, structural destinations and multi-file edit plans, including cascading writes. Use the existing order among eligible files. Establish a staged edit/snapshot seam that validates complete edit groups, reparses changed files only, and restores source, addresses and indexes on rejection. Reuse full snapshot state for incremental edits and new linked-context guards. Use `InvalidWriteError` fields at the public boundary.
+**Mechanism** Split the selected collection used for reads from editable placement. Apply the same write eligibility to implicit placement, explicit file fields, structural destinations and multi-file edit plans, including cascading writes. Use the existing order among eligible files. Establish a staged edit/snapshot seam that validates complete edit groups, reparses changed files only, and restores source, addresses and indexes on rejection. Reuse full snapshot state for incremental edits and new linked-context guards. Use `InvalidWriteError` fields at the public boundary. Extend the existing `expectValidLikeC4` fixture oracle here for positive writes. In compatible cases it takes the fixture's effective sources and project configuration, with membership supplied explicitly by fixtures where needed, and uses the installed upstream services. Keep specification-specific scope differences in the relevant fixture's explicit expectations.
 
-**Gate** Existing operations can edit their normal selected destinations, and every foreign, shared, excluded, or absent edit destination fails on its applicable field without changing the loaded snapshot.
+**Gate** Existing operations can edit their normal selected destinations and their positive fixtures pass the supplied `expectValidLikeC4` oracle. Every foreign, shared, excluded or absent edit destination fails on its applicable field without changing the loaded snapshot.
 
 ### Link foundations for US-2 and US-3
 
@@ -111,9 +113,9 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Paths** `src/workspace/source-address.ts`, `src/query/import-index.ts`, `src/mutator/mutator.ts`, `src/index.ts`, `docs/guides/library.md`.
 
-**Mechanism** Define the common import/icon occurrence address type and publish its first real use through selected import declaration reads. Traverse the reverse `Imported.prev` chain in source order, preserving written names, project, form and CST bounds. An address binds the selected project, canonical file, exact occurrence and its source content fingerprint. A live instance also checks its per-file revision for an address issued by that instance. It retains the revision across unrelated file edits and restores it on rollback, which distinguishes earlier revisions even if bytes later recur. A fresh CLI command matches the snapshot currently on disk by content and occurrence. Its JSON address requires no persisted revision history.
+**Mechanism** Define the common import/icon occurrence address type and issue addresses through selected import declaration reads. Traverse the reverse `Imported.prev` chain in source order, preserving written names, project, form and CST bounds. Each JSON-round-trippable address records selected project, canonical file, exact occurrence and a fingerprint of its source content. The edit consumers match those attributes against the current snapshot. Addresses issued by a live instance also carry that instance's file revision for comparison by the issuer. Retain the revision across unrelated file edits and restore it on rollback, so a new revision has a different address even if bytes recur. The content fingerprint supports matching across separate CLI invocations.
 
-**Gate** Import declaration reads preserve both written forms and issue exact occurrence addresses. The address contract distinguishes neighboring entries and project/file identities, preserves unchanged-file addresses and rejects stale content or superseded live-instance revisions.
+**Gate** Import declaration reads preserve both written forms and issue exact occurrence addresses. Issued addresses distinguish neighboring entries and project/file identities. Re-reading after unrelated edits returns the same address and a superseding file revision yields a different address.
 
 <a id="T008"></a>
 #### T008 — Import inventories and root targets
@@ -167,9 +169,9 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Paths** `src/mutator/import-ops.ts`, `src/parser/grammar.ts`, `src/mutator/mutator.ts`, `src/index.ts`, `docs/guides/model.md`.
 
-**Mechanism** Edit individual occurrences with parsed CST tokens, preserving comments, delimiters and line endings. Add in an editable file, create a declaration when needed, and verify generated spelling round-trips to the exact root and project ID in T008. Reject same-file duplicate provider/root or name collisions in either form. Remove by a T007 address or an exact unique project/name/file selector against the current snapshot. Remove the wrapper when deleting its last item and reuse T012 for live uses, including switches between separate imports of the same declaration. Map errors to the operation field and provide use locations.
+**Mechanism** Edit individual occurrences with parsed CST tokens, preserving comments, delimiters and line endings. Add in an editable file, create a declaration when needed, and verify generated spelling round-trips to the exact root and project ID in T008. Reject same-file duplicate provider/root or name collisions in either form. Remove by a T007 address match or an exact unique project/name/file selector against the current snapshot. Remove the wrapper when deleting its last item and reuse T012 for live uses, including switches between separate imports of the same declaration. Map errors to the operation field and provide use locations.
 
-**Gate** Adding and removing imports produces valid, source-preserving text in both list forms; duplicate, non-root, missing, ambiguous, stale and in-use changes reject atomically on the applicable field.
+**Gate** Adding and removing imports produces valid, source-preserving text in both list forms. An address remains usable after an unrelated file edit. Stale content, a superseded live revision or another project's address rejects on the address field without changing a neighboring item. Duplicate, non-root, missing, ambiguous and in-use changes also reject atomically on the applicable field. Positive outputs meet the successful-write verification gate.
 
 <a id="T014"></a>
 #### T014 — Imported element contribution reads
@@ -232,9 +234,9 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Paths** `src/mutator/icon-ops.ts`, `src/parser/grammar.ts`, `src/mutator/mutator.ts`, `src/index.ts`, `docs/guides/model.md`.
 
-**Mechanism** Validate a single `IconId` grammar token through the existing parser probe approach. Add one declaration to an eligible file and create its block if needed. Reject built-in masking and duplicate custom declarations across the active physical workspace. Remove the exact T007 occurrence or a unique name/file match and preserve unrelated declarations and comments. Re-evaluate T018 resolved uses on the prospective snapshot and reject a surviving lost or retargeted icon at its source location, including foreign use. Check availability on the current source snapshot for the next operation.
+**Mechanism** Validate a single `IconId` grammar token through the existing parser probe approach. Add one declaration to an eligible file and create its block if needed. Reject built-in masking and duplicate custom declarations across the active physical workspace. Remove by a T007 address match or a unique name/file match, preserving unrelated declarations and comments. Re-evaluate T018 resolved uses on the prospective snapshot and reject a surviving lost or retargeted icon at its source location, including foreign use. Check availability on the current source snapshot for the next operation.
 
-**Gate** Icon declaration writes preserve surrounding text, and the same instance can use an icon immediately after adding it. Ambiguous, duplicate, missing, stale, invalid and referenced inputs roll back, including an icon used only in another project's source.
+**Gate** Icon declaration writes preserve surrounding text, and the same instance can use an icon immediately after adding it. An address remains usable after an unrelated file edit. Stale content, a superseded live revision or another project's address rejects on the address field without changing a neighboring declaration. Ambiguous, duplicate, missing, invalid and referenced inputs also roll back, including an icon used only in another project's source. Positive outputs meet the successful-write verification gate.
 
 ### US-4 implementation
 
@@ -272,9 +274,9 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Paths** `src/validation/likec4-check.ts`, `src/validation/project-workspace.ts`, `src/parser/services.ts`.
 
-**Mechanism** Reuse fresh no-filesystem/no-manual-layout language services and the existing `checkLikeC4` workspace, builder and layout entry points. Use disjoint synthetic sibling roots and reversible virtual URI encoding with a distinct document per contributing project. Register named config in the T003 allocation order with include/exclude removed from the virtual registration because T004 has already classified membership. Put implicit sources outside named synthetic roots. Each virtual document has one fixed owner. Preserve the original per-project document order, aliases and layout settings. Give the fresh `ProjectsManager.ensureProjectId` a typed instance-local override for literal `default` and delegate other IDs. In global `LibIcon` queries through `IndexManager.allElements`, collapse duplicate descriptions from shared-copy URIs to the canonical physical declaration. Keep every provider and distinct custom icon available. Reuse the existing async-local output isolation around the upstream work.
+**Mechanism** Reuse fresh no-filesystem/no-manual-layout language services and the existing `checkLikeC4` workspace, builder and layout entry points. Project exactly the T004 contributions using disjoint synthetic sibling roots and one fixed-owner virtual document per `(project ID, physical file)` pair. Register named config in the T003 allocation order with no additional include paths and explicit `exclude: []`. Omitting `exclude` activates the language service's default matcher, which validators consult again. Encode user path segments reversibly into a neutral virtual path space and place implicit sources outside named roots. This keeps the loader's original include/exclude decisions authoritative, including in-memory contributions admitted by an explicit empty exclusion list. Use only the captured sources. Preserve original per-project document order, aliases and layout settings. Give the fresh `ProjectsManager.ensureProjectId` a typed instance-local override for literal `default` and delegate other IDs. In global `LibIcon` queries through `IndexManager.allElements`, collapse duplicate descriptions from shared-copy URIs to the canonical physical declaration. Keep every provider and distinct custom icon available. Reuse the existing async-local output isolation around the upstream work. [LikeC4 exclusion behavior](https://github.com/likec4/likec4/blob/v1.60.0/packages/language-server/src/workspace/ProjectsManager.ts).
 
-**Gate** Distinct contributions of a shared file can report different links. Both named and default providers remain usable, and a default model run computes the orphan source's view set even with one named project. Observe the views computed by the real language-service adapter used by the semantic check.
+**Gate** Through the adapter used by semantic validation, observe distinct model declarations and located diagnostics supplied by fixture sources. Compare the observed `(project ID, caller file)` contribution set with T004's inventory by giving each fixture contribution a recognizable declaration or diagnostic. An in-memory shared path containing `node_modules` remains active in each named project with `exclude: []` and produces distinct links in the two contexts. A fully excluded candidate produces neither declaration nor diagnostic, and an unclaimed source contributes to `default`. Both named and default providers resolve. Selecting `default` with one named project computes the orphan source's views. T025 owns the final diagnostic records.
 
 <a id="T025"></a>
 #### T025 — Semantic validation scope and diagnostics
@@ -283,7 +285,7 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Mechanism** Capture sources, inventory, selected identity and effective config before the first await. Use T024 for a bound project's validation and a workspace-wide entry point. Filter error diagnostics by the reporting contribution, using providers only as context for selected validation. Map virtual URIs to original paths plus project identity and preserve legacy shape on flat validation. For a shared unresolved occurrence, collapse its Langium linker report and any redundant LikeC4 contextual report using the diagnostic classification and source reference site, preserving other errors, projects and occurrences. Compute selected or whole-workspace layout in separate project contexts including `default`, continue after a project layout failure, and honor `layout: false` for each call. The independent language-service run builds its own isolated documents outside the initial SDK parse and indexing pass.
 
-**Gate** Selected and whole-workspace validation report the expected project-qualified shared-file diagnostics. Overlapping calls from independent workspaces that use the same diagnostic file path, and calls spanning an edit on one instance, each report their own snapshot, path, project and layout choice.
+**Gate** Selected and whole-workspace validation report the expected project-qualified shared-file diagnostics for the T024 projection, including an explicit-empty-exclusion contribution. Overlapping calls from independent workspaces that use the same diagnostic file path, and calls spanning an edit on one instance, each report their own snapshot, path, project and layout choice.
 
 <a id="T026"></a>
 #### T026 — CLI read and validation routing
@@ -308,9 +310,9 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Paths** `src/cli/program.ts`, `src/cli/operation-commands.ts`, `src/cli/files.ts`, `docs/guides/cli.md`, `docs/guides/batch-mutations.md`.
 
-**Mechanism** Use one selected mutator and the T027 write set for both standalone operations and `apply`. Preserve standalone default in-place, existing `apply` destination requirements and explicit-output precedence. Check the complete batch payload before loading mutation targets. Run operations in order on the one mutable instance, map `InvalidWriteError` through the indexed field path in `apply` and retain fields on standalone commands. Prepare the disk write only after successful operation validation and publish success output after write completion.
+**Mechanism** Add `--project` to every standalone write and to `apply`. Both call the T003 selection policy used by reads, bind one selected mutator and prepare the T027 write set. Preserve standalone default in-place, existing `apply` destination requirements and explicit-output precedence. Check the complete batch payload before loading mutation targets. Run operations in order on the one mutable instance, map `InvalidWriteError` through the indexed field path in `apply` and retain fields on standalone commands. Prepare the disk write only after successful operation validation and publish success output after write completion.
 
-**Gate** A one-operation batch and equivalent standalone command use the same physical output classification and produce identical sources. A later failed operation reports its index and field, and leaves both input and destination untouched.
+**Gate** The same `--project` choice selects the intended declaration in both write paths when local names collide, including the exact implicit `default` with one named project. A missing required or unknown selector reports the available identities before writing. A one-operation batch and equivalent standalone command use the same physical output classification and produce identical sources. A later failed operation reports its index and field and leaves both input and destination untouched. Positive outputs meet the successful-write verification gate.
 
 <a id="T029"></a>
 #### T029 — Import and icon operation transport
@@ -319,7 +321,7 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Mechanism** Add strict, typed operation definitions and field encoders for import and icon add/remove using the existing generated standalone CLI table. Decode structured address and unique selectors as explicit alternatives, reject unknown fields and contradictory inputs, and let `runOperation` dispatch to the same library methods. Pass errors and result records through the existing standalone JSON and indexed batch contracts.
 
-**Gate** The four operations are reachable through both CLI paths, decode a round-trippable address or an applicable exact selector, share the updated state across operations, and return the expected field on malformed or stale inputs.
+**Gate** The four operations are reachable through both CLI paths, share updated state across operations, and reject malformed selectors at their fields. An address from a separate CLI read works against the same file snapshot and fails on the address field when that snapshot has changed. An address for an unchanged file remains usable. A stale address in `apply` reports the operation index and leaves the output unwritten. Positive outputs meet the successful-write verification gate.
 
 ### Polish
 
@@ -330,7 +332,7 @@ Use the current commands in the project's testing section and the existing `npm 
 
 **Mechanism** Set the package and coverage version to 0.16.0, add the dated English changelog, and update the English usage guides for library/CLI selection, configuration, import/icon operations, overlay application and the breaking read/read-type migration, including config-free CLI defaults. Update the FR-006 grammar coverage rows and the project/config/validation rows. State each deliberate scope restriction and its reason in the README and coverage table, including executable configs, workspace paths, asset and manual-layout handling, generated views, root-only imports, foreign and shared write boundaries, and the supported output modes. Prepare the commit locally. Push, tag and publication stay gated on explicit owner instruction.
 
-**Gate** Package, lockfile, coverage and changelog agree at 0.16.0. The docs explain every changed read contract and the supported project and overlay workflows, and the existing coverage check passes.
+**Gate** Package, lockfile, coverage and changelog agree at 0.16.0. T002's five exact runtime versions are present in the final package manifest and root lock entry, with the baseline resolved package entries and Node range intact. The docs explain every changed read contract and the supported project and overlay workflows, and the existing coverage check passes.
 
 ## Stream and groups
 
@@ -356,7 +358,7 @@ Consumers wait for the tasks in their row. The table lists direct prerequisites,
 | T002 | T001 | Bounded config path and candidate access. |
 | T003 | T002 | Validated configuration. |
 | T004 | T001, T003 | Canonical candidates and registered matching. |
-| T005 | T004 | Immutable contribution and selection inventory. |
+| T005 | T002, T004 | Configuration naming contract and immutable contribution and selection inventory. |
 | T006 | T005 | Bound normal SDK entry point. |
 | T007 | T006 | File snapshot and transaction lifetime. |
 | T008 | T005, T007 | Physical documents and occurrence addresses. |
@@ -370,7 +372,7 @@ Consumers wait for the tasks in their row. The table lists direct prerequisites,
 | T017 | T011, T012 | Deployment target resolution and mutation guard. |
 | T018 | T004, T005, T007 | Active physical sources, bound SDK and addresses. |
 | T019 | T018 | Global icon resolution. |
-| T020 | T006, T018 | Selection, transaction and physical icon-use identity. |
+| T020 | T006, T007, T018 | Selection, transaction, occurrence addressing and physical icon-use identity. |
 | T021 | T005 | Effective config and read context. |
 | T022 | T014, T021 | Provider values and independent presentation context. |
 | T023 | T011, T022 | Deployed instance target and effective element values. |
@@ -378,15 +380,21 @@ Consumers wait for the tasks in their row. The table lists direct prerequisites,
 | T025 | T005, T024 | SDK call-time sources and isolated upstream check. |
 | T026 | T008, T018, T025 | Public declaration and validation contracts. |
 | T027 | T001, T004, T006 | Physical input identity, eligibility and editable source state. |
-| T028 | T026, T027 | Directory workspace entry point and common write preparation. |
+| T028 | T003, T026, T027 | Common project selection, directory workspace entry point and write preparation. |
 | T029 | T013, T020, T028 | Library edit contract and CLI operation routing. |
-| T030 | T015, T016, T017, T019, T023, T029 | Completed reference/style and CLI contracts, including their inherited prerequisites. |
+| T030 | T002, T015, T016, T017, T019, T023, T029 | Exact dependency declarations and completed reference/style and CLI contracts. |
 
 ## Delivery gates
 
-- First checkpoint after the workspace input and reference foundations. Verify selected SDK lookups, exact `default`, guarded write placement and application-level project/reference isolation. Extend the independent builder in `tests/helpers/likec4-model.ts` and its real source fixtures for compatible multi-project comparisons. For specification-specific differences, use separately stated behavior expectations.
+- First checkpoint after the workspace input and reference foundations. Verify selected SDK lookups, exact `default`, guarded write placement and application-level project/reference isolation. Use the independent builder from T006 and its real source fixtures for compatible multi-project comparisons. For specification-specific differences, use separately stated behavior expectations.
 - Second checkpoint after validation and CLI writes. Verify shared contribution diagnostics and link stability, import and icon edits followed by use, effective values, and both output paths. Use the public library and in-process CLI program, with narrow checks through the project's testing section.
 - Before local release preparation is accepted, run `npm run lint`, `npm run build`, and the full unit suite, then the changed-code mutation gate. Use commands from the project's testing section for unit and mutation. Verify that the mutation run measured the intended diff and inspect the surviving mutants by behavior. Use independently established expected values for compatible LikeC4 fixtures and explicitly assert the project's scoped differences.
+
+### Successful-write verification
+
+Every successful write output in the affected behavior tests must pass `expectValidLikeC4`, including the existing operation surfaces exercised under project scope. The test invokes the oracle on the resulting effective workspace. A configured overlay is applied to an independent matching workspace fixture with its unchanged config, provider and shared files before validation. In-place writes use the resulting input workspace, config-free copies use their copied source set, and SDK mutations use the resulting source snapshot with the fixture's configuration.
+
+T006 supplies the independent fixture oracle in `tests/helpers/likec4-model.ts` for the earliest writes. It builds directly from fixture inputs with installed LikeC4 services, independently of T024–T025. In the test plan, attach this gate to T006 and T012 for existing project-scoped edits, T013 and T015–T017 for import and reference writes, T019–T020 for icon writes, and T028–T029 for standalone and batch outputs. This is a test-time check that leaves the synchronous write APIs and their existing validation policy intact.
 
 ## Risks and rollback
 
@@ -397,10 +405,15 @@ Consumers wait for the tasks in their row. The table lists direct prerequisites,
 
 ## Known residuals
 
-| Item | Class | Verification in this plan |
+Stage 4 test-plan critique carries these owner-limit items from Stage 3, round 1.
+
+| Item | Class | Verification row |
 | --- | --- | --- |
-| `ОСТ-2-1` | BLOCKER | T004 classifies include matches before exclusions. T005, T018, T024 and T027 consume that active set for inventory, icons, language documents and output, respectively. T006 enforces placement. SC-008 is the acceptance case for the fully excluded candidate and truly unclaimed control. |
-| `ОСТ-2-2` | MAJOR | T008–T012 keep per-project shared-file links and check prospective stability. T024–T026 retain distinct validation contexts and report the physical path and reporting project. T027–T029 use one output classification for standalone and `apply`. SC-006 and SC-008 bind these outcomes to acceptance. |
+| `ОСТ-3-1` | MAJOR | **Runtime dependency alignment**. Verify the T002 and T030 manifest pins, baseline resolved entries and unchanged Node support through the release diff and existing build. |
+| `ОСТ-3-2` | MAJOR | **Shared validation contribution equality and diagnostics**. Use T024 to compare the actual language-service contribution set with T004's inventory, including an in-memory shared file admitted by explicit empty exclusions. Use T025–T026 to verify project-qualified records and the same caller path in selected and whole-workspace modes. Use an eligible on-disk shared path for CLI parity. This is the validation projection portion of `ОСТ-2-2` under SC-008. |
+| `ОСТ-3-3` | MAJOR | **Standalone and batch write selection**. Verify T028 in both entry points with same-name declarations, exact `default`, available identities on selector rejection and an untouched destination on failure. |
+| `ОСТ-3-4` | MAJOR | **Successful-write validation**. Require `expectValidLikeC4` for each affected write outcome using the fixture's complete effective workspace. Include recomposition of configured overlays in T028–T029 and the other owning tasks in the successful-write gate. |
+| `ОСТ-3-5` | MAJOR | **Configuration naming and inheritance precedence**. Verify T002's omitted-name behavior, including T005's equivalent virtual basename, alongside conflicting styles in the declaring file and multiple inherited branches. |
 
 ## Requirements traceability
 
@@ -417,21 +430,27 @@ Consumers wait for the tasks in their row. The table lists direct prerequisites,
 | INV-4 | T001–T004, T021–T024, T027 |
 | INV-5 | T006, T007, T012–T013, T020, T025, T027–T029 |
 | INV-6 | T005, T009, T012, T021–T023, T025–T026, T030 |
-| FR-001 | T001–T003 |
-| FR-002 | T001, T003–T004 |
+| FR-001 | T001–T003, T005 |
+| FR-002 | T001, T003–T004, T024–T025 |
 | FR-003 | T001–T002 |
 | FR-004 | T002, T018–T023 |
 | FR-005 | T006–T007, T013, T020, T027–T029 |
-| FR-006 | T030 |
-| SC-001 | T001–T005, T008–T009, T026 |
-| SC-002 | T001–T003, T026 |
+| FR-006 | T002, T030 |
+| SC-001 | T001–T005, T008–T009, T026, T028 |
+| SC-002 | T001–T003, T005, T026 |
 | SC-003 | T007–T017, T024–T025, T029 |
 | SC-004 | T018–T020, T024, T029 |
 | SC-005 | T002, T021–T023, T026 |
 | SC-006 | T003, T006, T013, T020, T024–T030 |
 | SC-007 | T007, T013, T020, T028–T029 |
 | SC-008 | T004–T006, T008–T012, T018, T024–T028 |
-| `ОСТ-2-1` | T004–T006, T018, T024–T027 |
-| `ОСТ-2-2` | T008–T012, T024–T029 |
+| `ОСТ-2-1` | T004–T006, T018, T024–T027. SC-008 covers the fully excluded candidate and truly unclaimed control. |
+| `ОСТ-2-2` | T008–T012 preserve per-project links. T024–T026 cover exact validation projection and project-qualified diagnostics. T027–T029 cover shared output classification under SC-006. |
+| `ОСТ-3-1` | T002, T030 |
+| `ОСТ-3-2` | T004, T024–T026 |
+| `ОСТ-3-3` | T003, T028–T029 |
+| `ОСТ-3-4` | T006, T012–T013, T015–T017, T019–T020, T028–T029 |
+| `ОСТ-3-5` | T002, T005 |
+| Common successful-write verification | T006 supplies `tests/helpers/likec4-model.ts`. T012–T013, T015–T017, T019–T020 and T028–T029 use that fixture oracle. |
 | FOR-PLAN import cycles, non-transitivity, same-name providers and source-file visibility | T008–T010, T012–T015, T024–T025 |
 | FOR-PLAN existing reference classes and separate global icon resolution | T009–T012, T015–T020, T024 |
