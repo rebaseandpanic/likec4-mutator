@@ -1,0 +1,176 @@
+import { expect, it } from 'vitest';
+import { InvalidWriteError, LikeC4Workspace, type LikeC4Mutator } from '../../src/index.js';
+import { expectValidLikeC4 } from '../helpers/likec4-model.js';
+
+const config = (name: string, shared = false) => ({ name, ...(shared ? { include: { paths: ['../shared'] } } : {}) });
+const configs = {
+  'provider/likec4.config.json': JSON.stringify(config('provider')),
+  'app/likec4.config.json': JSON.stringify(config('app')),
+};
+const providerFile = 'provider/model.c4';
+const appFile = 'app/model.c4';
+const providerSource = `specification { element service }
+model {
+  remote = service {
+    leaf = service
+  }
+  destination = service
+  standalone = service
+  standalone -> destination 'local edge'
+}
+`;
+const appSource = `import remote from 'provider'
+specification { element service; deploymentNode zone }
+model { client = service }
+`;
+
+function assertBlockedAt(write: () => unknown, field: string, project: string, file: string, source: string, text: string): void {
+  const offset = source.lastIndexOf(text);
+  expect(offset).toBeGreaterThanOrEqual(0);
+  const prefix = source.slice(0, offset).split('\n');
+  const line = prefix.length - 1;
+  const column = prefix.at(-1)!.length;
+  let error: unknown;
+  try {
+    write();
+  } catch (thrown) {
+    error = thrown;
+  }
+  expect(error).toBeInstanceOf(InvalidWriteError);
+  expect(error).toMatchObject({
+    field,
+    related: [expect.objectContaining({
+      project, file, line: line + 1, column: column + 1,
+      range: { offset, end: offset + text.length, line, column },
+    })],
+  });
+}
+
+it.each([
+  { operation: 'rename', field: 'newName', write: (provider: LikeC4Mutator) => provider.renameElement('remote', 'renamed') },
+  { operation: 'move', field: 'parent', write: (provider: LikeC4Mutator) => provider.moveElement('remote', { parent: 'destination' }) },
+  { operation: 'cascade', field: 'fqn', write: (provider: LikeC4Mutator) => provider.removeElement('remote', { cascade: true }) },
+])('R05 rejects a provider root $operation at the surviving import item', async ({ field, write }) => {
+  const files = { [providerFile]: providerSource, [appFile]: appSource };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  const provider = workspace.bind('provider');
+  expect(workspace.bind('app').listImports()[0]?.items[0]?.target?.fqn).toBe('@provider.remote');
+  assertBlockedAt(() => write(provider), field, 'app', appFile, appSource, 'remote');
+  expect(provider.serialize()).toEqual(files);
+  expect(provider.getElement('remote.leaf')?.fqn).toBe('remote.leaf');
+});
+
+const descendantConsumers: ReadonlyArray<{ name: string; dsl: string; read: (app: LikeC4Mutator) => unknown; target: unknown }> = [
+  {
+    name: 'logical relationship', dsl: 'model { client -> remote.leaf }',
+    read: app => app.getRelationships({ sourceFqn: 'client' })[0]?.targetFqn,
+    target: '@provider.remote.leaf',
+  },
+  {
+    name: 'view predicate', dsl: 'views { view scoped { include remote.leaf } }',
+    read: app => app.getView('scoped')?.rules[0]?.items?.[0]?.expression,
+    target: { type: 'element', ref: { text: 'remote.leaf', target: '@provider.remote.leaf' } },
+  },
+  {
+    name: 'global style', dsl: 'global { style accent remote.leaf { color amber } }',
+    read: app => app.getGlobals().styles[0]?.targets[0]?.expression,
+    target: { type: 'element', ref: { text: 'remote.leaf', target: { model: '@provider.remote.leaf' } } },
+  },
+  {
+    name: 'dynamic step', dsl: 'views { dynamic view flow { client -> remote.leaf } }',
+    read: app => app.getView('flow')?.steps?.[0],
+    target: expect.objectContaining({ target: { text: 'remote.leaf', target: '@provider.remote.leaf' } }),
+  },
+  {
+    name: 'deployed instance', dsl: 'deployment { zone prod { replica = instanceOf remote.leaf } }',
+    read: app => app.getDeploymentInstance('prod.replica')?.element,
+    target: '@provider.remote.leaf',
+  },
+];
+
+it.each(descendantConsumers)('R05 keeps the import root and rolls back the live $name', async ({ dsl, read, target }) => {
+  const source = `${appSource}${dsl}\n`;
+  const files = {
+    [providerFile]: providerSource,
+    'provider/import.c4': "import client from 'app'\n",
+    [appFile]: source,
+  };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  const app = workspace.bind('app');
+  const provider = workspace.bind('provider');
+  const beforeAddress = provider.listImports()[0]?.items[0]?.address;
+  expect(beforeAddress?.file).toBe('provider/import.c4');
+  const beforeImport = app.listImports()[0]?.items[0];
+  expect(beforeImport?.target?.fqn).toBe('@provider.remote');
+  expect(read(app)).toEqual(target);
+
+  assertBlockedAt(() => provider.renameElement('remote.leaf', 'renamed'), 'newName', 'app', appFile, source, 'remote.leaf');
+  expect(provider.serialize()).toEqual(files);
+  expect(provider.listImports()[0]?.items[0]?.address).toEqual(beforeAddress);
+  const rebound = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: provider.serialize(), configs })).bind('app');
+  expect(read(rebound)).toEqual(target);
+  expect(rebound.listImports()[0]?.items[0]).toMatchObject({
+    target: beforeImport?.target,
+    address: { fingerprint: beforeImport?.address.fingerprint, offset: beforeImport?.address.offset, end: beforeImport?.address.end },
+  });
+});
+
+it('R05 checks the shared occurrence under both project contexts', async () => {
+  const sharedFile = 'shared/references.c4';
+  const shared = "import remote from 'provider'\nmodel { client = service; client -> remote.leaf }\n";
+  const files = {
+    [providerFile]: providerSource,
+    [appFile]: 'specification { element service }',
+    'peer/model.c4': 'specification { element service }\nmodel { remote = service { leaf = service } }',
+    [sharedFile]: shared,
+  };
+  const withShared = {
+    ...configs,
+    'app/likec4.config.json': JSON.stringify(config('app', true)),
+    'peer/likec4.config.json': JSON.stringify(config('peer', true)),
+  };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: withShared });
+  const provider = workspace.bind('provider');
+  const target = (name: string) => workspace.bind(name).getRelationships({ sourceFqn: 'client' })[0]?.targetFqn;
+  expect(target('app')).toBe('@provider.remote.leaf');
+  expect(target('peer')).toBe('remote.leaf');
+  assertBlockedAt(() => provider.renameElement('remote.leaf', 'renamed'), 'newName', 'app', sharedFile, shared, 'remote.leaf');
+  expect(provider.serialize()).toEqual(files);
+  expect(target('app')).toBe('@provider.remote.leaf');
+  expect(target('peer')).toBe('remote.leaf');
+});
+
+it('R06 restricts structural edits to the selected owner and preserves foreign links after a permitted edit', async () => {
+  const files = { [providerFile]: providerSource, [appFile]: `${appSource}model { client -> remote.leaf }\n` };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  const app = workspace.bind('app');
+  const imported = '@provider.remote';
+  expect(app.getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.leaf');
+  const denied: ReadonlyArray<readonly [string, () => unknown]> = [
+    ['parent', () => app.addElement(imported, { kind: 'service', name: 'unwanted' })],
+    ['fqn', () => app.addElementExtend(imported, { file: appFile, metadata: { area: 'foreign' } })],
+    ['source', () => app.addRelationshipExtend({ source: 'standalone', target: 'destination' }, { file: appFile, metadata: { area: 'foreign' } })],
+    ['fqn', () => app.updateElement(imported, { title: 'Foreign' })],
+    ['fqn', () => app.renameElement(imported, 'foreign')],
+    ['fqn', () => app.moveElement(imported, { parent: null })],
+    ['fqn', () => app.removeElement(imported, { cascade: true })],
+    ['file', () => app.addElement(null, { kind: 'service', name: 'unwanted', file: providerFile })],
+  ];
+  for (const [field, write] of denied) {
+    expect(write).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
+    expect(app.serialize()).toEqual(files);
+  }
+
+  const provider = workspace.bind('provider');
+  expect(provider.renameElement('standalone', 'renamed').fqn).toBe('renamed');
+  expect(provider.getRelationships({ sourceFqn: 'renamed' })[0]?.targetFqn).toBe('destination');
+  const renamed = provider.serialize();
+  await expectValidLikeC4(renamed, { projects: ['app', 'provider'] });
+  provider.updateElement('remote.leaf', { title: 'Updated by owner' });
+  const updated = provider.serialize();
+  expect(updated[appFile]).toBe(files[appFile]);
+  expect(provider.getElement('remote.leaf')?.title).toBe('Updated by owner');
+  const rebound = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: updated, configs })).bind('app');
+  expect(rebound.getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.leaf');
+  await expectValidLikeC4(updated, { projects: ['app', 'provider'] });
+});
