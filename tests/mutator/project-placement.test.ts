@@ -119,3 +119,26 @@ it('W10 rejects implicit placement in a shared-only project', async () => {
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
   expect(selected.serialize()).toEqual({ 'shared/model.c4': model('Shared') });
 });
+
+it('W10 validates the exact implicit and single configured view scopes after a write', async () => {
+  const files = {
+    'project/model.c4': model('Named') + 'views { view namedIndex { include * } }',
+    'loose.c4': model('Loose') + 'views { view looseIndex { include * } }',
+  };
+  const workspace = await LikeC4Workspace.fromFiles({
+    rootName: 'workspace',
+    files,
+    configs: { 'project/.likec4rc': '{name:"named"}' },
+  });
+  const implicit = workspace.bind('default');
+  expect(implicit.listViews().map(({ id }) => id)).toEqual(['looseIndex']);
+  expect(workspace.bind().listViews().map(({ id }) => id)).toEqual(['namedIndex']);
+  implicit.updateElement('api', { title: 'Updated loose' });
+  const updated = implicit.serialize();
+  expect(implicit.getElement('api')?.title).toBe('Updated loose');
+  expect(updated['project/model.c4']).toBe(files['project/model.c4']);
+  await expectValidLikeC4(updated, {
+    configuredProjects: [{ root: 'project', config: { name: 'named' }, members: ['project/model.c4'] }],
+    expectedViews: { named: ['namedIndex'], default: ['looseIndex'] },
+  });
+});

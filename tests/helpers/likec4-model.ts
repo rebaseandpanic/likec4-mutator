@@ -337,7 +337,11 @@ export async function validateLikeC4(
 /** Assert that `files` pass `likec4 validate` of LikeC4 1.60.0 — see {@link validateLikeC4}. */
 export async function expectValidLikeC4(
   files: Record<string, string>,
-  options: { projects?: readonly string[]; configuredProjects?: readonly ConfiguredProjectFixture[] } = {},
+  options: {
+    projects?: readonly string[];
+    configuredProjects?: readonly ConfiguredProjectFixture[];
+    expectedViews?: Readonly<Record<string, readonly string[]>>;
+  } = {},
 ): Promise<void> {
   if (options.configuredProjects) {
     const { services, documents, configured } = await buildWorkspace(files, undefined, [], options.configuredProjects);
@@ -356,8 +360,15 @@ export async function expectValidLikeC4(
       .filter(diagnostic => diagnostic.severity === 1)
       .map(diagnostic => ({ file: sourceNames.get(doc.uri.toString()), message: diagnostic.message })));
     expect(errors).toEqual([]);
+    const layoutedViews: Record<string, string[]> = Object.create(null);
     for (const id of workspace.ProjectsManager.all) {
-      await services.likec4.LanguageServices.diagrams(id);
+      const diagrams = await services.likec4.LanguageServices.views.diagrams(id);
+      layoutedViews[id] = diagrams.map(diagram => diagram.id).sort();
+    }
+    if (options.expectedViews) {
+      expect(layoutedViews).toEqual(Object.fromEntries(
+        Object.entries(options.expectedViews).map(([id, views]) => [id, [...views].sort()]),
+      ));
     }
     return;
   }
