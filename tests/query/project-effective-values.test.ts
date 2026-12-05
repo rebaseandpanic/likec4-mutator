@@ -56,7 +56,7 @@ model {
 views {
   view overview {
     group 'Default' { include a }
-    group 'Own' { color amber; border solid; opacity 44%; include b }
+    group 'Own' { color amber; border solid; opacity 150%; include b }
   }
   view override {
     routing spline
@@ -105,7 +105,9 @@ views {
     expect(rule?.effectiveStyle, title).toMatchObject({ color: native.color, border: native.style.border, opacity: `${native.style.opacity}%` });
   }
   expect(overview.rules.find(rule => rule.title === 'Default')?.color).toBeUndefined();
-  expect(overview.rules.find(rule => rule.title === 'Own')).toMatchObject({ color: 'amber', border: 'solid', opacity: '44%' });
+  expect(overview.rules.find(rule => rule.title === 'Own')).toMatchObject({
+    color: 'amber', border: 'solid', opacity: '150%', effectiveStyle: { opacity: '100%' },
+  });
   expect(overview.effectiveRouting).toBe(rendered.$view.routing);
   expect(overview.routing).toBeUndefined();
   expect(app.getView('override')?.effectiveRouting).toBe(model.findView('override')!.$view.routing ?? 'spline');

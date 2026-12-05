@@ -37,7 +37,7 @@ Absent fields mean the view declares none.  Values a view gets through `extends`
 
 Reads are best effort on files with syntax errors: views the parser recovers are listed.
 
-In a bound project, a `group` rule also reports `effectiveStyle` with its color, border and opacity. The group's written fields remain available on the rule. Missing fields use the configured group defaults, and a missing group color falls back to the project element color.
+In a bound project, a `group` rule also reports `effectiveStyle` with its color, border and opacity. The authored `opacity` keeps its spelling, and the effective percentage is limited to 0–100 as in LikeC4. Missing fields use the configured group defaults, and a missing group color falls back to the project element color.
 
 ### `views` blocks
 

@@ -242,7 +242,7 @@ export function buildRuleInfo(
         info.effectiveStyle = {
           color: info.color ?? group.color ?? presentation.color,
           border: info.border ?? group.border,
-          opacity: info.opacity ?? `${group.opacity}%`,
+          opacity: effectiveGroupOpacity(info.opacity, group.opacity),
         };
       }
       info.rules = rule.members.map((member) => buildRuleInfo(member, reader, globalReference, presentation));
@@ -263,6 +263,13 @@ export function buildRuleInfo(
     }
   }
   return info;
+}
+
+/** Match LikeC4's computed percent while preserving the rule's authored opacity. */
+function effectiveGroupOpacity(authored: string | undefined, fallback: number): string {
+  if (authored === undefined) return `${fallback}%`;
+  const percent = Number.parseFloat(authored);
+  return `${Number.isNaN(percent) ? 100 : Math.min(100, Math.max(0, percent))}%`;
 }
 
 /** A view `order` property as read, with the span of its written literal. */
