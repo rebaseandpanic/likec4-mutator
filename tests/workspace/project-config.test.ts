@@ -224,6 +224,26 @@ it('W09 rejects physical aliases and directory cycles before opening DSL', async
   }
 });
 
+it('W09 rejects two discovered names of one disk file before opening DSL', async () => {
+  const root = fixture({
+    'alpha/.likec4rc': '{name:"alpha"}',
+    'alpha/api.c4': source,
+    'beta/.likec4rc': '{name:"beta", include:{paths:["../alpha"]}}',
+  });
+  fs.linkSync(join(root, 'alpha/api.c4'), join(root, 'beta/api.c4'));
+  const observed = observeContentReads();
+  try {
+    const load = LikeC4Workspace.fromDirectory(root);
+    await expect(load).rejects.toBeInstanceOf(WorkspacePathError);
+    await expect(load).rejects.toMatchObject({ path: 'beta/api.c4', message: expect.stringContaining('alpha/api.c4') });
+    for (const file of ['alpha/api.c4', 'beta/api.c4']) {
+      expect(observed.paths()).not.toContain(join(root, file));
+    }
+  } finally {
+    observed.restore();
+  }
+});
+
 it('W09 reads configuration and declared views without opening resources', async () => {
   const resources = ['images/logo.svg', 'styles.css', '.likec4/index.likec4.snap'];
   const root = fixture({

@@ -45,6 +45,7 @@ export function workspaceKey(path: string): string {
 export interface WorkspaceCandidate {
   readonly key: string;
   readonly physicalPath: string;
+  readonly fileIdentity?: string;
 }
 
 export function compareWorkspaceKeys(a: string, b: string): number {
@@ -105,14 +106,14 @@ export class WorkspacePaths {
           }
         }
         const candidate = { key, physicalPath };
-        const stat = entry.isSymbolicLink() ? lstatSync(physicalPath) : entry;
-        if (stat.isDirectory()) {
+        const stat = entry.isSymbolicLink() || match ? lstatSync(physicalPath, { bigint: true }) : undefined;
+        if ((stat ?? entry).isDirectory()) {
           if (remaining > 0 && !excludedDirectories.has(entry.name)
             && !scanExcluded(relative(this.physicalRoot, physicalPath))) {
             walk(candidate, remaining - 1);
           }
-        } else if (stat.isFile() && match) {
-          addWorkspaceCandidate(files, candidate);
+        } else if (match && stat?.isFile()) {
+          addWorkspaceCandidate(files, { ...candidate, fileIdentity: `${stat.dev}:${stat.ino}` });
         }
       }
       visited.delete(directory.physicalPath);
@@ -187,9 +188,10 @@ export function addWorkspaceCandidate(
   files: Map<string, WorkspaceCandidate>,
   candidate: WorkspaceCandidate,
 ): void {
-  const existing = files.get(candidate.physicalPath);
+  const identity = candidate.fileIdentity ?? candidate.physicalPath;
+  const existing = files.get(identity);
   if (existing && existing.key !== candidate.key) {
-    throw new WorkspacePathError(candidate.key, `shares its physical path with '${existing.key}'`);
+    throw new WorkspacePathError(candidate.key, `identifies the same physical file as '${existing.key}'`);
   }
-  files.set(candidate.physicalPath, candidate);
+  files.set(identity, candidate);
 }
