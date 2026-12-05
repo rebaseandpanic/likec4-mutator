@@ -229,6 +229,50 @@ it('R05 checks the shared occurrence under both project contexts', async () => {
   expect(liveLink()).toMatchObject([{ targetFqn: '@app.client', title: 'observes' }]);
 });
 
+it('R05 permits a shared-file consumer to stay unresolved in its other contribution', async () => {
+  const ownerFile = 'aa-app/model.c4';
+  const peerFile = 'zz-peer/model.c4';
+  const sharedFile = 'shared/references.c4';
+  const files = {
+    [ownerFile]: 'specification { element service }\nmodel { remote = service { inner = service { leaf = service } } }\n',
+    [peerFile]: 'specification { element service }\n',
+    [sharedFile]: 'model { client = service; client -> remote.leaf }\n',
+  };
+  const appConfig = config('app', true);
+  const peerConfig = config('peer', true);
+  const withShared = {
+    'aa-app/likec4.config.json': JSON.stringify(appConfig),
+    'zz-peer/likec4.config.json': JSON.stringify(peerConfig),
+  };
+  const configuredProjects = [
+    { root: 'aa-app', config: appConfig, members: [ownerFile, sharedFile] },
+    { root: 'zz-peer', config: peerConfig, members: [peerFile, sharedFile] },
+  ];
+  const open = (sources: Record<string, string>) => LikeC4Workspace.fromFiles({ rootName: 'workspace', files: sources, configs: withShared });
+  const workspace = await open(files);
+  const app = workspace.bind('app');
+  const peer = workspace.bind('peer');
+  expect(app.project?.files).toEqual([ownerFile, sharedFile]);
+  expect(peer.project?.files).toEqual([sharedFile, peerFile]);
+  const targets = (selected: LikeC4Mutator) => selected.getRelationships({ sourceFqn: 'client' }).map(relation => relation.targetFqn);
+  expect(targets(app)).toEqual(['remote.inner.leaf']);
+  expect(targets(peer)).toEqual(['remote.leaf']);
+
+  app.updateElement('remote.inner.leaf', { title: 'Still linked' });
+  const updated = app.serialize();
+  expect(updated[sharedFile]).toBe(files[sharedFile]);
+  expect(updated[peerFile]).toBe(files[peerFile]);
+  expect(app.getElement('remote.inner.leaf')?.title).toBe('Still linked');
+  expect(targets(app)).toEqual(['remote.inner.leaf']);
+  expect(targets((await open(updated)).bind('peer'))).toEqual(['remote.leaf']);
+
+  // The installed linker builds one physical shared document in its first owner's scope.
+  // The SDK assertions above also observe the separate unresolved peer contribution.
+  await expectValidLikeC4(updated, { configuredProjects });
+  const linked = await linkedCatalogueReferences(updated, { configuredProjects });
+  expect(linked.find(ref => ref.file === sharedFile && ref.text === 'remote.leaf')?.target).toEqual({ model: 'remote.inner.leaf' });
+});
+
 it('R05 refuses a label that would change the attachment of a shared extension with an imported endpoint', async () => {
   const sharedFile = 'shared/relations.c4';
   const files = {
