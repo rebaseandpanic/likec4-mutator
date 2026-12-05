@@ -1,7 +1,7 @@
 /**
  * The single-operation commands, generated from the operation table
  * (`MUTATION_FIELDS`): one command per `apply` operation, with a flag per
- * field (see `encoding.ts`) and the shared flags `--dir`, `--output`,
+ * field (see `encoding.ts`) and the shared flags `--dir`, `--project`, `--output`,
  * `--json`.  A command is named by its operation in kebab-case
  * (`addView` → `add-view`), except that the five commands older than the
  * table ({@link KEPT_COMMANDS}) keep their names, required options and
@@ -12,13 +12,12 @@
  * same fields, applies the same rules and writes the same files as `apply`
  * with that one mutation.
  */
-import { resolve } from 'node:path';
 import type { Command } from 'commander';
-import { LikeC4Mutator } from '../mutator/mutator.js';
+import type { LikeC4Mutator } from '../mutator/mutator.js';
 import { MUTATION_FIELDS, type Mutation, validateMutation } from '../mutations-file.js';
 import { type OperationOutcome, runOperation } from '../operations/run-operation.js';
 import { addFieldOptions, asFlagError, COMMAND_ROOT, decodeFieldOptions, type FieldFlag, fieldFlags, kebabCase } from './encoding.js';
-import { loadDirectory, writeOutput } from './files.js';
+import { loadWorkspace, writeWorkspaceOutput } from './files.js';
 import type { CliIO } from './program.js';
 
 /** What an operation command needs from its program. */
@@ -128,23 +127,18 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
   const describe = (flag: FieldFlag): string => kept?.descriptions[flag.field] ?? `Field ${flag.field} of ${op}`;
   addFieldOptions(command, flags, describe, new Set(kept?.requiredOptions));
   command
-    .option('--output <path>', 'Output directory (defaults to --dir for in-place)')
+    .option('--project <id>', 'Select an exact project')
+    .option('--output <path>', 'Separate output directory (omit for in-place)')
     .option('--json', 'Print {"operation", "result"} as JSON instead of text')
-    .action(context.action((opts: Record<string, unknown> & { dir: string; output?: string; json?: boolean }) => {
+    .action(context.action(async (opts: Record<string, unknown> & { dir: string; project?: string; output?: string; json?: boolean }) => {
       try {
-        let mutation: Mutation;
-        let outcome: OperationOutcome;
-        let mutator: LikeC4Mutator;
-        try {
-          const fields = { op, ...decodeFieldOptions(flags, opts) };
-          validateMutation(fields, COMMAND_ROOT);
-          mutation = fields as Mutation;
-          mutator = LikeC4Mutator.fromFiles(loadDirectory(opts.dir));
-          outcome = runOperation(mutator, mutation);
-        } catch (err) {
-          throw asFlagError(err, op, flags, opts);
-        }
-        writeOutput(mutator, resolve(opts.output ?? opts.dir));
+        const fields = { op, ...decodeFieldOptions(flags, opts) };
+        validateMutation(fields, COMMAND_ROOT);
+        const mutation = fields as Mutation;
+        const workspace = await loadWorkspace(opts.dir);
+        const mutator = workspace.bind(opts.project);
+        const outcome = runOperation(mutator, mutation);
+        writeWorkspaceOutput(workspace, mutator, opts.output);
         if (opts.json) {
           io.stdout.write(JSON.stringify({ operation: op, result: outcome.result }, null, 2) + '\n');
         } else {
@@ -153,7 +147,8 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
         }
         return 0;
       } catch (err) {
-        io.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+        const error = asFlagError(err, op, flags, opts);
+        io.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
         return 1;
       }
     }));

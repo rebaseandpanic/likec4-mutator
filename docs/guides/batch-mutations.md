@@ -6,7 +6,7 @@ The JSON file contains a `mutations` array. Each mutation has an `op` field and 
 
 The whole JSON file is validated before any mutation runs. A missing required field or a value of the wrong type, such as `"tags": "internal"` instead of `["internal"]`, aborts with exit code 1 and an error naming its location, such as `mutations[2].links[0].url`.
 
-The validated operations run in order on one workspace. Later operations can use kinds, tags and colors added earlier in the batch. If an operation is rejected, source files and the output directory are unchanged and no success lines are printed. Once every operation succeeds, the command writes the files one at a time and prints the result lines after the writes finish. An I/O error can leave some files already written.
+The validated operations run in order on one binding of the selected project. Later operations can use kinds, tags and colors added earlier in the batch. If an operation is rejected, source files and the output directory are unchanged and no success lines are printed. Once every operation succeeds, the CLI checks the complete destination set, then writes the files and prints the result lines. An I/O error during publication can leave some files already written. [Project selection and destination flags](cli.md#apply)
 
 ## Operations
 

@@ -8,11 +8,10 @@
 import { Command, CommanderError } from 'commander';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { LikeC4Mutator } from '../mutator/mutator.js';
 import { mutationFieldPath, parseMutationsFile } from '../mutations-file.js';
 import { InvalidWriteError } from '../mutator/write-checks.js';
 import { runOperation } from '../operations/run-operation.js';
-import { likec4FileExtensionList, loadDirectory, writeOutput } from './files.js';
+import { likec4FileExtensionList, loadWorkspace, writeWorkspaceOutput } from './files.js';
 import { addOperationCommands } from './operation-commands.js';
 import { addReadCommands } from './read-commands.js';
 import { addValidateCommand } from './validate-command.js';
@@ -92,23 +91,26 @@ export function buildProgram(io: CliIO, options: BuildProgramOptions = {}): CliP
     .description('Apply a batch of mutations from a JSON file')
     .requiredOption('--dir <path>', dirDescription)
     .requiredOption('--mutations <file>', 'Path to JSON file containing mutations')
+    .option('--project <id>', 'Select an exact project')
     .option('--output <path>', 'Output directory for mutated files')
     .option('--in-place', 'Write results back to the source directory')
-    .action(action((opts: {
+    .action(action(async (opts: {
       dir: string;
       mutations: string;
+      project?: string;
       output?: string;
       inPlace?: boolean;
     }) => {
       try {
         // Load and parse mutations file
-        const mutationsRaw = readFileSync(resolve(opts.mutations), 'utf-8');
+        const batchFile = resolve(opts.mutations);
+        const mutationsRaw = readFileSync(batchFile, 'utf-8');
         // Validate the whole file before touching any LikeC4 source.
         const mutationsFile = parseMutationsFile(JSON.parse(mutationsRaw));
 
         // Load source files and create mutator
-        const files = loadDirectory(opts.dir);
-        const mutator = LikeC4Mutator.fromFiles(files);
+        const workspace = await loadWorkspace(opts.dir);
+        const mutator = workspace.bind(opts.project);
 
         // Apply each mutation in order and collect its result lines. A value
         // rejected by the library is reported with the JSON path of the
@@ -132,7 +134,7 @@ export function buildProgram(io: CliIO, options: BuildProgramOptions = {}): CliP
           return 1;
         }
 
-        writeOutput(mutator, resolve(outDir));
+        writeWorkspaceOutput(workspace, mutator, opts.output, batchFile);
         for (const line of lines) io.stdout.write(`${line}\n`);
         io.stdout.write(`Applied ${mutationsFile.mutations.length} mutation(s) successfully\n`);
         return 0;

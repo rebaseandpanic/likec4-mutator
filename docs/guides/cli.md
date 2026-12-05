@@ -16,6 +16,8 @@ For a workspace with project configuration, use a physically separate `--output`
 
 The command of an operation is the operation name in kebab-case, except the five commands that existed before the others (`add-element`, `add-relationship`, `update-element`, `remove-element`, `remove-relationship`), which keep their names, flags and output.
 
+Use `--project <id>` to select an exact project, including `default` for loose files. Without a selector, writes use the sole configured project or `default` in a workspace with no configuration. A workspace with several configured projects requires a selector and reports the available IDs on rejection. Standalone writes default to in-place.
+
 | `apply` operation | Command |
 | --- | --- |
 | `addElement` | `add-element` |
@@ -97,7 +99,7 @@ Pass structured flow arguments as JSON with `--path`, `--flow`, `--part`, `--add
 
 ### Flags
 
-A command's flags are its operation's fields in kebab-case (`viewId` → `--view-id`, `matchKind` → `--match-kind`), plus `--dir`, `--output` and `--json`. A value is encoded by the kind of the field:
+A command's flags are its operation's fields in kebab-case (`viewId` → `--view-id`, `matchKind` → `--match-kind`), plus `--dir`, `--project`, `--output` and `--json`. A value is encoded by the kind of the field:
 
 | Field | Flag | Example |
 | --- | --- | --- |
@@ -291,7 +293,7 @@ likec4-mutator remove-relationship --dir ./c4 --source app.api --target app.db -
 
 ## apply
 
-Run a [batch of mutations](batch-mutations.md#batch-mutations-format) from a JSON file. Choose `--output` to write a copy or `--in-place` to overwrite source files. See the batch guide for validation and file-writing guarantees.
+Run a [batch of mutations](batch-mutations.md#batch-mutations-format) from a JSON file. Project selection follows the same rules as [standalone operations](#operation-commands). Supply `--in-place` or `--output`. When both are supplied, `--output` takes precedence. See [Files](#files) for copy and overlay rules.
 
 ```bash
 # Write to a separate output directory
