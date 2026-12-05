@@ -11,8 +11,7 @@
  * fresh services per call; manual layouts are not read, so the command's
  * layout-drift failure cannot occur.
  *
- * Internal module: the package entry exports only {@link ValidationRecord},
- * the record of `LikeC4Mutator.validateModel`, which runs this check.
+ * The package entry exports {@link ValidationRecord} and {@link ProjectValidationOptions}.
  */
 import { DocumentValidator, GrammarUtils, URI, UriUtils, type LangiumDocument } from 'langium';
 import { withConsoleDiscarded } from '../parser/services.js';
