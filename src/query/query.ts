@@ -106,6 +106,7 @@ export class C4Query {
    * `app.api -> app.db`, `this` / `it` and sourceless `-> x` resolve to the
    * enclosing element.  A reference that cannot be resolved (unknown or
    * ambiguous name) is reported as written.
+   * Imported targets carry their project-qualified FQN.
    */
   getRelationships(opts?: { sourceFqn?: string; targetFqn?: string }): RelationshipInfo[] {
     const relations = resolveRelations(this.ast, this.workspace).map((r) =>

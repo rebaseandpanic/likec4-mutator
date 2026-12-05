@@ -28,7 +28,7 @@
  * reference text, joined with dots, so callers still see what was written.
  */
 import { compareNaturalHierarchically } from '@likec4/core/utils';
-import { forEachElementDeclaration, readStrictFqnRef, resolveFqnRef } from './fqn.js';
+import { forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from './fqn.js';
 import { removeIndent } from './likec4-text.js';
 import { relationKind } from './relation-node.js';
 import { relationFingerprint, type ExtendRelationNode, type RelationIdentity } from './relation-extends.js';
@@ -36,6 +36,7 @@ import { readSpecificationSource, type KindSpec, type SpecificationSource } from
 import type { SourceRange, SpecificationInfo } from './types.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import { isInheritedColorName } from '../parser/grammar.js';
+import type { ImportItem } from './import-index.js';
 
 /** Minimal structural view of an AST node used by this module. */
 interface AstNodeLike {
@@ -237,6 +238,8 @@ export class WorkspaceIndex {
   private readonly roots = new Map<string, string[]>();
   private readonly rootLocations = new Map<string, { file: string; range: SourceRange }>();
   private readonly uniqueDescendantsCache = new Map<string, Map<string, string>>();
+  private readonly importsByDocument = new Map<WorkspaceDocumentAst, ReadonlyMap<string, ImportItem>>();
+  private providerIndexes?: ReadonlyMap<string, WorkspaceIndex>;
 
   /** extended FQN → `extend` blocks targeting exactly it, in merge order */
   private readonly extendsOf = new Map<string, ExtendBlockRef[]>();
@@ -468,6 +471,27 @@ export class WorkspaceIndex {
     return location && { file: location.file, range: { ...location.range } };
   }
 
+  bindDocumentImports(
+    ast: WorkspaceDocumentAst,
+    imports: ReadonlyMap<string, ImportItem>,
+    providers: ReadonlyMap<string, WorkspaceIndex>,
+  ): void {
+    this.importsByDocument.set(ast, imports);
+    this.providerIndexes = providers;
+  }
+
+  rootReference(ast: WorkspaceDocumentAst, name: string): string | undefined {
+    if (this.roots.has(name)) return this.rootElement(name);
+    return this.importsByDocument.get(ast)?.get(name)?.target?.fqn;
+  }
+
+  importForIdentity(ast: WorkspaceDocumentAst, fqn: string): ImportItem | undefined {
+    const imported = splitImportedFqn(fqn);
+    if (!imported) return undefined;
+    const binding = this.importsByDocument.get(ast)?.get(imported.localFqn.split('.')[0]!);
+    return binding?.target?.project === imported.project ? binding : undefined;
+  }
+
   /**
    * Name → FQN of the elements reachable by a single name below `parent`:
    * direct children with a unique name, then deeper descendants whose name is
@@ -476,6 +500,14 @@ export class WorkspaceIndex {
   uniqueDescendants(parent: string): Map<string, string> {
     const cached = this.uniqueDescendantsCache.get(parent);
     if (cached) return cached;
+    const imported = splitImportedFqn(parent);
+    if (imported) {
+      const provider = this.providerIndexes?.get(imported.project);
+      const result = new Map([...(provider?.uniqueDescendants(imported.localFqn) ?? [])]
+        .map(([name, fqn]) => [name, `@${imported.project}.${fqn}`]));
+      this.uniqueDescendantsCache.set(parent, result);
+      return result;
+    }
 
     const children = new Map<string, string[]>();
     for (const fqn of this.childrenOf.get(parent) ?? []) {
@@ -521,7 +553,7 @@ export function resolveRelations(
   const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null).scope);
   const documentScope = uniqueAcross(modelScopes);
 
-  const resolver = new EndpointResolver(workspace, documentScope);
+  const resolver = new EndpointResolver(workspace, ast, documentScope);
   models.forEach((model, i) => {
     resolver.walkContainer(model.elements ?? [], [{ scope: modelScopes[i] }], '', results);
   });
@@ -589,7 +621,7 @@ export class DocumentReferenceResolver {
   ) {
     this.models = ast.models ?? [];
     this.modelScopes = (ast.models ?? []).map((m) => computeLocalScope(m.elements ?? [], null).scope);
-    this.resolver = new EndpointResolver(workspace, uniqueAcross(this.modelScopes));
+    this.resolver = new EndpointResolver(workspace, ast, uniqueAcross(this.modelScopes));
   }
 
   /**
@@ -643,6 +675,21 @@ export class DocumentReferenceResolver {
       if (scope) chain.push({ scope });
     }
     return this.resolver.resolveEndpoint(ref, chain);
+  }
+
+  /** Resolve authored syntax or find authored syntax for an exact imported identity. */
+  resolveInput(reference: string, position: ReferencePosition): { fqn: string; spelling: string } | undefined {
+    const imported = splitImportedFqn(reference);
+    if (!imported) {
+      const fqn = this.resolve(reference, position);
+      return fqn === undefined ? undefined : { fqn, spelling: reference };
+    }
+    const segments = imported.localFqn.split('.');
+    for (let start = 0; start < segments.length; start++) {
+      const spelling = segments.slice(start).join('.');
+      if (this.resolve(spelling, position) === reference) return { fqn: reference, spelling };
+    }
+    return undefined;
   }
 
   /**
@@ -710,7 +757,7 @@ export function resolveDocumentReferences(
 
   const models = ast.models ?? [];
   const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null).scope);
-  const resolver = new EndpointResolver(workspace, uniqueAcross(modelScopes));
+  const resolver = new EndpointResolver(workspace, ast, uniqueAcross(modelScopes));
   models.forEach((model, i) => {
     const chain: ScopeFrame[] = [{ scope: modelScopes[i] }];
     for (const raw of model.elements ?? []) {
@@ -757,7 +804,7 @@ function resolveExtendRelations(
   const results: ExtendRelationBlockRef[] = [];
   const models = ast.models ?? [];
   const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null).scope);
-  const resolver = new EndpointResolver(workspace, uniqueAcross(modelScopes));
+  const resolver = new EndpointResolver(workspace, ast, uniqueAcross(modelScopes));
   models.forEach((model, i) => {
     const chain: ScopeFrame[] = [{ scope: modelScopes[i] }];
     for (const raw of model.elements ?? []) {
@@ -788,6 +835,7 @@ interface ScopeFrame {
 class EndpointResolver {
   constructor(
     private readonly workspace: WorkspaceIndex,
+    private readonly document: WorkspaceDocumentAst,
     private readonly documentScope: LocalScope,
   ) {}
 
@@ -891,7 +939,7 @@ class EndpointResolver {
     }
     const fromDocument = this.documentScope.get(name);
     if (fromDocument !== undefined) return fromDocument;
-    return this.workspace.rootElement(name);
+    return this.workspace.rootReference(this.document, name);
   }
 }
 

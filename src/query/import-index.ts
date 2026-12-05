@@ -87,3 +87,20 @@ export function readImportDeclarations(
   }
   return declarations;
 }
+
+/** A name identifies an occurrence only when its file declares it once. */
+export function importBindings(declarations: readonly ImportDeclaration[]): ReadonlyMap<string, ImportItem> {
+  const byName = new Map<string, ImportItem[]>();
+  for (const { items } of declarations) {
+    for (const item of items) {
+      const previous = byName.get(item.name);
+      if (previous) previous.push(item);
+      else byName.set(item.name, [item]);
+    }
+  }
+  const unique = new Map<string, ImportItem>();
+  for (const [name, items] of byName) {
+    if (items.length === 1 && items[0]?.target) unique.set(name, items[0]);
+  }
+  return unique;
+}

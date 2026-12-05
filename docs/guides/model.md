@@ -8,6 +8,11 @@ resolved. A resolved target carries the exact provider ID, local root name,
 provider file and source range, and the identity `@<projectId>.<localFqn>`.
 The implicit project can be referenced by its exact ID, `default`.
 
+An imported name is visible in the file containing its declaration. Local
+names retain precedence. References through an imported root can address its
+descendants and report their project-qualified identities. A provider's own
+imports stay in that provider's files.
+
 [Documentation](../README.md)
 
 ## Supported properties reference

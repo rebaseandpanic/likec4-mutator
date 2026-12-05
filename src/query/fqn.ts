@@ -116,3 +116,11 @@ export function resolveFqnRef(ref: any): string {
 
   return parts.join('.');
 }
+
+/** Separate a public imported identity from an ordinary local FQN. */
+export function splitImportedFqn(fqn: string): { project: string; localFqn: string } | undefined {
+  if (!fqn.startsWith('@')) return undefined;
+  const separator = fqn.indexOf('.');
+  if (separator < 2 || separator === fqn.length - 1) return undefined;
+  return { project: fqn.slice(1, separator), localFqn: fqn.slice(separator + 1) };
+}

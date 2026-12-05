@@ -92,7 +92,7 @@ import { checkLikeC4, type ValidationRecord } from '../validation/likec4-check.j
 import { randomUUID } from 'node:crypto';
 import { applyEdits, lineEndingOf, withLineEnding, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
-import { readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
+import { importBindings, readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
 import type { TextInput } from './text-values.js';
 import {
   addElementEdit,
@@ -4661,7 +4661,7 @@ export class LikeC4Mutator {
 
   private rebuildProjectIndexes(): void {
     if (!this.projectInventory) return;
-    this.projectIndexes = new Map(this.projectInventory.map(project => {
+    const indexes = new Map(this.projectInventory.map(project => {
       const index = project.id === this.boundProject?.id
         ? this.workspace
         : new WorkspaceIndex(project.files.map(file => ({
@@ -4670,6 +4670,15 @@ export class LikeC4Mutator {
         })));
       return [project.id, index];
     }));
+    for (const { id, files } of this.projectInventory) {
+      const index = indexes.get(id)!;
+      for (const file of files) {
+        const document = this.providerDocuments.get(file) ?? this.document(file);
+        const imports = readImportDeclarations(document, file, id, undefined, indexes);
+        index.bindDocumentImports(document.ast, importBindings(imports), indexes);
+      }
+    }
+    this.projectIndexes = indexes;
   }
 
   /**
