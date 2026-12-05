@@ -12,7 +12,7 @@ import {
   WorkspacePaths,
   type WorkspaceCandidate,
 } from './paths.js';
-import { registerWorkspaceProjects, type RegisteredProject } from './registry.js';
+import { includeError, registerWorkspaceProjects, type RegisteredProject, type WorkspaceDirectory } from './registry.js';
 
 const compareSourceKeys = compareNaturalHierarchically('/');
 
@@ -45,7 +45,7 @@ interface DiscoveryInput {
   readonly rootName: string;
   readonly root: WorkspaceCandidate;
   readonly candidates: readonly WorkspaceCandidate[];
-  locateDirectory(directory: string, relativePath?: string): WorkspaceCandidate;
+  locateDirectory(directory: string, relativePath?: string): WorkspaceDirectory;
   resolveExtends(candidate: WorkspaceCandidate, path: string): WorkspaceCandidate;
   scanInclude(root: WorkspaceCandidate, depth: number): readonly WorkspaceCandidate[];
   read(candidate: WorkspaceCandidate): string;
@@ -64,13 +64,18 @@ export async function discoverDirectory(directory: string): Promise<DiscoveredWo
     candidates: paths.walk(key => isLikeC4Source(key) || isProjectConfig(key)),
     locateDirectory(directory, path = '.') {
       const absolute = resolve(paths.root, directory, path);
+      let candidate: WorkspaceCandidate;
       try {
-        return paths.locate(absolute);
+        candidate = paths.locate(absolute);
       } catch (error) {
         if (!isMissing(error)) throw error;
         const key = relative(paths.root, absolute).split(sep).join('/');
-        return { key, physicalPath: resolve(paths.physicalRoot, key) };
+        return { key, physicalPath: resolve(paths.physicalRoot, key), missing: true };
       }
+      if (!lstatSync(candidate.physicalPath).isDirectory()) {
+        throw new WorkspacePathError(candidate.key, 'expected a directory');
+      }
+      return candidate;
     },
     resolveExtends(declaring, path) {
       const candidate = paths.locate(resolve(paths.root, dirname(declaring.key), path));
@@ -79,14 +84,7 @@ export async function discoverDirectory(directory: string): Promise<DiscoveredWo
       }
       return candidate;
     },
-    scanInclude(root, depth) {
-      try {
-        return paths.walk(isLikeC4Source, root.key, depth);
-      } catch (error) {
-        if (!isMissing(error)) throw error;
-        return [];
-      }
-    },
+    scanInclude: (root, depth) => paths.walk(isLikeC4Source, root.key, depth),
     read: ({ physicalPath }) => readFileSync(physicalPath, 'utf-8'),
   });
 }
@@ -122,7 +120,15 @@ export async function discoverSupplied(input: SuppliedWorkspaceInput): Promise<D
     rootName: input.rootName,
     root: locate('', '.'),
     candidates: [...candidates.values()],
-    locateDirectory: (directory, path = '.') => locate(directory, path),
+    locateDirectory(directory, path = '.') {
+      const candidate = locate(directory, path);
+      for (let location = candidate.physicalPath; relative(virtualRoot, location) !== ''; location = dirname(location)) {
+        if (content.has(location)) {
+          throw new WorkspacePathError(candidate.key, 'expected a directory but encountered a supplied file');
+        }
+      }
+      return candidate;
+    },
     resolveExtends: (declaring, path) => locate(dirname(declaring.key), path),
     scanInclude: () => [],
     read({ physicalPath, key }) {
@@ -141,8 +147,16 @@ async function discover(input: DiscoveryInput): Promise<DiscoveredWorkspace> {
     if (isLikeC4Source(candidate.key)) addWorkspaceCandidate(candidates, candidate);
   }
   for (const project of projects) {
-    for (const root of project.includeRoots) {
-      for (const candidate of input.scanInclude(root, project.includeDepth)) {
+    if (project.file === undefined) continue;
+    for (const [index, root] of project.includeRoots.entries()) {
+      if (root.missing) continue;
+      let included: readonly WorkspaceCandidate[];
+      try {
+        included = input.scanInclude(root, project.includeDepth);
+      } catch (cause) {
+        throw includeError(project.file, index, cause);
+      }
+      for (const candidate of included) {
         addWorkspaceCandidate(candidates, candidate);
       }
     }

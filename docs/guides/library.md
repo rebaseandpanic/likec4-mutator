@@ -167,6 +167,10 @@ them and bounded by the workspace. Only styles are inherited. The declaring file
 precedence, then later list entries supply defaults ahead of earlier entries. Configuration
 errors carry the file path and the applicable field, when available.
 
+An include path may name a missing directory, which contributes no files. A file
+at an include path or an exclusion filter that LikeC4 cannot install stops loading
+with a configuration error.
+
 The configuration snapshot reports the `@` image alias, which defaults to `./images`,
 and the effective values of `inferTechnologyFromIcon` and `implicitViews`, which default
 to `true` and `false` respectively. Asset and stylesheet paths stay as data.

@@ -153,6 +153,28 @@ it('W08 rejects an explicit exclusion that LikeC4 cannot install before reading 
   }
 });
 
+it('W08 locates include paths that name files and allows absent directories', async () => {
+  const file = 'app/.likec4rc';
+  const configs = { [file]: '{include:{paths:["../absent","../shared.c4"]}}' };
+  const files = { 'app/model.c4': source, 'shared.c4': 'model { shared = service }' };
+  const disk = fixture({ ...configs, ...files });
+  for (const load of [
+    LikeC4Workspace.fromDirectory(disk),
+    LikeC4Workspace.fromFiles({ rootName: 'root', files, configs }),
+  ]) {
+    await expect(load).rejects.toMatchObject({
+      name: 'WorkspaceConfigError', file, field: 'include.paths[1]',
+    });
+  }
+  const missingOnly = '{include:{paths:["../absent"]}}';
+  fs.writeFileSync(join(disk, file), missingOnly);
+  const fromDisk = await LikeC4Workspace.fromDirectory(disk);
+  const fromMemory = await LikeC4Workspace.fromFiles({ rootName: 'root', files, configs: { [file]: missingOnly } });
+  expect(fromDisk.select('app').files).toEqual(['app/model.c4']);
+  expect(fromMemory.projects).toEqual(fromDisk.projects);
+  expect(fromDisk.select('default').files).toEqual(['shared.c4']);
+});
+
 it.each(['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'])('W09 rejects executable .%s configs without opening them', async (extension) => {
   const root = fixture({ 'app.c4': source });
   const marker = join(root, 'marker.txt');

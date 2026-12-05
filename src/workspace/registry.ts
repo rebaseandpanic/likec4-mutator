@@ -13,12 +13,16 @@ import { compareWorkspaceKeys, type WorkspaceCandidate } from './paths.js';
 
 const compareConfigPaths = compareNaturalHierarchically('/', true);
 
+export interface WorkspaceDirectory extends WorkspaceCandidate {
+  readonly missing?: true;
+}
+
 export interface RegisteredProject {
   readonly id: string;
   readonly root: WorkspaceCandidate;
   readonly file?: string;
   readonly config: EffectiveProjectConfig;
-  readonly includeRoots: readonly WorkspaceCandidate[];
+  readonly includeRoots: readonly WorkspaceDirectory[];
   readonly includeDepth: number;
   excludes(physicalPath: string): boolean;
 }
@@ -41,10 +45,15 @@ export function selectWorkspaceProject<T extends { readonly id: string }>(
   throw new WorkspaceProjectError(selection, projects.map(project => project.id));
 }
 
+export function includeError(file: string, index: number, cause: unknown): WorkspaceConfigError {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  return new WorkspaceConfigError(file, `include.paths[${index}]`, detail, { cause });
+}
+
 export async function registerWorkspaceProjects(
   configs: readonly LoadedProjectConfig[],
   workspace: WorkspaceCandidate,
-  locateDirectory: (directory: string, relativePath?: string) => WorkspaceCandidate,
+  locateDirectory: (directory: string, relativePath?: string) => WorkspaceDirectory,
 ): Promise<readonly RegisteredProject[]> {
   return withConsoleDiscarded(async () => {
     const manager = createIsolatedServices().shared.workspace.ProjectsManager;
@@ -59,8 +68,7 @@ export async function registerWorkspaceProjects(
         try {
           return locateDirectory(directory, path);
         } catch (cause) {
-          const detail = cause instanceof Error ? cause.message : String(cause);
-          throw new WorkspaceConfigError(file, `include.paths[${index}]`, detail, { cause });
+          throw includeError(file, index, cause);
         }
       });
       // The registrar supplies identity and exclusion matching. Keep presentation
