@@ -1,0 +1,102 @@
+import { LikeC4ProjectConfigOps } from '@likec4/config';
+import { compareNaturalHierarchically } from '@likec4/core/utils';
+import { URI } from 'langium';
+import { relative, sep } from 'node:path';
+import { createIsolatedServices, withConsoleDiscarded } from '../parser/services.js';
+import {
+  effectiveProjectConfig,
+  WorkspaceConfigError,
+  type EffectiveProjectConfig,
+  type LoadedProjectConfig,
+} from './config.js';
+import { compareWorkspaceKeys, type WorkspaceCandidate } from './paths.js';
+
+const compareConfigPaths = compareNaturalHierarchically('/', true);
+
+export interface RegisteredProject {
+  readonly id: string;
+  readonly root: WorkspaceCandidate;
+  readonly file?: string;
+  readonly config: EffectiveProjectConfig;
+  readonly includeRoots: readonly WorkspaceCandidate[];
+  readonly includeDepth: number;
+  excludes(physicalPath: string): boolean;
+}
+
+export class WorkspaceProjectError extends Error {
+  constructor(readonly project: string | undefined, readonly available: readonly string[]) {
+    const issue = project === undefined ? 'Select a project' : `Unknown project '${project}'`;
+    super(`${issue}. Available projects: ${available.join(', ')}`);
+    this.name = 'WorkspaceProjectError';
+  }
+}
+
+export function selectWorkspaceProject<T extends { readonly id: string }>(
+  projects: readonly T[],
+  selection?: string,
+): T {
+  if (selection === undefined && projects.length <= 2 && projects[0]) return projects[0];
+  const exact = projects.find(project => project.id === selection);
+  if (exact) return exact;
+  throw new WorkspaceProjectError(selection, projects.map(project => project.id));
+}
+
+export async function registerWorkspaceProjects(
+  configs: readonly LoadedProjectConfig[],
+  workspace: WorkspaceCandidate,
+  locateDirectory: (directory: string, relativePath?: string) => WorkspaceCandidate,
+): Promise<readonly RegisteredProject[]> {
+  return withConsoleDiscarded(async () => {
+    const manager = createIsolatedServices().shared.workspace.ProjectsManager;
+    const registered: RegisteredProject[] = [];
+    const ordered = [...configs].sort((a, b) => compareConfigPaths(a.file, b.file)
+      || compareWorkspaceKeys(a.file, b.file));
+
+    for (const { directory, file, config } of ordered) {
+      const root = locateDirectory(directory);
+      const include = LikeC4ProjectConfigOps.normalizeInclude(config.include);
+      const includeRoots = include.paths.map((path, index) => {
+        try {
+          return locateDirectory(directory, path);
+        } catch (cause) {
+          const detail = cause instanceof Error ? cause.message : String(cause);
+          throw new WorkspaceConfigError(file, `include.paths[${index}]`, detail, { cause });
+        }
+      });
+      // The registrar supplies identity and exclusion matching. Keep presentation
+      // settings on the configuration snapshot, where they were already normalized.
+      const result = await manager.registerProject({
+        folderUri: URI.file(root.physicalPath),
+        config: {
+          name: config.name,
+          exclude: config.exclude,
+          include: {
+            ...include,
+            paths: includeRoots.map(({ physicalPath }) =>
+              relative(root.physicalPath, physicalPath).split(sep).join('/') || '.'),
+          },
+        },
+      });
+      registered.push({
+        id: result.id,
+        root,
+        file,
+        config,
+        includeRoots,
+        includeDepth: result.includeConfig.maxDepth,
+        excludes: physicalPath => manager.isExcluded(result.id, URI.file(physicalPath)),
+      });
+    }
+
+    const implicit = manager.getProject(manager.all.at(-1)!);
+    registered.push({
+      id: implicit.id,
+      root: workspace,
+      config: effectiveProjectConfig(implicit.config),
+      includeRoots: [],
+      includeDepth: implicit.includeConfig.maxDepth,
+      excludes: physicalPath => manager.isExcluded(implicit.id, URI.file(physicalPath)),
+    });
+    return registered;
+  });
+}

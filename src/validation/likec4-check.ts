@@ -14,9 +14,8 @@
  * Internal module: the package entry exports only {@link ValidationRecord},
  * the record of `LikeC4Mutator.validateModel`, which runs this check.
  */
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
 import { URI, UriUtils } from 'langium';
+import { createIsolatedServices, withConsoleDiscarded } from '../parser/services.js';
 
 /** One failure of the check. */
 export interface ValidationRecord {
@@ -71,7 +70,7 @@ export async function checkLikeC4(files: Record<string, string>, options: LikeC4
 }
 
 async function runCheck(files: Record<string, string>, options: LikeC4CheckOptions): Promise<ValidationRecord[]> {
-  const services = createLanguageServices({ ...NoFileSystem, ...NoLikeC4ManualLayouts }).likec4;
+  const services = createIsolatedServices().likec4;
   const workspace = services.shared.workspace;
   const folder = { name: 'workspace', uri: WORKSPACE.toString() };
   workspace.WorkspaceManager.initialize({ capabilities: {}, processId: null, rootUri: folder.uri, workspaceFolders: [folder] });
@@ -118,55 +117,4 @@ async function runCheck(files: Record<string, string>, options: LikeC4CheckOptio
     }
   }
   return records;
-}
-
-// ---------------------------------------------------------------------------
-// Console capture
-// ---------------------------------------------------------------------------
-
-const CONSOLE_METHODS = ['debug', 'dir', 'error', 'info', 'log', 'table', 'trace', 'warn'] as const;
-type ConsoleMethod = (typeof CONSOLE_METHODS)[number];
-
-/** Set inside the async context of a running check. */
-const insideCheck = new AsyncLocalStorage<true>();
-
-/** The console methods replaced while at least one check runs, and how many run. */
-let capture: { originals: Record<ConsoleMethod, Console[ConsoleMethod]>; wrappers: Record<ConsoleMethod, Console[ConsoleMethod]>; active: number } | undefined;
-
-/**
- * Run `work` with console output of its own async context discarded.  The
- * console methods are wrapped while any check runs; a call made outside every
- * check's context (the caller's own output, also during an overlapping check)
- * goes to the original method.  The last check to finish restores the
- * originals, on every exit path, unless something else has replaced a method
- * since.
- */
-async function withConsoleDiscarded<T>(work: () => Promise<T>): Promise<T> {
-  if (!capture) {
-    const originals = {} as Record<ConsoleMethod, Console[ConsoleMethod]>;
-    const wrappers = {} as Record<ConsoleMethod, Console[ConsoleMethod]>;
-    for (const method of CONSOLE_METHODS) {
-      const original = console[method];
-      originals[method] = original;
-      wrappers[method] = function (this: Console, ...args: unknown[]): void {
-        if (insideCheck.getStore()) return;
-        (original as (...a: unknown[]) => void).apply(this, args);
-      } as Console[ConsoleMethod];
-      console[method] = wrappers[method] as never;
-    }
-    capture = { originals, wrappers, active: 0 };
-  }
-  const current = capture;
-  current.active++;
-  try {
-    return await insideCheck.run(true, work);
-  } finally {
-    current.active--;
-    if (current.active === 0) {
-      for (const method of CONSOLE_METHODS) {
-        if (console[method] === current.wrappers[method]) console[method] = current.originals[method] as never;
-      }
-      capture = undefined;
-    }
-  }
 }
