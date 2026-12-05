@@ -237,8 +237,8 @@ db.summary;      // undefined — LikeC4 shows 'Primary store' as the summary to
 db.technology;   // 'Postgresql' on a bound read with inference enabled
 
 mutator.getDeploymentInstance('vm1.files')!.style;
-// { icon: './img/files.svg' } — relative to model/shop.c4, where LikeC4 resolves it;
-// written as is into deployment.c4 it would point into the folder of deployment.c4
+// Flat fromFiles result: { icon: './img/files.svg' }
+// The path is relative to model/shop.c4. Bound reads also include project style defaults.
 ```
 - An instance whose `instanceOf` reference does not resolve is not reported, as LikeC4 drops it. Instances cannot be extended; `declared` holds the tags, links and metadata of the instance's own body as written.
 
