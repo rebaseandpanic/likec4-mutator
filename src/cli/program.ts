@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 import { mutationFieldPath, parseMutationsFile } from '../mutations-file.js';
 import { InvalidWriteError } from '../mutator/write-checks.js';
 import { runOperation } from '../operations/run-operation.js';
-import { normalizeWriteFileSelectors } from './encoding.js';
+import { normalizeWriteFileSelectors, writeErrorDetail } from './encoding.js';
 import { likec4FileExtensionList, loadWorkspace, writeWorkspaceOutput } from './files.js';
 import { addOperationCommands } from './operation-commands.js';
 import { addReadCommands } from './read-commands.js';
@@ -122,7 +122,7 @@ export function buildProgram(io: CliIO, options: BuildProgramOptions = {}): CliP
             lines.push(...runOperation(mutator, normalizeWriteFileSelectors(mutation)).lines);
           } catch (err) {
             if (err instanceof InvalidWriteError) {
-              throw new Error(`${mutationFieldPath(mutation.op, `mutations[${index}]`, err.field)}: ${err.detail}`);
+              throw new Error(`${mutationFieldPath(mutation.op, `mutations[${index}]`, err.field)}: ${writeErrorDetail(mutation.op, err)}`);
             }
             throw err;
           }

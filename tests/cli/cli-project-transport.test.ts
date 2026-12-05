@@ -334,6 +334,31 @@ it('C10 validates a later payload before applying a semantically invalid first o
   expect(existsSync(box.out)).toBe(false);
 });
 
+it('C10 reports the project and location of a foreign use that blocks icon removal', async () => {
+  const files = {
+    ...inputFiles,
+    [providerFile]: providerBytes + 'model {\n  observer = service {\n    icon tech:obsolete\n  }\n}\n',
+  };
+  const box = sandbox(files);
+  const sentinel = { 'sentinel.txt': 'keep output\n' };
+  writeTree(box.out, sentinel);
+  const remove = { op: 'removeLibraryIcon', name: 'tech:obsolete', file: appFile };
+  const standalone = await run(box.input, 'remove-library-icon', '--project', 'app', '--name', remove.name,
+    '--file', appFile, '--output', box.out, '--json');
+  const batch = await apply(box, 'app', [
+    { op: 'updateElement', fqn: 'app', title: 'Staged title' },
+    remove,
+  ], box.out);
+  expectField(standalone, '--name');
+  expectField(batch, 'mutations[1].name');
+  for (const result of [standalone, batch]) {
+    expect(result.stderr.split('\n').map(line => line.trim())).toContain('[provider] provider/model.c4:8:10');
+  }
+  expect(readTree(box.input)).toEqual(files);
+  expect(readTree(box.out)).toEqual(sentinel);
+  expect(existsSync(join(box.out, 'app'))).toBe(false);
+});
+
 async function readAddress(box: Sandbox, kind: SourceAddress['kind']): Promise<SourceAddress> {
   const result = kind === 'import'
     ? await run(box.input, 'list-imports', '--project', 'app', '--json')

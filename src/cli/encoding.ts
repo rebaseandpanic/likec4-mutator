@@ -288,6 +288,14 @@ function rejectionText(flags: readonly FieldFlag[], options: Readonly<Record<str
   return `--${flag}${rest.slice(field.length)}: ${detail}`;
 }
 
+/** Preserve the indexed or flag diagnostic and include the uses that block icon removal. */
+export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError): string {
+  if (op !== 'removeLibraryIcon' || !error.related?.length) return error.detail;
+  const uses = error.related.map(({ project, file, line, column }) =>
+    `  ${project === undefined ? '' : `[${project}] `}${file}:${line}:${column}`);
+  return [error.detail, ...uses].join('\n');
+}
+
 /**
  * Translate a rejection of an operation command into an error naming the
  * flag: a {@link MutationsFileError} of `validateMutation` under
@@ -298,7 +306,7 @@ function rejectionText(flags: readonly FieldFlag[], options: Readonly<Record<str
 export function asFlagError(err: unknown, op: Mutation['op'], flags: readonly FieldFlag[], options: Readonly<Record<string, unknown>>): unknown {
   if (err instanceof MutationsFileError) return new Error(rejectionText(flags, options, err.path, err.detail));
   if (err instanceof InvalidWriteError) {
-    return new Error(rejectionText(flags, options, mutationFieldPath(op, COMMAND_ROOT, err.field), err.detail));
+    return new Error(rejectionText(flags, options, mutationFieldPath(op, COMMAND_ROOT, err.field), writeErrorDetail(op, err)));
   }
   return err;
 }
