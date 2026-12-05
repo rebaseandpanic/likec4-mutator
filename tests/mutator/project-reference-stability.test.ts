@@ -238,7 +238,12 @@ it('R05 retains live bindings through compact-body formatting and refuses a subs
   const files = {
     [providerFile]: `import client from 'app'
 specification { element service }
-model { remote = service { branch = service { leaf = service 'leaf' }; leafReplica = service; leafReplica -> client } }
+model {
+  remote = service { branch = service { leaf = service 'leaf' }
+    leafReplica = service
+    leafReplica -> client
+  }
+}
 `,
     [appFile]: source,
   };
@@ -347,7 +352,10 @@ it('R05 permits a shared-file consumer to stay unresolved in its other contribut
   const files = {
     [ownerFile]: 'specification { element service }\nmodel { remote = service { inner = service { leaf = service } } }\n',
     [peerFile]: 'specification { element service }\n',
-    [sharedFile]: `model { client = service; client -> remote.leaf }
+    [sharedFile]: `model {
+  client = service
+  client -> remote.leaf
+}
 views {
   view sharedView {
     include client, remote.inner.leaf
