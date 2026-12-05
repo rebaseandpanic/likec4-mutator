@@ -136,6 +136,23 @@ it('W08 reports competing roots, missing ancestors and inheritance cycles', asyn
   })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file: 'second.json', field: 'extends' });
 });
 
+it('W08 rejects an explicit exclusion that LikeC4 cannot install before reading DSL', async () => {
+  const root = fixture({
+    '.likec4rc': JSON.stringify({ name: 'app', exclude: ['a'.repeat(65_537)] }),
+    'app.c4': source,
+  });
+  const observed = observeContentReads();
+  try {
+    await expect(LikeC4Workspace.fromDirectory(root)).rejects.toMatchObject({
+      name: 'WorkspaceConfigError', file: '.likec4rc', field: 'exclude',
+    });
+    expect(observed.paths()).toContain(join(root, '.likec4rc'));
+    expect(observed.paths()).not.toContain(join(root, 'app.c4'));
+  } finally {
+    observed.restore();
+  }
+});
+
 it.each(['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'])('W09 rejects executable .%s configs without opening them', async (extension) => {
   const root = fixture({ 'app.c4': source });
   const marker = join(root, 'marker.txt');

@@ -77,6 +77,9 @@ export async function registerWorkspaceProjects(
           },
         },
       });
+      if (config.exclude?.length && !manager.getProject(result.id).exclude) {
+        throw new WorkspaceConfigError(file, 'exclude', 'LikeC4 could not install the exclusion matcher');
+      }
       registered.push({
         id: result.id,
         root,
