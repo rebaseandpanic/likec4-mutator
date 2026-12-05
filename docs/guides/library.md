@@ -240,9 +240,10 @@ the file revision. [Import details](model.md#imports) · [Library icon details](
 - **Effective values.** A bound element without authored or kind style can still
   have an effective `style`. A missing or empty `technology` can be inferred
   from an eligible library icon. Use `ownStyle`, `styleBlockIcon`, `bodyIcon`
-  and `fromSpecification` for authored and kind contributions. A project fills
-  missing relationship color, line and head after the bidirectional tail is
-  determined from the authored tail or head and the normal-arrow fallback.
+  and `fromSpecification` for authored and kind contributions. For relationships,
+  the declaration's authored style overrides the kind's style field by field.
+  A bidirectional relationship uses the merged style's tail, then its head,
+  then the `normal` arrow. Project defaults then fill missing color, line and head.
 - **View and group reads.** `ViewInfo.routing` remains the written value.
   `effectiveRouting` is available for a bound view with a body and follows
   the written value, the last `autoLayout` rule's routing, and the project
