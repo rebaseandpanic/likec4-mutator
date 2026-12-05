@@ -139,6 +139,6 @@ it('W10 validates the exact implicit and single configured view scopes after a w
   expect(updated['project/model.c4']).toBe(files['project/model.c4']);
   await expectValidLikeC4(updated, {
     configuredProjects: [{ root: 'project', config: { name: 'named' }, members: ['project/model.c4'] }],
-    expectedViews: { named: ['namedIndex'], default: ['looseIndex'] },
+    expectedViews: { named: ['index', 'namedIndex'], default: ['index', 'looseIndex'] },
   });
 });
