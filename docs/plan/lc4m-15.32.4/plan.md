@@ -111,11 +111,11 @@ Use the current commands in the project's testing section and the existing `npm 
 <a id="T007"></a>
 #### T007 — Source occurrence addresses and import declaration traversal
 
-**Paths** `src/workspace/source-address.ts`, `src/query/import-index.ts`, `src/mutator/mutator.ts`, `src/index.ts`, `docs/guides/library.md`.
+**Paths** `src/workspace/source-address.ts`, `src/query/import-index.ts`, `src/mutator/mutator.ts`, `src/index.ts`, `docs/guides/library.md`, `tests/types/project-address-contract.ts`.
 
 **Mechanism** Define the common import/icon occurrence address type and issue addresses through selected import declaration reads. Traverse the reverse `Imported.prev` chain in source order, preserving written names, project, form and CST bounds. Each JSON-round-trippable address records selected project, canonical file, exact occurrence and a fingerprint of its source content. The edit consumers match those attributes against the current snapshot. Addresses issued by a live instance also carry that instance's file revision for comparison by the issuer. Retain the revision across unrelated file edits and restore it on rollback, so a new revision has a different address even if bytes recur. The content fingerprint supports matching across separate CLI invocations.
 
-**Gate** Import declaration reads preserve both written forms and issue exact occurrence addresses. Issued addresses distinguish neighboring entries and project/file identities. Re-reading after unrelated edits returns the same address and a superseding file revision yields a different address.
+**Gate** Import declaration reads preserve both written forms and issue exact occurrence addresses. Issued addresses distinguish neighboring entries and project/file identities. Re-reading after unrelated edits returns the same address and a superseding file revision yields a different address. The existing `tsc -p tests/types` lint step compiles the fixture for the published serializable occurrence address and import declaration read.
 
 <a id="T008"></a>
 #### T008 — Import inventories and root targets
