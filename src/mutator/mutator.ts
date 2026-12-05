@@ -2359,7 +2359,7 @@ export class LikeC4Mutator {
       }
     }
 
-    const apply = () => this.applyEditGroups(editsByFile, 'source');
+    const apply = () => this.applyEditGroups(editsByFile, patch.label === undefined ? 'source' : 'label');
     return { changedFiles: patch.label === undefined ? apply() : refusedOn('label', apply) };
   }
 
@@ -4895,11 +4895,17 @@ export class LikeC4Mutator {
   ): RelationIdentity {
     const text = applyEdits(doc.fullText, withLineEnding(edits, lineEndingOf(doc.fullText)));
     const updated = refusedOn('label', () => this.parseEdited(file, text));
+    let workspace = this.workspace;
+    if (this.boundProject) {
+      const documents = new Map(this.documents).set(file, updated);
+      workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
+      this.buildProjectIndexes(documents, workspace);
+    }
     const offsetOf = (node: unknown) => (node as { $cstNode?: { offset: number } }).$cstNode?.offset;
     const currentOffset = offsetOf(relation.node);
-    const next = resolveRelations(updated.ast, this.workspace).find(({ node }) => offsetOf(node) === currentOffset);
+    const next = resolveRelations(updated.ast, workspace).find(({ node }) => offsetOf(node) === currentOffset);
     if (!next) throw new InvalidWriteError('label', 'the edited relationship could not be located');
-    return this.workspace.effectiveIdentity(relationIdentity(next));
+    return workspace.effectiveIdentity(relationIdentity(next));
   }
 
   /** Other relationships to which extension blocks of this fingerprint apply. */

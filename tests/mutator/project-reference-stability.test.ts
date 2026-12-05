@@ -145,6 +145,35 @@ it('R05 checks the shared occurrence under both project contexts', async () => {
   expect(target('peer')).toBe('remote.leaf');
 });
 
+it('R05 refuses a label that would change the attachment of a shared extension with an imported endpoint', async () => {
+  const sharedFile = 'shared/relations.c4';
+  const files = {
+    [providerFile]: providerSource,
+    [appFile]: `${appSource}model {\n  client -> remote.leaf 'current'\n  client -> remote.leaf 'reserved'\n}\n`,
+    [sharedFile]: `import remote from 'provider'\nmodel {\n  extend client -> remote.leaf 'reserved' { metadata { owner 'Shared' } }\n}\n`,
+  };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    ...configs,
+    'app/likec4.config.json': JSON.stringify(config('app', true)),
+  } })).bind('app');
+  const selector = { source: 'client', target: '@provider.remote.leaf' };
+  const expected = [
+    { title: 'current', targetFqn: '@provider.remote.leaf', owner: undefined },
+    { title: 'reserved', targetFqn: '@provider.remote.leaf', owner: 'Shared' },
+  ];
+  const relations = () => app.getRelationships({ sourceFqn: 'client', targetFqn: '@provider.remote.leaf' })
+    .map(({ title, targetFqn, metadata }) => ({ title, targetFqn, owner: metadata?.owner }));
+  expect(relations()).toEqual(expected);
+  expect(() => app.updateRelationship({ ...selector, matchTitle: 'current' }, { label: 'reserved' }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'label',
+      related: [expect.objectContaining({ file: sharedFile, construct: 'extend-block' })],
+    }));
+  expect(() => app.updateRelationship({ ...selector, matchTitle: 'reserved' }, { label: 'different' }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'label' }));
+  expect(app.serialize()).toEqual(files);
+  expect(relations()).toEqual(expected);
+});
+
 it('R06 restricts structural edits to the selected owner and preserves foreign links after a permitted edit', async () => {
   const files = { [providerFile]: providerSource, [appFile]: `${appSource}model { client -> remote.leaf }\n` };
   const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
