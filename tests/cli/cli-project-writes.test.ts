@@ -1,4 +1,4 @@
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -218,7 +218,7 @@ const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; applyO
   {
     name: 'parent is a regular file',
     prepare: box => {
-      rmSync(dirname(join(box.out, last)));
+      rmdirSync(dirname(join(box.out, last)));
       writeFileSync(dirname(join(box.out, last)), 'parent sentinel');
       return box.out;
     },
