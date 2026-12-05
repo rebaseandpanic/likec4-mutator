@@ -369,7 +369,14 @@ export async function expectValidLikeC4(
       // The documents are built above. Compute this exact model because the
       // async builder also aliases "default" to a sole configured project.
       if (id === expectedNativeModelError?.project) {
-        expect(() => services.likec4.ModelBuilder.unsafeSyncComputeModel(id)).toThrow(expectedNativeModelError.message);
+        let thrown: unknown;
+        try {
+          services.likec4.ModelBuilder.unsafeSyncComputeModel(id);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(Error);
+        expect((thrown as Error).message).toBe(expectedNativeModelError.message);
         continue;
       }
       const model = services.likec4.ModelBuilder.unsafeSyncComputeModel(id);
