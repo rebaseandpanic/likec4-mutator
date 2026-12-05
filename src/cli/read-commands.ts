@@ -12,6 +12,7 @@
  * The table is tied to the mutator at compile time: every public method is
  * an `apply` operation, a read entry, or named in {@link NOT_READ}.
  */
+import { sep } from 'node:path';
 import type { Command } from 'commander';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import type { Mutation } from '../mutations-file.js';
@@ -387,6 +388,7 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
     .action(context.action(async (opts: Record<string, unknown> & { dir: string; project?: string; json?: boolean; source?: boolean }) => {
       try {
         const given = decodeFieldOptions(flags, opts);
+        if (entry.form === 'filter' && typeof given.file === 'string') given.file = given.file.split(sep).join('/');
         const args = entry.form === 'none' ? [] : entry.form === 'address' ? [given[flags[0].field]] : [given];
         const workspace = await loadWorkspace(opts.dir);
         const mutator = workspace.bind(opts.project);

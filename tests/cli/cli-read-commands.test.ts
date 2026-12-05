@@ -12,9 +12,9 @@
  * the library methods' own values for the same arguments, and for row 31
  * the text `list-elements` printed before this change.
  */
-import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
@@ -208,6 +208,41 @@ model { store = service 'Storage' { icon tech:postgresql } }`,
       ownStyle: { icon: 'tech:postgresql' },
     });
     expect(text.stdout).toMatch(/^Technology:\s+Postgresql$/m);
+  }
+});
+
+it.each([
+  { command: 'list-views', nested: { id: 'nestedOverview' }, literal: { id: 'literalOverview' } },
+  { command: 'list-views-blocks', nested: { views: ['nestedOverview'] }, literal: { views: ['literalOverview'] } },
+  { command: 'list-library-icon-uses', nested: { name: 'tech:react' }, literal: { name: 'tech:vue' } },
+])('C03 $command filters nested sources using the host separator', async ({ command, nested, literal }) => {
+  const dir = modelOf({ 'other.c4': `specification { element service }
+model { other = service { icon tech:postgresql } }
+views { view otherOverview { include * } }` });
+  const source = 'architecture/diagrams/model.c4';
+  const absolute = join(dir, source);
+  const filter = async (file: string) => {
+    const result = await read(dir, [command, '--file', file, '--json']);
+    expect([result.code, result.stderr]).toEqual([0, '']);
+    return JSON.parse(result.stdout);
+  };
+  try {
+    mkdirSync(dirname(absolute), { recursive: true });
+    writeFileSync(absolute, `model { nested = service { icon tech:react } }
+views { view nestedOverview { include * } }`);
+    for (const file of new Set([source, join('architecture', 'diagrams', 'model.c4')])) {
+      expect(await filter(file)).toMatchObject([{ file: source, ...nested }]);
+    }
+    expect(await filter(`./${source}`)).toEqual([]);
+    if (sep === '/') {
+      const literalFile = 'legacy\\model.c4';
+      writeFileSync(join(dir, literalFile), `model { literal = service { icon tech:vue } }
+views { view literalOverview { include * } }`);
+      expect(await filter(source.replaceAll('/', '\\'))).toEqual([]);
+      expect(await filter(literalFile)).toMatchObject([{ file: literalFile, ...literal }]);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
