@@ -625,7 +625,7 @@ export class LikeC4Mutator {
     this.views = new ViewIndex([]);
     this.globals = new GlobalsIndex([]);
     this.deploymentQuery = this.createDeploymentQuery();
-    this.parseAll();
+    if (this.sources.size > 0) this.parseAll();
   }
 
   /**
@@ -637,13 +637,15 @@ export class LikeC4Mutator {
 
   static fromWorkspace(workspace: LikeC4Workspace, selection?: string): LikeC4Mutator {
     const project = workspace.select(selection);
-    const selectedSources = Object.fromEntries(project.files.map(file => [file, workspace.sources[file]!]));
-    const mutator = new LikeC4Mutator(selectedSources);
+    const mutator = new LikeC4Mutator({});
     mutator.boundProject = project;
     mutator.presentation = projectStyleDefaults(project.config);
     mutator.projectInventory = workspace.projects;
     mutator.editableFiles = new Set(project.editableFiles);
     mutator.sources = new Map(Object.entries(workspace.sources));
+    for (const file of project.files) {
+      mutator.documents.set(file, mutator.parser.parse(workspace.sources[file]!));
+    }
     for (const [file, source] of mutator.sources) {
       if (!mutator.documents.has(file)) mutator.providerDocuments.set(file, mutator.parser.parse(source));
     }
