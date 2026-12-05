@@ -124,7 +124,11 @@ interface RefLike {
  *
  * @throws {Error} (internal) for a reference type the inventory does not know
  */
-export function unmodelledInventory(documents: Iterable<{ file: string; parsed: ParsedDocument }>, viewIndex?: ViewIndex): UnmodelledName[] {
+export function unmodelledInventory(
+  documents: Iterable<{ file: string; parsed: ParsedDocument }>,
+  viewIndex?: ViewIndex,
+  projectAware = false,
+): UnmodelledName[] {
   const services = getServices();
   const reflection = services.shared.AstReflection;
   const names: UnmodelledName[] = [];
@@ -137,6 +141,7 @@ export function unmodelledInventory(documents: Iterable<{ file: string; parsed: 
     };
 
     walk(parsed.ast as AstLike, undefined, (node, property, ref, at) => {
+      if (projectAware && node.$type === 'Imported' && ref.$refNode) return;
       if (views.stepReference(node as ViewAstNode)) return;
       place = at;
       const type = reflection.getTypeMetaData(node.$type ?? '').properties[property]?.referenceType;

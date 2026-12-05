@@ -23,9 +23,12 @@ import {
 } from '../query/deployment-query.js';
 import { DeploymentResolver } from '../query/deployment-resolver.js';
 import {
+  carryReferenceRange,
+  changedContributionReference,
   compareReferenceSnapshots,
   pairReferenceSnapshots,
   referencePrefix,
+  sameReferenceLocation,
   takeReferenceSnapshot,
   type PairingOptions,
   type ReferenceRecord,
@@ -910,7 +913,10 @@ export class LikeC4Mutator {
     // A root element goes to `file`, else to the default file (FR-021, D62).
     const placement = parentFqn ? undefined : chooseBlockPlacement('model', this.editableDocuments(), opts.file);
     const filename = placement ? placement.file : this.findFileContaining(parentFqn!);
-    if (!filename) throw new Error(`Parent element '${parentFqn}' not found in any file`);
+    if (!filename) {
+      if (this.boundProject) throw new InvalidWriteError('parent', `no editable declaration for '${parentFqn}' in this project`);
+      throw new Error(`Parent element '${parentFqn}' not found in any file`);
+    }
     if (parentFqn) this.requireEditable(filename, 'parent');
 
     const fqn = parentFqn ? `${parentFqn}.${opts.name}` : opts.name;
@@ -930,7 +936,7 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      this.applyEdit(filename, edit);
+      this.applyEdit(filename, edit, 'name');
       this.rejectChangedReferences(before, new Map([[filename, insertedRanges(doc.fullText, [edit])]]), fqn);
     } catch (err) {
       this.restore(snapshot);
@@ -1078,6 +1084,7 @@ export class LikeC4Mutator {
   removeElement(fqn: string, options: RemoveOptions = {}): RemoveElementResult {
     const filename = typeof fqn === 'string' ? this.findFileContaining(fqn) : null;
     if (!filename) throw new InvalidWriteError('fqn', `${JSON.stringify(fqn)} is not an element declared in the loaded files`);
+    this.requireEditable(filename, 'fqn');
     const cascade = options.cascade === true;
     const policy = this.elementRemovalPolicy(fqn, filename, cascade);
 
@@ -1132,7 +1139,7 @@ export class LikeC4Mutator {
     try {
       // The owned constructs, the closure and the cascade, planned on this
       // generation, are written as one group of edits per file.
-      refusedOn('fqn', () => this.applyRemovalGroups(parts, policy.plan));
+      refusedOn('fqn', () => this.applyRemovalGroups(parts, policy.plan, 'fqn'));
       this.rejectChangedReferences(before, new Map(), fqn, { field: 'fqn', action: 'removing' });
     } catch (err) {
       this.restore(snapshot);
@@ -1192,6 +1199,7 @@ export class LikeC4Mutator {
     if (file === null || !nameToken) {
       throw new InvalidWriteError('fqn', `no element '${fqn}' is declared in a loaded file`);
     }
+    this.requireEditable(file, 'fqn');
     const dot = fqn.lastIndexOf('.');
     const parent = dot === -1 ? undefined : fqn.slice(0, dot);
     const newFqn = parent === undefined ? newName : `${parent}.${newName}`;
@@ -1740,7 +1748,7 @@ export class LikeC4Mutator {
    * inventory, affected mode).  None is cascadable.
    */
   private rejectUsedName(uses: readonly KindPlace[], name: string, classes: readonly UnmodelledNameClass[], subject: string): void {
-    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views, this.boundProject !== undefined);
     const hits = classes.flatMap((nameClass) => affectedNameHits(this.unmodelled!, new Set([name]), nameClass));
     const unique = [...new Map(hits.map((hit) => [`${hit.file}:${hit.segments[0]!.offset}`, hit])).values()];
     if (uses.length === 0 && unique.length === 0) return;
@@ -1861,7 +1869,7 @@ export class LikeC4Mutator {
   private writeSpecification(edits: Map<string, TextEdit[]>, field: string): SpecificationWriteResult {
     let changedFiles: string[] = [];
     refusedOn(field, () => {
-      changedFiles = this.applyEditGroups(edits);
+      changedFiles = this.applyEditGroups(edits, field);
     });
     return { changedFiles };
   }
@@ -1895,9 +1903,11 @@ export class LikeC4Mutator {
     if (!this.workspace.has(fqn)) {
       throw new InvalidWriteError('fqn', `no element '${fqn}' is declared in a loaded file (LikeC4 would not resolve the extend block)`);
     }
+    const file = this.findFileContaining(fqn)!;
+    this.requireEditable(file, 'fqn');
     this.checkExtendFile(opts.file);
     this.checkContributions(opts);
-    const declared = buildFqnIndex(this.document(this.findFileContaining(fqn)!).ast).get(fqn)?.node.body;
+    const declared = buildFqnIndex(this.document(file).ast).get(fqn)?.node.body;
     this.rejectPresentMetadata(opts.metadata, [declared, ...this.workspace.extendBlocks(fqn).map((block) => block.node.body)], `the element '${fqn}'`);
     const target = this.workspace.extendBlocks(fqn).find((block) => block.file === opts.file);
     return this.writeExtend(opts.file, opts, target, (indent, contributions) => generateElementExtend(indent, fqn, contributions));
@@ -1937,6 +1947,7 @@ export class LikeC4Mutator {
    */
   addRelationshipExtend(selector: RelationshipSelector, opts: AddRelationshipExtendOpts): AddExtendResult {
     const selected = this.selectRelationship(selector);
+    this.requireEditable(selected.file, 'source');
     this.checkExtendFile(opts.file);
     this.checkContributions(opts);
     const own = relationIdentity(selected.relation);
@@ -2345,7 +2356,7 @@ export class LikeC4Mutator {
       }
     }
 
-    const apply = () => this.applyEditGroups(editsByFile);
+    const apply = () => this.applyEditGroups(editsByFile, 'source');
     return { changedFiles: patch.label === undefined ? apply() : refusedOn('label', apply) };
   }
 
@@ -2507,7 +2518,7 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      refusedOn('file', () => this.applyEdit(filename, edit));
+      refusedOn('file', () => this.applyEdit(filename, edit, 'id'));
       this.rejectChangedReferences(
         before,
         new Map([[filename, insertedRanges(doc.fullText, [edit])]]),
@@ -2700,7 +2711,7 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot(new Set([view.node, ...(plan?.removed ?? [])]));
     const snapshot = this.snapshot();
     try {
-      refusedOn('id', () => this.applyRemovalGroups([{ file, node: view.node }], plan));
+      refusedOn('id', () => this.applyRemovalGroups([{ file, node: view.node }], plan, 'id'));
       this.rejectChangedReferences(before, new Map(), id, { field: 'id', action: 'removing the view' });
     } catch (err) {
       this.restore(snapshot);
@@ -3206,7 +3217,7 @@ export class LikeC4Mutator {
     try {
       let changedFiles: string[] = [];
       refusedOn('newName', () => {
-        changedFiles = this.applyEditGroups(edits);
+        changedFiles = this.applyEditGroups(edits, 'newName');
       });
       this.rejectChangedReferences(before, inserted, name, { field: 'newName', action: `renaming '${name}' to '${newName}'` }, pairing);
       return { changedFiles };
@@ -3250,7 +3261,7 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot(new Set([definition.node, ...(plan?.removed ?? [])]));
     const snapshot = this.snapshot();
     try {
-      refusedOn('name', () => this.applyRemovalGroups([{ file: definition.file, node: definition.node }], plan));
+      refusedOn('name', () => this.applyRemovalGroups([{ file: definition.file, node: definition.node }], plan, 'name'));
       this.rejectChangedReferences(before, new Map(), name, { field: 'name', action: `removing the ${GLOBAL_TYPE_NAMES[definition.type]}` });
     } catch (err) {
       this.restore(snapshot);
@@ -3830,13 +3841,19 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot(removed);
     const snapshot = this.snapshot();
     try {
-      refusedOn(field, () => this.applyEditsToFile(file, edits));
+      refusedOn(field, () => this.applyEditsToFile(file, edits, field));
+      const ordered = withLineEnding(edits, lineEndingOf(doc.fullText)).sort((a, b) => a.offset - b.offset || a.end - b.end);
+      const options = validateCandidate?.() ?? pairing;
       this.rejectChangedReferences(
         before,
         new Map([[file, insertedRanges(doc.fullText, edits)]]),
         file,
         { field, action: `writing into '${file}'` },
-        validateCandidate?.() ?? pairing,
+        this.boundProject ? {
+          ...options,
+          sameBinding: (old, current) => sameReferenceLocation(old.entry.importBinding, current.entry.importBinding,
+            (sourceFile, range) => sourceFile === file ? carryReferenceRange(range, doc.fullText, ordered) : range),
+        } : options,
       );
     } catch (err) {
       this.restore(snapshot);
@@ -3922,7 +3939,7 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      this.applyEdit(filename, edit);
+      this.applyEdit(filename, edit, 'name');
       this.rejectChangedReferences(before, new Map([[filename, insertedRanges(doc.fullText, [edit])]]), id);
     } catch (err) {
       this.restore(snapshot);
@@ -4160,7 +4177,7 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      this.applyEdit(node.file, edit);
+      this.applyEdit(node.file, edit, 'name');
       this.rejectChangedReferences(before, new Map([[node.file, insertedRanges(doc.fullText, [edit])]]), id);
     } catch (err) {
       this.restore(snapshot);
@@ -4645,7 +4662,7 @@ export class LikeC4Mutator {
   private rebuildQueries(): void {
     const documents = [...this.documents].map(([file, doc]) => ({ file, ast: doc.ast }));
     this.workspace = new WorkspaceIndex(documents);
-    this.rebuildProjectIndexes();
+    this.projectIndexes = this.buildProjectIndexes(this.documents, this.workspace);
     this.deployments = new DeploymentIndex(documents);
     this.views = new ViewIndex(documents);
     this.globals = new GlobalsIndex(documents);
@@ -4660,25 +4677,30 @@ export class LikeC4Mutator {
   }
 
   private rebuildProjectIndexes(): void {
-    if (!this.projectInventory) return;
+    this.projectIndexes = this.buildProjectIndexes(this.documents, this.workspace);
+  }
+
+  private buildProjectIndexes(documents: ReadonlyMap<string, ParsedDocument>, selected: WorkspaceIndex): ReadonlyMap<string, WorkspaceIndex> | undefined {
+    if (!this.projectInventory) return undefined;
+    const loaded = (file: string) => documents.get(file) ?? this.providerDocuments.get(file)!;
     const indexes = new Map(this.projectInventory.map(project => {
       const index = project.id === this.boundProject?.id
-        ? this.workspace
+        ? selected
         : new WorkspaceIndex(project.files.map(file => ({
           file,
-          ast: (this.providerDocuments.get(file) ?? this.document(file)).ast,
+          ast: loaded(file).ast,
         })));
       return [project.id, index];
     }));
     for (const { id, files } of this.projectInventory) {
       const index = indexes.get(id)!;
       for (const file of files) {
-        const document = this.providerDocuments.get(file) ?? this.document(file);
+        const document = loaded(file);
         const imports = readImportDeclarations(document, file, id, undefined, indexes);
-        index.bindDocumentImports(document.ast, importBindings(imports), indexes);
+        index.bindDocumentImports(document.ast, importBindings(imports), indexes, imports);
       }
     }
-    this.projectIndexes = indexes;
+    return indexes;
   }
 
   /**
@@ -4802,20 +4824,24 @@ export class LikeC4Mutator {
    *
    * @returns The files whose text changed, in load order.
    */
-  private applyEditGroups(editsByFile: Map<string, TextEdit[]>): string[] {
-    for (const file of editsByFile.keys()) this.requireEditable(file);
+  private applyEditGroups(editsByFile: Map<string, TextEdit[]>, field = 'file'): string[] {
+    for (const file of editsByFile.keys()) this.requireEditable(file, field);
     const staged = new Map<string, ParsedDocument>();
+    const normalized = new Map<string, TextEdit[]>();
     for (const [file, source] of this.sources) {
       const edits = editsByFile.get(file);
       if (edits === undefined) continue;
-      const updated = applyEdits(source, withLineEnding(edits, lineEndingOf(source)));
+      const written = withLineEnding(edits, lineEndingOf(source));
+      const updated = applyEdits(source, written);
       if (updated === source) {
         this.checkEditedDocument(file, source, this.document(file));
       } else {
         staged.set(file, this.parseEdited(file, updated));
+        normalized.set(file, written.sort((a, b) => a.offset - b.offset || a.end - b.end));
       }
     }
     if (staged.size === 0) return [];
+    if (this.boundProject) this.rejectUnstableProjectReferences(staged, normalized, field);
     const previous = this.snapshot();
     try {
       for (const [file, doc] of staged) {
@@ -4829,6 +4855,32 @@ export class LikeC4Mutator {
       throw error;
     }
     return [...staged.keys()];
+  }
+
+  /** Check all contributions against their own indexes before publishing the staged documents. */
+  private rejectUnstableProjectReferences(
+    staged: ReadonlyMap<string, ParsedDocument>,
+    edits: ReadonlyMap<string, TextEdit[]>,
+    field: string,
+  ): void {
+    const documents = new Map([...this.documents, ...staged]);
+    const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
+    const indexes = this.buildProjectIndexes(documents, workspace)!;
+    const carry = (file: string, range: TextRange): TextRange | undefined => {
+      const change = edits.get(file);
+      return change ? carryReferenceRange(range, this.sources.get(file)!, change) : range;
+    };
+    for (const project of this.projectInventory!) {
+      const selected = project.id === this.boundProject!.id;
+      const current = new Map(project.files.map(file => [file, this.documents.get(file) ?? this.providerDocuments.get(file)!]));
+      const prospective = new Map(project.files.map(file => [file, documents.get(file) ?? this.providerDocuments.get(file)!]));
+      const before = selected ? this.referenceSnapshot() : planGeneration(current, this.projectIndexes!.get(project.id), project.id).snapshot;
+      const after = planGeneration(prospective, indexes.get(project.id), project.id).snapshot;
+      const offending = changedContributionReference(before, after, carry, entry =>
+        !selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item');
+      if (!offending) continue;
+      throw projectReferenceError(project.id, field, offending.entry);
+    }
   }
 
   /** Read the edited title from the source that will be published. */
@@ -4977,6 +5029,9 @@ export class LikeC4Mutator {
     const instances: string[] = [];
     for (const entry of catalogue.intoElement(fqn)) {
       if (insideElement(entry)) continue;
+      if (this.boundProject && !this.editableFiles!.has(entry.file)) {
+        throw projectReferenceError(this.boundProject.id, 'fqn', entry);
+      }
       switch (entry.role) {
         case 'relationship-endpoint':
         case 'extend-element-target':
@@ -5047,7 +5102,11 @@ export class LikeC4Mutator {
    * constructs that stay.  All positions are those of the current
    * generation.
    */
-  private applyRemovalGroups(parts: ReadonlyArray<{ file: string | undefined; node: object }>, plan: CascadePlan | undefined): void {
+  private applyRemovalGroups(
+    parts: ReadonlyArray<{ file: string | undefined; node: object }>,
+    plan: CascadePlan | undefined,
+    field: string,
+  ): void {
     const ranges = new Map<string, Array<{ offset: number; end: number }>>();
     for (const { file, node } of parts) {
       const cst = (node as { $cstNode?: { offset: number; end: number } }).$cstNode;
@@ -5061,7 +5120,7 @@ export class LikeC4Mutator {
       const inside = (edit: TextEdit): boolean => whole.some((range) => edit.offset >= range.offset && edit.end <= range.end);
       groups.set(file, [...removalEditsForRanges(this.document(file).fullText, whole), ...(plan?.partial.get(file) ?? []).filter((edit) => !inside(edit))]);
     }
-    this.applyEditGroups(groups);
+    this.applyEditGroups(groups, field);
   }
 
   /**
@@ -5098,7 +5157,7 @@ export class LikeC4Mutator {
     },
   ): { plan: CascadePlan | undefined; cascaded: CascadedReference[] } {
     const { field, subject, cascade } = options;
-    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views, this.boundProject !== undefined);
     const at = new Set([...listed.keys()].map((entry) => `${entry.file}:${entry.offset}`));
     const hits = affectedNameHits(this.unmodelled, names, options.nameClass ?? 'element').filter((hit) => {
       const first = hit.segments[0]!;
@@ -5286,7 +5345,7 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `field`
    */
   private rejectCapturedName(name: string, nameClass: UnmodelledNameClass, field: string, subject: string): void {
-    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views, this.boundProject !== undefined);
     const [hit] = newNameCaptures(this.unmodelled, name, nameClass);
     if (!hit) return;
     throw new InvalidWriteError(
@@ -5313,7 +5372,7 @@ export class LikeC4Mutator {
     action: string,
     classes: readonly UnmodelledNameClass[] = ['element'],
   ): void {
-    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views);
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views, this.boundProject !== undefined);
     const inventory = this.unmodelled;
     const [hit] = classes.flatMap((nameClass) => affectedNameHits(inventory, names, nameClass));
     if (!hit) return;
@@ -5375,6 +5434,9 @@ export class LikeC4Mutator {
     const withoutImage: RelatedConstruct[] = [];
     for (const { entry } of changed) {
       const target = entry.target!;
+      if (this.boundProject && !this.editableFiles!.has(entry.file)) {
+        throw projectReferenceError(this.boundProject.id, write.field, entry);
+      }
       if (entry.unmodelled) {
         throw new InvalidWriteError(
           'fqn',
@@ -5425,7 +5487,7 @@ export class LikeC4Mutator {
     let generation = { catalogue, snapshot: before };
     const step = (groups: Map<string, TextEdit[]>): void => {
       if (groups.size === 0) return;
-      for (const file of groups.keys()) this.requireEditable(file);
+      for (const file of groups.keys()) this.requireEditable(file, write.field);
       for (const [file, edits] of groups) {
         const text = planned.get(file)!;
         const written = withLineEnding(edits, lineEndingOf(text));
@@ -5434,7 +5496,9 @@ export class LikeC4Mutator {
         parsed.set(file, doc);
         composed.set(file, composeEdits(composed.get(file) ?? [], written));
       }
-      generation = planGeneration(parsed);
+      const workspace = new WorkspaceIndex([...parsed].map(([file, doc]) => ({ file, ast: doc.ast })));
+      this.buildProjectIndexes(parsed, workspace);
+      generation = planGeneration(parsed, workspace, this.boundProject?.id);
     };
 
     const state = this.snapshot();
@@ -5481,13 +5545,19 @@ export class LikeC4Mutator {
       // One group of edits per changed file, written once.
       let changedFiles: string[] = [];
       refusedOn(write.field, () => {
-        changedFiles = this.applyEditGroups(composed);
+        changedFiles = this.applyEditGroups(composed, write.field);
       });
+      for (const edits of composed.values()) edits.sort((a, b) => a.offset - b.offset || a.end - b.end);
       const [change] = compareReferenceSnapshots(before, this.referenceSnapshot(), new Map(), {
         expectedPrefix: (record) => expectedPrefix(record, stage(true)),
         expectedTarget: (record) => sigma.key(record.target!.key),
+        sameBinding: (old, current) => sameReferenceLocation(old.entry.importBinding, current.entry.importBinding, (file, range) => {
+          const edits = composed.get(file);
+          return edits ? carryReferenceRange(range, state.sources.get(file)!, edits) : range;
+        }),
       });
       if (change) {
+        if (this.boundProject) throw projectReferenceError(this.boundProject.id, write.field, change.original);
         throw new InvalidWriteError(
           write.field,
           `${write.action} changes what an existing reference links to: the ${change.role} '${change.text}' in '${change.file}' ` +
@@ -5529,7 +5599,7 @@ export class LikeC4Mutator {
 
   /** The reference catalogue of the current indices, built on first use. */
   private referenceCatalogue(): ReferenceCatalogue {
-    this.catalogue ??= buildReferenceCatalogue(this.workspace, this.deployments, this.views);
+    this.catalogue ??= buildReferenceCatalogue(this.workspace, this.deployments, this.views, this.boundProject?.id);
     return this.catalogue;
   }
 
@@ -5561,6 +5631,7 @@ export class LikeC4Mutator {
   ): void {
     const [change] = compareReferenceSnapshots(before, this.referenceSnapshot(), inserted, pairing);
     if (!change) return;
+    if (this.boundProject) throw projectReferenceError(this.boundProject.id, write.field, change.original);
     throw new InvalidWriteError(
       write.field,
       `${write.action} '${fqn}' changes what an existing reference links to: the ${change.role} '${change.text}' in '${change.file}' ` +
@@ -5747,7 +5818,7 @@ export class LikeC4Mutator {
           // The reference policy's path (nodes and instances): every
           // construct and the cascade, planned on this generation, in one
           // group of edits per file.
-          this.applyRemovalGroups(parts, part.cascade);
+          this.applyRemovalGroups(parts, part.cascade, part.field);
           return;
         }
         // `extend <node>` blocks: one construct at a time (each removal
@@ -5852,8 +5923,8 @@ export class LikeC4Mutator {
    * Use a single-file setup or pass an explicit target file (future work) when
    * precise file targeting is required.
    */
-  private applyEdit(filename: string, edit: TextEdit): void {
-    this.applyEditsToFile(filename, [edit]);
+  private applyEdit(filename: string, edit: TextEdit, field?: string): void {
+    this.applyEditsToFile(filename, [edit], field);
   }
 
   private editableDocuments(): ReadonlyMap<string, ParsedDocument> {
@@ -5868,9 +5939,9 @@ export class LikeC4Mutator {
     }
   }
 
-  private applyEditsToFile(filename: string, edits: TextEdit[]): void {
+  private applyEditsToFile(filename: string, edits: TextEdit[], field?: string): void {
     if (!this.sources.has(filename)) throw new Error(`No source registered for '${filename}'`);
-    this.applyEditGroups(new Map([[filename, edits]]));
+    this.applyEditGroups(new Map([[filename, edits]]), field);
   }
 }
 
@@ -5927,6 +5998,17 @@ interface MutatorSnapshot {
   revisions: Map<string, number>;
 }
 
+function projectReferenceError(project: string, field: string, entry: CatalogueEntry): InvalidWriteError {
+  const { file, range, description, text } = entry;
+  const line = range.line + 1;
+  const column = range.column + 1;
+  return new InvalidWriteError(
+    field,
+    `the ${description} '${text}' in project '${project}' at '${file}:${line}:${column}' would lose its binding`,
+    [{ project, file, line, column, range: { ...range }, construct: 'project-reference' }],
+  );
+}
+
 /** Append `edits` to the group of `file` (empty lists are ignored). */
 function addEditGroup(editsByFile: Map<string, TextEdit[]>, file: string, edits: TextEdit[]): void {
   if (edits.length === 0) return;
@@ -5955,10 +6037,14 @@ const CASCADED_ROLES: ReadonlySet<CatalogueRole> = new Set(['predicate-item', 's
  * The reference catalogue and snapshot of a planning generation of the
  * documents (a rename or move in progress, held in memory).
  */
-function planGeneration(documents: ReadonlyMap<string, ParsedDocument>): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot } {
+function planGeneration(
+  documents: ReadonlyMap<string, ParsedDocument>,
+  workspace: WorkspaceIndex = new WorkspaceIndex([...documents].map(([file, doc]) => ({ file, ast: doc.ast }))),
+  project?: string,
+): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot } {
   const docs = [...documents].map(([file, doc]) => ({ file, ast: doc.ast }));
   const deployments = new DeploymentIndex(docs);
-  const catalogue = buildReferenceCatalogue(new WorkspaceIndex(docs), deployments, new ViewIndex(docs));
+  const catalogue = buildReferenceCatalogue(workspace, deployments, new ViewIndex(docs), project);
   return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments) };
 }
 

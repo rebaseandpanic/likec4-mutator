@@ -92,7 +92,7 @@ mutator.renameGlobal('predicateGroup', 'services', 'backends');
 
 The library resolves references in the model, deployment model, views and `global` blocks. Recovered dynamic steps use the ordinary roles and resolution rules for endpoints, relationship kind connectors and `navigateTo` properties. This includes branches and handlers that LikeC4 drops from the computed view. Resolved short endpoints keep their binding across element renames and moves. An addition that would capture one is rejected. A recovered unresolved endpoint follows the same policy as an unresolved endpoint at the root of the view.
 
-Names in project imports and text the parser could not recover retain conservative protection. The library compares names in these places as text outside comments and string values, and reports the file and line when a name blocks a write.
+Text the parser could not recover retains conservative protection, as do imports in the legacy flat library mode. The library compares names in these places as text outside comments and string values, and reports the file and line when a name blocks a write.
 
 - **remove, rename, move**: when it is the affected name — of the removed, renamed or moved element and everything below it, node, instance, view, kind or tag — as a whole identifier or any dotted segment (`x.api` blocks removing `app.api`). This holds in both modes.
 - **new names**: when it is the new name as a bare identifier or the leading segment of a dotted name. New names are those of an added element, deployment node, instance or view, the new name of a rename, and the names of a moved subtree at their new place. A kind or tag addition is not checked.
@@ -102,6 +102,8 @@ A longer identifier that only contains the name does not block. A move checks ev
 ### Every write keeps resolved references
 
 Every write that adds, removes, renames or moves an element, a deployment node or instance, or a view resolves again every reference of the table above. That covers relationship endpoints, `extend` targets, `instanceOf`, deployment endpoints, view `of` and `extends`, rule items, steps, `navigateTo`, style and `rank` targets. The write is rejected when a reference that resolved before would then resolve to another target, become ambiguous or stop resolving. What the write removes or rewrites on purpose is the exception. The field is the one that introduces the name: `name` for `addElement`, `addDeploymentNode` and `addDeploymentInstance`, `id` for `addView`. References that did not resolve before the write are neither rewritten nor checked.
+
+In a bound workspace, the library checks surviving links in each project contribution before committing an edit. That includes imports and their uses in other projects and each project's interpretation of a shared file. A rejected edit reports the operation field and a `related` entry with the originating `project`, physical `file`, and zero-based source `range`. Existing rewrite and cascade policies apply to editable sources in the selected project.
 
 ## Removing referenced elements
 

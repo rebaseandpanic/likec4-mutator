@@ -81,10 +81,74 @@ export interface ReferenceChange {
   file: string;
   role: string;
   text: string;
+  /** The source of the reference before the write. */
+  original: CatalogueEntry;
   /** What it linked to before the write */
   before: ReferenceTarget;
   /** What it links to after the write; undefined when it no longer resolves */
   after: ReferenceTarget | undefined;
+}
+
+type ReferenceLocation = { file: string; range: TextRange };
+
+export function sameReferenceLocation(
+  old: ReferenceLocation | undefined,
+  current: ReferenceLocation | undefined,
+  carry: (file: string, range: TextRange) => TextRange | undefined,
+): boolean {
+  if (!old) return current === undefined;
+  if (current?.file !== old.file) return false;
+  const next = carry(old.file, old.range);
+  return next?.offset === current.range.offset && next.end === current.range.end;
+}
+
+/** Compare contributed references by source site and exact bound source tokens. */
+export function changedContributionReference(
+  before: ReferenceSnapshot,
+  after: ReferenceSnapshot,
+  carry: (file: string, range: TextRange) => TextRange | undefined,
+  protects: (entry: CatalogueEntry) => boolean,
+): ReferenceRecord | undefined {
+  const key = (file: string, range: TextRange, role: string) => JSON.stringify([file, range.offset, range.end, role]);
+  const afterAt = new Map(after.records.map(record => [key(record.file, record.entry.range, record.role), record]));
+  for (const old of before.records) {
+    if (!old.target || !protects(old.entry)) continue;
+    const range = carry(old.file, old.entry.range);
+    if (!range) continue; // the operation rewrote or removed this source reference
+    const current = afterAt.get(key(old.file, range, old.role));
+    if (current?.target?.key !== old.target.key ||
+      !sameReferenceLocation(old.entry.declaration, current.entry.declaration, carry) ||
+      !sameReferenceLocation(old.entry.importBinding, current.entry.importBinding, carry)) return old;
+  }
+  return undefined;
+}
+
+/** Find the surviving range of a CST token or reference after source edits. */
+export function carryReferenceRange(
+  range: TextRange,
+  source: string,
+  orderedEdits: readonly (TextRange & { newText: string })[],
+): TextRange | undefined {
+  let shift = 0;
+  for (const edit of orderedEdits) {
+    if (edit.end <= range.offset) {
+      shift += edit.newText.length - (edit.end - edit.offset);
+      continue;
+    }
+    if (edit.offset >= range.end) break;
+    if (edit.offset > range.offset || edit.end < range.end) return undefined;
+    // A write can lay out a compact construct again with existing tokens inside the replacement.
+    const token = source.slice(range.offset, range.end);
+    const replaced = source.slice(edit.offset, edit.end);
+    const relative = range.offset - edit.offset;
+    if (replaced === edit.newText) return { offset: range.offset + shift, end: range.end + shift };
+    const found = edit.newText.indexOf(token);
+    if (replaced.indexOf(token) !== relative || replaced.indexOf(token, relative + 1) !== -1 ||
+      found < 0 || edit.newText.indexOf(token, found + 1) !== -1) return undefined;
+    const offset = edit.offset + shift + found;
+    return { offset, end: offset + token.length };
+  }
+  return { offset: range.offset + shift, end: range.end + shift };
 }
 
 /** Structural view of an AST node. */
@@ -237,6 +301,8 @@ export interface PairingOptions {
   expectedTarget?: (record: ReferenceRecord) => string;
   /** Exact post-edit location of a carried reference in the same file. */
   carriedOffset?: (record: ReferenceRecord) => number | undefined;
+  /** Compare binding data that is independent of the resolved target's semantic key. */
+  sameBinding?: (old: ReferenceRecord, current: ReferenceRecord) => boolean;
 }
 
 /**
@@ -351,8 +417,8 @@ export function compareReferenceSnapshots(
   for (const [old, record] of pairReferenceSnapshots(before, after, insertedRanges, options)) {
     if (old.target === undefined) continue;
     const expected = options.expectedTarget ? options.expectedTarget(old) : old.target.key;
-    if (record.target?.key !== expected) {
-      changes.push({ file: old.file, role: old.role, text: old.text, before: old.target, after: record.target });
+    if (record.target?.key !== expected || options.sameBinding?.(old, record) === false) {
+      changes.push({ file: old.file, role: old.role, text: old.text, original: old.entry, before: old.target, after: record.target });
     }
   }
   return changes;

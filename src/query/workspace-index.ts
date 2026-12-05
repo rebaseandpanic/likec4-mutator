@@ -28,6 +28,7 @@
  * reference text, joined with dots, so callers still see what was written.
  */
 import { compareNaturalHierarchically } from '@likec4/core/utils';
+import { GrammarUtils } from 'langium';
 import { forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from './fqn.js';
 import { removeIndent } from './likec4-text.js';
 import { relationKind } from './relation-node.js';
@@ -36,7 +37,7 @@ import { readSpecificationSource, type KindSpec, type SpecificationSource } from
 import type { SourceRange, SpecificationInfo } from './types.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import { isInheritedColorName } from '../parser/grammar.js';
-import type { ImportItem } from './import-index.js';
+import type { ImportDeclaration, ImportItem } from './import-index.js';
 
 /** Minimal structural view of an AST node used by this module. */
 interface AstNodeLike {
@@ -237,6 +238,8 @@ export class WorkspaceIndex {
   /** root element name → FQNs (one entry per declaration) */
   private readonly roots = new Map<string, string[]>();
   private readonly rootLocations = new Map<string, { file: string; range: SourceRange }>();
+  private readonly declarationNames = new Map<string, { file: string; range: SourceRange }>();
+  private readonly importOccurrences = new WeakMap<WorkspaceDocumentAst, ReadonlyMap<number, ImportItem>>();
   private readonly uniqueDescendantsCache = new Map<string, Map<string, string>>();
   private readonly importsByDocument = new Map<WorkspaceDocumentAst, ReadonlyMap<string, ImportItem>>();
   private providerIndexes?: ReadonlyMap<string, WorkspaceIndex>;
@@ -266,6 +269,13 @@ export class WorkspaceIndex {
     for (const { ast, file } of docs) {
       forEachElementDeclaration(ast, (node, fqn, parentFqn) => {
         this.declarations.set(fqn, (this.declarations.get(fqn) ?? 0) + 1);
+        const name = node.$cstNode && GrammarUtils.findNodeForProperty(node.$cstNode, 'name');
+        if (file !== undefined && name) {
+          this.declarationNames.set(fqn, {
+            file,
+            range: { offset: name.offset, end: name.end, line: name.range.start.line, column: name.range.start.character },
+          });
+        }
         if (parentFqn) push(this.childrenOf, parentFqn, fqn);
         else {
           push(this.roots, fqn, fqn);
@@ -475,9 +485,22 @@ export class WorkspaceIndex {
     ast: WorkspaceDocumentAst,
     imports: ReadonlyMap<string, ImportItem>,
     providers: ReadonlyMap<string, WorkspaceIndex>,
+    declarations: readonly ImportDeclaration[],
   ): void {
     this.importsByDocument.set(ast, imports);
+    this.importOccurrences.set(ast, new Map(declarations.flatMap(({ items }) => items.map(item => [item.range.offset, item] as const))));
     this.providerIndexes = providers;
+  }
+
+  importOccurrence(ast: WorkspaceDocumentAst, offset: number): ImportItem | undefined {
+    return this.importOccurrences.get(ast)?.get(offset);
+  }
+
+  /** Source token of an exact, unambiguous logical declaration. */
+  declarationName(fqn: string): { file: string; range: SourceRange } | undefined {
+    const imported = splitImportedFqn(fqn);
+    if (imported) return this.providerIndexes?.get(imported.project)?.declarationName(imported.localFqn);
+    return this.declarations.get(fqn) === 1 ? this.declarationNames.get(fqn) : undefined;
   }
 
   rootReference(ast: WorkspaceDocumentAst, name: string): string | undefined {

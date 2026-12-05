@@ -49,6 +49,7 @@ import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js'
 import type { DeploymentAstNode, DeploymentIndex } from './deployment-index.js';
 import { resolveFqnRef } from './fqn.js';
 import { GLOBAL_NAMESPACE, type GlobalNamespace, type GlobalReferenceKind } from './globals-index.js';
+import type { SourceRange } from './types.js';
 import type { StepReferenceOccurrence, ViewAstNode, ViewDeclaration, ViewIndex, ViewsBlockEntry } from './view-index.js';
 import { ViewReferenceResolver, type ViewTargetRole } from './view-resolver.js';
 import { DocumentReferenceResolver, resolveDocumentReferences, type WorkspaceIndex } from './workspace-index.js';
@@ -93,6 +94,7 @@ export type CatalogueRole =
   | 'rank-target'
   | 'opaque-flow'
   | 'global-or-import'
+  | 'import-item'
   | 'global-reference';
 
 /**
@@ -136,6 +138,7 @@ export interface CatalogueEntry {
   end: number;
   /** 1-based line of the written reference */
   line: number;
+  range: SourceRange;
   role: CatalogueRole;
   /** What the reference is, for messages, e.g. `relationship source`, `view rule reference` */
   description: string;
@@ -143,6 +146,10 @@ export interface CatalogueEntry {
   text: string;
   /** What it links to; undefined when it does not resolve (an unknown or ambiguous name) */
   target: CatalogueTarget | undefined;
+  /** Exact source occurrence used to import a logical target. */
+  importBinding?: { file: string; range: SourceRange };
+  /** Source name token of the resolved logical declaration. */
+  declaration?: { file: string; range: SourceRange };
   /** The view declaration it is written in; undefined outside views and in `views`-block style rules */
   view?: ViewDeclaration;
   /** The FR-003 class of its view statement; undefined outside view statements (`of`, `extends`, the model, imports) */
@@ -274,6 +281,7 @@ export function buildReferenceCatalogue(
   workspace: WorkspaceIndex,
   deployments: DeploymentIndex,
   views: ViewIndex,
+  project?: string,
 ): ReferenceCatalogue {
   const deploymentResolver = new DeploymentResolver(deployments, workspace);
   const viewResolver = new ViewReferenceResolver(workspace, deployments, views);
@@ -291,6 +299,7 @@ export function buildReferenceCatalogue(
   const documents = views.documents.map(({ file, ast }) => ({ file: file ?? '', ast: ast as object }));
   const list: CatalogueEntry[] = [];
   documents.forEach(({ file, ast }, document) => {
+    const sourceAst = views.documents[document]!.ast;
     const modelTargets = new Map<object, string | undefined>();
     for (const reference of resolveDocumentReferences(views.documents[document]!.ast, workspace)) {
       if (reference.ref) modelTargets.set(reference.ref, reference.fqn);
@@ -300,17 +309,25 @@ export function buildReferenceCatalogue(
       const written = readReference(node);
       if (!written) return true;
       const context = contextOf(node, declarations);
+      const importItem = project !== undefined && node.$type === 'Imported';
+      if (importItem) context.unmodelled = false;
       const stepReference = context.global ? undefined : views.stepReference(node);
       if (stepReference) {
         context.unmodelled = false;
         context.statementClass = 'step';
       }
-      const role = context.unmodelled
+      const role = importItem ? 'import-item' : context.unmodelled
         ? context.global
           ? 'global-or-import'
           : 'opaque-flow'
         : stepReference && stepReference.role !== 'connector:step' ? stepReference.role : modelledRole(node);
       const cst = written.cst;
+      const target = importItem
+        ? model(workspace.importOccurrence(sourceAst, cst.offset)?.target?.fqn)
+        : targetOf(node, written.text, context);
+      const logical = target && ('model' in target ? target.model : 'deployment' in target ? target.element : undefined);
+      const declaration = project !== undefined && logical !== undefined ? workspace.declarationName(logical) : undefined;
+      const binding = project !== undefined && !importItem && logical !== undefined ? bindingOf(target!, logical, context, node) : undefined;
       found.push({
         file,
         document,
@@ -318,10 +335,13 @@ export function buildReferenceCatalogue(
         offset: cst.offset,
         end: cst.end,
         line: (cst.range?.start?.line ?? 0) + 1,
+        range: { offset: cst.offset, end: cst.end, line: cst.range?.start?.line ?? 0, column: cst.range?.start?.character ?? 0 },
         role,
         description: describe(node, context),
         text: written.text,
-        target: targetOf(node, written.text, context),
+        target,
+        ...(declaration && { declaration }),
+        ...(binding && { importBinding: { file: binding.address.file, range: binding.range } }),
         ...(context.view && { view: context.view }),
         ...(context.statementClass && { statementClass: context.statementClass }),
         containers: stepReference ? stepContainers(stepReference) : context.containers,
@@ -333,6 +353,28 @@ export function buildReferenceCatalogue(
       return node.$type === 'Imported';
     });
     list.push(...found.sort((a, b) => a.offset - b.offset));
+
+    function bindingOf(target: CatalogueTarget, logical: string, context: ReferenceContext, node: ViewAstNode) {
+      if ('deployment' in target) {
+        const instance = deployments.declarations(target.deployment)[0];
+        const ast = instance && deployments.documents[instance.document]?.ast;
+        return ast && workspace.importForIdentity(ast, logical);
+      }
+      const view = context.view;
+      const viewTarget = node.$container?.$type === 'ElementRef' && node.$container.$container === view?.node;
+      if (view && !viewTarget) {
+        const frame = viewResolver.frame(view);
+        const first = resolveFqnRef(node).split('.')[0];
+        if (frame && first && inSubtree(logical, frame) &&
+          (first === frame.slice(frame.lastIndexOf('.') + 1) || workspace.uniqueDescendants(frame).has(first))) {
+          let parent = view;
+          // A resolved frame has a finite extends chain ending at its defining view.
+          while (!parent.node.viewOf) parent = viewResolver.extendsParent(parent)!;
+          return workspace.importForIdentity(views.documents[parent.document]!.ast, logical);
+        }
+      }
+      return workspace.importForIdentity(sourceAst, logical);
+    }
 
     /** The target of the reference `node`, written as `text`, from the resolver of its place. */
     function targetOf(node: ViewAstNode, text: string, context: ReferenceContext): CatalogueTarget | undefined {
