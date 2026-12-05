@@ -56,7 +56,7 @@ Which LikeC4 DSL constructs the library can read, add, update and remove — rul
 | shape | rectangle, component, person, browser, mobile, cylinder, storage, queue, bucket, document, agent |
 | sizing | auto, fixed |
 | color | primary, secondary, muted, slate, blue, indigo, sky, red, gray, green, amber, or a custom color declared in a specification (`color brand #3b82f6`) |
-| icon | An icon of LikeC4's built-in library (`tech:postgresql`, `aws:lambda`), a URI (`https://…`, `/…`, `./…`, `../…`, `@alias/…`; not `file://`) or `none` |
+| icon | A built-in (`tech:postgresql`, `aws:lambda`) or declared library icon, a URI (`https://…`, `/…`, `./…`, `../…`, `@alias/…`; not `file://`) or `none` |
 | opacity | Percentage from `0%` to `100%` (`40%`) |
 | border | solid, dashed, dotted, none |
 | multiple | true, false (a boolean) |

@@ -365,7 +365,7 @@ function checkParsedStyleValue(
     );
   }
   const icon = property.libicon?.$refText;
-  if (icon !== undefined && !libraryIconNames().has(icon)) {
+  if (icon !== undefined && workspace && !libraryIconNames().has(icon) && !workspace.hasCustomLibraryIcon?.(icon)) {
     throw new InvalidWriteError(field, `${quote(value)} is not an icon of the LikeC4 icon library`);
   }
   if (property.$type === 'IconProperty' && typeof property.value === 'string' && property.value.startsWith('file://')) {
@@ -378,13 +378,13 @@ function checkParsedStyleValue(
 }
 
 /** Validate the icon property written directly in a model element body. */
-export function checkBodyIcon(icon: string | undefined): void {
+export function checkBodyIcon(icon: string | undefined, workspace?: WorkspaceIndex): void {
   if (icon === undefined) return;
   const parsed = typeof icon === 'string' && icon !== '' && !containsComment(icon)
     ? parseStyleProperty('element', 'icon', icon)
     : undefined;
   if (!parsed) throw new InvalidWriteError('bodyIcon', `${quote(icon)} is not ${expectedStyleValue('icon')}`);
-  checkParsedStyleValue(parsed, 'icon', icon, undefined, 'bodyIcon');
+  checkParsedStyleValue(parsed, 'icon', icon, workspace, 'bodyIcon');
 }
 
 function validColorLiteral(literal: ParsedColorLiteral): boolean {

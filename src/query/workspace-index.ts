@@ -273,7 +273,10 @@ export class WorkspaceIndex {
    * @throws When two file names denote the same path (e.g. `a.c4` and
    *         `./a.c4`).
    */
-  constructor(documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>) {
+  constructor(
+    documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>,
+    readonly hasCustomLibraryIcon?: (name: string) => boolean,
+  ) {
     const docs = documents.map(toWorkspaceDocument);
     for (const { ast, file } of docs) {
       forEachElementDeclaration(ast, (node, fqn, parentFqn) => {

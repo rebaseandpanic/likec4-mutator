@@ -77,6 +77,10 @@ export class LibraryIconIndex {
     return this.firstByName.get(name) ?? (libraryIconNames().has(name) ? { kind: 'builtin', name } : null);
   }
 
+  hasCustom(name: string): boolean {
+    return this.firstByName.has(name);
+  }
+
   list(kind: LibraryIcon['kind'] | undefined): LibraryIcon[] {
     const icons: LibraryIcon[] = kind === 'builtin' ? [] : [...this.declarations];
     if (kind !== 'custom') {

@@ -1026,7 +1026,7 @@ export class LikeC4Mutator {
     checkKind(opts.kind, 'element', this.workspace);
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'element', this.workspace);
-    checkBodyIcon(opts.bodyIcon);
+    checkBodyIcon(opts.bodyIcon, this.workspace);
     checkMetadata(opts.metadata);
     if (parentFqn && opts.file !== undefined) {
       throw new InvalidWriteError('file', `'file' is accepted for a model-level element only; a child goes into the file of its parent '${parentFqn}'`);
@@ -1116,7 +1116,7 @@ export class LikeC4Mutator {
     checkMetadata(props.metadata, true);
     checkTags(props.tags, this.workspace);
     checkStyle(props.style, 'element', this.workspace);
-    if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon);
+    if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon, this.workspace);
     const filename = this.findFileContaining(fqn);
     if (!filename) {
       if (this.boundProject) throw new InvalidWriteError('fqn', `no editable declaration for '${fqn}' in this project`);
@@ -4821,7 +4821,7 @@ export class LikeC4Mutator {
    */
   private rebuildQueries(): void {
     const documents = [...this.documents].map(([file, doc]) => ({ file, ast: doc.ast }));
-    this.workspace = new WorkspaceIndex(documents);
+    this.workspace = new WorkspaceIndex(documents, name => this.libraryIcons().hasCustom(name));
     this.projectIndexes = this.buildProjectIndexes(this.documents, this.workspace);
     this.deployments = new DeploymentIndex(documents);
     this.views = new ViewIndex(documents);
