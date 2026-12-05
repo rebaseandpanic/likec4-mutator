@@ -84,14 +84,14 @@ it('W07 merges inherited styles in LikeC4 order and keeps root settings', async 
     'clean/.likec4rc': '{name:"clean"}',
     'base/first.json': '{extends:"nested/deep.json", styles:{defaults:{color:"red", border:"solid"}}}',
     'base/later.json': '{name:"ancestor", styles:{defaults:{border:"dashed"}}, inferTechnologyFromIcon:true}',
-    'base/nested/deep.json': '{include:{paths:["../../external"]}, styles:{defaults:{size:"large"}}}',
+    'base/nested/deep.json': '{include:{paths:["../../external"]}, styles:{defaults:{size:"lg"}}}',
     'external/loose.c4': 'model { loose = service }',
   };
   const root = fixture(files);
   const pinned = await loadConfig(join(root, 'app/.likec4rc'));
   const workspace = await LikeC4Workspace.fromDirectory(root);
   const app = workspace.select('app');
-  expect(app.config.styles?.defaults).toMatchObject({ color: 'blue', border: 'dashed', size: 'large' });
+  expect(app.config.styles?.defaults).toMatchObject({ color: 'blue', border: 'dashed', size: 'lg' });
   expect(app.config.styles).toEqual(pinned.styles);
   expect(app.files).toEqual(['app/app.c4']);
   expect(app.config).toMatchObject({
@@ -182,7 +182,7 @@ it('W09 bounds lexical and symlink input, include and inheritance paths', async 
       name: 'WorkspacePathError', path: 'escaped.c4',
     });
     await expect(LikeC4Workspace.fromDirectory(includeLink)).rejects.toMatchObject({
-      name: 'WorkspacePathError', path: 'escaped',
+      name: 'WorkspaceConfigError', file: 'app/.likec4rc', field: 'include.paths[0]',
     });
     for (const root of [ancestorLink, lexicalConfig]) {
       await expect(LikeC4Workspace.fromDirectory(root)).rejects.toMatchObject({
