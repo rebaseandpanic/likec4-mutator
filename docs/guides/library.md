@@ -249,7 +249,8 @@ the file revision. [Import details](model.md#imports) · [Library icon details](
   the written value, the last `autoLayout` rule's routing, and the project
   default. Group rule `color`, `border` and `opacity` remain authored values.
   `ViewRuleInfo.effectiveStyle` supplies their bound values, with effective
-  opacity clamped to 0–100% and group color falling back to the project element color.
+  opacity clamped to 0–100%. Group color uses the authored color, then the
+  configured group color, then the project element color.
 - **Reference identities.** Keep canonical `@<project>.<fqn>` values in resolved
   element and endpoint fields. Pass them back to the matching query or selector.
   A write that introduces a reference needs a visible spelling at its destination.
