@@ -20,11 +20,17 @@ vi.mock('@likec4/language-server/module', async importOriginal => {
     ...actual,
     createLanguageServices: (...args: Parameters<typeof actual.createLanguageServices>) => {
       const services = actual.createLanguageServices(...args);
-      const builder = services.shared.workspace.DocumentBuilder;
+      const { DocumentBuilder: builder, WorkspaceManager: workspace } = services.shared.workspace;
+      const initialize = workspace.initializeWorkspace.bind(workspace);
+      let initialized = false;
+      workspace.initializeWorkspace = async (...params) => {
+        await initialize(...params);
+        initialized = true;
+      };
       const build = builder.build.bind(builder);
       builder.build = async (...params) => {
         await build(...params);
-        if (params[1]?.validation === true) probe.built?.(services);
+        if (initialized && params[1]?.validation === true) probe.built?.(services);
       };
       const language = services.likec4.likec4.LanguageServices;
       const diagrams = language.diagrams.bind(language);
@@ -229,7 +235,10 @@ it('C02 selects the orphan declaration and layout with an explicit default', asy
 model { appRoot = service }
 views { view appOverview { include * } }`,
     'loose/orphan.c4': `specification { element service }
-model { orphan = service; broken = absentKind }
+model {
+  orphan = service
+  broken = absentKind
+}
 views { view orphanOverview { include * } }`,
   });
   const observed: Array<string | undefined> = [];
