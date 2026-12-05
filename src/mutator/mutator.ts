@@ -997,7 +997,10 @@ export class LikeC4Mutator {
     checkStyle(props.style, 'element', this.workspace);
     if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon);
     const filename = this.findFileContaining(fqn);
-    if (!filename) throw new Error(`Element '${fqn}' not found in any file`);
+    if (!filename) {
+      if (this.boundProject) throw new InvalidWriteError('fqn', `no editable declaration for '${fqn}' in this project`);
+      throw new Error(`Element '${fqn}' not found in any file`);
+    }
     this.requireEditable(filename, 'fqn');
 
     const clearing = {
