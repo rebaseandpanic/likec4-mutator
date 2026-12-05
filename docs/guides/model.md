@@ -1,5 +1,13 @@
 # Logical model
 
+## Imports
+
+`mutator.listImports()` returns the import declarations of the bound project.
+Each item preserves its spelling and address even when its target cannot be
+resolved. A resolved target carries the exact provider ID, local root name,
+provider file and source range, and the identity `@<projectId>.<localFqn>`.
+The implicit project can be referenced by its exact ID, `default`.
+
 [Documentation](../README.md)
 
 ## Supported properties reference

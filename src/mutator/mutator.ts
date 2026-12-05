@@ -576,6 +576,8 @@ export class LikeC4Mutator {
   /** Loaded context outside the selected model, retained for workspace syntax validation. */
   private readonly providerDocuments = new Map<string, ParsedDocument>();
   private boundProject: WorkspaceProject | undefined;
+  private projectInventory?: readonly WorkspaceProject[];
+  private projectIndexes?: ReadonlyMap<string, WorkspaceIndex>;
   private editableFiles: ReadonlySet<string> | undefined;
   /** filename -> latest C4Query */
   private queries: Map<string, C4Query>;
@@ -621,11 +623,13 @@ export class LikeC4Mutator {
     const selectedSources = Object.fromEntries(project.files.map(file => [file, workspace.sources[file]!]));
     const mutator = new LikeC4Mutator(selectedSources);
     mutator.boundProject = project;
+    mutator.projectInventory = workspace.projects;
     mutator.editableFiles = new Set(project.editableFiles);
     mutator.sources = new Map(Object.entries(workspace.sources));
     for (const [file, source] of mutator.sources) {
       if (!mutator.documents.has(file)) mutator.providerDocuments.set(file, mutator.parser.parse(source));
     }
+    mutator.rebuildProjectIndexes();
     return mutator;
   }
 
@@ -638,7 +642,7 @@ export class LikeC4Mutator {
     const project = this.boundProject?.id ?? 'default';
     const issuer = this.addressIssuer ??= randomUUID();
     return [...this.documents].flatMap(([file, doc]) =>
-      readImportDeclarations(doc, file, project, { issuer, version: this.revisions.get(file) ?? 0 }));
+      readImportDeclarations(doc, file, project, { issuer, version: this.revisions.get(file) ?? 0 }, this.projectIndexes));
   }
 
   // ---------------------------------------------------------------------------
@@ -4641,6 +4645,7 @@ export class LikeC4Mutator {
   private rebuildQueries(): void {
     const documents = [...this.documents].map(([file, doc]) => ({ file, ast: doc.ast }));
     this.workspace = new WorkspaceIndex(documents);
+    this.rebuildProjectIndexes();
     this.deployments = new DeploymentIndex(documents);
     this.views = new ViewIndex(documents);
     this.globals = new GlobalsIndex(documents);
@@ -4652,6 +4657,19 @@ export class LikeC4Mutator {
       this.queries.set(filename, new C4Query(doc.ast, this.workspace));
     }
     this.deploymentQuery = this.createDeploymentQuery();
+  }
+
+  private rebuildProjectIndexes(): void {
+    if (!this.projectInventory) return;
+    this.projectIndexes = new Map(this.projectInventory.map(project => {
+      const index = project.id === this.boundProject?.id
+        ? this.workspace
+        : new WorkspaceIndex(project.files.map(file => ({
+          file,
+          ast: (this.providerDocuments.get(file) ?? this.document(file)).ast,
+        })));
+      return [project.id, index];
+    }));
   }
 
   /**

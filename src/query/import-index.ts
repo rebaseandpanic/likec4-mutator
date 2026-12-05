@@ -2,6 +2,7 @@ import { GrammarUtils, type CstNode } from 'langium';
 import type { ParsedDocument } from '../parser/types.js';
 import { sourceFingerprint, type SourceAddress } from '../workspace/source-address.js';
 import type { SourceRange } from './types.js';
+import type { WorkspaceIndex } from './workspace-index.js';
 
 interface ImportedNode {
   readonly imported?: { readonly $refNode?: CstNode; readonly $refText: string };
@@ -18,6 +19,16 @@ export interface ImportItem {
   readonly name: string;
   readonly range: SourceRange;
   readonly address: SourceAddress;
+  readonly target: ImportTarget | null;
+}
+
+/** The root element reached through this import occurrence. */
+export interface ImportTarget {
+  readonly project: string;
+  readonly fqn: string;
+  readonly localFqn: string;
+  readonly file: string;
+  readonly range: SourceRange;
 }
 
 export interface ImportDeclaration {
@@ -37,6 +48,7 @@ export function readImportDeclarations(
   file: string,
   selection: string,
   revision?: SourceAddress['revision'],
+  projects?: ReadonlyMap<string, WorkspaceIndex>,
 ): ImportDeclaration[] {
   const nodes: readonly ImportNode[] = doc.ast.imports ?? [];
   if (nodes.length === 0) return [];
@@ -45,18 +57,24 @@ export function readImportDeclarations(
   for (const node of nodes) {
     const cst = node.$cstNode;
     if (!cst || typeof node.project !== 'string') continue;
+    const provider = node.project === selection ? undefined : projects?.get(node.project);
     const items: ImportItem[] = [];
     for (let current = node.imports; current; current = current.prev) {
       const reference = current.imported;
       if (!reference?.$refNode) continue;
       const range = rangeOf(reference.$refNode);
+      const name = reference.$refText;
+      const declaration = provider?.rootDeclaration(name);
       items.push({
-        name: reference.$refText,
+        name,
         range,
         address: {
           kind: 'import', project: selection, file, offset: range.offset, end: range.end, fingerprint,
           ...(revision && { revision }),
         },
+        target: declaration ? {
+          ...declaration, project: node.project, localFqn: name, fqn: `@${node.project}.${name}`,
+        } : null,
       });
     }
     declarations.push({

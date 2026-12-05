@@ -33,7 +33,7 @@ import { removeIndent } from './likec4-text.js';
 import { relationKind } from './relation-node.js';
 import { relationFingerprint, type ExtendRelationNode, type RelationIdentity } from './relation-extends.js';
 import { readSpecificationSource, type KindSpec, type SpecificationSource } from './kind-specs.js';
-import type { SpecificationInfo } from './types.js';
+import type { SourceRange, SpecificationInfo } from './types.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import { isInheritedColorName } from '../parser/grammar.js';
 
@@ -235,6 +235,7 @@ export class WorkspaceIndex {
   private readonly childrenOf = new Map<string, string[]>();
   /** root element name → FQNs (one entry per declaration) */
   private readonly roots = new Map<string, string[]>();
+  private readonly rootLocations = new Map<string, { file: string; range: SourceRange }>();
   private readonly uniqueDescendantsCache = new Map<string, Map<string, string>>();
 
   /** extended FQN → `extend` blocks targeting exactly it, in merge order */
@@ -259,11 +260,20 @@ export class WorkspaceIndex {
    */
   constructor(documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>) {
     const docs = documents.map(toWorkspaceDocument);
-    for (const { ast } of docs) {
-      forEachElementDeclaration(ast, (_node, fqn, parentFqn) => {
+    for (const { ast, file } of docs) {
+      forEachElementDeclaration(ast, (node, fqn, parentFqn) => {
         this.declarations.set(fqn, (this.declarations.get(fqn) ?? 0) + 1);
         if (parentFqn) push(this.childrenOf, parentFqn, fqn);
-        else push(this.roots, fqn, fqn);
+        else {
+          push(this.roots, fqn, fqn);
+          const cst = node.$cstNode;
+          if (file !== undefined && cst) {
+            this.rootLocations.set(fqn, {
+              file,
+              range: { offset: cst.offset, end: cst.end, line: cst.range.start.line, column: cst.range.start.character },
+            });
+          }
+        }
       });
     }
     this.ordered = mergeOrder(docs);
@@ -449,6 +459,13 @@ export class WorkspaceIndex {
   rootElement(name: string): string | undefined {
     const fqns = this.roots.get(name);
     return fqns?.length === 1 ? fqns[0] : undefined;
+  }
+
+  /** The provider source of a uniquely declared model root. */
+  rootDeclaration(name: string): { file: string; range: SourceRange } | undefined {
+    if (this.rootElement(name) === undefined) return undefined;
+    const location = this.rootLocations.get(name);
+    return location && { file: location.file, range: { ...location.range } };
   }
 
   /**
