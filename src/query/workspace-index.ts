@@ -703,6 +703,11 @@ export class DocumentReferenceResolver {
 
   /** The absolute FQN `reference` written at `position` links to; undefined when it does not resolve. */
   resolve(reference: string, position: ReferencePosition): string | undefined {
+    return this.bindingAt(reference, position)?.fqn;
+  }
+
+  /** The physical declaration binding when the position can identify it directly. */
+  bindingAt(reference: string, position: ReferencePosition): ScopedElement | undefined {
     let ref: RefLike | undefined;
     for (const segment of reference.split('.')) {
       ref = ref === undefined ? { value: { $refText: segment } } : { parent: ref, value: { $refText: segment } };
@@ -717,7 +722,7 @@ export class DocumentReferenceResolver {
       const scope = this.modelScopes[position.model];
       if (scope) chain.push({ scope });
     }
-    return this.resolver.resolveEndpoint(ref, chain);
+    return this.resolver.resolveBinding(ref, chain);
   }
 
   /** Resolve authored syntax or find authored syntax for an exact imported identity. */

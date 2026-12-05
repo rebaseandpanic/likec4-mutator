@@ -2094,7 +2094,7 @@ export class LikeC4Mutator {
    * `selector` addresses (the selector of {@link updateRelationship})
    * through an `extend a -> b { … }` block in `opts.file` (required, D103;
    * lc4m-15.30 US-10).  The block's identity is the relationship's: its
-   * endpoints as absolute FQNs, the bracket connector with its kind and
+   * endpoints as spelled in the destination file, the bracket connector with its kind and
    * direction, and its own title — so it also applies to a relationship
    * written in the dot form.  When the file already has a block applying to
    * that identity, the contributions are merged into the first one
@@ -2111,6 +2111,8 @@ export class LikeC4Mutator {
    *  - on `source`: the relationship has no title of its own but its kind
    *    declares one (D82: LikeC4 1.60.0 ignores a block without that title
    *    and warns about one with it);
+   *  - on `source` / `target`: a new block in a bound project cannot spell
+   *    the corresponding endpoint at its destination;
    *  - on `shared`: other relationships share the identity and `shared` is
    *    not set; `related` lists them (`construct: 'relationship'`);
    *  - on `file`, `tags[i]`, `links[i].url`, `metadata.<key>`, `tags`: as
@@ -2160,7 +2162,33 @@ export class LikeC4Mutator {
     this.rejectPresentMetadata(opts.metadata, [relationBody, ...otherBodies, ...blocks.map((block) => block.node.body)], 'the relationship');
     const target = blocks.find((block) => block.file === opts.file);
     // The kind is written only when LikeC4 resolves it; an undeclared kind is no kind in the identity.
-    return this.writeExtend(opts.file, opts, target, (indent, contributions) => generateRelationExtend(indent, identity, contributions));
+    return this.writeExtend(opts.file, opts, target, (indent, contributions) => {
+      if (!this.boundProject) return generateRelationExtend(indent, identity, contributions);
+      if (!selected.relation.resolved) {
+        const field = selected.relation.linkedTarget === undefined ? 'target' : 'source';
+        throw new InvalidWriteError(field, 'the selected relationship has an unresolved endpoint');
+      }
+
+      const resolver = new DocumentReferenceResolver(this.document(opts.file).ast, this.workspace);
+      const position = { model: 0 };
+      const spelling = (fqn: string, field: 'source' | 'target', originalNode: object | undefined): string => {
+        const visible = resolver.resolveInput(fqn, position);
+        const original = this.workspace.declarationName(fqn, originalNode) ?? this.workspace.declarationName(fqn);
+        const writtenNode = visible && resolver.bindingAt(visible.spelling, position)?.node;
+        const written = this.workspace.declarationName(fqn, writtenNode) ?? this.workspace.declarationName(fqn);
+        if (!visible || visible.fqn !== fqn || !original || !sameReferenceLocation(original, written, location => location)) {
+          throw new InvalidWriteError(field, `no spelling of '${fqn}' resolves to the same element in '${opts.file}'`);
+        }
+        return visible.spelling;
+      };
+      const source = spelling(identity.sourceFqn, 'source', selected.relation.linkedSourceNode);
+      const targetText = spelling(identity.targetFqn, 'target', selected.relation.linkedTargetNode);
+      const title = identity.title === '' ? undefined : extensionTitleLiteral(identity.title);
+      if (title && relationFingerprint({ ...identity, title: title.decoded }) !== key) {
+        throw new InvalidWriteError('label', 'the written title would identify a different relationship');
+      }
+      return generateRelationExtend(indent, identity, contributions, { source, target: targetText, titleLiteral: title?.literal });
+    });
   }
 
   /** Throw on `file` when the `file` of an `extend` creation is missing or not loaded. */

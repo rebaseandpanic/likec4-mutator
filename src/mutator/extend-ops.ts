@@ -76,20 +76,26 @@ export function generateElementExtend(indent: string, fqn: string, contributions
 
 /**
  * The header of an `extend` block of the relationships of `identity`:
- * the endpoints as absolute FQNs, the bracket connector of LikeC4's
+ * the endpoints in their destination spelling, the bracket connector of LikeC4's
  * `RelationConnector` carrying the kind and the direction — `-[kind]->`,
  * `-[kind]<->`, or `->` / `<->` without a kind — and the title when there
  * is one.  LikeC4 matches the block by all of them.
  */
-export function relationExtendHeader(identity: RelationIdentity): string {
+function relationExtendHeader(identity: RelationIdentity, written?: { source: string; target: string; titleLiteral?: string }): string {
   const kind = identity.kind;
   const arrow = kind ? `-[${kind}]${identity.isBidirectional ? '<->' : '->'}` : identity.isBidirectional ? '<->' : '->';
-  return `${identity.sourceFqn} ${arrow} ${identity.targetFqn}${identity.title !== '' ? ` '${escapeString(identity.title)}'` : ''}`;
+  const source = written?.source ?? identity.sourceFqn;
+  const target = written?.target ?? identity.targetFqn;
+  const title = written?.titleLiteral ?? (identity.title === '' ? undefined : `'${escapeString(identity.title)}'`);
+  return `${source} ${arrow} ${target}${title === undefined ? '' : ` ${title}`}`;
 }
 
 /** The text of a new `extend a -> b { … }` block on a line indented by `indent`. */
-export function generateRelationExtend(indent: string, identity: RelationIdentity, contributions: ExtendContributions): string {
-  return `${indent}extend ${relationExtendHeader(identity)}${generateBody(indent, contributions)}`;
+export function generateRelationExtend(
+  indent: string, identity: RelationIdentity, contributions: ExtendContributions,
+  written?: { source: string; target: string; titleLiteral?: string },
+): string {
+  return `${indent}extend ${relationExtendHeader(identity, written)}${generateBody(indent, contributions)}`;
 }
 
 /** An `extend` block node with its body. */

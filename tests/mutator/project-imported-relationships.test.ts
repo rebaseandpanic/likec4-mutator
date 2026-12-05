@@ -61,3 +61,67 @@ it('I05 round-trips a canonical endpoint without selecting the other provider', 
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'source' }));
   expect(app.serialize()).toEqual(saved);
 });
+
+it('W2 creates and merges an extension using the imported endpoint in the destination file', async () => {
+  const main = 'app/main.c4';
+  const extension = 'app/extensions.c4';
+  const plain = 'app/plain.c4';
+  const provider = 'provider/model.c4';
+  const files = {
+    [main]: `import remote from 'provider'
+specification {
+  element service
+  tag observed
+}
+model {
+  client = service
+  client -> remote.api 'Request'
+  remote.api -> client 'Reply'
+}
+`,
+    [extension]: "import remote from 'provider'\n",
+    [plain]: 'model {}\n',
+    [provider]: 'specification { element service }\nmodel { remote = service { api = service } }\n',
+  };
+  const configs = {
+    'app/likec4.config.json': '{name:"app"}',
+    'provider/likec4.config.json': '{name:"provider"}',
+  };
+  const configuredProjects = [
+    { root: 'app', config: { name: 'app' }, members: [main, extension, plain] },
+    { root: 'provider', config: { name: 'provider' }, members: [provider] },
+  ];
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const valid = () => expectValidLikeC4(app.serialize(), { configuredProjects });
+  const remote = '@provider.remote.api';
+  const request = { source: 'client', target: remote };
+
+  expect(() => app.addRelationshipExtend(request, { file: plain, tags: ['observed'] }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
+  expect(() => app.addRelationshipExtend({ source: remote, target: 'client' }, { file: plain, tags: ['observed'] }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'source' }));
+  expect(app.serialize()).toEqual(files);
+
+  expect(app.addRelationshipExtend(request, { file: extension, tags: ['observed'] })).toEqual({ changedFiles: [extension], merged: false });
+  await valid();
+  expect(app.serialize()[extension]).toContain("extend client -> remote.api 'Request'");
+  const links = await linkedCatalogueReferences(app.serialize(), { configuredProjects, declarationLocations: true });
+  expect(links.filter(link => link.file === extension && link.role === 'extend-relationship-endpoint')).toMatchObject([
+    { text: 'client', target: { model: 'client' }, declaration: { file: main } },
+    { text: 'remote.api', target: { model: 'remote.api' }, declaration: { file: provider } },
+  ]);
+
+  expect(app.addRelationshipExtend(request, { file: extension, metadata: { tier: 'observed' } })).toEqual({ changedFiles: [extension], merged: true });
+  await valid();
+  expect(app.getRelationships({ sourceFqn: 'client', targetFqn: remote })[0]).toMatchObject({
+    extendedBy: [{ file: extension, tags: ['observed'], metadata: { tier: 'observed' } }],
+  });
+
+  app.updateRelationship(request, { label: 'Renamed' });
+  await valid();
+  expect(app.serialize()[extension]).toContain("extend client -> remote.api 'Renamed'");
+  expect(app.getRelationships({ sourceFqn: 'client', targetFqn: remote })[0]).toMatchObject({
+    title: 'Renamed', tags: ['observed'], metadata: { tier: 'observed' }, extendedBy: [{ file: extension }],
+  });
+  expect(app.getRelationships({ sourceFqn: remote })[0]?.extendedBy).toEqual([]);
+});
