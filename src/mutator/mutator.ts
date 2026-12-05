@@ -100,6 +100,7 @@ import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, withLineEndin
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
 import { importBindings, readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
 import { LibraryIconIndex, type LibraryIcon, type LibraryIconUse } from '../query/icon-index.js';
+import { addLibraryIconEdit, removeLibraryIconEdit, type AddLibraryIconOptions, type LibraryIconBlock, type RemoveLibraryIconSelector } from './icon-ops.js';
 import { matchesSourceAddress } from '../workspace/source-address.js';
 import { addImportEdits, removeImportEdits, type AddImportOptions, type RemoveImportSelector } from './import-ops.js';
 import type { TextInput } from './text-values.js';
@@ -278,7 +279,7 @@ import {
   type UpdateKindPatch,
   type UpdateTagPatch,
 } from './specification-ops.js';
-import { isDeclarableName, isInheritedColorName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
+import { isDeclarableName, isInheritedColorName, isLibraryIconName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
 import {
   contributesAnything,
   generateElementExtend,
@@ -664,6 +665,57 @@ export class LikeC4Mutator {
   listLibraryIconUses(options?: { name?: string; file?: string }): LibraryIconUse[] {
     return structuredClone(this.libraryIcons().uses.filter(use =>
       (options?.name === undefined || use.name === options.name) && (options?.file === undefined || use.file === options.file)));
+  }
+
+  /** Add one custom declaration to an editable file. */
+  addLibraryIcon(options: AddLibraryIconOptions): { changedFiles: string[] } {
+    const placement = chooseBlockPlacement<LibraryIconBlock>('likec4lib', this.editableDocuments(), options?.file);
+    const { name } = options;
+    if (typeof name !== 'string' || !isLibraryIconName(name)) {
+      throw new InvalidWriteError('name', `${JSON.stringify(name)} is not one qualified library icon token`);
+    }
+    if (this.libraryIcons().get(name)) throw new InvalidWriteError('name', `library icon '${name}' is already defined`);
+    const { file } = placement;
+    const edit = addLibraryIconEdit(this.document(file), placement, name);
+    return { changedFiles: refusedOn('file', () => this.applyEditGroups(new Map([[file, [edit]]]))) };
+  }
+
+  /** Remove one editable custom declaration, keeping every surviving icon binding. */
+  removeLibraryIcon(selector: RemoveLibraryIconSelector): { changedFiles: string[] } {
+    const address = selector?.address;
+    const field = address !== undefined ? 'address' : 'name';
+    if (address !== undefined && (selector.name !== undefined || selector.file !== undefined)) {
+      throw new InvalidWriteError(field, 'supply an address or a name and optional file');
+    }
+    const before = this.libraryIcons();
+    const matches = before.declarations.filter(icon => address !== undefined
+      ? address && matchesSourceAddress(address, icon.address)
+      : icon.name === selector?.name && (selector.file === undefined || selector.file === icon.file));
+    if (matches.length !== 1) throw new InvalidWriteError(field, 'the selector must identify one current custom icon declaration');
+    const icon = matches[0]!;
+    const { file } = icon;
+    this.requireEditable(file, address !== undefined ? 'address' : 'file');
+    const doc = this.document(file);
+    const edit = removeLibraryIconEdit(doc, icon);
+    const verify: VerifyReferenceGeneration = (_snapshot, _catalogue, documents) => {
+      const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, [edit])]]));
+      const after = this.indexLibraryIcons(documents);
+      const related: RelatedConstruct[] = [];
+      for (const use of before.uses) {
+        if (use.name !== icon.name || use.target?.kind !== 'custom') continue;
+        const location = carry(use);
+        if (!location) continue;
+        const next = after.get(use.name);
+        if (next?.kind === 'custom' && sameReferenceLocation(use.target, next, carry)) continue;
+        const project = this.projectInventory?.find(member => member.files.includes(use.file))?.id ?? 'default';
+        related.push({
+          file: use.file, line: use.range.line + 1, column: use.range.column + 1,
+          project, range: use.range, construct: 'project-reference',
+        });
+      }
+      if (related.length > 0) throw new InvalidWriteError(field, `removing '${icon.name}' would change a surviving library icon reference`, related);
+    };
+    return { changedFiles: refusedOn(field, () => this.applyEditGroups(new Map([[file, [edit]]]), field, undefined, verify)) };
   }
 
   private libraryIcons(): LibraryIconIndex {
@@ -5051,8 +5103,9 @@ export class LikeC4Mutator {
     if (staged.size === 0) return [];
     if (this.boundProject) this.rejectUnstableProjectReferences(staged, carryLocations(copies), field, moved, verify);
     else if (verify) {
-      const next = planGeneration(new Map([...this.documents, ...staged]));
-      verify(next.snapshot, next.catalogue);
+      const documents = new Map([...this.documents, ...staged]);
+      const next = planGeneration(documents);
+      verify(next.snapshot, next.catalogue, documents);
     }
     const previous = this.snapshot();
     try {
@@ -5087,7 +5140,7 @@ export class LikeC4Mutator {
       const prospective = new Map(project.files.map(file => [file, documents.get(file) ?? this.providerDocuments.get(file)!]));
       const before = selected ? this.referenceSnapshot() : planGeneration(current, this.projectIndexes!.get(project.id), project.id).snapshot;
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
-      if (selected) verify?.(after.snapshot, after.catalogue);
+      if (selected) verify?.(after.snapshot, after.catalogue, documents);
       const offending = changedContributionReference(before, after.snapshot, carry, entry =>
         !selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item', carryDeclaration);
       if (!offending) continue;
@@ -5841,8 +5894,8 @@ export class LikeC4Mutator {
         );
       };
       // One group of edits per changed file, written once.
-      const changedFiles = refusedOn(write.field, () => this.applyEditGroups(composed, write.field, movedDeclarations, verify));
-      if (!this.boundProject) verify(this.referenceSnapshot(), this.referenceCatalogue());
+      const changedFiles = refusedOn(write.field, () => this.applyEditGroups(composed, write.field, movedDeclarations, this.boundProject ? verify : undefined));
+      if (!this.boundProject) verify(this.referenceSnapshot(), this.referenceCatalogue(), this.documents);
       return changedFiles;
     } catch (err) {
       this.restore(state);
@@ -6279,7 +6332,7 @@ interface MovedDeclarations {
   names: ReadonlyMap<number, { original: TextRange; current: ReferenceLocation }>;
 }
 
-type VerifyReferenceGeneration = (snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue) => void;
+type VerifyReferenceGeneration = (snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue, documents: ReadonlyMap<string, ParsedDocument>) => void;
 
 function carryMovedDeclarations(carry: CarryReferenceLocation, moved?: MovedDeclarations): CarryReferenceLocation {
   return (old) => {

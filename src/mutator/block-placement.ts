@@ -17,7 +17,7 @@ import { lineEndingOf, withLineEnding } from './text-edit.js';
 import { checkFile, InvalidWriteError } from './write-checks.js';
 
 /** Keyword of a top-level block a construct can be placed in. */
-export type BlockKeyword = 'specification' | 'model' | 'deployment' | 'views' | 'global';
+export type BlockKeyword = 'specification' | 'model' | 'deployment' | 'views' | 'global' | 'likec4lib';
 
 /** A top-level `model` / `deployment` / `views` block node with its CST. */
 export interface TopLevelBlockNode {
@@ -43,6 +43,7 @@ const BLOCKS_PROPERTY: Readonly<Record<BlockKeyword, string>> = {
   deployment: 'deployments',
   views: 'views',
   global: 'globals',
+  likec4lib: 'likec4lib',
 };
 
 /** What a write of each keyword places, for the error without any loaded file. */
@@ -52,6 +53,7 @@ const PLACED: Readonly<Record<BlockKeyword, string>> = {
   deployment: 'the deployment model',
   views: 'the view',
   global: 'the global definition',
+  likec4lib: 'the library icon',
 };
 
 /**

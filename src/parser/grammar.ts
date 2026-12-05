@@ -474,6 +474,14 @@ export function isSingleImport(source: string, project: string, name: string): b
   return declaration?.project === project && declaration.imports?.prev === undefined && declaration.imports?.imported?.$refText === name;
 }
 
+/** Whether the input is exactly one of the grammar's `IconId` tokens. */
+export function isLibraryIconName(name: string): boolean {
+  const document = parseClean(`likec4lib { icons { ${name} } }`);
+  if (!document || !onlyBlock(document, 'likec4lib')) return false;
+  const [block] = document.likec4lib as Array<{ icons: Array<{ name: string }> }>;
+  return block?.icons.length === 1 && block.icons[0]?.name === name;
+}
+
 /** True when `document` holds nothing but one non-empty array under `key`. */
 function onlyBlock(document: Record<string, unknown>, key: string): boolean {
   for (const [k, value] of Object.entries(document)) {

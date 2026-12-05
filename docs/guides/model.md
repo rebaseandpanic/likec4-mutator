@@ -6,6 +6,10 @@
 
 `getLibraryIcon('tech:checkout')` returns the current binding or `null`. `listLibraryIconUses({ name?, file? })` lists the written reference and its resolved declaration at each physical location. URI icons, aliases, and `none` have their usual model style fields.
 
+`addLibraryIcon({ name, file? })` adds a qualified token and makes it available to subsequent writes on the same instance. Without a file, it uses the first editable file with a `likec4lib` block, then the first editable file with a `model` block, then the first editable file, in LikeC4's file order. It rejects built-in names and any existing custom declaration with the same name.
+
+`removeLibraryIcon({ address })` removes an occurrence returned by `listLibraryIcons`. `removeLibraryIcon({ name, file? })` requires a unique matching custom declaration. It removes an empty library wrapper with its last icon and reports a use that would lose or change its binding. Both methods return `{ changedFiles }`.
+
 ## Imports
 
 `mutator.listImports()` returns the import declarations of the bound project.
