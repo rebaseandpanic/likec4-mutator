@@ -7,12 +7,20 @@ import { resolve, relative, extname, isAbsolute, sep } from 'node:path';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import { likec4FileExtensions } from '../workspace/discovery.js';
 import { WorkspacePaths } from '../workspace/paths.js';
+import { LikeC4Workspace } from '../workspace/workspace.js';
 
 export { likec4FileExtensions } from '../workspace/discovery.js';
 
 /** The extensions as a text for messages and option descriptions: `.c4, .likec4, .like-c4`. */
 export function likec4FileExtensionList(): string {
   return likec4FileExtensions().join(', ');
+}
+
+/** Load the directory snapshot used by project-aware CLI commands. */
+export async function loadWorkspace(dir: string): Promise<LikeC4Workspace> {
+  const absDir = resolve(dir);
+  if (!existsSync(absDir)) throw new Error(`Directory not found: ${absDir}`);
+  return LikeC4Workspace.fromDirectory(absDir);
 }
 
 /**

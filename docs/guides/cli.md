@@ -149,6 +149,12 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 
 | Command | Library method | Flags |
 | --- | --- | --- |
+| `list-projects` | workspace inventory | — |
+| `get-project-config` | selected project's effective configuration | — |
+| `list-imports` | `listImports` | — |
+| `list-library-icons` | `listLibraryIcons` | `--kind` (`builtin` or `custom`) |
+| `get-library-icon` | `getLibraryIcon` | `--name` |
+| `list-library-icon-uses` | `listLibraryIconUses` | `--name`, `--file` |
 | `list-elements` | `listElements` | `--kind`, `--parent` (the `parentFqn` filter) |
 | `get-element` | `getElement` | `--fqn` |
 | `get-element --source` | `getElementSource` | `--fqn` |
@@ -167,6 +173,12 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 
 A `get-*` command whose construct does not exist exits 1 with the reason on stderr (`View 'nope' not found`) and nothing on stdout. `get-specification` of a model without a specification succeeds (`--json` prints `null`), and so does an empty list. `get-element --source` prints the raw DSL text of the element; with `--json`, that text as a JSON string. An unnamed view is listed by `list-views` and cannot be addressed by `get-view`.
 
+`list-projects` reports the entire workspace, including `default`. Other reads
+accept `--project <id>` and use an exact ID from that inventory. With a single
+configured project the selector can be omitted. A directory with no configuration
+uses `default`, and a directory with several configured projects requires a selection.
+`get-project-config --json` prints the selected project's effective configuration.
+
 ```bash
 likec4-mutator list-elements --dir ./c4 --kind service
 likec4-mutator get-element --dir ./c4 --fqn app.api --json
@@ -182,15 +194,16 @@ Check the loaded files as `likec4 validate` (LikeC4 1.60.0) does, with LikeC4's 
 likec4-mutator validate --dir ./c4
 likec4-mutator validate --dir ./c4 --no-layout
 likec4-mutator validate --dir ./c4 --json
+likec4-mutator validate --dir ./c4 --project default --json
 ```
 
-Each error is a line on stderr: `file:line:column: message` (1-based line and column, LikeC4's message), or the message alone for an error without a location (an exception escaping the computation and layout of the views). The exit code is 1 when there is any error; otherwise 0, with `All files are valid (N file(s) checked)` on stdout.
+Omit `--project` to check the whole workspace. Select an exact ID to report diagnostics and layout failures from that project. Each located diagnostic starts with `[project] file:line:column: ` on stderr, with 1-based positions. An exception from view computation or layout starts with `[project] ` and has no file or position. The exit code is 1 when there is any error. Success exits 0 and prints `All files are valid (N file(s) checked)` on stdout.
 
 ```
-bad.likec4:2:7: Could not resolve reference to ElementKind named 'nokind'.
+[default] bad.likec4:2:7: Could not resolve reference to ElementKind named 'nokind'.
 ```
 
-`--json` prints only the array of records on stdout (`[]` when valid), and stderr stays empty; a located record has `file`, `line` and `column`, an unlocated one only `origin` and `message`:
+`--json` prints the records on stdout (`[]` when valid). Each record carries `origin`, `message` and `project`. Located records also carry `file`, `line` and `column`.
 
 ```json
 [
@@ -199,14 +212,15 @@ bad.likec4:2:7: Could not resolve reference to ElementKind named 'nokind'.
     "message": "Could not resolve reference to ElementKind named 'nokind'.",
     "file": "bad.likec4",
     "line": 2,
-    "column": 7
+    "column": 7,
+    "project": "default"
   }
 ]
 ```
 
 `--no-layout` skips the computation and layout of the views; only the language-service errors are reported. When the check itself cannot run, the command prints `Error: <reason>` on stderr and exits 1.
 
-**Parity scope.** The verdict equals `likec4 validate` for the files this command loaded. Both commands skip `node_modules`, `.git`, `.svn`, `.yarn`, and `.pnpm` directories. The mutator reads neither project configurations nor manual layouts. A tree with a project configuration or manual layouts can therefore get a different verdict from `likec4 validate`.
+Validation uses the same project membership as workspace reads. The directory scan skips `node_modules`, `.git`, `.svn`, `.yarn` and `.pnpm`. The loaded configuration is data, and manual layouts and style assets stay outside validation.
 
 ## add-element
 

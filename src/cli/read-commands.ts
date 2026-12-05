@@ -13,11 +13,11 @@
  * an `apply` operation, a read entry, or named in {@link NOT_READ}.
  */
 import type { Command } from 'commander';
-import { LikeC4Mutator } from '../mutator/mutator.js';
+import type { LikeC4Mutator } from '../mutator/mutator.js';
 import type { Mutation } from '../mutations-file.js';
 import type { DeploymentEndpoint, ElementInfo } from '../query/types.js';
 import { addFieldOptions, decodeFieldOptions, type FieldFlag, fieldFlags } from './encoding.js';
-import { loadDirectory } from './files.js';
+import { loadWorkspace } from './files.js';
 import type { OperationCommandContext } from './operation-commands.js';
 
 /** The public methods of the mutator. */
@@ -152,6 +152,47 @@ export const READ_COMMANDS = [
         ['Deployment node kinds', spec.deploymentNodeKinds?.join(', ')],
         ['Tags', spec.tags.join(', ') || '(none)'],
       ]),
+  }),
+  read({
+    command: 'list-imports',
+    method: 'listImports',
+    description: 'List the selected project’s import declarations and their targets',
+    form: 'none',
+    params: [],
+    render: listed('imports', declaration => {
+      const items = declaration.items.map(item => `${item.name} → ${item.target?.fqn ?? 'unresolved'}`);
+      return `${declaration.file}:${declaration.range.line + 1}:${declaration.range.column + 1}  ${declaration.project}  ${items.join(', ')}`;
+    }),
+  }),
+  read({
+    command: 'list-library-icons',
+    method: 'listLibraryIcons',
+    description: 'List built-in and declared library icons',
+    form: 'filter',
+    params: [{ name: 'kind', description: 'Filter by kind (builtin or custom)' }],
+    render: listed('library icons', icon => icon.kind === 'custom'
+      ? `${icon.name}  [custom]  ${icon.file}:${icon.range.line + 1}:${icon.range.column + 1}`
+      : `${icon.name}  [builtin]`),
+  }),
+  read({
+    command: 'get-library-icon',
+    method: 'getLibraryIcon',
+    description: 'Show the library icon resolved by its qualified name',
+    form: 'address',
+    params: [{ name: 'name', description: 'Qualified icon name' }],
+    notFound: name => `Library icon '${name}' not found`,
+    render: icon => fields([
+      ['Name', icon.name], ['Kind', icon.kind],
+      ['Declared at', icon.kind === 'custom' ? `${icon.file}:${icon.range.line + 1}:${icon.range.column + 1}` : undefined],
+    ]),
+  }),
+  read({
+    command: 'list-library-icon-uses',
+    method: 'listLibraryIconUses',
+    description: 'List written library icon references and their resolutions',
+    form: 'filter',
+    params: [{ name: 'name', description: 'Filter by qualified icon name' }, { name: 'file', description: 'Filter by source file' }],
+    render: listed('library icon uses', use => `${use.file}:${use.range.line + 1}:${use.range.column + 1}  ${use.name}  [${use.target?.kind ?? 'unresolved'}]`),
   }),
   read({
     command: 'list-views',
@@ -315,7 +356,7 @@ export const READ_COMMANDS = [
  * the semantic `validateModel` (checks, not reads) and `getElementSource`,
  * read by `get-element --source`.
  */
-export const NOT_READ = ['serialize', 'validate', 'validateModel', 'getElementSource', 'listImports', 'addImport', 'removeImport', 'listLibraryIcons', 'getLibraryIcon', 'listLibraryIconUses', 'addLibraryIcon', 'removeLibraryIcon'] as const satisfies readonly PublicMethod[];
+export const NOT_READ = ['serialize', 'validate', 'validateModel', 'getElementSource', 'addImport', 'removeImport', 'addLibraryIcon', 'removeLibraryIcon'] as const satisfies readonly PublicMethod[];
 
 /** The public methods the tables do not classify; must be none. */
 type Unclassified = Exclude<PublicMethod, Mutation['op'] | (typeof READ_COMMANDS)[number]['method'] | (typeof NOT_READ)[number]>;
@@ -341,12 +382,14 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
   const sourceMode = entry.method === 'getElement';
   if (sourceMode) command.option('--source', 'Output the raw DSL source text of the element (getElementSource)');
   command
+    .option('--project <id>', 'Select an exact project')
     .option('--json', 'Output the value the library returns, as JSON')
-    .action(context.action((opts: Record<string, unknown> & { dir: string; json?: boolean; source?: boolean }) => {
+    .action(context.action(async (opts: Record<string, unknown> & { dir: string; project?: string; json?: boolean; source?: boolean }) => {
       try {
         const given = decodeFieldOptions(flags, opts);
         const args = entry.form === 'none' ? [] : entry.form === 'address' ? [given[flags[0].field]] : [given];
-        const mutator = LikeC4Mutator.fromFiles(loadDirectory(opts.dir));
+        const workspace = await loadWorkspace(opts.dir);
+        const mutator = workspace.bind(opts.project);
         const method = sourceMode && opts.source ? 'getElementSource' : entry.method;
         const value = (mutator[method] as (...a: unknown[]) => unknown).apply(mutator, args);
         if (value === null && entry.notFound) {
@@ -372,5 +415,44 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
 
 /** Add the read commands to `program`, in table order. */
 export function addReadCommands(program: Command, context: OperationCommandContext): void {
+  const { io } = context;
+  program.command('list-projects')
+    .description('List all projects and their contributing files')
+    .requiredOption('--dir <path>', context.dirDescription)
+    .option('--json', 'Output the project inventory as JSON')
+    .action(context.action(async (opts: { dir: string; json?: boolean }) => {
+      try {
+        const { projects } = await loadWorkspace(opts.dir);
+        if (opts.json) io.stdout.write(JSON.stringify(projects, null, 2) + '\n');
+        else for (const project of projects) {
+          io.stdout.write(`${project.id}  (${project.root || '.'})\n`);
+          for (const file of project.files) io.stdout.write(`  ${file}\n`);
+        }
+        return 0;
+      } catch (error) {
+        io.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
+        return 1;
+      }
+    }));
+  program.command('get-project-config')
+    .description('Show the effective configuration of the selected project')
+    .requiredOption('--dir <path>', context.dirDescription)
+    .option('--project <id>', 'Select an exact project')
+    .option('--json', 'Output the effective configuration as JSON')
+    .action(context.action(async (opts: { dir: string; project?: string; json?: boolean }) => {
+      try {
+        const workspace = await loadWorkspace(opts.dir);
+        const project = workspace.select(opts.project);
+        if (opts.json) io.stdout.write(JSON.stringify(project.config, null, 2) + '\n');
+        else for (const line of fields([
+          ['Project', project.id], ['Config file', project.configFile],
+          ...Object.entries(project.config).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)] as const),
+        ])) io.stdout.write(`${line}\n`);
+        return 0;
+      } catch (error) {
+        io.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
+        return 1;
+      }
+    }));
   for (const entry of READ_COMMANDS) addReadCommand(program, entry as ReadCommand, context);
 }
