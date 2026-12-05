@@ -1640,9 +1640,9 @@ function fqnRefRole(node: AstNode): CatalogueReferenceRole {
  */
 export async function linkedCatalogueReferences(
   files: Record<string, string>,
-  options: { projects?: readonly string[]; globalReferences?: boolean } = {},
+  options: { projects?: readonly string[]; configuredProjects?: readonly ConfiguredProjectFixture[]; globalReferences?: boolean } = {},
 ): Promise<LinkedCatalogueReference[]> {
-  const { services, documents } = await buildWorkspace(files, undefined, options.projects);
+  const { services, documents } = await buildWorkspace(files, undefined, options.projects, options.configuredProjects);
   return catalogueEntries(services, documents, { globalReferences: options.globalReferences ?? false }).map(
     (entry) => entry.reference,
   );

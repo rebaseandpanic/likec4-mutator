@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Workspace, type LikeC4Mutator } from '../../src/index.js';
-import { expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const config = (name: string, shared = false) => ({ name, ...(shared ? { include: { paths: ['../shared'] } } : {}) });
 const configs = {
@@ -113,10 +113,13 @@ it('R05 keeps a live import and its descendant bound when the same root moves to
   const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: updated, configs })).bind('app');
   expect(app.listImports()[0]?.items[0]?.target).toMatchObject({ project: 'provider', file: destination, fqn: '@provider.remote' });
   expect(app.getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.leaf');
-  await expectValidLikeC4(updated, { configuredProjects: [
+  const configuredProjects = [
     { root: 'app', config: config('app'), members: [appFile] },
     { root: 'provider', config: config('provider'), members: [destination, providerFile] },
-  ] });
+  ];
+  await expectValidLikeC4(updated, { configuredProjects });
+  const linked = await linkedCatalogueReferences(updated, { configuredProjects });
+  expect(linked.find(ref => ref.file === appFile && ref.text === 'remote.leaf')?.target).toEqual({ model: 'remote.leaf' });
 });
 
 it('R05 retains live bindings through compact-body formatting and refuses a subsequent descendant retarget', async () => {
@@ -140,10 +143,15 @@ model { remote = service { branch = service { leaf = service 'leaf' }; leafRepli
   expect(provider.getRelationships({ sourceFqn: 'remote.leafReplica' })[0]?.targetFqn).toBe('@app.client');
   const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: updated, configs })).bind('app');
   expect(app.getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.branch.leaf');
-  await expectValidLikeC4(updated, { configuredProjects: [
+  const configuredProjects = [
     { root: 'app', config: config('app'), members: [appFile] },
     { root: 'provider', config: config('provider'), members: [providerFile] },
-  ] });
+  ];
+  await expectValidLikeC4(updated, { configuredProjects });
+  const linked = await linkedCatalogueReferences(updated, { configuredProjects });
+  expect(linked.find(ref => ref.file === appFile && ref.text === 'remote.leaf')?.target).toEqual({ model: 'remote.branch.leaf' });
+  expect(linked.find(ref => ref.file === providerFile && ref.role === 'relationship-endpoint' && ref.text === 'client')?.target)
+    .toEqual({ model: 'client' });
 
   assertBlockedAt(() => provider.addElement('remote', { name: 'leaf', kind: 'service' }), 'name', 'app', appFile, source, 'remote.leaf');
   expect(provider.serialize()).toEqual(updated);
@@ -234,6 +242,22 @@ it('R05 refuses a label that would change the attachment of a shared extension w
 
 it('R06 restricts structural edits to the selected owner and preserves foreign links after a permitted edit', async () => {
   const files = { [providerFile]: providerSource, [appFile]: `${appSource}model { client -> remote.leaf }\n` };
+  const configuredProjects = [
+    { root: 'app', config: config('app'), members: [appFile] },
+    { root: 'provider', config: config('provider'), members: [providerFile] },
+  ];
+  const assertWritesKeepLinks = async (sources: Record<string, string>) => {
+    await expectValidLikeC4(sources, { configuredProjects });
+    const linked = await linkedCatalogueReferences(sources, { configuredProjects });
+    const endpoints = linked.filter(ref => ref.role === 'relationship-endpoint').map(({ file, text, target }) => ({ file, text, target }));
+    expect(endpoints).toHaveLength(4);
+    expect(endpoints).toEqual(expect.arrayContaining([
+      { file: appFile, text: 'client', target: { model: 'client' } },
+      { file: appFile, text: 'remote.leaf', target: { model: 'remote.leaf' } },
+      { file: providerFile, text: 'renamed', target: { model: 'renamed' } },
+      { file: providerFile, text: 'destination', target: { model: 'destination' } },
+    ]));
+  };
   const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
   const app = workspace.bind('app');
   const imported = '@provider.remote';
@@ -257,12 +281,12 @@ it('R06 restricts structural edits to the selected owner and preserves foreign l
   expect(provider.renameElement('standalone', 'renamed').fqn).toBe('renamed');
   expect(provider.getRelationships({ sourceFqn: 'renamed' })[0]?.targetFqn).toBe('destination');
   const renamed = provider.serialize();
-  await expectValidLikeC4(renamed, { projects: ['app', 'provider'] });
+  await assertWritesKeepLinks(renamed);
   provider.updateElement('remote.leaf', { title: 'Updated by owner' });
   const updated = provider.serialize();
   expect(updated[appFile]).toBe(files[appFile]);
   expect(provider.getElement('remote.leaf')?.title).toBe('Updated by owner');
   const rebound = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: updated, configs })).bind('app');
   expect(rebound.getRelationships({ sourceFqn: 'client' })[0]?.targetFqn).toBe('@provider.remote.leaf');
-  await expectValidLikeC4(updated, { projects: ['app', 'provider'] });
+  await assertWritesKeepLinks(updated);
 });
