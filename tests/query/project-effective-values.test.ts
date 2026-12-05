@@ -126,7 +126,10 @@ it('E02 resolves technology and keeps authored icons in each source context', as
 model {
   aliased = service { icon @media/logo.svg }
   hidden = service { icon none }
-  bodyFallsBack = service { icon @unknown/logo.svg; style { icon tech:codeclimate-icon } }
+  bodyFallsBack = service {
+    icon @unknown/logo.svg
+    style { icon tech:codeclimate-icon }
+  }
   awsService = service { icon aws:simple-storage-service }
   azureService = service { icon azure:virtual-machine }
   gcpService = service { icon gcp:cloud-run }
