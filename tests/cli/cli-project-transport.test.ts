@@ -1,0 +1,350 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { buildProgram } from '../../src/cli/program.js';
+import type { SourceAddress } from '../../src/index.js';
+import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
+
+type Files = Record<string, string>;
+const roots: string[] = [];
+const paths = ['standalone', 'apply'] as const;
+type Transport = typeof paths[number];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function writeTree(root: string, files: Files) {
+  mkdirSync(root, { recursive: true });
+  for (const [file, bytes] of Object.entries(files)) {
+    const path = join(root, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+  }
+}
+
+function readTree(root: string): Files {
+  const files: Files = {};
+  function visit(prefix: string) {
+    for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+      const key = prefix + entry.name;
+      if (entry.isDirectory()) visit(key + '/');
+      else files[key] = readFileSync(join(root, key), 'utf-8');
+    }
+  }
+  visit('');
+  return files;
+}
+
+function sources(files: Files): Files {
+  return Object.fromEntries(Object.entries(files).filter(([file]) => file.endsWith('.c4')));
+}
+
+function sandbox(files: Files) {
+  const root = mkdtempSync(join(tmpdir(), 'likec4-project-transport-'));
+  roots.push(root);
+  const input = join(root, 'input');
+  writeTree(input, files);
+  return { root, input, out: join(root, 'out'), batch: join(root, 'batch.json') };
+}
+
+type Sandbox = ReturnType<typeof sandbox>;
+
+async function run(input: string, command: string, ...args: string[]) {
+  let stdout = '';
+  let stderr = '';
+  const program = buildProgram({ stdout: { write: text => stdout += text }, stderr: { write: text => stderr += text } });
+  const code = await program.run([command, '--dir', input, ...args]);
+  return { code, stdout, stderr };
+}
+
+function apply(box: Sandbox, project: string, mutations: readonly object[], output?: string) {
+  writeFileSync(box.batch, JSON.stringify({ mutations }));
+  return run(box.input, 'apply', '--project', project, '--mutations', box.batch,
+    ...(output === undefined ? ['--in-place'] : ['--output', output]));
+}
+
+function attempt(box: Sandbox, kind: Transport, project: string, mutation: object, flags: string[], output?: string) {
+  if (kind === 'apply') return apply(box, project, [mutation], output);
+  const [command, ...args] = flags;
+  return run(box.input, command!, '--project', project, ...args,
+    ...(output === undefined ? [] : ['--output', output]), '--json');
+}
+
+function expectField(result: Awaited<ReturnType<typeof run>>, field: string) {
+  expect([result.code, result.stdout]).toEqual([1, '']);
+  expect(result.stderr).toContain(`${field}:`);
+}
+
+const appFile = 'app/model.c4';
+const otherFile = 'app/other.c4';
+const providerFile = 'provider/model.c4';
+const sharedFile = 'shared/common.c4';
+const excluded = 'shared/excluded.c4';
+const orphan = 'loose/orphan.c4';
+const appConfig = '{name:"app",include:{paths:["../shared"]},exclude:["**/excluded.c4"]}';
+const providerConfig = '{name:"provider"}';
+const sharedBytes = "specification { element sharedKind }\nmodel { common = sharedKind }\n";
+const providerBytes = "specification { element service }\nmodel { keep = service\n  remote = service\n  drop = service\n}\n";
+const appBytes = `import { keep, drop } from 'provider'
+specification { element service }
+likec4lib {
+  icons {
+    tech:survives
+    tech:obsolete
+  }
+}
+model {
+  app = service 'Original' { icon tech:survives }
+  app -> keep
+}
+views {
+  view index { include * }
+}
+`;
+const inputFiles: Files = {
+  'app/likec4.config.json': appConfig,
+  'provider/likec4.config.json': providerConfig,
+  [appFile]: appBytes,
+  [otherFile]: '// An independent file\n',
+  [providerFile]: providerBytes,
+  [sharedFile]: sharedBytes,
+  [excluded]: '// Excluded in each contributor\n',
+};
+const configuredProjects = [
+  { root: 'app', config: { name: 'app', include: { paths: ['../shared'] }, exclude: ['**/excluded.c4'] }, members: [appFile, otherFile, sharedFile] },
+  { root: 'provider', config: { name: 'provider' }, members: [providerFile] },
+];
+
+const orphanBytes = "specification { element looseKind }\nmodel { looseElement = looseKind }\n";
+const eligible: Files = {
+  ...inputFiles,
+  [orphan]: orphanBytes,
+  'peer/likec4.config.json': '{name:"peer",include:{paths:["../shared"]},exclude:["**/excluded.c4"]}',
+  'empty/likec4.config.json': '{name:"empty"}',
+};
+const sharedSelections = [
+  { project: 'app', file: sharedFile },
+  { project: 'peer', file: sharedFile },
+  { project: 'default', file: sharedFile },
+  { project: 'default', file: excluded },
+  { project: 'peer', file: undefined },
+  { project: 'empty', file: undefined },
+];
+const creations = [
+  { op: 'addImport', fields: { project: 'provider', name: 'remote' }, flags: ['add-import', '--provider', 'provider', '--name', 'remote'] },
+  { op: 'addLibraryIcon', fields: { name: 'tech:fixture' }, flags: ['add-library-icon', '--name', 'tech:fixture'] },
+];
+
+it.each(paths.flatMap(kind => sharedSelections.flatMap(({ project, file }) => creations.map(creation => ({
+  kind, project, file, creation, name: `${kind} ${creation.op} in ${project} with ${file ?? 'omitted file'}`,
+})))))('C08 $name rejects a noneditable destination', async ({ kind, project, file, creation }) => {
+  const box = sandbox(eligible);
+  const mutation = { op: creation.op, ...creation.fields, ...(file === undefined ? {} : { file }) };
+  const flags = [...creation.flags, ...(file === undefined ? [] : ['--file', file])];
+  expectField(await attempt(box, kind, project, mutation, flags, box.out), kind === 'apply' ? 'mutations[0].file' : '--file');
+  expect(readTree(box.input)).toEqual(eligible);
+  expect(existsSync(box.out)).toBe(false);
+});
+
+it.each(paths)('C08 %s exports the real orphan without either shared source', async kind => {
+  const box = sandbox(eligible);
+  const result = await attempt(box, kind, 'default', { op: 'addLibraryIcon', name: 'tech:fixture' },
+    ['add-library-icon', '--name', 'tech:fixture'], box.out);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  const written = readTree(box.out);
+  expect(written).toEqual({
+    [orphan]: orphanBytes + '\nlikec4lib {\n  icons {\n    tech:fixture\n  }\n}\n',
+  });
+  expect(readTree(box.input)).toEqual(eligible);
+  const matching = join(box.root, 'matching');
+  writeTree(matching, eligible);
+  writeTree(matching, written);
+  await expectValidLikeC4(sources(readTree(matching)), { configuredProjects: [
+    ...configuredProjects,
+    { root: 'peer', config: { name: 'peer', include: { paths: ['../shared'] }, exclude: ['**/excluded.c4'] }, members: [sharedFile] },
+    { root: 'empty', config: { name: 'empty' }, members: [] },
+  ] });
+});
+
+it('C09 consumes, releases and removes imports and icons in one overlay batch', async () => {
+  const box = sandbox(inputFiles);
+  const result = await apply(box, 'app', [
+    { op: 'addImport', project: 'provider', name: 'remote', file: appFile, form: 'single' },
+    { op: 'addLibraryIcon', name: 'tech:fixture', file: appFile },
+    { op: 'addView', id: 'composed', type: 'element', includes: ['remote with { icon tech:fixture }'], file: appFile },
+    { op: 'replaceViewRule', id: 'composed', address: { index: 0 }, rule: {
+      kind: 'include', expression: 'app with { icon tech:postgresql }',
+    } },
+    { op: 'removeImport', project: 'provider', name: 'remote', file: appFile },
+    { op: 'removeLibraryIcon', name: 'tech:fixture', file: appFile },
+  ], box.out);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  expect(result.stdout.trimEnd().split('\n').map(line => line.trim())).toEqual([
+    "addImport: imported 'remote' from 'provider'",
+    "addLibraryIcon: declared 'tech:fixture'",
+    "removeImport: removed an import from 'app/model.c4'",
+    "removeLibraryIcon: removed an icon from 'app/model.c4'",
+    'Applied 6 mutation(s) successfully',
+  ]);
+  const written = readTree(box.out);
+  expect(Object.keys(written).sort()).toEqual([appFile, otherFile]);
+  expect(written[otherFile]).toBe(inputFiles[otherFile]);
+  const addedView = "  view composed {\n    include app with { icon tech:postgresql }\n    autoLayout TopBottom\n  }\n";
+  expect(written[appFile]).toContain(addedView);
+  expect(written[appFile]!.replace(addedView, '').trimEnd()).toBe(appBytes.trimEnd());
+  expect(readTree(box.input)).toEqual(inputFiles);
+
+  const matching = join(box.root, 'matching');
+  writeTree(matching, inputFiles);
+  writeTree(matching, written);
+  const recomposed = sources(readTree(matching));
+  await expectValidLikeC4(recomposed, {
+    configuredProjects,
+    expectedViews: { app: ['index', 'composed'], provider: ['index'], default: [] },
+  });
+  const linked = await linkedCatalogueReferences(recomposed, { configuredProjects, declarationLocations: true });
+  expect(linked).toEqual(expect.arrayContaining([
+    expect.objectContaining({ file: appFile, role: 'relationship-endpoint', text: 'keep', declaration: expect.objectContaining({ file: providerFile }) }),
+    expect.objectContaining({ file: appFile, role: 'predicate-item', text: 'app', target: { model: 'app' } }),
+  ]));
+  const icons = await run(matching, 'list-library-icon-uses', '--project', 'app', '--file', appFile, '--json');
+  expect([icons.code, icons.stderr]).toEqual([0, '']);
+  expect(JSON.parse(icons.stdout)).toMatchObject([
+    { name: 'tech:survives', target: { kind: 'custom', file: appFile } },
+    { name: 'tech:postgresql', target: { kind: 'builtin', name: 'tech:postgresql' } },
+  ]);
+});
+
+const invalid = [
+  {
+    name: 'an unknown property',
+    mutation: { op: 'addImport', project: 'provider', name: 'remote', typo: true }, batchField: 'typo',
+    flags: ['add-import', '--provider', 'provider', '--name', 'remote', '--typo'], cliField: undefined,
+  },
+  {
+    name: 'an invalid import form',
+    mutation: { op: 'addImport', project: 'provider', name: 'remote', form: 'tuple' }, batchField: 'form',
+    flags: ['add-import', '--provider', 'provider', '--name', 'remote', '--form', 'tuple'], cliField: '--form',
+  },
+  {
+    name: 'a non-string icon name',
+    mutation: { op: 'addLibraryIcon', name: 42 }, batchField: 'name',
+    flags: ['add-library-icon'], cliField: '--name',
+  },
+  {
+    name: 'an import missing its selector',
+    mutation: { op: 'removeImport', project: 'provider' }, batchField: 'name',
+    flags: ['remove-import', '--provider', 'provider'], cliField: '--name',
+  },
+  {
+    name: 'an icon missing its selector',
+    mutation: { op: 'removeLibraryIcon' }, batchField: 'name',
+    flags: ['remove-library-icon'], cliField: '--name',
+  },
+  {
+    name: 'an import address with a contradictory file',
+    mutation: { op: 'removeImport', address: {}, file: appFile }, batchField: 'address',
+    flags: ['remove-import', '--address', '{}', '--file', appFile], cliField: '--address',
+  },
+  {
+    name: 'an icon address with a contradictory name',
+    mutation: { op: 'removeLibraryIcon', address: {}, name: 'tech:obsolete' }, batchField: 'address',
+    flags: ['remove-library-icon', '--address', '{}', '--name', 'tech:obsolete'], cliField: '--address',
+  },
+  {
+    name: 'a malformed address object',
+    mutation: { op: 'removeLibraryIcon', address: [] }, batchField: 'address',
+    flags: ['remove-library-icon', '--address', '[]'], cliField: '--address',
+  },
+  {
+    name: 'an unknown nested address field',
+    mutation: { op: 'removeImport', address: { bogus: true } }, batchField: 'address.bogus',
+    flags: ['remove-import', '--address', '{"bogus":true}'], cliField: '--address.bogus',
+  },
+];
+
+it.each(invalid)('C10 rejects $name through both command paths', async ({ mutation, batchField, flags, cliField }) => {
+  const box = sandbox(inputFiles);
+  expectField(await apply(box, 'app', [mutation], box.out), `mutations[0].${batchField}`);
+  const command = await attempt(box, 'standalone', 'app', mutation, flags, box.out);
+  if (cliField === undefined) {
+    expect([command.code, command.stdout]).toEqual([1, '']);
+    expect(command.stderr).toContain('--typo');
+  } else expectField(command, cliField);
+  expect(readTree(box.input)).toEqual(inputFiles);
+  expect(existsSync(box.out)).toBe(false);
+});
+
+it.each(['existing', 'new'])('C10 rejects a late semantic error with a %s destination', async mode => {
+  const box = sandbox(inputFiles);
+  if (mode === 'existing') writeTree(box.out, { [appFile]: 'preexisting output' });
+  const first = { op: 'addLibraryIcon', name: 'tech:fixture', file: appFile };
+  const later = { op: 'addImport', project: 'missing', name: 'remote', file: appFile };
+  expectField(await apply(box, 'app', [first, later], box.out), 'mutations[1].project');
+  expectField(await attempt(box, 'standalone', 'app', later,
+    ['add-import', '--provider', 'missing', '--name', 'remote', '--file', appFile], box.out), '--provider');
+  expect(readTree(box.input)).toEqual(inputFiles);
+  if (mode === 'existing') expect(readTree(box.out)).toEqual({ [appFile]: 'preexisting output' });
+  else expect(existsSync(box.out)).toBe(false);
+});
+
+it('C10 validates a later payload before applying a semantically invalid first operation', async () => {
+  const box = sandbox(inputFiles);
+  const first = { op: 'addImport', project: 'missing', name: 'remote', file: appFile };
+  expectField(await apply(box, 'app', [first], box.out), 'mutations[0].project');
+  expectField(await apply(box, 'app', [first, { op: 'removeLibraryIcon', address: [] }], box.out), 'mutations[1].address');
+  expect(readTree(box.input)).toEqual(inputFiles);
+  expect(existsSync(box.out)).toBe(false);
+});
+
+async function readAddress(box: Sandbox, kind: SourceAddress['kind']): Promise<SourceAddress> {
+  const result = kind === 'import'
+    ? await run(box.input, 'list-imports', '--project', 'app', '--json')
+    : await run(box.input, 'list-library-icons', '--project', 'app', '--kind', 'custom', '--json');
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  const items = JSON.parse(result.stdout);
+  const address = kind === 'import'
+    ? items.flatMap((item: { items: unknown[] }) => item.items).find((item: { name: string }) => item.name === 'drop')?.address
+    : items.find((item: { name: string }) => item.name === 'tech:obsolete')?.address;
+  expect(address).toMatchObject({ kind, project: 'app', file: appFile });
+  return address;
+}
+
+it.each(paths.flatMap(transport => (['import', 'icon'] as const).flatMap(kind => [false, true].map(changedOther => ({
+  transport, kind, changedOther, state: changedOther ? 'after another file changes' : 'without source changes',
+})))))('C11 $transport removes the exact $kind address $state', async ({ transport, kind, changedOther }) => {
+  const box = sandbox(inputFiles);
+  const address = await readAddress(box, kind);
+  const updated = '// An independent change\n';
+  if (changedOther) writeFileSync(join(box.input, otherFile), updated);
+  const remove = kind === 'import' ? { op: 'removeImport', command: 'remove-import' } : { op: 'removeLibraryIcon', command: 'remove-library-icon' };
+  const result = await attempt(box, transport, 'app', { op: remove.op, address }, [remove.command, '--address', JSON.stringify(address)]);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  const written = readTree(box.input);
+  const edited = kind === 'import' ? appBytes.replace(', drop', '') : appBytes.replace('    tech:obsolete\n', '');
+  expect(written).toEqual({ ...inputFiles, [appFile]: edited, ...(changedOther ? { [otherFile]: updated } : {}) });
+  await expectValidLikeC4(sources(written), { configuredProjects });
+  const links = await linkedCatalogueReferences(sources(written), { configuredProjects, declarationLocations: true });
+  expect(links).toEqual(expect.arrayContaining([
+    expect.objectContaining({ file: appFile, role: 'relationship-endpoint', text: 'keep', declaration: expect.objectContaining({ file: providerFile }) }),
+  ]));
+});
+
+it.each(['import', 'icon'] as const)('C11 rejects a stale %s address standalone and late in a batch', async kind => {
+  const box = sandbox(inputFiles);
+  const address = await readAddress(box, kind);
+  const changed = '// Source changed after reading its address\n' + appBytes;
+  writeFileSync(join(box.input, appFile), changed);
+  writeTree(box.out, { 'sentinel.txt': 'keep output' });
+  const remove = kind === 'import' ? { op: 'removeImport', command: 'remove-import' } : { op: 'removeLibraryIcon', command: 'remove-library-icon' };
+  expectField(await run(box.input, remove.command, '--project', 'app', '--address', JSON.stringify(address), '--output', box.out, '--json'), '--address');
+  expectField(await apply(box, 'app', [
+    { op: 'addLibraryIcon', name: 'tech:fixture', file: otherFile },
+    { op: remove.op, address },
+  ], box.out), 'mutations[1].address');
+  expect(readTree(box.input)).toEqual({ ...inputFiles, [appFile]: changed });
+  expect(readTree(box.out)).toEqual({ 'sentinel.txt': 'keep output' });
+});
+
