@@ -30,15 +30,15 @@
  *  - **`extend X`** is a strict path: a root node, then direct child nodes
  *    named uniquely among the children of the path written before them.
  *  - **`instanceOf X`** is an element reference: the document's model scope
- *    and the root elements, then unique descendants
- *    (`resolveReferenceText(…, 'views')`).
+ *    and the project roots (local before imported), then unique descendants
+ *    (`DocumentReferenceResolver`).
  *
  * An unknown or ambiguous name resolves to nothing, as LikeC4 leaves such a
  * reference unlinked.
  */
 import { readStrictFqnRef, resolveFqnRef } from './fqn.js';
 import type { DeploymentAstNode, DeploymentDeclaration, DeploymentExtendRef, DeploymentIndex, DeploymentRelationRef } from './deployment-index.js';
-import { resolveReferenceText, type WorkspaceDocumentAst, type WorkspaceIndex } from './workspace-index.js';
+import { DocumentReferenceResolver, type WorkspaceIndex } from './workspace-index.js';
 
 /**
  * A deployment target: a node or an instance, plus the FQN of the element
@@ -110,14 +110,12 @@ const SELF_ALIASES = ['this', 'it'] as const;
 export class DeploymentResolver {
   /** Container AST node (or document root) → descriptions in the order LikeC4 offers them */
   private readonly scopes = new Map<object, Description[]>();
-  /** Document root AST → position in document order */
-  private readonly documentOf = new Map<object, number>();
+  private readonly documentResolvers = new Map<object, DocumentReferenceResolver>();
   /** Declaration AST node → its declaration */
   private readonly declarationOf = new Map<object, DeploymentDeclaration>();
   /** Root node descriptions of every document, in document order (project scope) */
   private readonly projectRoots: Description[] = [];
   private readonly uniqueDescendantsCache = new Map<string, Map<string, Description>>();
-  private readonly elementCache = new Map<string, string | undefined>();
 
   /**
    * @param index     - Deployment index of the workspace
@@ -131,8 +129,8 @@ export class DeploymentResolver {
     for (const id of index.ids()) {
       for (const declaration of index.declarations(id)) this.declarationOf.set(declaration.node, declaration);
     }
-    index.documents.forEach(({ ast }, document) => {
-      this.documentOf.set(ast, document);
+    for (const { ast } of index.documents) {
+      this.documentResolvers.set(ast, new DocumentReferenceResolver(ast, workspace));
       const exported: Description[] = [];
       for (const block of ast.deployments ?? []) {
         exported.push(...this.processDeployments(block as AstLike));
@@ -142,7 +140,7 @@ export class DeploymentResolver {
         }
       }
       this.scopes.set(ast, uniqueByTypeAndName(exported));
-    });
+    }
   }
 
   /**
@@ -165,9 +163,7 @@ export class DeploymentResolver {
    */
   instanceElement(instance: DeploymentAstNode): string | undefined {
     const ref = (instance['target'] as { modelElement?: RefLike } | undefined)?.modelElement;
-    if (!ref) return undefined;
-    const linked = this.resolveRef(ref, 'element');
-    return linked?.type === 'Element' ? linked.fqn : undefined;
+    return ref && this.documentResolver(instance)?.resolve(resolveFqnRef(ref), 'views');
   }
 
   /**
@@ -231,9 +227,12 @@ export class DeploymentResolver {
    * Undefined when it does not resolve (an unknown or ambiguous name).
    */
   resolveElementText(text: string, container: DeploymentAstNode): string | undefined {
-    const ref = writtenRef(text, container);
-    const linked = ref && this.resolveRef(ref, 'element');
-    return linked?.type === 'Element' ? linked.fqn : undefined;
+    return this.resolveElementInput(text, container)?.fqn;
+  }
+
+  /** The logical target and the spelling an instance can use at this declaration site. */
+  resolveElementInput(text: string, container: DeploymentAstNode): { fqn: string; spelling: string } | undefined {
+    return this.documentResolver(container)?.resolveInput(text, 'views');
   }
 
   /** What a parsed `FqnRef` of a deployment model or deployment view links to. */
@@ -365,12 +364,9 @@ export class DeploymentResolver {
     return deployed();
   }
 
-  /** The element a parentless `name` written at `from` names: the document's model scope, then root elements. */
+  /** The logical element visible under `name` at this source site. */
   private elementOf(name: string, from: AstLike): Linked | undefined {
-    const root = documentRoot(from);
-    const document = root === undefined ? undefined : this.documentOf.get(root);
-    if (root === undefined || document === undefined) return undefined;
-    const fqn = this.elementByName(document, root as WorkspaceDocumentAst, name);
+    const fqn = this.documentResolver(from)?.resolve(name, 'views');
     return fqn === undefined ? undefined : { type: 'Element', fqn };
   }
 
@@ -406,11 +402,9 @@ export class DeploymentResolver {
     return named.length === 1 && named[0]!.type === 'node' ? path : undefined;
   }
 
-  /** Element scope of a parentless name: the document's model scope, then root elements. */
-  private elementByName(document: number, ast: WorkspaceDocumentAst, name: string): string | undefined {
-    const key = `${document}:${name}`;
-    if (!this.elementCache.has(key)) this.elementCache.set(key, resolveReferenceText(ast, this.workspace, name, 'views'));
-    return this.elementCache.get(key);
+  private documentResolver(from: AstLike): DocumentReferenceResolver | undefined {
+    const root = documentRoot(from);
+    return root && this.documentResolvers.get(root);
   }
 
   private endpoint(ref: RefLike | undefined): DeploymentTarget | undefined {

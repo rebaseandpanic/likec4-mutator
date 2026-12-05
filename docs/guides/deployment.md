@@ -136,6 +136,8 @@ The effective values are LikeC4's (`DeploymentNodeInfo`):
 
 `getDeploymentInstance(id)` returns an instance (`instanceOf <element>`) by its deployment id — the id of its node + `.` + name — or `null`. `listDeploymentInstances({ nodeId?, element? })` lists instances of every file in LikeC4 document order; `nodeId` matches the instances directly in that node, `element` the FQN the `instanceOf` reference resolves to (not the text as written). An instance written without a name is named after the last segment of its reference as written: `instanceOf app.api` is `api`.
 
+`instanceOf` uses the imports of the instance's source file. Its read result and `element` filter use `@<projectId>.<localFqn>` for an imported element. A relationship endpoint that descends through the instance reports its deployment `id` and the resolved logical `element` separately. A deployment relationship must address a deployment node or instance, including an element reached through that instance.
+
 ```
 specification {
   element service
