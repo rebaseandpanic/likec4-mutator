@@ -1,0 +1,101 @@
+import { expect, it } from 'vitest';
+import { InvalidWriteError, LikeC4Workspace } from '../../src/index.js';
+import { expectValidLikeC4 } from '../helpers/likec4-model.js';
+
+const model = (title: string) => `specification { element service }
+model { api = service '${title}' }
+`;
+
+it('W10 places writes in editable files and preserves the snapshot on rejected destinations', async () => {
+  const files = {
+    'aa-shared/shared.c4': `model {
+  sharedApi = service 'Shared'
+  sharedApi -> api
+}
+views { view sharedIndex { include * } }
+`,
+    'aa-shared/omit.c4': 'model { excluded = service }',
+    'app/a.c4': model('App'),
+    'app/b.c4': 'model { sink = service }',
+    'app/nested/nested.c4': model('Nested'),
+    'sibling/sibling.c4': model('Sibling'),
+  };
+  const app = {
+    name: 'app',
+    include: { paths: ['../aa-shared'] },
+    exclude: ['**/nested/**', '**/omit.c4'],
+  };
+  const configs = {
+    'app/.likec4rc': JSON.stringify(app),
+    'app/nested/.likec4rc': '{name:"nested"}',
+    'sibling/.likec4rc': '{name:"sibling"}',
+  };
+  const configuredProjects = [
+    { root: 'app', config: app, members: ['aa-shared/shared.c4', 'app/a.c4', 'app/b.c4'] },
+    { root: 'app/nested', config: { name: 'nested' }, members: ['app/nested/nested.c4'] },
+    { root: 'sibling', config: { name: 'sibling' }, members: ['sibling/sibling.c4'] },
+  ];
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  const selected = workspace.bind('app');
+  const baseline = selected.serialize();
+  expect(selected.getElement('api')?.title).toBe('App');
+  expect(selected.getElement('sharedApi')?.title).toBe('Shared');
+  expect(selected.project?.editableFiles).toEqual(['app/a.c4', 'app/b.c4']);
+  expect(baseline).not.toHaveProperty(['aa-shared/omit.c4']);
+
+  selected.updateElement('api', { title: 'Updated app' });
+  expect(selected.getElement('api')?.title).toBe('Updated app');
+  expect(workspace.bind('app').getElement('api')?.title).toBe('App');
+  expect(workspace.bind('nested').getElement('api')?.title).toBe('Nested');
+  expect(workspace.bind('sibling').getElement('api')?.title).toBe('Sibling');
+  const updated = selected.serialize();
+  expect(updated['app/nested/nested.c4']).toBe(files['app/nested/nested.c4']);
+  expect(updated['sibling/sibling.c4']).toBe(files['sibling/sibling.c4']);
+  expect(updated['aa-shared/shared.c4']).toBe(files['aa-shared/shared.c4']);
+  await expectValidLikeC4(updated, { configuredProjects });
+
+  for (const file of ['sibling/sibling.c4', 'aa-shared/shared.c4', 'aa-shared/omit.c4', 'app/unknown.c4']) {
+    const write = () => selected.addElement(null, { name: 'denied', kind: 'service', file });
+    expect(write).toThrow(InvalidWriteError);
+    expect(write).toThrow(expect.objectContaining({ field: 'file' }));
+    expect(selected.serialize()).toEqual(updated);
+  }
+  expect(() => selected.addElement('sharedApi', { name: 'denied', kind: 'service' }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'parent' }));
+  expect(() => selected.updateViewsBlock({ file: 'aa-shared/shared.c4', index: 0 }, { folder: 'Denied' }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'block.file' }));
+  expect(() => selected.renameElement('api', 'renamed'))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
+  expect(selected.serialize()).toEqual(updated);
+  expect(selected.getElement('api')?.title).toBe('Updated app');
+  expect(selected.getElement('renamed')).toBeNull();
+  expect(selected.getElement('sharedApi')?.title).toBe('Shared');
+  expect(selected.project?.config).toEqual(workspace.select('app').config);
+
+  expect(selected.addElement(null, { name: 'defaultPlaced', kind: 'service' })).toBe('defaultPlaced');
+  const defaultPlaced = selected.serialize();
+  expect(defaultPlaced['app/a.c4']).toContain('defaultPlaced = service');
+  expect(defaultPlaced['app/b.c4']).toBe(updated['app/b.c4']);
+  expect(defaultPlaced['aa-shared/shared.c4']).toBe(updated['aa-shared/shared.c4']);
+  await expectValidLikeC4(defaultPlaced, { configuredProjects });
+
+  expect(selected.addElement(null, { name: 'explicitlyPlaced', kind: 'service', file: 'app/b.c4' })).toBe('explicitlyPlaced');
+  const explicit = selected.serialize();
+  expect(explicit['app/b.c4']).toContain('explicitlyPlaced = service');
+  expect(explicit['app/a.c4']).toBe(defaultPlaced['app/a.c4']);
+  await expectValidLikeC4(explicit, { configuredProjects });
+});
+
+it('W10 rejects implicit placement in a shared-only project', async () => {
+  const workspace = await LikeC4Workspace.fromFiles({
+    rootName: 'workspace',
+    files: { 'shared/model.c4': model('Shared') },
+    configs: { 'empty/.likec4rc': '{name:"empty", include:{paths:["../shared"]}}' },
+  });
+  const selected = workspace.bind();
+  expect(selected.getElement('api')?.title).toBe('Shared');
+  expect(selected.project?.editableFiles).toEqual([]);
+  expect(() => selected.addElement(null, { name: 'denied', kind: 'service' }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
+  expect(selected.serialize()).toEqual({ 'shared/model.c4': model('Shared') });
+});
