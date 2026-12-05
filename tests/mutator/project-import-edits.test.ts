@@ -66,6 +66,30 @@ it('C1 keeps the declaration after a removed import with inner comments', async 
   await expectValidLikeC4(app.serialize(), { configuredProjects });
 });
 
+it('W1 adds a braced import item before its own terminator', async () => {
+  const source = `import {\n  peer /* after peer */; // list terminator\n} from 'provider'; // declaration terminator\n${base[a]}`;
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: { ...base, [a]: source }, configs })).bind('app');
+  expect(app.addImport({ project: 'provider', name: 'remote', file: a })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()[a]).toBe(`import {\n  peer /* after peer */, remote; // list terminator\n} from 'provider'; // declaration terminator\n${base[a]}`);
+  expect(app.listImports()[0]).toMatchObject({
+    form: 'list',
+    items: [{ name: 'peer', target: { fqn: '@provider.peer' } }, { name: 'remote', target: { fqn: '@provider.remote' } }],
+  });
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
+  const linked = await linkedCatalogueReferences(app.serialize(), { configuredProjects });
+  expect(linked.filter(ref => ref.file === a && ref.role === 'global-or-import').map(ref => ref.target))
+    .toEqual([{ model: 'peer' }, { model: 'remote' }]);
+});
+
+it('W1 rejects an append to a recovered import list without its closing brace', async () => {
+  const files = { ...base, [a]: `import { peer from 'provider'\n${base[a]}` };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(app.listImports()[0]).toMatchObject({ form: 'list', project: 'provider', items: [{ name: 'peer' }] });
+  expect(() => app.addImport({ project: 'provider', name: 'remote', file: a }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
+  expect(app.serialize()).toEqual(files);
+});
+
 it('I02 rejects collisions, unavailable roots and removal of a live binding atomically', async () => {
   const source = `import { remote } from 'provider'\n${base[a].replace('client = service', 'client = service\n  client -> remote.leaf')}`;
   const files = {

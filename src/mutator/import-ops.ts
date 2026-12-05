@@ -22,7 +22,7 @@ export type RemoveImportSelector =
 function separators(text: string, declaration: ImportDeclaration) {
   const offset = declaration.range.offset;
   return getServices().likec4.parser.Lexer.tokenize(text.slice(offset, declaration.range.end)).tokens
-    .filter(token => token.image === ',' || token.image === '}')
+    .filter(token => token.image === ',' || token.image === '}' || token.image === ';')
     .map(token => ({ text: token.image, offset: offset + token.startOffset, end: offset + token.startOffset + token.image.length }));
 }
 
@@ -41,8 +41,12 @@ export function addImportEdits(doc: ParsedDocument, declarations: readonly Impor
 
   const last = list.items.at(-1)!;
   const tokens = separators(fullText, list);
-  const close = tokens.find(token => token.text === '}')!;
-  const trailingComma = tokens.some(token => token.text === ',' && token.offset >= last.range.end);
+  const close = tokens.find(token => token.text === '}');
+  if (!close) throw new InvalidWriteError('file', 'the import list has no recovered closing brace');
+  const afterLast = tokens.filter(token => token.offset >= last.range.end && token.offset < close.offset);
+  const terminator = afterLast.find(token => token.text === ';');
+  if (terminator) return [{ offset: terminator.offset, end: terminator.offset, newText: `, ${name}` }];
+  const trailingComma = afterLast.some(token => token.text === ',');
   const edits: TextEdit[] = trailingComma ? [] : [{ offset: last.range.end, end: last.range.end, newText: ',' }];
   const line = fullText.lastIndexOf('\n', close.offset - 1) + 1;
   const indent = fullText.slice(line, close.offset);
