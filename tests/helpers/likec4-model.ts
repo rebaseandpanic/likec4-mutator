@@ -362,8 +362,13 @@ export async function expectValidLikeC4(
     expect(errors).toEqual([]);
     const layoutedViews: Record<string, string[]> = Object.create(null);
     for (const id of workspace.ProjectsManager.all) {
-      const diagrams = await services.likec4.LanguageServices.views.diagrams(id);
-      layoutedViews[id] = diagrams.map(diagram => diagram.id).sort();
+      // The documents are built above. Compute this exact model because the
+      // async builder also aliases "default" to a sole configured project.
+      const model = services.likec4.ModelBuilder.unsafeSyncComputeModel(id);
+      const layouts = await Promise.all(Object.values(model.$data.views).map(view =>
+        services.likec4.Layouter.layout({ view, styles: model.$styles }),
+      ));
+      layoutedViews[id] = layouts.map(({ diagram }) => diagram.id).sort();
     }
     if (options.expectedViews) {
       expect(layoutedViews).toEqual(Object.fromEntries(
