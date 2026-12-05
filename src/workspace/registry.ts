@@ -63,7 +63,10 @@ export async function registerWorkspaceProjects(
 
     for (const { directory, file, config } of ordered) {
       const root = locateDirectory(directory);
-      const include = LikeC4ProjectConfigOps.normalizeInclude(config.include);
+      const include = LikeC4ProjectConfigOps.normalizeInclude(config.include && {
+        ...config.include,
+        paths: [...config.include.paths],
+      });
       const includeRoots = include.paths.map((path, index) => {
         try {
           return locateDirectory(directory, path);
@@ -77,7 +80,7 @@ export async function registerWorkspaceProjects(
         folderUri: URI.file(root.physicalPath),
         config: {
           name: config.name,
-          exclude: config.exclude,
+          exclude: config.exclude && [...config.exclude],
           include: {
             ...include,
             paths: includeRoots.map(({ physicalPath }) =>

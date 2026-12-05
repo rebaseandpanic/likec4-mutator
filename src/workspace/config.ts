@@ -5,6 +5,7 @@ import {
   type LikeC4ProjectConfig,
   type LikeC4StylesConfig,
 } from '@likec4/config';
+import type { LikeC4StyleDefaults } from '@likec4/core/types';
 import { defu } from 'defu';
 import JSON5 from 'json5';
 import { basename, posix } from 'node:path';
@@ -23,13 +24,30 @@ export class WorkspaceConfigError extends Error {
   }
 }
 
-export type EffectiveProjectConfig = Readonly<
-  Omit<LikeC4ProjectConfig, 'extends' | 'generators' | 'imageAliases' | 'inferTechnologyFromIcon' | 'implicitViews'> & {
-    readonly imageAliases: Readonly<Record<string, string>>;
-    readonly inferTechnologyFromIcon: boolean;
-    readonly implicitViews: boolean;
+type ReadonlyConfig<T> = T extends string | number | boolean | null | undefined
+  ? T
+  : T extends object ? { readonly [K in keyof T]: ReadonlyConfig<T[K]> } : T;
+
+type ConfigValue = string | number | boolean | null | readonly ConfigValue[] | { readonly [key: string]: ConfigValue };
+
+type ProjectStyleDefaults = {
+  readonly [K in keyof LikeC4StyleDefaults]?: LikeC4StyleDefaults[K] extends object
+    ? Readonly<Partial<LikeC4StyleDefaults[K]>>
+    : LikeC4StyleDefaults[K];
+};
+
+export type EffectiveProjectConfig = ReadonlyConfig<
+  Omit<LikeC4ProjectConfig, 'extends' | 'generators' | 'imageAliases' | 'inferTechnologyFromIcon' | 'implicitViews' | 'metadata' | 'styles'> & {
+    imageAliases: Record<string, string>;
+    inferTechnologyFromIcon: boolean;
+    implicitViews: boolean;
   }
->;
+> & {
+  readonly metadata?: Readonly<Record<string, ConfigValue>>;
+  readonly styles?: ReadonlyConfig<Omit<LikeC4StylesConfig, 'defaults'>> & {
+    readonly defaults?: ProjectStyleDefaults;
+  };
+};
 
 export interface LoadedProjectConfig {
   readonly file: string;
