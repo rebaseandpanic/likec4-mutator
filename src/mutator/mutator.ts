@@ -5007,7 +5007,7 @@ export class LikeC4Mutator {
       node: (fqn) => nodes.get(fqn),
     };
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    return new DeploymentQuery(this.deployments, this.workspace, resolver, elements);
+    return new DeploymentQuery(this.deployments, this.workspace, resolver, elements, this.presentation);
   }
 
   /**

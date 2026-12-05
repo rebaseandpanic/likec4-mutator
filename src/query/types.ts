@@ -477,9 +477,9 @@ export interface DeploymentNodeInfo {
    */
   metadata?: MetadataMap;
   /**
-   * Effective style: the style of its kind overridden field by field by the
-   * node's own `style { ... }` block, read as for
-   * {@link DeploymentNodeKindDefaults.style}.
+   * Effective style: the node's own style overrides its kind's style, then
+   * the selected project's presentation fills missing fields on bound reads.
+   * Authored icons and opacity keep their written form.
    */
   style?: ElementStyle;
   /**
@@ -551,9 +551,9 @@ export interface DeploymentInstanceInfo {
    */
   metadata?: MetadataMap;
   /**
-   * Effective style: the element's style (its kind's style overridden by its
-   * own) overridden field by field by the instance's own `style { ... }`
-   * block, read as for {@link DeploymentNodeKindDefaults.style}
+   * Effective style: the instance's own style overrides fields of its
+   * logical element's effective style. This includes the selected project's
+   * presentation on bound reads. Authored icons and opacity keep their written form.
    */
   style?: ElementStyle;
   /** Tags, links and metadata written in the instance's own body */

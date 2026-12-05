@@ -53,12 +53,12 @@ mutator.getDeploymentNodeKind('vm');
 
 ### Style values as written
 
-The style of a deployment node kind, a node and an instance is reported as LikeC4 computes it (no theme defaults; size aliases such as `small` read as `sm`; a hex color inside `style { ... }` is ignored, as LikeC4 ignores it), except for two fields, which keep the form they are written in — a value the library reads is a value it can write back:
+Bound node and instance reads fill missing style fields using the selected project's configuration and LikeC4's built-in defaults. Kind and flat reads use authored style values. Size aliases such as `small` read as `sm`, and a hex color inside `style { ... }` is ignored. Two fields keep the form in which they are written.
 
 - `opacity` keeps its written spelling: `opacity 40%` reads as `'40%'`, `opacity 040%` as `'040%'` and `opacity 150%` as `'150%'`, where LikeC4 computes the numbers 40, 40 and 100 (clamped to 0…100).
 - `icon` keeps relative paths (`./img/db.svg`), root-relative paths (`/img/db.svg`) and image aliases (`@/db.svg`) as written; LikeC4 resolves them to URLs. Library icons (`tech:postgresql`), `none` and absolute URLs read as LikeC4 reads them.
 
-A relative icon path is relative to the file that declares it: a node or instance that inherits the icon of a kind or element declared in another file reports the path written there (`./img/db.svg`), which LikeC4 resolves against that other file. Copied into another file, the same text can resolve to a different URL. Root-relative paths and image aliases depend on the consumer's project — its root folder and its `imageAliases` (`@` stands for `./images` by default) — which the library does not read.
+A relative icon path is relative to the file that declares it. A node or instance that inherits an icon reports the path written in the kind or element. Copied into another file, the same text can refer to a different resource. The workspace reads `imageAliases` as data. Deployment reads preserve the alias or path as written.
 
 ### Deployment nodes
 
@@ -126,7 +126,7 @@ The effective values are LikeC4's (`DeploymentNodeInfo`):
 | `tags` | own — or the kind's when the node has none — then those of the `extend` blocks, then the kind's appended, without duplicates |
 | `links` | own — or the kind's when the node has none — then those of the `extend` blocks |
 | `metadata` | own, then the `extend` blocks, merged as for elements |
-| `style` | the kind's style overridden field by field by the node's own `style { ... }`; `opacity` and `icon` as written (see [Style values as written](#style-values-as-written)) |
+| `style` | own fields override the kind's fields, with missing fields filled from the selected project's defaults on bound reads |
 
 - `extendedBy` lists every `extend <node>` block whose written path is exactly the node's id — `extend prod.vm1` extends `prod.vm1`, never another node named `vm1` — including blocks that only add children. `children` (nodes) and `instances` include those declared in `extend` bodies.
 - `declared` holds the tags, links and metadata of the node's own body as written, `fromSpecification` the kind's declaration (`DeploymentNodeKindDefaults`).
@@ -199,9 +199,9 @@ The effective values are LikeC4's (`DeploymentInstanceInfo`):
 | `summary`, `description`, `technology`, `links` | own, else the element's (as `getElement` reports it) |
 | `metadata` | the own map, else the element's map — an own map replaces the element's whole map, keys are not merged |
 | `tags` | own, then the element's, without duplicates |
-| `style` | the element's style (its kind's style overridden by its own) overridden field by field by the instance's own `style { ... }`; `opacity` and `icon` as written (see [Style values as written](#style-values-as-written)) |
+| `style` | own fields override the element's effective style, which includes the selected project's defaults on bound reads |
 
-- Three documented differences from LikeC4's computed values: summary and description are inherited field by field — LikeC4 shows the description as the summary (and the reverse) when only one of them is set, the library does not; no technology is derived from an icon (LikeC4's `inferTechnologyFromIcon`, on by default), as for elements; and style `opacity` and `icon` keep their written form, also when inherited from the element (see [Style values as written](#style-values-as-written)).
+- Summary and description are inherited independently. When technology comes from the logical element on a bound read, it includes any icon inference from that element's source project. Authored opacity and icons keep their written form when inherited.
 
 ```
 // model/shop.c4
@@ -232,7 +232,7 @@ deployment {
 const db = mutator.getDeploymentInstance('vm1.db')!;
 db.description;  // 'Primary store'
 db.summary;      // undefined — LikeC4 shows 'Primary store' as the summary too
-db.technology;   // undefined — LikeC4 derives 'Postgresql' from the icon
+db.technology;   // 'Postgresql' on a bound read with inference enabled
 
 mutator.getDeploymentInstance('vm1.files')!.style;
 // { icon: './img/files.svg' } — relative to model/shop.c4, where LikeC4 resolves it;

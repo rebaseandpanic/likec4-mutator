@@ -8,10 +8,9 @@
  * `toDeploymentRelation`, `MergedExtends`, and the `DeploymentNodeModel` /
  * `DeployedInstanceModel` / `DeploymentRelationModel` getters of
  * `@likec4/core`), except that summary and description are reported per
- * field, without the getters' fallback from one to the other (D2), and that
- * an instance inherits the library's element values, which derive no
- * technology from an icon (D10).
+ * field. An instance inherits the library's effective element values.
  */
+import type { LikeC4StyleDefaults } from '@likec4/core/styles';
 import type {
   DeploymentAstNode,
   DeploymentDeclaration,
@@ -23,7 +22,7 @@ import { mergeContributions, readContribution, readDeclared, type Decorations } 
 import { markdownAsString, markdownOrString, readMarkdownOrString, removeIndent, type MarkdownOrString } from './likec4-text.js';
 import { toSourceRange } from './source-range.js';
 import { relationDecorationSource, relationKind, type RelationNodeLike } from './relation-node.js';
-import { mergeStyle, readElementStyle, readRelationshipStyle, withBidirectionalTail } from './style-read.js';
+import { mergeStyle, presentElementStyle, readElementStyle, readRelationshipStyle, withBidirectionalTail } from './style-read.js';
 import type {
   DeploymentEndpoint,
   DeploymentInstanceInfo,
@@ -89,12 +88,14 @@ export class DeploymentQuery {
    * @param workspace - Element index of the same documents (specification kinds)
    * @param resolver  - Resolver of the same documents (`instanceOf` targets)
    * @param elements  - The logical elements of the same documents
+   * @param presentation - Style defaults of the selected project, when bound
    */
   constructor(
     private readonly index: DeploymentIndex,
     private readonly workspace: WorkspaceIndex,
     private readonly resolver: DeploymentResolver,
     private readonly elements: DeploymentElementSource,
+    private readonly presentation?: LikeC4StyleDefaults,
   ) {}
 
   /**
@@ -211,7 +212,7 @@ export class DeploymentQuery {
     // `DeployedInstanceModel`: own value, else the element's; the own tags
     // first, then the element's; an own metadata map replaces the element's.
     const tags = unique([...(contribution.tags ?? []), ...(element?.tags ?? [])]);
-    const elementStyle = element?.importedFrom ? element.style : this.elementStyle(fqn);
+    const elementStyle = this.presentation || element?.importedFrom ? element?.style : this.elementStyle(fqn);
     const style = mergeStyle(elementStyle, readElementStyle(node.body?.['props'] as unknown[] | undefined));
 
     return {
@@ -316,7 +317,8 @@ export class DeploymentQuery {
       ...readDeclared(b.node.body),
     }));
     const children = this.index.children(id).filter((c) => this.isReported(c));
-    const style = mergeStyle(kind?.style as ElementStyle | undefined, readElementStyle(node.body?.['props'] as unknown[] | undefined));
+    const authoredStyle = mergeStyle(kind?.style as ElementStyle | undefined, readElementStyle(node.body?.['props'] as unknown[] | undefined));
+    const style = this.presentation ? presentElementStyle(this.presentation, authoredStyle) : authoredStyle;
     const fromSpecification: DeploymentNodeKindDefaults | undefined = kind && {
       ...structuredClone(kind.defaults),
       ...(kind.style && { style: structuredClone(kind.style as ElementStyle) }),
