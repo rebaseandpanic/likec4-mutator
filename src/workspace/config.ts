@@ -1,0 +1,170 @@
+import {
+  isLikeC4Config,
+  isLikeC4NonJsonConfig,
+  LikeC4ProjectConfigOps,
+  type LikeC4ProjectConfig,
+  type LikeC4StylesConfig,
+} from '@likec4/config';
+import { defu } from 'defu';
+import JSON5 from 'json5';
+import { posix } from 'node:path';
+import { compareWorkspaceKeys, type WorkspaceCandidate } from './paths.js';
+
+/** A rejected configuration and the caller-facing path and field that failed. */
+export class WorkspaceConfigError extends Error {
+  constructor(
+    readonly file: string,
+    readonly field: string | undefined,
+    detail: string,
+    options?: ErrorOptions,
+  ) {
+    super(field ? `${file} (${field}): ${detail}` : `${file}: ${detail}`, options);
+    this.name = 'WorkspaceConfigError';
+  }
+}
+
+export type EffectiveProjectConfig = Readonly<
+  Omit<LikeC4ProjectConfig, 'extends' | 'generators' | 'imageAliases' | 'inferTechnologyFromIcon' | 'implicitViews'> & {
+    readonly imageAliases: Readonly<Record<string, string>>;
+    readonly inferTechnologyFromIcon: boolean;
+    readonly implicitViews: boolean;
+  }
+>;
+
+export interface LoadedProjectConfig {
+  readonly file: string;
+  readonly directory: string;
+  readonly config: EffectiveProjectConfig;
+}
+
+interface ConfigInput {
+  readonly rootName: string;
+  readonly candidates: readonly WorkspaceCandidate[];
+  read(candidate: WorkspaceCandidate): string;
+  resolveExtends(declaring: WorkspaceCandidate, path: string): WorkspaceCandidate;
+}
+
+export function isProjectConfig(key: string): boolean {
+  return isLikeC4Config(posix.basename(key));
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function validate(
+  candidate: WorkspaceCandidate,
+  data: Record<string, unknown>,
+): LikeC4ProjectConfig {
+  try {
+    return LikeC4ProjectConfigOps.validate(data);
+  } catch (error) {
+    const detail = message(error);
+    // The pinned public validator formats Zod issue locations in its Error.
+    const field = /^  → at (.+)$/m.exec(detail)?.[1];
+    throw new WorkspaceConfigError(candidate.key, field, detail, { cause: error });
+  }
+}
+
+function freezeSnapshot<T>(value: T): T {
+  if (value !== null && typeof value === 'object') {
+    Object.values(value).forEach(freezeSnapshot);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+export function effectiveProjectConfig(data: LikeC4ProjectConfig): EffectiveProjectConfig {
+  const { extends: _extends, generators: _generators, ...settings } = data;
+  return freezeSnapshot({
+    ...settings,
+    imageAliases: { '@': './images', ...data.imageAliases },
+    inferTechnologyFromIcon: data.inferTechnologyFromIcon ?? true,
+    implicitViews: data.implicitViews ?? false,
+  });
+}
+
+export function loadProjectConfigs(input: ConfigInput): readonly LoadedProjectConfig[] {
+  const roots = new Map<string, WorkspaceCandidate>();
+  for (const candidate of input.candidates.filter(({ key }) => isProjectConfig(key))) {
+    const directory = posix.dirname(candidate.key);
+    if (isLikeC4NonJsonConfig(posix.basename(candidate.key))) {
+      throw new WorkspaceConfigError(candidate.key, undefined, 'executable project configurations are unsupported');
+    }
+    const previous = roots.get(directory);
+    if (previous) {
+      throw new WorkspaceConfigError(candidate.key, undefined, `competing configuration '${previous.key}'`);
+    }
+    roots.set(directory, candidate);
+  }
+
+  const parsed = new Map<string, Record<string, unknown>>();
+  const fragments = new Map<string, LikeC4ProjectConfig>();
+  function parse(candidate: WorkspaceCandidate, inherited: boolean): Record<string, unknown> {
+    const cached = parsed.get(candidate.physicalPath);
+    if (cached) return cached;
+    let text: string;
+    try {
+      text = input.read(candidate);
+    } catch (error) {
+      throw new WorkspaceConfigError(candidate.key, inherited ? 'extends' : undefined, message(error), { cause: error });
+    }
+    let value: unknown;
+    try {
+      value = JSON5.parse(text.trim() || '{}');
+    } catch (error) {
+      throw new WorkspaceConfigError(candidate.key, undefined, message(error), { cause: error });
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new WorkspaceConfigError(candidate.key, undefined, 'configuration must be a JSON object');
+    }
+    const data = value as Record<string, unknown>;
+    parsed.set(candidate.physicalPath, data);
+    return data;
+  }
+
+  function collect(
+    candidate: WorkspaceCandidate,
+    config: LikeC4ProjectConfig,
+    stack: readonly WorkspaceCandidate[],
+  ): LikeC4StylesConfig[] {
+    const nextStack = [...stack, candidate];
+    const paths = typeof config.extends === 'string' ? [config.extends] : config.extends ?? [];
+    const styles: LikeC4StylesConfig[] = [];
+    for (const path of paths) {
+      let ancestor: WorkspaceCandidate;
+      try {
+        ancestor = input.resolveExtends(candidate, path);
+      } catch (error) {
+        throw new WorkspaceConfigError(candidate.key, 'extends', `'${path}': ${message(error)}`, { cause: error });
+      }
+      if (nextStack.some(item => item.physicalPath === ancestor.physicalPath)) {
+        const chain = [...nextStack.map(item => item.key), ancestor.key].join(' -> ');
+        throw new WorkspaceConfigError(candidate.key, 'extends', `inheritance cycle: ${chain}`);
+      }
+      let fragment = fragments.get(ancestor.physicalPath);
+      if (!fragment) {
+        const data = parse(ancestor, true);
+        fragment = validate(ancestor, { name: 'fragment', extends: data['extends'], styles: data['styles'] });
+        fragments.set(ancestor.physicalPath, fragment);
+      }
+      styles.push(...collect(ancestor, fragment, nextStack));
+    }
+    if (config.styles) styles.push(config.styles);
+    return styles;
+  }
+
+  return [...roots.entries()].sort(([a], [b]) => compareWorkspaceKeys(a, b)).map(([directory, candidate]) => {
+    const { generators: _generators, ...authored } = parse(candidate, false);
+    const name = directory === '.' ? input.rootName : posix.basename(directory);
+    const config = validate(candidate, { name, ...authored });
+    const styles = collect(candidate, config, []);
+    return {
+      file: candidate.key,
+      directory: directory === '.' ? '' : directory,
+      config: effectiveProjectConfig(styles.length > 0
+        ? { ...config, styles: defu({}, ...styles.reverse()) }
+        : config),
+    };
+  });
+}

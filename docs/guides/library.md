@@ -129,6 +129,22 @@ const records = await mutator.validateModel(); // as `likec4 validate` does: [] 
 const files = mutator.serialize(); // { 'model.c4': '...' }
 ```
 
+## Project configuration files
+
+Project discovery recognizes `likec4.config.json`, `.likec4.config.json`, and `.likec4rc`
+as JSON5. Each project directory may have one configuration. If it omits `name`, the
+directory basename becomes the name and follows the same validation rules as an explicit
+name. Recognized JavaScript and TypeScript configuration filenames produce a configuration error.
+
+`extends` accepts a path or an ordered list of paths, resolved from the file that declares
+them and bounded by the workspace. Only styles are inherited. The declaring file has
+precedence, then later list entries supply defaults ahead of earlier entries. Configuration
+errors carry the file path and the applicable field, when available.
+
+The configuration snapshot reports the `@` image alias, which defaults to `./images`,
+and the effective values of `inferTechnologyFromIcon` and `implicitViews`, which default
+to `true` and `false` respectively. Asset and stylesheet paths stay as data.
+
 ## Semantic validation
 
 `validate()` is a synchronous syntax check. `validateModel(options?)` checks the loaded files as `likec4 validate` of LikeC4 1.60.0 does, with LikeC4's own language services, and resolves to what it reports, as `ValidationRecord[]` (the type is exported):
