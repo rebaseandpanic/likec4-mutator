@@ -27,6 +27,7 @@
  * shape and the value of a field are the operation's rules, checked by
  * `validateMutation` as for `apply`.
  */
+import { sep } from 'node:path';
 import type { Command } from 'commander';
 import { type FieldKind, type FieldSpec, type Mutation, MutationsFileError, mutationFieldPath } from '../mutations-file.js';
 import { InvalidWriteError } from '../mutator/write-checks.js';
@@ -249,6 +250,22 @@ export function decodeFieldOptions(
     if (value !== undefined) fields[flag.field] = value;
   }
   return fields;
+}
+
+/** Translate the host separator in the source selectors of a validated CLI mutation. */
+export function normalizeWriteFileSelectors(mutation: Mutation, separator: string = sep): Mutation {
+  if (separator === '/') return mutation;
+  const canonical = (file: string) => file.split(separator).join('/');
+  const normalized = { ...mutation };
+  if ('file' in normalized && normalized.file !== undefined) normalized.file = canonical(normalized.file);
+  if ('block' in normalized) normalized.block = { ...normalized.block, file: canonical(normalized.block.file) };
+  if ('position' in normalized && normalized.position) {
+    normalized.position = { ...normalized.position, file: canonical(normalized.position.file) };
+  }
+  if ((normalized.op === 'removeImport' || normalized.op === 'removeLibraryIcon') && normalized.address) {
+    normalized.address = { ...normalized.address, file: canonical(normalized.address.file) };
+  }
+  return normalized;
 }
 
 /** The root path the commands validate a mutation under; never printed. */

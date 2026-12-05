@@ -16,7 +16,7 @@ import type { Command } from 'commander';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import { MUTATION_FIELDS, type Mutation, validateMutation } from '../mutations-file.js';
 import { type OperationOutcome, runOperation } from '../operations/run-operation.js';
-import { addFieldOptions, asFlagError, COMMAND_ROOT, decodeFieldOptions, type FieldFlag, fieldFlags, kebabCase } from './encoding.js';
+import { addFieldOptions, asFlagError, COMMAND_ROOT, decodeFieldOptions, type FieldFlag, fieldFlags, kebabCase, normalizeWriteFileSelectors } from './encoding.js';
 import { loadWorkspace, writeWorkspaceOutput } from './files.js';
 import type { CliIO } from './program.js';
 
@@ -137,7 +137,7 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
         const mutation = fields as Mutation;
         const workspace = await loadWorkspace(opts.dir);
         const mutator = workspace.bind(opts.project);
-        const outcome = runOperation(mutator, mutation);
+        const outcome = runOperation(mutator, normalizeWriteFileSelectors(mutation));
         writeWorkspaceOutput(workspace, mutator, opts.output);
         if (opts.json) {
           io.stdout.write(JSON.stringify({ operation: op, result: outcome.result }, null, 2) + '\n');

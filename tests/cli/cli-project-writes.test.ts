@@ -1,9 +1,19 @@
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { dirname, join, sep, win32 } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
+
+const selectorSeparator = vi.hoisted(() => ({ value: undefined as string | undefined }));
+vi.mock('../../src/cli/encoding.js', async importOriginal => {
+  const encoding = await importOriginal<typeof import('../../src/cli/encoding.js')>();
+  return {
+    ...encoding,
+    normalizeWriteFileSelectors: (mutation: Parameters<typeof encoding.normalizeWriteFileSelectors>[0]) =>
+      encoding.normalizeWriteFileSelectors(mutation, selectorSeparator.value),
+  };
+});
 
 type Files = Record<string, string>;
 const paths = ['standalone', 'apply'] as const;
@@ -14,6 +24,7 @@ const model = (title: string) => `specification { element service }\nmodel { app
 const selected = "specification { element service }\nmodel { app = service 'Selected' }\n";
 
 afterEach(() => {
+  selectorSeparator.value = undefined;
   for (const path of roots.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
@@ -83,6 +94,13 @@ async function invoke(args: string[]) {
   const program = buildProgram({ stdout: { write: text => stdout += text }, stderr: { write: text => stderr += text } });
   const code = await program.run(args);
   return { code, stdout, stderr };
+}
+
+async function mutate(kind: WritePath, box: Sandbox, mutation: object, args: string[]) {
+  const directory = ['--dir', box.input, '--project', 'app'];
+  if (kind === 'standalone') return invoke([...args, ...directory]);
+  writeFileSync(box.batch, JSON.stringify({ mutations: [mutation] }));
+  return invoke(['apply', '--mutations', box.batch, '--in-place', ...directory]);
 }
 
 const alpha = {
@@ -287,3 +305,81 @@ it.each(paths.flatMap(kind => ['in-place', 'overlay'].map(mode => ({ kind, mode 
     expect(existsSync(join(box.out, first))).toBe(false);
   },
 );
+
+const nestedPath = 'app/nested/model.c4';
+const nestedProject = { root: 'app', config: { name: 'app' }, members: [nestedPath] };
+const nestedModel = `specification { element service }
+model {
+  app = service
+  target = service
+  app -> target 'Original relation'
+}
+views {
+  view overview { include * }
+}
+likec4lib { icons { tech:nested-fixture } }
+`;
+
+it.each(paths.flatMap(kind => [
+  { kind, mode: 'host separator', separator: undefined },
+  { kind, mode: 'simulated Windows separator', separator: win32.sep },
+]))('C05 $kind uses the $mode in nested file selectors', async ({ kind, separator }) => {
+  selectorSeparator.value = separator;
+  const box = sandbox({ 'app/likec4.config.json': '{name:"app"}', [nestedPath]: nestedModel });
+  const file = nestedPath.split('/').join(separator ?? sep);
+  const metadata = { file: 'literal\\path' };
+  const block = { file, index: 0 };
+  const position = { file, line: 5, column: 3 };
+  const icons = await invoke(['list-library-icons', '--dir', box.input, '--project', 'app', '--kind', 'custom', '--json']);
+  expect([icons.code, icons.stderr]).toEqual([0, '']);
+  const [icon] = JSON.parse(icons.stdout);
+  expect(icon).toMatchObject({ name: 'tech:nested-fixture', address: { file: nestedPath } });
+  const address = { ...icon.address, file };
+
+  const cases = [
+    {
+      mutation: { op: 'addElement', kind: 'service', id: 'extra', file, metadata },
+      args: ['add-element', '--kind', 'service', '--id', 'extra', '--file', file, '--metadata', JSON.stringify(metadata)],
+    },
+    {
+      mutation: { op: 'updateViewsBlock', block, folder: 'Nested folder' },
+      args: ['update-views-block', '--block', JSON.stringify(block), '--folder', 'Nested folder'],
+    },
+    {
+      mutation: { op: 'updateRelationship', source: 'app', target: 'target', position, label: 'Edited relation' },
+      args: ['update-relationship', '--source', 'app', '--target', 'target', '--position', JSON.stringify(position), '--label', 'Edited relation'],
+    },
+  ];
+  // Consume the address before editing its file, so it still denotes the same bytes.
+  const removed = await mutate(kind, box, { op: 'removeLibraryIcon', address },
+    ['remove-library-icon', '--address', JSON.stringify(address)]);
+  expect([removed.code, removed.stderr]).toEqual([0, '']);
+  for (const { mutation, args } of cases) {
+    const result = await mutate(kind, box, mutation, args);
+    expect([result.code, result.stderr]).toEqual([0, '']);
+  }
+  const written = filesAt(box.input);
+  expect(written[nestedPath]).toContain("views 'Nested folder'");
+  expect(written[nestedPath]).toContain("app -> target 'Edited relation'");
+  expect(written[nestedPath]).not.toContain('tech:nested-fixture');
+  const result = await invoke(['get-element', '--dir', box.input, '--project', 'app', '--fqn', 'extra', '--json']);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  expect(JSON.parse(result.stdout)).toMatchObject({ fqn: 'extra', metadata });
+  const alias = ['.', file].join(separator ?? sep);
+  expect((await mutate(kind, box, { op: 'addElement', kind: 'service', id: 'nope', file: alias },
+    ['add-element', '--kind', 'service', '--id', 'nope', '--file', alias])).code).toBe(1);
+  expect(filesAt(box.input)).toEqual(written);
+  await expectValidLikeC4(sources(written), { configuredProjects: [nestedProject] });
+});
+
+it.skipIf(sep !== '/').each(paths)('C05 %s preserves a literal backslash in a POSIX file selector', async kind => {
+  const file = 'app/nested/literal\\piece.c4';
+  const box = sandbox({ 'app/likec4.config.json': '{name:"app"}', [file]: model('Original') });
+  const result = await mutate(kind, box, { op: 'addElement', kind: 'service', id: 'extra', file },
+    ['add-element', '--kind', 'service', '--id', 'extra', '--file', file]);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  const written = filesAt(box.input);
+  expect(Object.keys(sources(written))).toEqual([file]);
+  expect(written[file]).toContain('extra = service');
+  await expectValidLikeC4(sources(written), { configuredProjects: [{ ...nestedProject, members: [file] }] });
+});
