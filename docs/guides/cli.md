@@ -6,8 +6,9 @@ The CLI exposes the library's reads and writes. Use an operation command for a s
 
 ## Project selection
 
-`list-projects` reports every project and its contributing and editable files.
-With `--json`, use each entry's `id` as the exact `--project` selector. Model
+`list-projects` lists each project ID, root and contributing source paths.
+`--json` also reports `editableFiles` separately from the contributing `files`.
+Use each entry's `id` as the exact `--project` selector. Model
 reads, standalone writes and `apply` use the sole configured project by default.
 A directory with no config uses `default`. With several configured projects,
 pass `--project`. An explicit `--project default` selects loose files even when
