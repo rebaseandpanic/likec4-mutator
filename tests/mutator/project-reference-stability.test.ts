@@ -79,7 +79,9 @@ const descendantConsumers: ReadonlyArray<{ name: string; dsl: string; read: (app
   {
     name: 'dynamic step', dsl: 'views { dynamic view flow { client -> remote.leaf } }',
     read: app => app.getView('flow')?.steps?.[0],
-    target: expect.objectContaining({ target: { text: 'remote.leaf', target: '@provider.remote.leaf' } }),
+    target: expect.objectContaining({
+      type: 'step', step: expect.objectContaining({ target: { text: 'remote.leaf', target: '@provider.remote.leaf' } }),
+    }),
   },
   {
     name: 'deployed instance', dsl: 'deployment { zone prod { replica = instanceOf remote.leaf } }',
