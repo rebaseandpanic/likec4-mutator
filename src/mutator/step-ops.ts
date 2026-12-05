@@ -2,7 +2,7 @@
  * Text-edit operations and checks that target the steps of dynamic views.
  */
 import { CstUtils, GrammarUtils, type CstNode } from 'langium';
-import { commentRanges, isLikeC4Id, isReferenceForm } from '../parser/grammar.js';
+import { commentRanges, isLikeC4Id } from '../parser/grammar.js';
 import type { ParsedDocument } from '../parser/types.js';
 import type { ImplicitFlowRemoval } from '../query/types.js';
 import { resolveFqnRef } from '../query/fqn.js';
@@ -18,13 +18,14 @@ import { getNodeIndent } from './indent.js';
 import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
 import { formatFlowTitle, type TextInput } from './text-values.js';
 import { stepBoundary, type StepPathScope } from './view-address.js';
-import { checkStyle, InvalidWriteError } from './write-checks.js';
+import { checkReferenceInput, checkStyle, InvalidWriteError } from './write-checks.js';
 
 /**
  * A step of a dynamic view as a write gives it (US-9): `source` and
  * `target` in LikeC4's sense — the element the interaction goes from and
- * the one it goes to (D36) —, written as references resolved in the view's
- * document; `direction` `backward` is written `target <- source`.
+ * the one it goes to (D36). Both accept a written reference or a canonical
+ * imported identity visible in the view's document. `backward` is written
+ * `target <- source`.
  */
 export interface ViewStepSpec {
   source: string;
@@ -84,28 +85,25 @@ export function checkViewStep(
   if (typeof step !== 'object' || step === null) {
     throw new InvalidWriteError(field, `expected a step { source, target, ... }, got ${JSON.stringify(step)}`);
   }
-  const endpoint = (key: 'source' | 'target'): string | undefined => {
-    const text: unknown = step[key];
+  const endpoint = (key: 'source' | 'target'): { fqn: string; spelling: string } | undefined => {
+    const text = step[key];
     if (!checks('source') && !checks('target')) return undefined;
-    if (!checks(key) && typeof text === 'string') return resolver.resolveElementText(view, text);
-    if (typeof text !== 'string' || !isReferenceForm(text)) {
-      throw new InvalidWriteError(`${field}.${key}`, `${JSON.stringify(text)} is not an element reference: expected LikeC4 identifiers joined by '.' (e.g. app.api)`);
-    }
-    const fqn = resolver.resolveElementText(view, text);
-    if (fqn === undefined) {
+    if (checks(key)) checkReferenceInput(text, `${field}.${key}`);
+    const resolved = resolver.resolveElementInput(view, text);
+    if (!resolved && checks(key)) {
       throw new InvalidWriteError(
         `${field}.${key}`,
         `'${text}' does not resolve to an element in the document of view '${view.id}' (a name must be unique in that document, or qualified); LikeC4 would report: Could not resolve reference`,
       );
     }
-    return fqn;
+    return resolved;
   };
   const source = endpoint('source');
   const target = endpoint('target');
-  if (source !== undefined && target !== undefined && (isDescendant(source, target) || isDescendant(target, source))) {
+  if (source && target && (isDescendant(source.fqn, target.fqn) || isDescendant(target.fqn, source.fqn))) {
     throw new InvalidWriteError(
       `${field}.target`,
-      `'${step.target}' (${target}) and '${step.source}' (${source}) are a parent and its descendant; LikeC4 rejects such a step (Invalid parent-child relationship)`,
+      `'${step.target}' (${target.fqn}) and '${step.source}' (${source.fqn}) are a parent and its descendant; LikeC4 rejects such a step (Invalid parent-child relationship)`,
     );
   }
 
@@ -150,8 +148,8 @@ export function checkViewStep(
   checkStyle(Object.fromEntries(Object.entries(style).filter(([key]) => checks(key))), 'relationship', workspace, field);
 
   return {
-    source: step.source,
-    target: step.target,
+    source: source?.spelling ?? step.source,
+    target: target?.spelling ?? step.target,
     direction,
     ...(step.kind !== undefined && { kind: step.kind, kindForm }),
     ...Object.fromEntries(STEP_TEXT_FIELDS.flatMap((key) => (step[key] === undefined ? [] : [[key, step[key]]]))),

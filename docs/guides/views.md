@@ -60,6 +60,8 @@ View writes are allowed while other loaded files have syntax errors. Every view 
 
 `addView(opts)` adds a view: `id`, `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `includes`, `autoLayout`, `file` and `folder`.
 
+Pass `target` as a visible written reference such as `platform.api` or its canonical imported identity `@catalogue.platform.api`. The library writes the spelling visible in the destination file and uses that element's scope to check `includes`.
+
 ```typescript
 mutator.addView({
   id: 'appDetails',

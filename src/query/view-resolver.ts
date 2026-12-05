@@ -72,7 +72,7 @@ export class ViewReferenceResolver {
   private readonly frames = new Map<ViewDeclaration, string | undefined>();
   /** Prepared scopes of each document, by position in document order */
   private readonly documentResolvers = new Map<number, DocumentReferenceResolver>();
-  private readonly elementCache = new Map<string, string | undefined>();
+  private readonly elementCache = new Map<string, { fqn: string; spelling: string } | undefined>();
   private readonly globals: GlobalsIndex;
   private readonly stepContributions = new WeakMap<ViewDeclaration, StepContribution>();
 
@@ -162,12 +162,17 @@ export class ViewReferenceResolver {
    * resolve (unknown or ambiguous name).
    */
   resolveElementText(view: ViewBodyPlace, text: string): string | undefined {
+    return this.resolveElementInput(view, text)?.fqn;
+  }
+
+  /** Resolve a typed element reference and return the spelling to write at this site. */
+  resolveElementInput(view: ViewBodyPlace, text: string): { fqn: string; spelling: string } | undefined {
     const frame = isDeclaration(view) ? this.frame(view) : view.frame;
     const key = `${view.document}\u0000${frame ?? ''}\u0000${text}`;
     if (this.elementCache.has(key)) return this.elementCache.get(key);
-    const fqn = this.documentResolver(view.document).resolveInput(text, { view: frame === undefined ? {} : { frame } })?.fqn;
-    this.elementCache.set(key, fqn);
-    return fqn;
+    const resolved = this.documentResolver(view.document).resolveInput(text, { view: frame === undefined ? {} : { frame } });
+    this.elementCache.set(key, resolved);
+    return resolved;
   }
 
   /** The element FQN a parsed `FqnRef` in the body of the element or dynamic view `view` links to. */

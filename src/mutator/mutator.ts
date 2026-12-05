@@ -2563,7 +2563,7 @@ export class LikeC4Mutator {
     }
     this.rejectCapturedName(opts.id, 'view', 'id', `a view '${opts.id}'`);
     const target = opts.type === 'element' && opts.target !== undefined && opts.target !== '' ? opts.target : undefined;
-    if (target !== undefined) checkReferenceForm(target, 'target');
+    if (target !== undefined) checkReferenceInput(target, 'target');
     const parentId = opts.extends !== undefined && opts.extends !== '' ? opts.extends : undefined;
     if (parentId !== undefined) {
       if (opts.type !== 'element') {
@@ -2586,12 +2586,12 @@ export class LikeC4Mutator {
       placement = block ? { file: filename, block } : { file: filename };
       if (!block && viewsFolder(opts.folder) !== undefined) header = { folder: opts.folder as string };
     }
-    const frame = target !== undefined ? this.resolveWritten(doc, filename, target, 'target', 'views').fqn : undefined;
+    const targetRef = target !== undefined ? this.resolveWritten(doc, filename, target, 'target', 'views') : undefined;
     const parent = parentId !== undefined ? extendsParent(this.views, opts.id, parentId) : undefined;
 
     const document = this.views.documents.findIndex((d) => d.file === filename);
     const resolver = this.viewResolver();
-    const place = { type: opts.type, document, frame: frame ?? (parent ? resolver.frame(parent) : undefined) };
+    const place = { type: opts.type, document, frame: targetRef?.fqn ?? (parent ? resolver.frame(parent) : undefined) };
     opts.includes?.forEach((item, i) => {
       const field = `includes[${i}]`;
       const expression = typeof item === 'string' ? viewIncludeExpression(item) : undefined;
@@ -2610,7 +2610,7 @@ export class LikeC4Mutator {
       placement,
       {
         ...view,
-        ...(target === undefined && { target: undefined }),
+        target: targetRef?.spelling,
         ...(parentId === undefined && { extends: undefined }),
       },
       header,
@@ -3605,7 +3605,7 @@ export class LikeC4Mutator {
     }
     const patched = new Set(Object.keys(patch).filter((key) => (patch as Record<string, unknown>)[key] !== undefined));
     const values = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== null && value !== undefined));
-    checkViewStep(
+    const checked = checkViewStep(
       view,
       { ...values, source: final.source, target: final.target, direction: final.direction, ...(final.kind !== undefined && { kind: final.kind, kindForm: final.kindForm }) },
       this.viewResolver(),
@@ -3615,8 +3615,8 @@ export class LikeC4Mutator {
     );
     const backward = final.direction === 'backward';
     const update = updateStepEdits(this.document(file), node, patch, {
-      ...(left !== undefined && { left: backward ? final.target : final.source }),
-      right: left === undefined ? right : backward ? final.source : final.target,
+      ...(left !== undefined && { left: backward ? checked.target : checked.source }),
+      right: left === undefined ? right : backward ? checked.source : checked.target,
       backward: left !== undefined && backward,
       ...(final.kind !== undefined && { kind: final.kind }),
       kindForm: final.kindForm,

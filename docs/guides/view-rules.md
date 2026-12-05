@@ -26,6 +26,8 @@ References in rules resolve as LikeC4 scopes them inside the view: a name unique
 
 In a selected project, a visible imported element resolves to `@<projectId>.<localFqn>`. A view's `of`, predicates, styles and ranks use the imports visible in the file where the reference is written. Rules can also use the scope supplied by an imported `of` target or inherited through `extends`. Reads preserve the written DSL text.
 
+Write predicates and target lists with the same LikeC4 expressions you would put in the destination file, such as `platform.api`, `platform.*`, or `api` in a view with the appropriate frame. This also applies to global predicates and styles. Use each file's imports when preparing an expression.
+
 `addViewRule(id, rule, opts?)`, `replaceViewRule(id, address, rule)` and `removeViewRule(id, address)` write the rules of the named view `id` and return `{ changedFiles }`. A rule is given by its kind (every kind but `autoLayout`, which is written with `updateView`):
 
 - `{ kind: 'include' | 'exclude', expression }` — the predicates written after the keyword, as given (`'app.api, app.db'`, `'* where tag is #next'`);
