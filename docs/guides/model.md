@@ -1,5 +1,11 @@
 # Logical model
 
+## Library icons
+
+`listLibraryIcons()` lists authored `likec4lib` declarations in file and source order, followed by the installed built-in names. Use `{ kind: 'custom' }` or `{ kind: 'builtin' }` to filter the list. A custom record includes its physical file, source range, and occurrence address. A shared file contributes each declaration once to the workspace. Each active project sees the same names.
+
+`getLibraryIcon('tech:checkout')` returns the current binding or `null`. `listLibraryIconUses({ name?, file? })` lists the written reference and its resolved declaration at each physical location. URI icons, aliases, and `none` have their usual model style fields.
+
 ## Imports
 
 `mutator.listImports()` returns the import declarations of the bound project.

@@ -99,6 +99,7 @@ import { randomUUID } from 'node:crypto';
 import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, withLineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
 import { importBindings, readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
+import { LibraryIconIndex, type LibraryIcon, type LibraryIconUse } from '../query/icon-index.js';
 import { matchesSourceAddress } from '../workspace/source-address.js';
 import { addImportEdits, removeImportEdits, type AddImportOptions, type RemoveImportSelector } from './import-ops.js';
 import type { TextInput } from './text-values.js';
@@ -592,6 +593,7 @@ export class LikeC4Mutator {
   /** filename -> latest C4Query */
   private queries: Map<string, C4Query>;
   private importedElements?: Map<string, { query: C4Query; origin: Omit<ImportedElementOrigin, 'range'> }>;
+  private icons?: LibraryIconIndex;
   /** Element index over all documents, used to resolve relationship endpoints */
   private workspace: WorkspaceIndex;
   /** Deployment model index over all documents */
@@ -646,6 +648,33 @@ export class LikeC4Mutator {
 
   get project(): WorkspaceProject | undefined {
     return this.boundProject;
+  }
+
+  /** Physical custom declarations and the installed built-in icon names. */
+  listLibraryIcons(options?: { kind?: LibraryIcon['kind'] }): LibraryIcon[] {
+    return structuredClone(this.libraryIcons().list(options?.kind));
+  }
+
+  /** Declaration to which a qualified library icon name resolves. */
+  getLibraryIcon(name: string): LibraryIcon | null {
+    return structuredClone(this.libraryIcons().get(name));
+  }
+
+  /** Authored library icon references across the active physical documents. */
+  listLibraryIconUses(options?: { name?: string; file?: string }): LibraryIconUse[] {
+    return structuredClone(this.libraryIcons().uses.filter(use =>
+      (options?.name === undefined || use.name === options.name) && (options?.file === undefined || use.file === options.file)));
+  }
+
+  private libraryIcons(): LibraryIconIndex {
+    return this.icons ??= this.indexLibraryIcons(this.documents);
+  }
+
+  private indexLibraryIcons(selected: ReadonlyMap<string, ParsedDocument>): LibraryIconIndex {
+    const project = this.boundProject?.id ?? 'default';
+    const issuer = this.addressIssuer ??= randomUUID();
+    return new LibraryIconIndex(new Map([...this.providerDocuments, ...selected]), project,
+      file => ({ issuer, version: this.revisions.get(file) ?? 0 }));
   }
 
   /** Import declarations in the selected model, in source order. */
@@ -4802,6 +4831,7 @@ export class LikeC4Mutator {
     this.unmodelled = undefined;
     this.queries = new Map();
     this.importedElements = undefined;
+    this.icons = undefined;
     for (const [filename, doc] of this.documents) {
       this.queries.set(filename, new C4Query(doc.ast, this.workspace));
     }
