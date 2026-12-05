@@ -1,0 +1,116 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { expect, it } from 'vitest';
+import { LikeC4Workspace } from '../../src/index.js';
+import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
+
+const configs = {
+  'app/likec4.config.json': '{name:"app"}',
+  'alpha/likec4.config.json': '{name:"alpha",exclude:["**/excluded.c4"]}',
+  'beta/likec4.config.json': '{name:"beta"}',
+};
+
+it('R01 reads exact import occurrences and links only eligible roots', async () => {
+  const source = `import { remote, /* kept */ peer, leaf, duplicate, excluded } from 'alpha'
+import remote from 'beta'
+import unknown from 'missing'
+import local from 'app'
+specification { element service }
+model { local = service }
+`;
+  const files = {
+    'app/model.c4': source,
+    'alpha/main.c4': `specification { element service }
+model { remote = service { leaf = service }; peer = service; duplicate = service }`,
+    'alpha/duplicate.c4': 'model { duplicate = service }',
+    'alpha/excluded.c4': 'model { excluded = service }',
+    'beta/model.c4': 'specification { element service }\nmodel { remote = service }',
+  };
+  const selected = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const records = selected.listImports();
+  expect(records.map(({ project, form, items }) => [project, form, items.map(item => item.name)])).toEqual([
+    ['alpha', 'list', ['remote', 'peer', 'leaf', 'duplicate', 'excluded']],
+    ['beta', 'single', ['remote']],
+    ['missing', 'single', ['unknown']],
+    ['app', 'single', ['local']],
+  ]);
+  const items = records.flatMap(record => record.items);
+  expect(new Set(items.map(item => item.address.offset)).size).toBe(8);
+  for (const item of items) {
+    expect(item.address).toMatchObject({ kind: 'import', project: 'app', file: 'app/model.c4', offset: item.range.offset, end: item.range.end });
+    expect(source.slice(item.range.offset, item.range.end)).toBe(item.name);
+    expect(JSON.parse(JSON.stringify(item.address))).toEqual(item.address);
+  }
+  expect(items.map(item => item.target?.fqn ?? null)).toEqual([
+    '@alpha.remote', '@alpha.peer', null, null, null, '@beta.remote', null, null,
+  ]);
+  const first = items[0]!.target!;
+  expect(first).toMatchObject({ project: 'alpha', file: 'alpha/main.c4', localFqn: 'remote' });
+  expect(files[first.file as keyof typeof files].slice(first.range.offset, first.range.end)).toContain('remote = service');
+
+  const oracle = await linkedCatalogueReferences({
+    'app/model.c4': "import { remote, peer, leaf } from 'alpha'\nimport unknown from 'missing'",
+    'alpha/main.c4': files['alpha/main.c4'].replace('; duplicate = service', ''),
+  }, { projects: ['app', 'alpha'] });
+  expect(oracle.filter(entry => entry.file === 'app/model.c4').map(({ text, target }) => [text, target])).toEqual([
+    ['remote', { model: 'remote' }], ['peer', { model: 'peer' }], ['leaf', null], ['unknown', null],
+  ]);
+});
+
+it('R02 resolves by source file with local precedence, cycles and explicit default', async () => {
+  const files = {
+    'alpha/main.c4': `import betaRoot from 'beta'
+specification { element service }
+model { remote = service { alphaLeaf = service }; alphaRoot = service; alphaRoot -> betaRoot }`,
+    'beta/main.c4': `import alphaRoot from 'alpha'
+specification { element service }
+model { remote = service { betaLeaf = service }; betaRoot = service; betaRoot -> alphaRoot }`,
+    'app/a.c4': `import remote from 'alpha'
+import orphan from 'default'
+specification { element service }
+model { client = service; client -> remote.alphaLeaf; client -> orphan; client -> betaRoot }`,
+    'app/b.c4': "import remote from 'beta'\nmodel { client -> remote.betaLeaf }",
+    'app/c.c4': "import remote from 'alpha'\nmodel { shell = service { remote = service }; client -> remote }",
+    'app/d.c4': 'model { client -> remote.alphaLeaf }',
+    'loose.c4': 'specification { element service }\nmodel { orphan = service }',
+  };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  const app = workspace.bind('app');
+  expect(app.getRelationships({ sourceFqn: 'client' }).map(relation => relation.targetFqn)).toEqual([
+    '@alpha.remote.alphaLeaf', '@default.orphan', 'betaRoot', '@beta.remote.betaLeaf', 'shell.remote', 'remote.alphaLeaf',
+  ]);
+  expect(app.getRelationships({ targetFqn: '@beta.remote.betaLeaf' })).toHaveLength(1);
+  expect(workspace.bind('alpha').getRelationships({ sourceFqn: 'alphaRoot' })[0]?.targetFqn).toBe('@beta.betaRoot');
+  expect(workspace.bind('beta').getRelationships({ sourceFqn: 'betaRoot' })[0]?.targetFqn).toBe('@alpha.alphaRoot');
+
+  const oracle = await linkedCatalogueReferences(files, { projects: ['app', 'alpha', 'beta'] });
+  expect(oracle.find(entry => entry.file === 'app/a.c4' && entry.text === 'remote.alphaLeaf')?.target).toEqual({ model: 'remote.alphaLeaf' });
+  expect(oracle.find(entry => entry.file === 'app/b.c4' && entry.text === 'remote.betaLeaf')?.target).toEqual({ model: 'remote.betaLeaf' });
+  expect(oracle.find(entry => entry.file === 'app/a.c4' && entry.text === 'betaRoot')?.target).toBeNull();
+  expect(oracle.find(entry => entry.file === 'app/d.c4' && entry.text === 'remote.alphaLeaf')?.target).toBeNull();
+});
+
+it('R02 requires an explicit import from the nested owner even under an include path', async () => {
+  const files = {
+    'parent/likec4.config.json': '{name:"parent",include:{paths:["./child"]}}',
+    'parent/child/likec4.config.json': '{name:"child"}',
+    'parent/child/model.c4': 'specification { element service }\nmodel { nestedRoot = service }',
+    'parent/imported.c4': "import nestedRoot from 'child'\nspecification { element service }\nmodel { origin = service; origin -> nestedRoot }",
+    'parent/plain.c4': 'model { origin -> nestedRoot }',
+  };
+  const directory = mkdtempSync(join(tmpdir(), 'likec4-nested-import-'));
+  try {
+    for (const [file, source] of Object.entries(files)) {
+      const path = join(directory, file);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, source);
+    }
+    const parent = (await LikeC4Workspace.fromDirectory(directory)).bind('parent');
+    expect(parent.project?.files).toEqual(['parent/imported.c4', 'parent/plain.c4']);
+    expect(parent.listImports()[0]?.items[0]?.target).toMatchObject({ project: 'child', fqn: '@child.nestedRoot', file: 'parent/child/model.c4' });
+    expect(parent.getRelationships({ sourceFqn: 'origin' }).map(relation => relation.targetFqn)).toEqual(['@child.nestedRoot', 'nestedRoot']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
