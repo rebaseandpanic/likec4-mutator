@@ -32,7 +32,7 @@ import { type FieldKind, type FieldSpec, type Mutation, MutationsFileError, muta
 import { InvalidWriteError } from '../mutator/write-checks.js';
 
 /** The flags every operation command has besides its fields. */
-export const SHARED_FLAGS = ['dir', 'output', 'json'] as const;
+export const SHARED_FLAGS = ['dir', 'project', 'output', 'json'] as const;
 
 /** The flag of one field. */
 export interface FieldFlag {

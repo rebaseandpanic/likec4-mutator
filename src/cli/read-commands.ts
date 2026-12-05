@@ -357,7 +357,7 @@ export const READ_COMMANDS = [
  * the semantic `validateModel` (checks, not reads) and `getElementSource`,
  * read by `get-element --source`.
  */
-export const NOT_READ = ['serialize', 'validate', 'validateModel', 'getElementSource', 'addImport', 'removeImport', 'addLibraryIcon', 'removeLibraryIcon'] as const satisfies readonly PublicMethod[];
+export const NOT_READ = ['serialize', 'validate', 'validateModel', 'getElementSource'] as const satisfies readonly PublicMethod[];
 
 /** The public methods the tables do not classify; must be none. */
 type Unclassified = Exclude<PublicMethod, Mutation['op'] | (typeof READ_COMMANDS)[number]['method'] | (typeof NOT_READ)[number]>;

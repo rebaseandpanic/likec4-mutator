@@ -119,7 +119,7 @@ export function operationCommandName(op: Mutation['op']): string {
 function addOperationCommand(program: Command, op: Mutation['op'], context: OperationCommandContext): void {
   const { io } = context;
   const kept = op in KEPT_COMMANDS ? (KEPT_COMMANDS[op as keyof typeof KEPT_COMMANDS] as KeptCommand<Mutation['op']>) : undefined;
-  const flags = fieldFlags(MUTATION_FIELDS[op]);
+  const flags = fieldFlags(MUTATION_FIELDS[op], op === 'addImport' || op === 'removeImport' ? { project: 'provider' } : {});
   const command = program
     .command(operationCommandName(op))
     .description(kept?.description ?? `The apply operation ${op}, its fields given as flags`)

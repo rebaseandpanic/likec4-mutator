@@ -11,6 +11,9 @@
  */
 import type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
 import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
+import type { AddImportOptions, RemoveImportSelector } from './mutator/import-ops.js';
+import type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
+import type { SourceAddress } from './workspace/source-address.js';
 import { readTextInput, type TextInput } from './mutator/text-values.js';
 import { checkEndpointForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
@@ -677,6 +680,10 @@ export interface RemoveDeploymentExtendMutation {
 }
 
 export type Mutation =
+  | ({ op: 'addImport' } & AddImportOptions)
+  | ({ op: 'removeImport' } & RemoveImportSelector)
+  | ({ op: 'addLibraryIcon' } & AddLibraryIconOptions)
+  | ({ op: 'removeLibraryIcon' } & RemoveLibraryIconSelector)
   | AddElementMutation
   | AddRelationshipMutation
   | AddViewMutation
@@ -1063,6 +1070,47 @@ function objectAt(obj: JsonObject, key: string, path: string, shape: string, req
   return value;
 }
 
+const SOURCE_ADDRESS_FIELDS = ['kind', 'project', 'file', 'offset', 'end', 'fingerprint', 'revision'] as const satisfies readonly (keyof SourceAddress)[];
+const REVISION_FIELDS = ['issuer', 'version'] as const satisfies readonly (keyof NonNullable<SourceAddress['revision']>)[];
+
+function addressIndex(obj: JsonObject, key: string, path: string): number {
+  const value = obj[key];
+  if (!isIndex(value) || !Number.isSafeInteger(value)) {
+    throw new MutationsFileError(`${path}.${key}`, 'expected a non-negative safe integer');
+  }
+  return value;
+}
+
+function occurrenceSelector(m: JsonObject, path: string, kind: SourceAddress['kind']): void {
+  if (m.address === undefined) {
+    if (kind === 'import') requireString(m, 'project', path);
+    requireString(m, 'name', path);
+    optionalString(m, 'file', path);
+    return;
+  }
+  const at = `${path}.address`;
+  if (m.project !== undefined || m.name !== undefined || m.file !== undefined) {
+    throw new MutationsFileError(at, 'supply an address or a name selector');
+  }
+  const address = objectAt(m, 'address', path, 'source address object', true)!;
+  rejectUnknownFields(address, SOURCE_ADDRESS_FIELDS, at, 'a source address');
+  if (address.kind !== kind) throw new MutationsFileError(`${at}.kind`, `expected '${kind}'`);
+  requireString(address, 'project', at);
+  requireString(address, 'file', at);
+  const offset = addressIndex(address, 'offset', at);
+  if (addressIndex(address, 'end', at) <= offset) throw new MutationsFileError(`${at}.end`, 'expected an offset after the start');
+  if (typeof address.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(address.fingerprint)) {
+    throw new MutationsFileError(`${at}.fingerprint`, 'expected a SHA-256 source fingerprint');
+  }
+  const revision = objectAt(address, 'revision', at, 'revision object', false);
+  if (revision) {
+    const revPath = `${at}.revision`;
+    rejectUnknownFields(revision, REVISION_FIELDS, revPath, 'a source revision');
+    requireString(revision, 'issuer', revPath);
+    addressIndex(revision, 'version', revPath);
+  }
+}
+
 const PREDICATE_RULE_FIELDS = ['kind', 'expression'] as const satisfies ReadonlyArray<keyof ViewRuleText>;
 const RULE_ADDRESS_FIELDS = ['index', 'path', 'text'] as const satisfies ReadonlyArray<keyof ViewRuleAddress>;
 const BLOCK_ADDRESS_FIELDS = ['file', 'index'] as const satisfies ReadonlyArray<keyof ViewsBlockAddress>;
@@ -1404,6 +1452,10 @@ const reqJson = { kind: 'json', required: true } as const;
  * mark that differs from the interface do not compile.
  */
 export const MUTATION_FIELDS = {
+  addImport: { project: reqStr, name: reqStr, file: str, form: str },
+  removeImport: { project: str, name: str, file: str, address: json },
+  addLibraryIcon: { name: reqStr, file: str },
+  removeLibraryIcon: { name: str, file: str, address: json },
   addElement: {
     parent: str,
     kind: reqStr,
@@ -1703,6 +1755,20 @@ export function deploymentRelationshipSelector(
 export function validateMutation(m: JsonObject, path: string): void {
   if (isKnownOp(m.op)) rejectUnknownFields(m, acceptedFields(m.op), path, `op '${m.op}'`);
   switch (m.op) {
+    case 'addImport':
+      requireString(m, 'project', path);
+      requireString(m, 'name', path);
+      optionalString(m, 'file', path);
+      optionalEnum(m, 'form', path, ['single', 'list']);
+      return;
+    case 'addLibraryIcon':
+      requireString(m, 'name', path);
+      optionalString(m, 'file', path);
+      return;
+    case 'removeImport':
+    case 'removeLibraryIcon':
+      occurrenceSelector(m, path, m.op === 'removeImport' ? 'import' : 'icon');
+      return;
     case 'addElement':
       for (const key of ['kind', 'id']) requireString(m, key, path);
       for (const key of ['parent', 'file', 'bodyIcon']) optionalString(m, key, path);

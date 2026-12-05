@@ -20,6 +20,10 @@ Use `--project <id>` to select an exact project, including `default` for loose f
 
 | `apply` operation | Command |
 | --- | --- |
+| `addImport` | `add-import` |
+| `removeImport` | `remove-import` |
+| `addLibraryIcon` | `add-library-icon` |
+| `removeLibraryIcon` | `remove-library-icon` |
 | `addElement` | `add-element` |
 | `updateElement` | `update-element` |
 | `removeElement` | `remove-element` |
@@ -148,6 +152,8 @@ $ likec4-mutator update-view --dir ./c4 --id index --title Overview --json
 ```
 
 A rejection prints its reason on stderr and nothing on stdout, with or without `--json`.
+
+For import operations, `--project` selects the workspace project to edit and `--provider` identifies the project written in the import. For removal, give the provider and name (or just the name for a library icon), with `--file` to distinguish occurrences. An alternative is `--address` with the JSON occurrence from `list-imports --json` or `list-library-icons --json`. [Import and icon batch fields](batch-mutations.md#addimport)
 
 ## Read commands
 

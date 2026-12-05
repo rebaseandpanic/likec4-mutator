@@ -63,6 +63,18 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     cascadeLines,
   });
   switch (mutation.op) {
+    case 'addImport':
+      return done(mutator.addImport(mutation), [`  addImport: imported '${mutation.name}' from '${mutation.project}'`]);
+    case 'removeImport': {
+      const result = mutator.removeImport(mutation);
+      return done(result, [`  removeImport: removed an import from '${result.changedFiles[0]}'`]);
+    }
+    case 'addLibraryIcon':
+      return done(mutator.addLibraryIcon(mutation), [`  addLibraryIcon: declared '${mutation.name}'`]);
+    case 'removeLibraryIcon': {
+      const result = mutator.removeLibraryIcon(mutation);
+      return done(result, [`  removeLibraryIcon: removed an icon from '${result.changedFiles[0]}'`]);
+    }
     case 'addElement': {
       const m = mutation;
       const createdFqn = mutator.addElement(m.parent ?? null, {

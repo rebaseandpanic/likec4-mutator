@@ -10,6 +10,26 @@ The validated operations run in order on one binding of the selected project. La
 
 ## Operations
 
+### addImport
+
+Adds a named root element import to an editable file of the selected project. Required fields are `project` (the provider's exact ID) and `name` (the root's local name). Optional `file` selects the destination. Optional `form` is `single` or `list`. With no form, a compatible existing list can receive the item.
+
+```json
+{ "op": "addImport", "project": "catalog", "name": "product", "file": "app/model.c4" }
+```
+
+### removeImport
+
+Select exactly one unused import with `project` and `name` plus optional `file`, or use `address` alone. Copy the address from the item returned by `list-imports --json`. Changing the addressed file requires reading a new address. An edit to another file leaves the address usable.
+
+### addLibraryIcon
+
+Adds a custom library icon with the specified qualified `name` and optional destination `file`. A name already present in the custom or built-in library is rejected.
+
+### removeLibraryIcon
+
+Select one custom library icon with `name` and optional `file`, or use `address` alone from `list-library-icons --json`. Removal preserves surviving icon resolutions across projects. The same source address rules apply as for import removal.
+
 ### addElement
 
 Adds a new element inside a parent, or at model level when `parent` is absent. All fields except `op`, `kind`, `id` are optional. Without `title`, LikeC4 shows the kind's title, else the name. `file` (a loaded file name, exactly as loaded) chooses the file of a model-level element — its first `model` block, else a new one at its end; without it the default file is used (see [Placement and file choice](write-behavior.md#placement-and-file-choice)). `file` together with `parent` fails on `mutations[i].file`: a child goes into the file of its parent.
