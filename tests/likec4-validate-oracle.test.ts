@@ -20,13 +20,12 @@
  * (lc4m-15.31 rows 32–38), with its record mapping, view step, call-time
  * snapshot and file names.
  */
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../src/index.js';
 import { expectValidLikeC4, validateLikeC4 } from './helpers/likec4-model.js';
+import { GHOST, NESTED_ACTOR } from './helpers/validation-models.js';
 
 const spec = `specification {
   element actor
@@ -381,24 +380,6 @@ function locations(records: ReadonlyArray<{ file?: string; line?: number }>): st
   return records.map((r) => `${r.file}:${r.line}`).sort();
 }
 
-/** `a -> ghost` on line 4; `ghost` starts at the 1-based column 8. */
-const GHOST = 'specification { element service }\nmodel {\n  a = service\n  a -> ghost\n}\n';
-
-/**
- * A sequence view stepping from a nested actor: LikeC4 lays it out and its
- * sequence layout writes `Sequence view does not support nested actors`
- * with `console.error`; no diagnostic is an error.
- */
-const NESTED_ACTOR = `specification { element actor
- element service }
-model { u = actor { v = actor }
- s = service
- u.v -> s }
-views { dynamic view d { variant sequence
- u.v -> s
- u -> s } }
-`;
-
 describe('validateModel reports what likec4 validate reports (row 32)', () => {
   it.each(Object.entries(cliErrorLocations))('%s', async (name, expected) => {
     const records = await LikeC4Mutator.fromFiles(samples[name]!).validateModel();
@@ -466,33 +447,6 @@ describe('validateModel({ layout: false }) still reports the language-service er
     const records = await LikeC4Mutator.fromFiles(samples[name]!).validateModel({ layout: false });
     expect(locations(records)).toEqual([...expected].sort());
   });
-});
-
-describe('overlapping validateModel calls keep LikeC4 console output off the process streams (row 37)', () => {
-  it('three overlapping calls on the nested-actor sample, then the caller writes to stderr', () => {
-    const root = resolve(import.meta.dirname, '..');
-    const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-overlap-'));
-    const script = join(dir, 'overlap.mts');
-    writeFileSync(
-      script,
-      [
-        `import { LikeC4Mutator } from ${JSON.stringify(join(root, 'src', 'index.ts'))};`,
-        `const files = { 'model.c4': ${JSON.stringify(NESTED_ACTOR)} };`,
-        'const first = LikeC4Mutator.fromFiles(files);',
-        'const second = LikeC4Mutator.fromFiles(files);',
-        'const calls = [first.validateModel(), first.validateModel(), second.validateModel()];',
-        'const results = await Promise.all(calls);',
-        "console.error('AFTER');",
-        'process.stdout.write(JSON.stringify(results));',
-        '',
-      ].join('\n'),
-      'utf-8',
-    );
-    const result = spawnSync('npx', ['tsx', script], { cwd: root, encoding: 'utf-8', timeout: 120_000 });
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual([[], [], []]);
-    expect(result.stderr).toBe('AFTER\n');
-  }, 150_000);
 });
 
 describe('validateModel names each record by its file as loaded (row 38)', () => {

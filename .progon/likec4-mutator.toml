@@ -54,6 +54,7 @@ export default mergeConfig(projectConfig, {
     // A CLI subprocess cannot see the active mutant in the test runner.
     exclude: [
       ...configDefaults.exclude,
+      'tests/**/*.subprocess.test.ts',
       'tests/cli/cli-apply-{deployment,extended,references,relationship-selector,rename-move,specification,validation,view-includes,views}.test.ts',
       'tests/cli/cli-extend.test.ts',
       'tests/cli/cli-spec-defaults.test.ts',

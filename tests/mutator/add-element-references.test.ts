@@ -11,17 +11,11 @@
  * reference elsewhere, while the input is valid.
  */
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { buildLikeC4Model, expectValidLikeC4, validateLikeC4 } from '../helpers/likec4-model.js';
 
-const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
-
-const SPEC = 'specification {\n  element service\n}\n';
+import { AMBIGUOUS_INPUT, SPEC } from '../helpers/add-element-reference-model.js';
 
 /** Run `write`, expect an InvalidWriteError on `name`, and no file changed. */
 function expectRejected(m: LikeC4Mutator, write: () => unknown): InvalidWriteError {
@@ -37,18 +31,6 @@ function expectRejected(m: LikeC4Mutator, write: () => unknown): InvalidWriteErr
   expect(m.serialize()).toEqual(before);
   return error as InvalidWriteError;
 }
-
-// The fixture of the review: bare `api` links to `app.api`, the only element
-// named `api`.
-const AMBIGUOUS_INPUT = `${SPEC}model {
-  app = service {
-    api = service
-  }
-  other = service {
-  }
-  api -> other
-}
-`;
 
 // What `addElement('other', { name: 'api', kind: 'service' })` would write.
 const AMBIGUOUS_WRITTEN = `${SPEC}model {
@@ -174,26 +156,5 @@ describe('addElement rejects a name that changes existing references', () => {
     expect(m.getElement('other.api')).not.toBeNull();
     // Only the pre-existing diagnostics remain.
     expect(messages(await validateLikeC4(m.serialize()))).toEqual(before);
-  });
-});
-
-describe('CLI apply rejects an addElement that changes existing references', () => {
-  it('exits with code 1 naming the id and writes nothing', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-apply-references-'));
-    writeFileSync(join(dir, 'model.c4'), AMBIGUOUS_INPUT, 'utf-8');
-    const mutationsPath = join(dir, 'mutations.json');
-    writeFileSync(
-      mutationsPath,
-      JSON.stringify({ mutations: [{ op: 'addElement', parent: 'other', kind: 'service', id: 'api', title: 'API' }] }),
-      'utf-8',
-    );
-    const result = spawnSync(
-      'npx',
-      ['tsx', 'src/cli.ts', 'apply', '--dir', dir, '--mutations', mutationsPath, '--in-place'],
-      { cwd: PROJECT_ROOT, encoding: 'utf-8', timeout: 30000 },
-    );
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('mutations[0].id:');
-    expect(readFileSync(join(dir, 'model.c4'), 'utf-8')).toBe(AMBIGUOUS_INPUT);
   });
 });
