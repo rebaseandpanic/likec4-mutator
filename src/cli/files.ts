@@ -2,7 +2,7 @@
  * Reading a `--dir` tree into the mutator's file record and writing the
  * mutator's files back.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, lstatSync } from 'node:fs';
 import { dirname, resolve, relative, extname, sep } from 'node:path';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import { likec4FileExtensions } from '../workspace/discovery.js';
@@ -78,6 +78,7 @@ function prepareOutput(workspace: LikeC4Workspace, mutator: LikeC4Mutator, outpu
   const destinations = new Set<string>();
   const destinationIdentities = new Set<string>();
   const writes: OutputFile[] = [];
+  let multiplyLinkedTarget: string | undefined;
   for (const file of project.editableFiles) {
     const content = files[file]!;
     if (sameRoot && content === workspace.sources[file]) continue;
@@ -95,6 +96,8 @@ function prepareOutput(workspace: LikeC4Workspace, mutator: LikeC4Mutator, outpu
     if (destinations.has(key) || (identity !== undefined && destinationIdentities.has(identity))) {
       throw new Error(`Multiple output files identify the target for '${file}': ${path}`);
     }
+    const links = sameRoot ? lstatSync(path, { bigint: true }).nlink : target?.stat?.nlink;
+    if (links !== undefined && links > 1n) multiplyLinkedTarget ??= path;
     destinations.add(key);
     if (identity !== undefined) destinationIdentities.add(identity);
     writes.push({ path, content });
@@ -103,6 +106,9 @@ function prepareOutput(workspace: LikeC4Workspace, mutator: LikeC4Mutator, outpu
     for (let parent = dirname(path); parent !== dirname(parent); parent = dirname(parent)) {
       if (destinations.has(pathKey(parent))) throw new Error(`An output file is also an output directory: ${parent}`);
     }
+  }
+  if (multiplyLinkedTarget !== undefined) {
+    throw new Error(`Output target has multiple hard links: ${multiplyLinkedTarget}`);
   }
   return writes;
 }

@@ -10,7 +10,7 @@ Every command discovers LikeC4 sources (`.c4`, `.likec4`, `.like-c4`) and any pr
 
 An in-place edit writes only changed, editable sources of the selected project. A separate destination receives all its editable sources at their original workspace-relative paths. Unchanged sources are copied byte for byte. Shared, foreign and excluded sources, configs, manual layouts and resources stay in the input workspace.
 
-For a workspace with project configuration, use a physically separate `--output` directory that neither contains nor is inside the input workspace. Its files form an overlay to apply to a matching workspace with its existing configs, providers and shared sources. With no configuration, an explicit destination that resolves to the input directory is in-place, including through a symlink. A distinct nested destination is a copy. The CLI checks every target for escapes, invalid file or directory types, and collisions with other targets or input files before creating directories or writing files.
+For a workspace with project configuration, use a physically separate `--output` directory that neither contains nor is inside the input workspace. Its files form an overlay to apply to a matching workspace with its existing configs, providers and shared sources. With no configuration, an explicit destination that resolves to the input directory is in-place, including through a symlink. A distinct nested destination is a copy. The CLI checks every target for escapes, invalid file or directory types, and collisions with other targets or input files before creating directories or writing files. Both modes reject an existing write target with multiple hard links.
 
 ## Operation commands
 

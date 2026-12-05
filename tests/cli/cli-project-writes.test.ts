@@ -74,6 +74,10 @@ async function update(kind: WritePath, box: Sandbox, project?: string, output?: 
   args.push('--dir', box.input);
   if (project !== undefined) args.push('--project', project);
   if (output !== undefined) args.push('--output', output);
+  return invoke(args);
+}
+
+async function invoke(args: string[]) {
   let stdout = '';
   let stderr = '';
   const program = buildProgram({ stdout: { write: text => stdout += text }, stderr: { write: text => stderr += text } });
@@ -247,5 +251,39 @@ it.each(conflicts.flatMap(({ name, prepare, applyOnly }) =>
     expect(result.stderr).not.toBe('');
     expect(snapshot(box.root)).toEqual(before);
     expect(existsSync(join(output, first))).toBe(output === box.input);
+  },
+);
+
+it.each(paths.flatMap(kind => ['in-place', 'overlay'].map(mode => ({ kind, mode }))))(
+  'C07 $kind rejects a multiply linked $mode target before publication', async ({ kind, mode }) => {
+    const protectedFile = 'app/manual/index.likec4.snap';
+    const dependent = 'model { last = service\n  last -> app\n}\n';
+    const box = sandbox({ ...overlayFiles, [last]: dependent });
+    const protectedPath = join(box.input, protectedFile);
+    const earlier = join(box.input, first);
+    const output = mode === 'overlay' ? ['--output', box.out] : [];
+    if (mode === 'in-place') {
+      rmSync(protectedPath);
+      linkSync(join(box.input, last), protectedPath);
+      utimesSync(earlier, 1_600_000_000, 1_600_000_000);
+    } else {
+      writeTree(box.out, { 'keep.txt': 'existing output' });
+      mkdirSync(dirname(join(box.out, last)), { recursive: true });
+      linkSync(protectedPath, join(box.out, last));
+    }
+    const args = kind === 'standalone'
+      ? ['rename-element', '--fqn', 'app', '--new-name', 'renamed']
+      : ['apply', '--mutations', box.batch, '--in-place'];
+    if (kind === 'apply') {
+      writeFileSync(box.batch, JSON.stringify({ mutations: [{ op: 'renameElement', fqn: 'app', newName: 'renamed' }] }));
+    }
+    const before = snapshot(box.root);
+    const earlierTime = statSync(earlier, { bigint: true }).mtimeNs;
+    const result = await invoke([...args, '--dir', box.input, '--project', 'app', ...output]);
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    expect(result.stderr).toContain('Output target has multiple hard links');
+    expect(snapshot(box.root)).toEqual(before);
+    expect(statSync(earlier, { bigint: true }).mtimeNs).toBe(earlierTime);
+    expect(existsSync(join(box.out, first))).toBe(false);
   },
 );
