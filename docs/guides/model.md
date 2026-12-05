@@ -17,6 +17,8 @@ imports stay in that provider's files.
 
 `removeImport({ address })` removes the occurrence read by `listImports()`. `removeImport({ project, name, file? })` selects a unique written occurrence by provider and name. The library removes the declaration when its last item goes. Both calls return `{ changedFiles }`. A rejected removal of an in-use occurrence includes the use location. Read a fresh address after editing its file.
 
+`listElements()` includes each imported root and its descendants once. Use an identity such as `@catalogue.platform.api` with `getElement`, `getElementSource`, or the `parentFqn` filter. `importedFrom` gives the provider project, file, local FQN, declaration range, and the contributing consumer import occurrences. The element source, own values, and kind defaults come from the provider. Structural element changes require a local declaration in an editable file.
+
 [Documentation](../README.md)
 
 ## Supported properties reference

@@ -75,6 +75,7 @@ import type {
   DeploymentNodeKindDefaults,
   DeploymentRelationshipInfo,
   ElementInfo,
+  ImportedElementOrigin,
   RelationshipInfo,
   SpecificationInfo,
   ViewInfo,
@@ -588,6 +589,7 @@ export class LikeC4Mutator {
   private editableFiles: ReadonlySet<string> | undefined;
   /** filename -> latest C4Query */
   private queries: Map<string, C4Query>;
+  private importedElements?: Map<string, { query: C4Query; origin: Omit<ImportedElementOrigin, 'range'> }>;
   /** Element index over all documents, used to resolve relationship endpoints */
   private workspace: WorkspaceIndex;
   /** Deployment model index over all documents */
@@ -722,6 +724,19 @@ export class LikeC4Mutator {
    * Returns null if not found.
    */
   getElement(fqn: string): ElementInfo | null {
+    if (fqn.startsWith('@')) {
+      const imported = this.importedElementIndex().get(fqn);
+      if (!imported) return null;
+      const element = imported.query.getElement(imported.origin.localFqn)!;
+      const prefix = `@${imported.origin.project}.`;
+      return {
+        ...element,
+        fqn,
+        children: element.children.map(child => prefix + child),
+        parentFqn: element.parentFqn && prefix + element.parentFqn,
+        importedFrom: structuredClone({ ...imported.origin, range: element.sourceRange }),
+      };
+    }
     for (const query of this.queries.values()) {
       const el = query.getElement(fqn);
       if (el) return el;
@@ -736,6 +751,12 @@ export class LikeC4Mutator {
     const results: ElementInfo[] = [];
     for (const query of this.queries.values()) {
       results.push(...query.listElements(opts));
+    }
+    for (const fqn of this.importedElementIndex().keys()) {
+      const element = this.getElement(fqn)!;
+      if (opts?.parentFqn !== undefined && opts.parentFqn !== element.parentFqn) continue;
+      if (opts?.kind !== undefined && opts.kind !== element.kind) continue;
+      results.push(element);
     }
     return results;
   }
@@ -755,6 +776,10 @@ export class LikeC4Mutator {
    * Return the raw CST source text for an element.
    */
   getElementSource(fqn: string): string | null {
+    if (fqn.startsWith('@')) {
+      const imported = this.importedElementIndex().get(fqn);
+      return imported?.query.getElementSource(imported.origin.localFqn) ?? null;
+    }
     for (const query of this.queries.values()) {
       const src = query.getElementSource(fqn);
       if (src !== null) return src;
@@ -4738,6 +4763,7 @@ export class LikeC4Mutator {
     this.catalogue = undefined;
     this.unmodelled = undefined;
     this.queries = new Map();
+    this.importedElements = undefined;
     for (const [filename, doc] of this.documents) {
       this.queries.set(filename, new C4Query(doc.ast, this.workspace));
     }
@@ -4746,6 +4772,50 @@ export class LikeC4Mutator {
 
   private rebuildProjectIndexes(): void {
     this.projectIndexes = this.buildProjectIndexes(this.documents, this.workspace);
+  }
+
+  private importedElementIndex(): NonNullable<LikeC4Mutator['importedElements']> {
+    if (this.importedElements) return this.importedElements;
+    const elements: NonNullable<LikeC4Mutator['importedElements']> = new Map();
+    this.importedElements = elements;
+    if (!this.projectIndexes || !this.projectInventory) return elements;
+
+    const roots = new Map<string, Map<string, ImportedElementOrigin['imports'][number][]>>();
+    for (const declaration of this.listImports()) {
+      for (const { target, range, address } of declaration.items) {
+        if (!target) continue;
+        let provider = roots.get(target.project);
+        if (!provider) roots.set(target.project, provider = new Map());
+        let occurrences = provider.get(target.localFqn);
+        if (!occurrences) provider.set(target.localFqn, occurrences = []);
+        occurrences.push({ file: declaration.file, range, address });
+      }
+    }
+
+    for (const [project, importedRoots] of roots) {
+      const provider = this.projectIndexes.get(project)!;
+      const reachable = new Map<string, ImportedElementOrigin['imports']>();
+      for (const [root, imports] of importedRoots) {
+        const pending = [root];
+        while (pending.length > 0) {
+          const localFqn = pending.pop()!;
+          if (reachable.has(localFqn)) continue;
+          reachable.set(localFqn, imports);
+          for (const child of provider.children(localFqn)) pending.push(child);
+        }
+      }
+      for (const file of this.projectInventory.find(member => member.id === project)!.files) {
+        const doc = this.documents.get(file) ?? this.providerDocuments.get(file)!;
+        const query = new C4Query(doc.ast, provider);
+        for (const localFqn of query.elementFqns()) {
+          const imports = reachable.get(localFqn);
+          if (!imports) continue;
+          const fqn = `@${project}.${localFqn}`;
+          if (!elements.has(fqn)) elements.set(fqn, { query, origin: { project, file, localFqn, imports } });
+        }
+      }
+    }
+    return elements;
   }
 
   private buildProjectIndexes(documents: ReadonlyMap<string, ParsedDocument>, selected: WorkspaceIndex): ReadonlyMap<string, WorkspaceIndex> | undefined {

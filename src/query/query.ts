@@ -74,6 +74,11 @@ export class C4Query {
     return entry.node.$cstNode.text as string;
   }
 
+  /** @internal FQNs declared in this file, in source order. */
+  elementFqns(): IterableIterator<string> {
+    return this.fqnIndex.keys();
+  }
+
   /**
    * List elements, optionally filtered by parent FQN and/or kind.
    *

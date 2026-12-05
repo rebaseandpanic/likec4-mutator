@@ -1,6 +1,7 @@
 import type { DeclaredMetadataMap, MetadataMap } from '../mutator/metadata-ops.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import type { LinkedTarget } from './deployment-resolver.js';
+import type { SourceAddress } from '../workspace/source-address.js';
 
 /** Position of a construct in the source text of its file. */
 export interface SourceRange {
@@ -12,6 +13,15 @@ export interface SourceRange {
   line: number;
   /** Column of the first character (0-based) */
   column: number;
+}
+
+/** Provider declaration and every import occurrence contributing this element. */
+export interface ImportedElementOrigin {
+  project: string;
+  file: string;
+  localFqn: string;
+  range: SourceRange;
+  imports: ReadonlyArray<{ file: string; range: SourceRange; address: SourceAddress }>;
 }
 
 /**
@@ -105,8 +115,10 @@ export interface KindDefaults {
  * technology or an empty one — the library does not read project settings.
  */
 export interface ElementInfo {
-  /** Fully qualified name, e.g. 'app.api' */
+  /** Fully qualified name, e.g. 'app.api' or '@provider.app.api' */
   fqn: string;
+  /** Origin of a provider contribution, including its imports in the selected project. */
+  importedFrom?: ImportedElementOrigin;
   /** Local identifier, e.g. 'api' */
   name: string;
   /** Element kind reference text, e.g. 'service' */

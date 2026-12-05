@@ -24,6 +24,7 @@ export type {
   DeploymentRelationshipInfo,
   ElementDecorations,
   ElementInfo,
+  ImportedElementOrigin,
   ExtendContribution,
   KindDefaults,
   ElementKindDefaults,
