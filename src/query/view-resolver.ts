@@ -219,7 +219,12 @@ export class ViewReferenceResolver {
    * id has one of them; undefined otherwise.
    */
   resolveViewText(text: string, role: ViewTargetRole): string | undefined {
-    return this.views.declarationsOf(text).some((d) => TARGET_TYPES[role].has(d.type)) ? text : undefined;
+    return this.viewDeclaration(text, role) ? text : undefined;
+  }
+
+  /** First view declaration of a type accepted at the reference site. */
+  viewDeclaration(text: string, role: ViewTargetRole): ViewDeclaration | undefined {
+    return this.views.declarationsOf(text).find((d) => TARGET_TYPES[role].has(d.type));
   }
 
   /**

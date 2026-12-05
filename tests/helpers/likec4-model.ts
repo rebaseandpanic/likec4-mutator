@@ -1552,6 +1552,8 @@ export interface LinkedCatalogueReference {
   text: string;
   /** The target LikeC4's linker bound it to; `null` when it left the reference unresolved, an ambiguous name included */
   target: LinkedCatalogueTarget | null;
+  /** Physical declaration selected for a model reference when locations are requested. */
+  declaration?: { file: string; offset: number };
   /** The reference lies at an unmodelled place (see {@link unmodelledContainer}) */
   unmodelled: boolean;
 }
@@ -1640,10 +1642,15 @@ function fqnRefRole(node: AstNode): CatalogueReferenceRole {
  */
 export async function linkedCatalogueReferences(
   files: Record<string, string>,
-  options: { projects?: readonly string[]; configuredProjects?: readonly ConfiguredProjectFixture[]; globalReferences?: boolean } = {},
+  options: {
+    projects?: readonly string[];
+    configuredProjects?: readonly ConfiguredProjectFixture[];
+    globalReferences?: boolean;
+    declarationLocations?: boolean;
+  } = {},
 ): Promise<LinkedCatalogueReference[]> {
   const { services, documents } = await buildWorkspace(files, undefined, options.projects, options.configuredProjects);
-  return catalogueEntries(services, documents, { globalReferences: options.globalReferences ?? false }).map(
+  return catalogueEntries(services, documents, options).map(
     (entry) => entry.reference,
   );
 }
@@ -1652,7 +1659,7 @@ export async function linkedCatalogueReferences(
 function catalogueEntries(
   services: Awaited<ReturnType<typeof buildWorkspace>>['services'],
   documents: LangiumDocument[],
-  options: { globalReferences: boolean } = { globalReferences: false },
+  options: { globalReferences?: boolean; declarationLocations?: boolean } = {},
 ): Array<{ reference: LinkedCatalogueReference; node: AstNode }> {
   const fqnIndex = services.likec4.FqnIndex;
   const fqn = (node: AstNode): string => fqnIndex.resolve(node as Parameters<typeof fqnIndex.resolve>[0]);
@@ -1682,6 +1689,7 @@ function catalogueEntries(
       node: AstNode,
       modelledRole: () => CatalogueReferenceRole,
       target: LinkedCatalogueTarget | null,
+      linked?: AstNode,
     ): void => {
       const boundary = unmodelledContainer(node);
       const role: CatalogueReferenceRole = !boundary
@@ -1689,6 +1697,8 @@ function catalogueEntries(
         : boundary.$type === 'ImportsFromPoject'
           ? 'global-or-import'
           : 'opaque-flow';
+      const declaration = linked?.$type === 'Imported' ? (linked as AstNode & { imported: LinkedRef }).imported.ref : linked;
+      const linkedSource = declaration?.$cstNode;
       found.push({
         node,
         reference: {
@@ -1698,6 +1708,7 @@ function catalogueEntries(
           role,
           text: written.text,
           target,
+          ...(declaration && linkedSource && { declaration: { file: fileName(AstUtils.getDocument(declaration)), offset: linkedSource.offset } }),
           unmodelled: boundary !== undefined,
         },
       });
@@ -1706,7 +1717,8 @@ function catalogueEntries(
       switch (node.$type) {
         case 'FqnRef':
           if (node.$container?.$type === 'FqnRef') break;
-          report(node.$cstNode!, node, () => fqnRefRole(node), fqnChainTarget(node as FqnRefNode));
+          report(node.$cstNode!, node, () => fqnRefRole(node), fqnChainTarget(node as FqnRefNode),
+            options.declarationLocations ? (node as FqnRefNode).value.ref : undefined);
           break;
         case 'StrictFqnRef':
           if (node.$container?.$type === 'StrictFqnRef') break;

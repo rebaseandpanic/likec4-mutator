@@ -93,6 +93,90 @@ const descendantConsumers: ReadonlyArray<{ name: string; dsl: string; read: (app
   },
 ];
 
+it('R05 rejects moving a reference onto a physically different declaration with the same FQN', async () => {
+  const origin = 'provider/a.c4';
+  const destination = 'provider/z.c4';
+  const source = `specification { element service }
+model {
+  slot = service 'First'
+  traveler = service {
+    -> slot
+  }
+}
+`;
+  const files = {
+    [origin]: source,
+    [destination]: "model {\r\n  slot = service 'Second'\r\n}\r\n",
+  };
+  const configuredProjects = [{ root: 'provider', config: config('provider'), members: [origin, destination] }];
+  const provider = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'provider/likec4.config.json': configs['provider/likec4.config.json'],
+  } })).bind('provider');
+  const selected = async (sources: Record<string, string>, file: string) => {
+    const linked = await linkedCatalogueReferences(sources, { configuredProjects, declarationLocations: true });
+    return linked.find(ref => ref.file === file && ref.role === 'relationship-endpoint' && ref.text === 'slot');
+  };
+  expect(provider.getRelationships({ sourceFqn: 'traveler' })).toMatchObject([{ targetFqn: 'slot' }]);
+  const first = { target: { model: 'slot' }, declaration: { file: origin, offset: source.indexOf('slot = service') } };
+  expect(await selected(files, origin)).toMatchObject(first);
+  // Independent counterexample: transplanting the spelling in this scope selects the second declaration.
+  const other = {
+    [origin]: "specification { element service }\nmodel { slot = service 'First' }\n",
+    [destination]: "model {\r\n  slot = service 'Second'\r\n  traveler = service { -> slot }\r\n}\r\n",
+  };
+  expect(await selected(other, destination)).toMatchObject({
+    target: { model: 'slot' }, declaration: { file: destination, offset: other[destination].indexOf('slot = service') },
+  });
+  assertBlockedAt(() => provider.moveElement('traveler', { parent: null, file: destination }), 'file', 'provider', origin, source, 'slot');
+  expect(provider.serialize()).toEqual(files);
+  expect(provider.getElement('traveler')?.fqn).toBe('traveler');
+  expect(provider.getRelationships({ sourceFqn: 'traveler' })).toMatchObject([{ targetFqn: 'slot' }]);
+  expect(await selected(provider.serialize(), origin)).toMatchObject(first);
+});
+
+it('R05 keeps the exact targets of a moved branch through reference rewrites and CRLF layout', async () => {
+  const origin = 'provider/a.c4';
+  const destination = 'provider/z.c4';
+  const files = {
+    [origin]: `specification { element service }
+model {
+  holder = service { endpoint = service 'Original' }
+  stable = service
+  traveler = service {
+    module = service
+    module -> endpoint 'rewrite'
+    module -> stable 'leave form'
+  }
+}
+`,
+    [destination]: "model {\r\n  endpoint = service 'Different name in the new scope'\r\n}\r\n",
+  };
+  const configuredProjects = [{ root: 'provider', config: config('provider'), members: [origin, destination] }];
+  const provider = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'provider/likec4.config.json': configs['provider/likec4.config.json'],
+  } })).bind('provider');
+  expect(provider.getRelationships({ sourceFqn: 'traveler.module' }).map(rel => rel.targetFqn)).toEqual(['holder.endpoint', 'stable']);
+  expect(provider.moveElement('traveler', { parent: null, file: destination }).fqn).toBe('traveler');
+  const updated = provider.serialize();
+  expect(updated[destination]).toContain("module -> holder.endpoint 'rewrite'\r\n");
+  expect(updated[destination]).toContain("module -> stable 'leave form'\r\n");
+  expect(updated[destination]!.replace(/\r\n/g, '')).not.toContain('\n');
+  expect(provider.getRelationships({ sourceFqn: 'traveler.module' }).map(rel => rel.targetFqn)).toEqual(['holder.endpoint', 'stable']);
+  await expectValidLikeC4(updated, { configuredProjects });
+  const linked = await linkedCatalogueReferences(updated, { configuredProjects, declarationLocations: true });
+  const inMovedBranch = (name: string) => linked.filter(ref => ref.file === destination && ref.text === name);
+  expect(inMovedBranch('holder.endpoint')).toMatchObject([{
+    declaration: { file: origin, offset: updated[origin]!.indexOf('endpoint = service') }, target: { model: 'holder.endpoint' },
+  }]);
+  expect(inMovedBranch('stable')).toMatchObject([{
+    declaration: { file: origin, offset: updated[origin]!.indexOf('stable = service') }, target: { model: 'stable' },
+  }]);
+  expect(inMovedBranch('module')).toMatchObject([
+    { declaration: { file: destination, offset: updated[destination]!.indexOf('module = service') } },
+    { declaration: { file: destination, offset: updated[destination]!.indexOf('module = service') } },
+  ]);
+});
+
 it('R05 keeps a live import and its descendant bound when the same root moves to another owned file', async () => {
   const destination = 'provider/destination.c4';
   const files = {

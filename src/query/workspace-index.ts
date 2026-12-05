@@ -161,10 +161,18 @@ export interface ResolvedRelation {
   linkedSource: string | undefined;
   /** FQN the target reference links to; undefined when it does not resolve. */
   linkedTarget: string | undefined;
+  /** Physical declarations selected by the lexical scopes, when those scopes select a specific node. */
+  linkedSourceNode?: object;
+  linkedTargetNode?: object;
 }
 
-/** Name → FQN map of one scope container. */
-type LocalScope = Map<string, string>;
+interface ScopedElement {
+  fqn: string;
+  node?: object;
+}
+
+/** Name → declaration binding in one scope container. */
+type LocalScope = Map<string, ScopedElement>;
 
 const SELF_ALIASES = ['this', 'it'] as const;
 
@@ -239,6 +247,7 @@ export class WorkspaceIndex {
   private readonly roots = new Map<string, string[]>();
   private readonly rootLocations = new Map<string, { file: string; range: SourceRange }>();
   private readonly declarationNames = new Map<string, { file: string; range: SourceRange }>();
+  private readonly declarationByNode = new WeakMap<object, { file: string; range: SourceRange }>();
   private readonly importOccurrences = new WeakMap<WorkspaceDocumentAst, ReadonlyMap<number, ImportItem>>();
   private readonly uniqueDescendantsCache = new Map<string, Map<string, string>>();
   private readonly importsByDocument = new Map<WorkspaceDocumentAst, ReadonlyMap<string, ImportItem>>();
@@ -271,10 +280,12 @@ export class WorkspaceIndex {
         this.declarations.set(fqn, (this.declarations.get(fqn) ?? 0) + 1);
         const name = node.$cstNode && GrammarUtils.findNodeForProperty(node.$cstNode, 'name');
         if (file !== undefined && name) {
-          this.declarationNames.set(fqn, {
+          const location = {
             file,
             range: { offset: name.offset, end: name.end, line: name.range.start.line, column: name.range.start.character },
-          });
+          };
+          this.declarationNames.set(fqn, location);
+          this.declarationByNode.set(node, location);
         }
         if (parentFqn) push(this.childrenOf, parentFqn, fqn);
         else {
@@ -497,7 +508,8 @@ export class WorkspaceIndex {
   }
 
   /** Source token of an exact, unambiguous logical declaration. */
-  declarationName(fqn: string): { file: string; range: SourceRange } | undefined {
+  declarationName(fqn: string, node?: object): { file: string; range: SourceRange } | undefined {
+    if (node) return this.declarationByNode.get(node);
     const imported = splitImportedFqn(fqn);
     if (imported) return this.providerIndexes?.get(imported.project)?.declarationName(imported.localFqn);
     return this.declarations.get(fqn) === 1 ? this.declarationNames.get(fqn) : undefined;
@@ -659,16 +671,21 @@ export class DocumentReferenceResolver {
    * elements of the project.  Undefined when it does not resolve.
    */
   resolveInModel(reference: string, container: object): string | undefined {
+    return this.resolveInModelBinding(reference, container)?.fqn;
+  }
+
+  /** The lexical declaration binding at a model source site. */
+  resolveInModelBinding(reference: string, container: object): ScopedElement | undefined {
     const chain: ScopeFrame[] = [];
     for (let up = container as AstNodeLike | undefined; up; up = up['$container'] as AstNodeLike | undefined) {
       if (up.$type === 'Element') {
         const fqn = declaredFqn(up);
         if (fqn === undefined) return undefined;
-        chain.push({ scope: computeLocalScope(up.body?.elements ?? [], fqn).scope, self: fqn });
+        chain.push({ scope: computeLocalScope(up.body?.elements ?? [], fqn).scope, self: { fqn, node: up } });
       } else if (up.$type === 'ExtendElement') {
         const extended = readStrictFqnRef(up.element);
         if (extended === undefined) return undefined;
-        chain.push({ scope: computeLocalScope(up.body?.elements ?? [], extended).scope, self: extended, extended });
+        chain.push({ scope: computeLocalScope(up.body?.elements ?? [], extended).scope, self: { fqn: extended }, extended });
       } else if (up.$type === 'Model') {
         const scope = this.modelScopes[this.models.indexOf(up)];
         if (scope) chain.push({ scope });
@@ -678,7 +695,7 @@ export class DocumentReferenceResolver {
     for (const segment of reference.split('.')) {
       ref = ref === undefined ? { value: { $refText: segment } } : { parent: ref, value: { $refText: segment } };
     }
-    return this.resolver.resolveEndpoint(ref, chain);
+    return this.resolver.resolveBinding(ref, chain);
   }
 
   /** The absolute FQN `reference` written at `position` links to; undefined when it does not resolve. */
@@ -723,8 +740,8 @@ export class DocumentReferenceResolver {
   private frameScope(frame: string): LocalScope {
     let scope = this.frameScopes.get(frame);
     if (!scope) {
-      scope = new Map(this.workspace.uniqueDescendants(frame));
-      scope.set(lastSegment(frame), frame);
+      scope = new Map([...this.workspace.uniqueDescendants(frame)].map(([name, fqn]) => [name, { fqn }]));
+      scope.set(lastSegment(frame), { fqn: frame });
       this.frameScopes.set(frame, scope);
     }
     return scope;
@@ -739,6 +756,8 @@ export interface ReferenceResolution {
   text: string;
   /** Linked FQN; undefined when the reference does not resolve */
   fqn: string | undefined;
+  /** A lexical result can identify a physical element even when the FQN is duplicated. */
+  declaration?: object;
   /**
    * The AST node the reference is written in: the relation, the
    * `extend a -> b` or `extend X` block, or the view
@@ -773,9 +792,9 @@ export function resolveDocumentReferences(
   for (const rel of resolveRelations(ast, workspace)) {
     const node = rel.node as AstNodeLike;
     if (node.source) {
-      results.push({ role: 'relationship source', text: rel.sourceText, fqn: rel.linkedSource, node, ref: node.source as object | undefined });
+      results.push({ role: 'relationship source', text: rel.sourceText, fqn: rel.linkedSource, declaration: rel.linkedSourceNode, node, ref: node.source as object | undefined });
     }
-    results.push({ role: 'relationship target', text: rel.targetText, fqn: rel.linkedTarget, node, ref: node.target as object | undefined });
+    results.push({ role: 'relationship target', text: rel.targetText, fqn: rel.linkedTarget, declaration: rel.linkedTargetNode, node, ref: node.target as object | undefined });
   }
 
   const models = ast.models ?? [];
@@ -788,10 +807,12 @@ export function resolveDocumentReferences(
       if (item.$type === 'ExtendRelation') {
         for (const role of ['source', 'target'] as const) {
           const ref = item[role] as RefLike | undefined;
+          const binding = resolver.resolveBinding(ref, chain);
           results.push({
             role: `extend relationship ${role}`,
             text: resolveFqnRef(ref),
-            fqn: resolver.resolveEndpoint(ref, chain),
+            fqn: binding?.fqn,
+            declaration: binding?.node,
             node: item,
             ref,
           });
@@ -850,7 +871,7 @@ function resolveExtendRelations(
 interface ScopeFrame {
   scope: LocalScope;
   /** Element bound to `this` / `it` (and the implicit source) in this frame. */
-  self?: string;
+  self?: ScopedElement;
   /** Set for `extend X { ... }` bodies: the extended element X. */
   extended?: string;
 }
@@ -878,7 +899,7 @@ class EndpointResolver {
         if (!body?.elements) continue;
         const frame: ScopeFrame = {
           scope: computeLocalScope(body.elements, fqn).scope,
-          self: fqn,
+          self: { fqn, node: item },
         };
         this.walkContainer(body.elements, [frame, ...chain], fqn, results);
       } else if (item.$type === 'ExtendElement') {
@@ -887,7 +908,7 @@ class EndpointResolver {
         if (!extended || !body?.elements) continue;
         const frame: ScopeFrame = {
           scope: computeLocalScope(body.elements, extended).scope,
-          self: extended,
+          self: { fqn: extended },
           extended,
         };
         this.walkContainer(body.elements, [frame, ...chain], extended, results);
@@ -897,12 +918,12 @@ class EndpointResolver {
 
   private resolveRelation(rel: AstNodeLike, chain: ScopeFrame[], ownerFqn: string): ResolvedRelation {
     const targetText = resolveFqnRef(rel.target);
-    const resolvedTarget = this.resolveRef(rel.target as RefLike | undefined, chain);
-    const targetFqn = resolvedTarget ?? targetText;
+    const resolvedTarget = this.resolveBinding(rel.target as RefLike | undefined, chain);
+    const targetFqn = resolvedTarget?.fqn ?? targetText;
     if (rel.source) {
       const sourceText = resolveFqnRef(rel.source);
-      const resolvedSource = this.resolveRef(rel.source as RefLike, chain);
-      const sourceFqn = resolvedSource ?? sourceText;
+      const resolvedSource = this.resolveBinding(rel.source as RefLike, chain);
+      const sourceFqn = resolvedSource?.fqn ?? sourceText;
       const resolved = resolvedSource !== undefined && resolvedTarget !== undefined;
       return {
         node: rel,
@@ -911,8 +932,10 @@ class EndpointResolver {
         sourceText,
         targetText,
         resolved,
-        linkedSource: resolvedSource,
-        linkedTarget: resolvedTarget,
+        linkedSource: resolvedSource?.fqn,
+        linkedTarget: resolvedTarget?.fqn,
+        linkedSourceNode: resolvedSource?.node,
+        linkedTargetNode: resolvedTarget?.node,
       };
     }
     // Sourceless relation: the owner of the enclosing body is the source.
@@ -925,27 +948,28 @@ class EndpointResolver {
       targetText,
       resolved,
       linkedSource: undefined,
-      linkedTarget: resolvedTarget,
+      linkedTarget: resolvedTarget?.fqn,
+      linkedTargetNode: resolvedTarget?.node,
     };
   }
 
   /** Resolve a relation endpoint reference; undefined when unresolvable. */
   resolveEndpoint(ref: RefLike | undefined, chain: ScopeFrame[]): string | undefined {
-    return this.resolveRef(ref, chain);
+    return this.resolveBinding(ref, chain)?.fqn;
   }
 
   /** Resolve a (possibly qualified) reference; undefined when unresolvable. */
-  private resolveRef(ref: RefLike | undefined, chain: ScopeFrame[]): string | undefined {
+  resolveBinding(ref: RefLike | undefined, chain: ScopeFrame[]): ScopedElement | undefined {
     if (!ref) return undefined;
     const name = ref.value?.$refText;
     if (!name) return undefined;
     if (!ref.parent) return this.resolveName(name, chain);
-    const parentFqn = this.resolveRef(ref.parent, chain);
-    if (parentFqn === undefined) return undefined;
-    return this.workspace.uniqueDescendants(parentFqn).get(name);
+    const parent = this.resolveBinding(ref.parent, chain);
+    const fqn = parent && this.workspace.uniqueDescendants(parent.fqn).get(name);
+    return fqn === undefined ? undefined : { fqn };
   }
 
-  private resolveName(name: string, chain: ScopeFrame[]): string | undefined {
+  private resolveName(name: string, chain: ScopeFrame[]): ScopedElement | undefined {
     for (const frame of chain) {
       // LikeC4 registers `this` / `it` in a body scope before the body's
       // children, so the alias shadows a child that shares its name.
@@ -955,14 +979,15 @@ class EndpointResolver {
       const local = frame.scope.get(name);
       if (local !== undefined) return local;
       if (frame.extended !== undefined) {
-        if (lastSegment(frame.extended) === name) return frame.extended;
+        if (lastSegment(frame.extended) === name) return { fqn: frame.extended };
         const desc = this.workspace.uniqueDescendants(frame.extended).get(name);
-        if (desc !== undefined) return desc;
+        if (desc !== undefined) return { fqn: desc };
       }
     }
     const fromDocument = this.documentScope.get(name);
     if (fromDocument !== undefined) return fromDocument;
-    return this.workspace.rootReference(this.document, name);
+    const fqn = this.workspace.rootReference(this.document, name);
+    return fqn === undefined ? undefined : { fqn };
   }
 }
 
@@ -980,13 +1005,13 @@ function computeLocalScope(
   elements: unknown[],
   ownerFqn: string | null,
 ): { scope: LocalScope } {
-  const direct = new Map<string, string[]>();
+  const direct = new Map<string, ScopedElement[]>();
   const nested: LocalScope[] = [];
   for (const raw of elements) {
     const item = raw as AstNodeLike;
     if (item.$type === 'Element' && item.name) {
       const fqn = ownerFqn ? `${ownerFqn}.${item.name}` : item.name;
-      push(direct, item.name, fqn);
+      push(direct, item.name, { fqn, node: item });
       if (item.body?.elements?.length) nested.push(computeLocalScope(item.body.elements, fqn).scope);
     } else if (item.$type === 'ExtendElement') {
       const extended = readStrictFqnRef(item.element);
@@ -1032,7 +1057,7 @@ function declaredFqn(element: AstNodeLike): string | undefined {
 
 /** Names that occur in exactly one of the given scopes. */
 function uniqueAcross(scopes: LocalScope[]): LocalScope {
-  const seen = new Map<string, string[]>();
+  const seen = new Map<string, ScopedElement[]>();
   for (const scope of scopes) {
     for (const [name, fqn] of scope) push(seen, name, fqn);
   }

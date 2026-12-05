@@ -28,7 +28,7 @@
 import { commentRanges, multiLineTokenRanges } from '../parser/grammar.js';
 import type { CatalogueEntry, CatalogueTarget, ReferenceCatalogue } from '../query/reference-catalogue.js';
 import type { DeploymentIndex } from '../query/deployment-index.js';
-import { referencePrefix, type ReferenceRecord } from '../query/reference-snapshot.js';
+import { referencePrefix, type ReferenceLocation, type ReferenceRecord } from '../query/reference-snapshot.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import type { TextEdit } from './text-edit.js';
 
@@ -151,7 +151,7 @@ export interface PairingStage {
    * the frames they have at their new place (read from the state the
    * declaration was written to)
    */
-  moved?: ReadonlyMap<ReferenceRecord, { file: string; frames: readonly string[] }>;
+  moved?: ReadonlyMap<ReferenceRecord, { file: string; frames: readonly string[]; text: string }>;
 }
 
 /**
@@ -161,7 +161,7 @@ export interface PairingStage {
  */
 export function expectedPrefix(record: ReferenceRecord, stage: PairingStage): string {
   const moved = stage.moved?.get(record);
-  if (moved) return referencePrefix(moved.file, moved.frames, record.role, stage.texts.get(record) ?? record.text);
+  if (moved) return referencePrefix(moved.file, moved.frames, record.role, stage.texts.get(record) ?? moved.text);
   const frames = record.frames.map((frame) => {
     const hash = frame.lastIndexOf('#');
     const descriptor = frame.slice(0, hash);
@@ -226,11 +226,16 @@ export function writtenForm(
   currentCatalogue: ReferenceCatalogue,
   sigma: Substitution,
   fullOf: (target: CatalogueTarget) => string,
+  matchesDeclaration?: (location: ReferenceLocation | undefined) => boolean,
 ): WrittenForm | undefined {
   const expected = targetKey(sigma.target(before.target!));
   const resolves = (text: string): boolean => {
-    const target = currentCatalogue.resolveAt(current.place, text);
-    return target !== undefined && targetKey(target) === expected;
+    const written = matchesDeclaration !== undefined && text === current.text;
+    const target = written ? current.target : currentCatalogue.resolveAt(current.place, text);
+    if (target === undefined || targetKey(target) !== expected) return false;
+    if (!matchesDeclaration) return true;
+    const declaration = (written ? current.declaration : undefined) ?? currentCatalogue.declarationAt(current.place, text, target);
+    return matchesDeclaration(declaration);
   };
   if (resolves(current.text)) return { text: current.text, edits: [] };
 

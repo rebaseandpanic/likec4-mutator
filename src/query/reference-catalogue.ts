@@ -45,6 +45,7 @@
  * The catalogue reads the unlinked AST of the standalone parser and is
  * bound to one generation of the indices it is built from.
  */
+import { GrammarUtils, type CstNode } from 'langium';
 import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js';
 import type { DeploymentAstNode, DeploymentIndex } from './deployment-index.js';
 import { resolveFqnRef } from './fqn.js';
@@ -52,7 +53,7 @@ import { GLOBAL_NAMESPACE, type GlobalNamespace, type GlobalReferenceKind } from
 import type { SourceRange } from './types.js';
 import type { StepReferenceOccurrence, ViewAstNode, ViewDeclaration, ViewIndex, ViewsBlockEntry } from './view-index.js';
 import { ViewReferenceResolver, type ViewTargetRole } from './view-resolver.js';
-import { DocumentReferenceResolver, resolveDocumentReferences, type WorkspaceIndex } from './workspace-index.js';
+import { DocumentReferenceResolver, resolveDocumentReferences, type ReferenceResolution, type WorkspaceIndex } from './workspace-index.js';
 
 /**
  * Where a reference is written, by the rows of FR-001 (lc4m-15.30):
@@ -231,6 +232,11 @@ export class ReferenceCatalogue {
     return this.places.resolveAt(place, text);
   }
 
+  /** The physical declaration of a reference candidate, when its scope identifies one. */
+  declarationAt(place: ReferencePlace, text: string, target: CatalogueTarget): CatalogueEntry['declaration'] {
+    return this.places.declarationAt(place, text, target);
+  }
+
   /** The element the instance `id` deploys; undefined when `id` is not an instance or its `instanceOf` does not resolve. */
   instanceElement(id: string): string | undefined {
     return this.places.instanceElement(id);
@@ -300,9 +306,9 @@ export function buildReferenceCatalogue(
   const list: CatalogueEntry[] = [];
   documents.forEach(({ file, ast }, document) => {
     const sourceAst = views.documents[document]!.ast;
-    const modelTargets = new Map<object, string | undefined>();
+    const modelTargets = new Map<object, ReferenceResolution>();
     for (const reference of resolveDocumentReferences(views.documents[document]!.ast, workspace)) {
-      if (reference.ref) modelTargets.set(reference.ref, reference.fqn);
+      if (reference.ref) modelTargets.set(reference.ref, reference);
     }
     const found: CatalogueEntry[] = [];
     walk(ast as ViewAstNode, (node) => {
@@ -326,7 +332,9 @@ export function buildReferenceCatalogue(
         ? model(workspace.importOccurrence(sourceAst, cst.offset)?.target?.fqn)
         : targetOf(node, written.text, context);
       const logical = target && ('model' in target ? target.model : 'deployment' in target ? target.element : undefined);
-      const declaration = project !== undefined && logical !== undefined ? workspace.declarationName(logical) : undefined;
+      const declaration = project !== undefined && logical !== undefined
+        ? workspace.declarationName(logical, context.block === 'Model' ? modelTargets.get(node)?.declaration : undefined)
+        : undefined;
       const binding = project !== undefined && !importItem && logical !== undefined ? bindingOf(target!, logical, context, node) : undefined;
       found.push({
         file,
@@ -421,11 +429,12 @@ export function buildReferenceCatalogue(
     }
 
     /** The target `targets` holds for `node`; every model reference has one. */
-    function known(targets: Map<object, string | undefined>, node: ViewAstNode): string | undefined {
-      if (!targets.has(node)) {
+    function known(targets: Map<object, ReferenceResolution>, node: ViewAstNode): string | undefined {
+      const target = targets.get(node);
+      if (!target) {
         throw new Error(`Internal error: the reference '${resolveFqnRef(node)}' in '${file}' was not resolved with the model`);
       }
-      return targets.get(node);
+      return target.fqn;
     }
   });
   return new ReferenceCatalogue(documents, list, places);
@@ -454,6 +463,26 @@ class PlaceResolver {
     private readonly declarations: ReadonlyMap<object, ViewDeclaration>,
     private readonly blocks: ReadonlyMap<object, ViewsBlockEntry>,
   ) {}
+
+  declarationAt(place: ReferencePlace, text: string, target: CatalogueTarget): CatalogueEntry['declaration'] {
+    const { node } = place;
+    if ('view' in target) {
+      const role = node.$type === 'ViewRef' ? 'any' : node.$type === 'DynamicViewRef' ? 'dynamic' : 'element';
+      const view = this.viewResolver.viewDeclaration(target.view, role);
+      const name = GrammarUtils.findNodeForProperty(view?.node.$cstNode as CstNode | undefined, 'name');
+      return view?.file !== undefined && name ? {
+        file: view.file,
+        range: { offset: name.offset, end: name.end, line: name.range.start.line, column: name.range.start.character },
+      } : undefined;
+    }
+    const logical = 'model' in target ? target.model : 'deployment' in target ? target.element : undefined;
+    if (logical === undefined) return undefined;
+    if (node.$type === 'FqnRef' && contextOf(node, this.declarations).block === 'Model') {
+      const binding = this.documentResolver(place.document).resolveInModelBinding(text, node.$container ?? {});
+      return binding?.fqn === logical ? this.workspace.declarationName(logical, binding.node) : undefined;
+    }
+    return this.workspace.declarationName(logical);
+  }
 
   resolveAt(place: ReferencePlace, text: string): CatalogueTarget | undefined {
     const node = place.node;

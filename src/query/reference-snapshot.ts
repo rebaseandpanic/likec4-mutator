@@ -287,7 +287,7 @@ export interface PairingOptions {
   expectedPrefix?: (record: ReferenceRecord) => string;
   /** The target key a reference of `before` that resolved is expected to have after the write; its own by default */
   expectedTarget?: (record: ReferenceRecord) => string;
-  /** Exact post-edit location of a carried reference in the same file. */
+  /** Exact post-edit offset of a carried reference in the file specified by its expected prefix. */
   carriedOffset?: (record: ReferenceRecord) => number | undefined;
   /** Compare binding data that is independent of the resolved target's semantic key. */
   sameBinding?: (old: ReferenceRecord, current: ReferenceRecord) => boolean;
