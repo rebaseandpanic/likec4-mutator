@@ -3,8 +3,8 @@
  * for the files loaded from `--dir`, which is what `likec4 validate` of
  * LikeC4 1.60.0 reports for those files.
  *
- * Text output: one line per record on stderr — `[project] file:line:column: message`
- * for a located record (1-based), the message alone for an unlocated one —
+ * Text output: one record per entry on stderr — `[project] file:line:column: message`
+ * for a located record (1-based), `[project] message` for an unlocated one —
  * and exit 1; with no record, the success line counting the loaded files
  * on stdout and exit 0.  With `--json`, stdout carries only the array of
  * records.  `--no-layout` skips the view step.  A failure to run the check
