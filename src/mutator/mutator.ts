@@ -5438,7 +5438,7 @@ export class LikeC4Mutator {
     for (const { entry } of changed) {
       const target = entry.target!;
       if (this.boundProject && !this.editableFiles!.has(entry.file)) {
-        throw projectReferenceError(this.boundProject.id, write.field, entry);
+        throw projectReferenceError(this.boundProject.id, 'file', entry);
       }
       if (entry.unmodelled) {
         throw new InvalidWriteError(
