@@ -58,6 +58,8 @@ Bound node and instance reads fill missing style fields using the selected proje
 - `opacity` keeps its written spelling: `opacity 40%` reads as `'40%'`, `opacity 040%` as `'040%'` and `opacity 150%` as `'150%'`, where LikeC4 computes the numbers 40, 40 and 100 (clamped to 0…100).
 - `icon` keeps relative paths (`./img/db.svg`), root-relative paths (`/img/db.svg`) and image aliases (`@/db.svg`) as written; LikeC4 resolves them to URLs. Library icons (`tech:postgresql`), `none` and absolute URLs read as LikeC4 reads them.
 
+The SDK accepts `styles.defaults.padding` and `styles.defaults.text` in JSON project configuration. Both use the size tokens `xs`, `sm`, `md`, `lg` and `xl`. The effective style exposes these as `padding` and `textSize`.
+
 A relative icon path is relative to the file that declares it. A node or instance that inherits an icon reports the path written in the kind or element. Copied into another file, the same text can refer to a different resource. The workspace reads `imageAliases` as data. Deployment reads preserve the alias or path as written.
 
 ### Deployment nodes

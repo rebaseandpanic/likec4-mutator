@@ -5,6 +5,7 @@ import {
   type LikeC4ProjectConfig,
   type LikeC4StylesConfig,
 } from '@likec4/config';
+import { Sizes } from '@likec4/core/styles';
 import type { LikeC4StyleDefaults } from '@likec4/core/types';
 import { defu } from 'defu';
 import JSON5 from 'json5';
@@ -70,10 +71,43 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function defaultSize(candidate: WorkspaceCandidate, key: 'padding' | 'text', value: unknown): (typeof Sizes)[number] | undefined {
+  if (value === undefined) return undefined;
+  const size = Sizes.find(token => token === value);
+  if (size === undefined) {
+    throw new WorkspaceConfigError(candidate.key, `styles.defaults.${key}`, `expected one of ${Sizes.join(', ')}`);
+  }
+  return size;
+}
+
 function validate(
   candidate: WorkspaceCandidate,
   data: Record<string, unknown>,
 ): LikeC4ProjectConfig {
+  const styles = data.styles;
+  if (!isRecord(styles) || !isRecord(styles.defaults)
+    || (styles.defaults.padding === undefined && styles.defaults.text === undefined)) {
+    return validateNative(candidate, data);
+  }
+
+  // LikeC4 1.60 accepts these size defaults in the model's style layer.
+  const { padding, text, ...nativeDefaults } = styles.defaults;
+  const config = validateNative(candidate, { ...data, styles: { ...styles, defaults: nativeDefaults } });
+  const spacing = defaultSize(candidate, 'padding', padding);
+  const textSize = defaultSize(candidate, 'text', text);
+  const styleDefaults = {
+    ...config.styles?.defaults,
+    ...(spacing !== undefined && { padding: spacing }),
+    ...(textSize !== undefined && { text: textSize }),
+  };
+  return { ...config, styles: { ...config.styles, defaults: styleDefaults } };
+}
+
+function validateNative(candidate: WorkspaceCandidate, data: Record<string, unknown>): LikeC4ProjectConfig {
   try {
     return LikeC4ProjectConfigOps.validate(data);
   } catch (error) {
@@ -136,12 +170,11 @@ export function loadProjectConfigs(input: ConfigInput): readonly LoadedProjectCo
     } catch (error) {
       throw new WorkspaceConfigError(candidate.key, undefined, message(error), { cause: error });
     }
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    if (!isRecord(value)) {
       throw new WorkspaceConfigError(candidate.key, undefined, 'configuration must be a JSON object');
     }
-    const data = value as Record<string, unknown>;
-    parsed.set(candidate.physicalPath, data);
-    return data;
+    parsed.set(candidate.physicalPath, value);
+    return value;
   }
 
   function collect(
