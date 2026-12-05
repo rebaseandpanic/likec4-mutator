@@ -10,6 +10,11 @@ Text the library writes into a file uses that file's line ending — the one of 
 
 The library writes only the files it was given. A `file` option must equal a loaded file name exactly; no file is created, and a `file` that is not loaded is rejected on `file`. LikeC4's document order, used below, orders files by path, naturally and segment by segment (`a/x.c4` before `a.c4`, `ext9.c4` before `ext10.c4`). It is not the order the files were loaded in.
 
+In a workspace binding, placement considers the selected project's `editableFiles`.
+Shared contributions remain available for reads. An explicit file or a structural
+destination outside the editable set raises an `InvalidWriteError`. If any destination
+in a multi-file edit is ineligible, the entire edit is rejected before publishing changes.
+
 | Write | With `file` | Without `file` |
 | --- | --- | --- |
 | model-level `addElement`, top-level `addRelationship` | the first `model` block of that file, else a new one at its end | the default file for a `model` block |

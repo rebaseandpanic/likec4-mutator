@@ -572,6 +572,7 @@ export class LikeC4Mutator {
   /** Loaded context outside the selected model, retained for workspace syntax validation. */
   private readonly providerDocuments = new Map<string, ParsedDocument>();
   private boundProject: WorkspaceProject | undefined;
+  private editableFiles: ReadonlySet<string> | undefined;
   /** filename -> latest C4Query */
   private queries: Map<string, C4Query>;
   /** Element index over all documents, used to resolve relationship endpoints */
@@ -616,6 +617,7 @@ export class LikeC4Mutator {
     const selectedSources = Object.fromEntries(project.files.map(file => [file, workspace.sources[file]!]));
     const mutator = new LikeC4Mutator(selectedSources);
     mutator.boundProject = project;
+    mutator.editableFiles = new Set(project.editableFiles);
     mutator.sources = new Map(Object.entries(workspace.sources));
     for (const [file, source] of mutator.sources) {
       if (!mutator.documents.has(file)) mutator.providerDocuments.set(file, mutator.parser.parse(source));
@@ -890,9 +892,10 @@ export class LikeC4Mutator {
       throw new InvalidWriteError('file', `'file' is accepted for a model-level element only; a child goes into the file of its parent '${parentFqn}'`);
     }
     // A root element goes to `file`, else to the default file (FR-021, D62).
-    const placement = parentFqn ? undefined : chooseBlockPlacement('model', this.documents, opts.file);
+    const placement = parentFqn ? undefined : chooseBlockPlacement('model', this.editableDocuments(), opts.file);
     const filename = placement ? placement.file : this.findFileContaining(parentFqn!);
     if (!filename) throw new Error(`Parent element '${parentFqn}' not found in any file`);
+    if (parentFqn) this.requireEditable(filename, 'parent');
 
     const fqn = parentFqn ? `${parentFqn}.${opts.name}` : opts.name;
     if (this.workspace.has(fqn)) {
@@ -1261,7 +1264,7 @@ export class LikeC4Mutator {
     if (parent !== null && target.file !== undefined) {
       throw new InvalidWriteError('file', `'file' is accepted for a move to the top level only; under '${parent}' the element goes into the file of its declaration`);
     }
-    if (target.file !== undefined) checkFile(target.file, this.sources.keys());
+    if (target.file !== undefined) checkFile(target.file, this.editableFiles ?? this.sources.keys());
     let destination: string;
     if (parent !== null) {
       if (isSameOrDescendant(parent, fqn)) {
@@ -1273,6 +1276,8 @@ export class LikeC4Mutator {
     } else {
       destination = target.file ?? file;
     }
+    this.requireEditable(file, 'fqn');
+    this.requireEditable(destination, parent !== null ? 'parent' : 'file');
     const dot = fqn.lastIndexOf('.');
     const oldParent = dot === -1 ? null : fqn.slice(0, dot);
     const field = parent === null && target.file !== undefined ? 'file' : 'parent';
@@ -1315,7 +1320,7 @@ export class LikeC4Mutator {
       const parentNode = buildFqnIndex(destinationDoc.ast).get(parent)!.node;
       inserts = BodyInsertions.forDeclaration(parentNode, destinationDoc.fullText, getNodeIndent(parentNode, destinationDoc.fullText));
     } else {
-      const placement = chooseBlockPlacement('model', this.documents, destination);
+      const placement = chooseBlockPlacement('model', this.editableDocuments(), destination);
       const block = placement.block as { $cstNode?: Parameters<typeof BodyInsertions.forBlock>[0] } | undefined;
       if (block?.$cstNode) inserts = BodyInsertions.forBlock(block.$cstNode, destinationDoc.fullText, getNodeIndent(block, destinationDoc.fullText));
     }
@@ -1413,7 +1418,7 @@ export class LikeC4Mutator {
     }
     this.rejectDeclaredName(type, name);
     this.checkKindDefaults(type, opts, false);
-    const placement = chooseBlockPlacement('specification', this.documents, opts.file);
+    const placement = chooseBlockPlacement('specification', this.editableDocuments(), opts.file);
     const doc = this.document(placement.file);
     const edit = blockInsertEdit('specification', doc, placement, (indent) =>
       indent + generateKind(type, name, opts, indent, lineEndingOf(doc.fullText)),
@@ -1502,7 +1507,7 @@ export class LikeC4Mutator {
     }
     this.rejectDeclaredName('tag', name);
     const color = opts.color === undefined ? undefined : checkTagColor(opts.color, this.workspace);
-    const placement = chooseBlockPlacement('specification', this.documents, opts.file);
+    const placement = chooseBlockPlacement('specification', this.editableDocuments(), opts.file);
     const edit = blockInsertEdit('specification', this.document(placement.file), placement, (indent) => indent + generateTag(name, color));
     return this.writeSpecification(new Map([[placement.file, [edit]]]), 'name');
   }
@@ -1520,7 +1525,7 @@ export class LikeC4Mutator {
     this.checkColorName(name);
     this.rejectDeclaredName('color', name);
     const literal = checkColorLiteral(value);
-    const placement = chooseBlockPlacement('specification', this.documents, opts.file);
+    const placement = chooseBlockPlacement('specification', this.editableDocuments(), opts.file);
     const edit = blockInsertEdit('specification', this.document(placement.file), placement, (indent) => `${indent}color ${name} ${literal}`);
     return this.writeSpecification(new Map([[placement.file, [edit]]]), 'value');
   }
@@ -1957,7 +1962,7 @@ export class LikeC4Mutator {
   /** Throw on `file` when the `file` of an `extend` creation is missing or not loaded. */
   private checkExtendFile(file: string | undefined): asserts file is string {
     if (file === undefined) throw new InvalidWriteError('file', 'the file of the extend block is required (one of the loaded files)');
-    checkFile(file, this.sources.keys());
+    checkFile(file, this.editableFiles ?? this.sources.keys());
   }
 
   /** Throw on the field of a contribution LikeC4 would not accept (tags, links, metadata values). */
@@ -2003,7 +2008,7 @@ export class LikeC4Mutator {
     const doc = this.document(file);
     const edits = target
       ? mergeIntoExtendEdits(target.node as Parameters<typeof mergeIntoExtendEdits>[0], doc, added)
-      : [blockInsertEdit('model', doc, chooseBlockPlacement('model', this.documents, file), (indent) => generate(indent, added))];
+      : [blockInsertEdit('model', doc, chooseBlockPlacement('model', this.editableDocuments(), file), (indent) => generate(indent, added))];
     const { changedFiles } = this.writeSpecification(new Map([[file, edits]]), 'file');
     return { changedFiles, merged: target !== undefined };
   }
@@ -2103,7 +2108,9 @@ export class LikeC4Mutator {
     checkTags(opts?.tags, this.workspace);
     checkStyle(opts?.style, 'relationship', this.workspace);
     // `file`, else the default file (FR-021, D62): its first `model` block, else a new one.
-    const placement = chooseBlockPlacement('model', this.documents, placementKind === 'top' ? opts?.file : undefined);
+    const placement = placementKind === 'top'
+      ? chooseBlockPlacement('model', this.editableDocuments(), opts?.file)
+      : chooseBlockPlacement('model', this.documents, undefined);
     const filename = placement.file;
     const doc = this.document(filename);
     // The endpoints link from the top level of the chosen model block, as LikeC4 links them.
@@ -2131,6 +2138,7 @@ export class LikeC4Mutator {
     const sourceDoc = sourceFile ? this.document(sourceFile) : undefined;
     const sourceNode = sourceDoc && buildFqnIndex(sourceDoc.ast).get(sourceFqn)?.node;
     if (!sourceFile || !sourceDoc || !sourceNode) throw new Error(`Internal error: no declaration of '${sourceFqn}'`);
+    this.requireEditable(sourceFile, 'source');
     const resolver = new DocumentReferenceResolver(sourceDoc.ast, this.workspace);
     const segments = targetFqn.split('.');
     const text = segments
@@ -2439,7 +2447,7 @@ export class LikeC4Mutator {
     }
     checkAutoLayout(opts.autoLayout);
     checkViewsFolder(opts.folder);
-    const chosen = chooseBlockPlacement<ViewsBlockNode>('views', this.documents, opts.file);
+    const chosen = chooseBlockPlacement<ViewsBlockNode>('views', this.editableDocuments(), opts.file);
     const filename = chosen.file;
     const doc = this.document(filename);
     let placement: BlockPlacement<ViewsBlockNode> = chosen;
@@ -2868,7 +2876,7 @@ export class LikeC4Mutator {
    *   `patch` (not an object) or `folder` (not a string or null, a line break)
    */
   updateViewsBlock(block: ViewsBlockAddress, patch: { folder?: string | null }): ViewWriteResult {
-    const entry = viewsBlockAt(this.views, this.sources.keys(), block);
+    const entry = viewsBlockAt(this.views, this.editableFiles ?? this.sources.keys(), block);
     if (typeof patch !== 'object' || patch === null) {
       throw new InvalidWriteError('patch', `expected an object of views block properties, got ${JSON.stringify(patch)}`);
     }
@@ -2896,7 +2904,7 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `block.*`, `before.*` or `rule.*`
    */
   addViewsBlockStyle(block: ViewsBlockAddress, rule: ViewRuleSpec, opts: { before?: ViewsBlockStyleAddress } = {}): ViewWriteResult {
-    const entry = viewsBlockAt(this.views, this.sources.keys(), block);
+    const entry = viewsBlockAt(this.views, this.editableFiles ?? this.sources.keys(), block);
     checkRuleSpec(rule, { scope: 'global', container: 'viewsBlock', node: entry.node }, this.viewResolver(), this.workspace, 'rule');
     const before = opts.before !== undefined ? viewsBlockStyleAt(entry, opts.before, 'before') : undefined;
     const file = entry.file!;
@@ -2915,7 +2923,7 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `block.*`, `address.*` or `patch.*`
    */
   updateViewsBlockStyle(block: ViewsBlockAddress, address: ViewsBlockStyleAddress, patch: ViewRulePatch): ViewWriteResult {
-    const entry = viewsBlockAt(this.views, this.sources.keys(), block);
+    const entry = viewsBlockAt(this.views, this.editableFiles ?? this.sources.keys(), block);
     const rule = viewsBlockStyleAt(entry, address, 'address');
     const targets = (rule.node.targets as { $cstNode?: { text?: string } } | undefined)?.$cstNode?.text;
     checkRulePatch(
@@ -2944,7 +2952,7 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `block.*` or `address.*`
    */
   removeViewsBlockStyle(block: ViewsBlockAddress, address: ViewsBlockStyleAddress): ViewWriteResult {
-    const entry = viewsBlockAt(this.views, this.sources.keys(), block);
+    const entry = viewsBlockAt(this.views, this.editableFiles ?? this.sources.keys(), block);
     const rule = viewsBlockStyleAt(entry, address, 'address');
     const file = entry.file!;
     this.writeViewEdits(file, [removeViewRuleEdit(this.document(file), rule.node)], new Set([rule.node]), 'address');
@@ -3236,7 +3244,7 @@ export class LikeC4Mutator {
   /** Check and write the new definition `spec` into the `global` block chosen for `file` (P10). */
   private addGlobalDefinition(spec: GlobalDefinitionSpec, file: string | undefined): GlobalWriteResult {
     checkGlobalName(spec.type, spec.name, this.globals);
-    const placement = chooseBlockPlacement('global', this.documents, file);
+    const placement = chooseBlockPlacement('global', this.editableDocuments(), file);
     const doc = this.document(placement.file);
     checkGlobalDefinition(spec, (placement.block ?? doc.ast) as ViewAstNode, this.globals, this.viewResolver(), this.workspace);
     const edit = blockInsertEdit('global', doc, placement, (indent) => generateGlobalDefinition(indent, spec));
@@ -3880,9 +3888,10 @@ export class LikeC4Mutator {
     if (parent) {
       if (parent.file === undefined) throw new Error(`Internal error: declaration of '${parentId}' has no file name`);
       filename = parent.file;
+      this.requireEditable(filename, 'parent');
       edit = declarationBodyInsertEdit(this.document(filename), parent.node, snippet(filename));
     } else {
-      const placement = chooseDeploymentPlacement(this.documents, opts.file);
+      const placement = chooseDeploymentPlacement(this.editableDocuments(), opts.file);
       filename = placement.file;
       edit = deploymentInsertEdit(this.document(filename), placement, snippet(filename));
     }
@@ -4095,6 +4104,7 @@ export class LikeC4Mutator {
     }
     const node = nodeDeclaration(this.deployments, nodeId, 'node');
     if (node.file === undefined) throw new Error(`Internal error: declaration of '${nodeId}' has no file name`);
+    this.requireEditable(node.file, 'node');
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
     if (resolver.resolveElementText(opts.element, node.node) === undefined) {
       throw new InvalidWriteError(
@@ -4286,7 +4296,7 @@ export class LikeC4Mutator {
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'relationship', this.workspace);
     checkMetadata(opts.metadata);
-    const placement = chooseDeploymentPlacement(this.documents, opts.file);
+    const placement = chooseDeploymentPlacement(this.editableDocuments(), opts.file);
     const doc = this.document(placement.file);
     const container = placementContainer(doc, placement);
     const where = `the deployment block in '${placement.file}'`;
@@ -4451,7 +4461,7 @@ export class LikeC4Mutator {
       );
     }
     nodeDeclaration(this.deployments, nodeId, 'node');
-    const placement = chooseDeploymentPlacement(this.documents, opts.file);
+    const placement = chooseDeploymentPlacement(this.editableDocuments(), opts.file);
     const snippet = (indent: string): string =>
       generateDeploymentExtend({ indent, node: nodeId, tags: opts.tags, links: opts.links, metadata: opts.metadata });
     this.applyEdit(placement.file, deploymentInsertEdit(this.document(placement.file), placement, snippet));
@@ -4745,19 +4755,27 @@ export class LikeC4Mutator {
    * @returns The files whose text changed, in load order.
    */
   private applyEditGroups(editsByFile: Map<string, TextEdit[]>): string[] {
-    const snapshot = this.snapshot();
-    try {
-      for (const file of this.sources.keys()) {
-        const edits = editsByFile.get(file);
-        if (edits) this.applyEditsToFile(file, edits);
-      }
-    } catch (err) {
-      this.restore(snapshot);
-      throw err;
+    for (const file of editsByFile.keys()) this.requireEditable(file);
+    const staged = new Map<string, ParsedDocument>();
+    for (const [file, source] of this.sources) {
+      const edits = editsByFile.get(file);
+      if (!edits?.length) continue;
+      const updated = applyEdits(source, withLineEnding(edits, lineEndingOf(source)));
+      if (updated !== source) staged.set(file, this.parseEdited(file, updated));
     }
-    return [...this.sources]
-      .filter(([file, text]) => snapshot.sources.get(file) !== text)
-      .map(([file]) => file);
+    if (staged.size === 0) return [];
+    const previous = this.snapshot();
+    try {
+      for (const [file, doc] of staged) {
+        this.sources.set(file, doc.fullText);
+        this.documents.set(file, doc);
+      }
+      this.rebuildQueries();
+    } catch (error) {
+      this.restore(previous);
+      throw error;
+    }
+    return [...staged.keys()];
   }
 
   /** Read the edited title from the source that will be published. */
@@ -5354,6 +5372,7 @@ export class LikeC4Mutator {
     let generation = { catalogue, snapshot: before };
     const step = (groups: Map<string, TextEdit[]>): void => {
       if (groups.size === 0) return;
+      for (const file of groups.keys()) this.requireEditable(file);
       for (const [file, edits] of groups) {
         const text = planned.get(file)!;
         const written = withLineEnding(edits, lineEndingOf(text));
@@ -5779,28 +5798,21 @@ export class LikeC4Mutator {
     this.applyEditsToFile(filename, [edit]);
   }
 
+  private editableDocuments(): ReadonlyMap<string, ParsedDocument> {
+    const editableFiles = this.editableFiles;
+    if (!editableFiles) return this.documents;
+    return new Map([...this.documents].filter(([file]) => editableFiles.has(file)));
+  }
+
+  private requireEditable(file: string, field = 'file'): void {
+    if (this.editableFiles && !this.editableFiles.has(file)) {
+      throw new InvalidWriteError(field, `'${file}' is outside the editable sources of project '${this.boundProject?.id}'`);
+    }
+  }
+
   private applyEditsToFile(filename: string, edits: TextEdit[]): void {
-    const current = this.sources.get(filename);
-    if (current === undefined) throw new Error(`No source registered for '${filename}'`);
-    // New text is generated with `\n`; it gets the file's own line ending.
-    const updated = applyEdits(current, withLineEnding(edits, lineEndingOf(current)));
-    const doc = this.parser.parse(updated);
-    if (doc.errors.length > 0) {
-      // Rollback: do not apply the edits; leave source as it was.
-      const details = doc.errors
-        .map((e) => `  ${filename}:${e.line}:${e.column}: ${e.message}`)
-        .join('\n');
-      throw new EditRefusedError(`Edit produced parse errors in '${filename}':\n${details}`);
-    }
-    // Secondary structural check: catch brace imbalance that the parser may
-    // accept silently (e.g. extra braces appended outside of any grammar rule).
-    const balanceError = checkBraceBalance(updated);
-    if (balanceError !== null) {
-      throw new EditRefusedError(`Edit produced structural errors in '${filename}': ${balanceError}`);
-    }
-    this.sources.set(filename, updated);
-    this.documents.set(filename, doc);
-    this.rebuildQueries();
+    if (!this.sources.has(filename)) throw new Error(`No source registered for '${filename}'`);
+    this.applyEditGroups(new Map([[filename, edits]]));
   }
 }
 

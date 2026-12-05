@@ -6,6 +6,7 @@
  * computes from the same sources.
  */
 import { stepGuards, type ComputedEdge as UpstreamComputedEdge, type DynamicViewFlow, type Step } from '@likec4/core/types';
+import type { LikeC4ProjectConfigInput } from '@likec4/config';
 import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
 import { AstUtils, isReference, URI, type AstNode, type CstNode, type LangiumDocument } from 'langium';
 import { expect } from 'vitest';
@@ -164,10 +165,17 @@ const SOURCES = '/test/workspace/src/';
  * project of that name (as a `likec4.config.json` in it would), so that its
  * files form that project and can `import` from the others.
  */
+interface ConfiguredProjectFixture {
+  readonly root: string;
+  readonly config: LikeC4ProjectConfigInput;
+  readonly members?: readonly string[];
+}
+
 async function buildWorkspace(
   files: Record<string, string>,
   project?: LikeC4ProjectOptions,
   projects: readonly string[] = [],
+  configuredProjects: readonly ConfiguredProjectFixture[] = [],
 ) {
   const services = createLanguageServices({ ...NoFileSystem, ...NoLikeC4ManualLayouts }).likec4;
   const folder = { name: 'test', uri: WORKSPACE };
@@ -190,6 +198,14 @@ async function buildWorkspace(
       folderUri: URI.parse(`${WORKSPACE}/src/${name}`),
     });
   }
+  const configured = [];
+  for (const fixture of configuredProjects) {
+    const { id } = await services.shared.workspace.ProjectsManager.registerProject({
+      config: fixture.config,
+      folderUri: URI.parse(`${WORKSPACE}/src/${fixture.root}`),
+    });
+    configured.push({ id, members: fixture.members });
+  }
 
   const documents = Object.entries(files).map(([name, text]) => {
     const document = services.shared.workspace.LangiumDocumentFactory.fromString(
@@ -200,7 +216,7 @@ async function buildWorkspace(
     return document;
   });
   await services.shared.workspace.DocumentBuilder.build(documents, { validation: true });
-  return { services, documents };
+  return { services, documents, configured };
 }
 
 /**
@@ -321,8 +337,30 @@ export async function validateLikeC4(
 /** Assert that `files` pass `likec4 validate` of LikeC4 1.60.0 — see {@link validateLikeC4}. */
 export async function expectValidLikeC4(
   files: Record<string, string>,
-  options: { projects?: readonly string[] } = {},
+  options: { projects?: readonly string[]; configuredProjects?: readonly ConfiguredProjectFixture[] } = {},
 ): Promise<void> {
+  if (options.configuredProjects) {
+    const { services, documents, configured } = await buildWorkspace(files, undefined, [], options.configuredProjects);
+    const workspace = services.shared.workspace;
+    const names = Object.keys(files);
+    const sourceNames = new Map(documents.map((doc, i) => [doc.uri.toString(), names[i]!]));
+    for (const { id, members } of configured) {
+      if (members !== undefined) {
+        const actual = workspace.LangiumDocuments.projectDocuments(id)
+          .map(doc => sourceNames.get(doc.uri.toString()))
+          .filter(name => name !== undefined).toArray().sort();
+        expect(actual).toEqual([...members].sort());
+      }
+    }
+    const errors = documents.flatMap(doc => (doc.diagnostics ?? [])
+      .filter(diagnostic => diagnostic.severity === 1)
+      .map(diagnostic => ({ file: sourceNames.get(doc.uri.toString()), message: diagnostic.message })));
+    expect(errors).toEqual([]);
+    for (const id of workspace.ProjectsManager.all) {
+      await services.likec4.LanguageServices.diagrams(id);
+    }
+    return;
+  }
   expect(await validateLikeC4(files, options)).toEqual([]);
 }
 
