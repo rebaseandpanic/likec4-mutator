@@ -21,11 +21,17 @@ vi.mock('@likec4/language-server/module', async importOriginal => {
     ...actual,
     createLanguageServices: (...args: Parameters<typeof actual.createLanguageServices>) => {
       const services = actual.createLanguageServices(...args);
-      const builder = services.shared.workspace.DocumentBuilder;
+      const { DocumentBuilder: builder, WorkspaceManager: workspace } = services.shared.workspace;
+      const initialize = workspace.initializeWorkspace.bind(workspace);
+      let initialized = false;
+      workspace.initializeWorkspace = async (...args) => {
+        await initialize(...args);
+        initialized = true;
+      };
       const build = builder.build.bind(builder);
       builder.build = async (...args) => {
         await build(...args);
-        if (args[1]?.validation === true) probe.built?.(services);
+        if (initialized && args[1]?.validation === true) probe.built?.(services);
       };
       const language = services.likec4.likec4.LanguageServices;
       const diagrams = language.diagrams.bind(language);
@@ -277,7 +283,10 @@ it('V03 lays out a nonempty deployment view with both size defaults and keeps re
   const manual = 'app/manual/deployOverview.likec4.snap';
   const fixture = {
     [configFile]: `{name:"app",imageAliases:{"@":"./images"},manualLayouts:{outDir:"manual"},styles:{customCss:"./theme.css",defaults:{padding:"xl",text:"xs"}}}`,
-    [sourceFile]: `specification { element service; deploymentNode zone }
+    [sourceFile]: `specification {
+  element service
+  deploymentNode zone
+}
 model { appRoot = service { icon @/logo.svg } }
 deployment { zone prod { instanceOf appRoot } }
 views { deployment view deployOverview { include * } }`,
