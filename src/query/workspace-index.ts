@@ -719,17 +719,12 @@ export class DocumentReferenceResolver {
 
   /** Resolve authored syntax or find authored syntax for an exact imported identity. */
   resolveInput(reference: string, position: ReferencePosition): { fqn: string; spelling: string } | undefined {
-    const imported = splitImportedFqn(reference);
-    if (!imported) {
-      const fqn = this.resolve(reference, position);
-      return fqn === undefined ? undefined : { fqn, spelling: reference };
-    }
-    const segments = imported.localFqn.split('.');
-    for (let start = 0; start < segments.length; start++) {
-      const spelling = segments.slice(start).join('.');
-      if (this.resolve(spelling, position) === reference) return { fqn: reference, spelling };
-    }
-    return undefined;
+    return resolveReferenceInput(reference, spelling => this.resolve(spelling, position));
+  }
+
+  /** Resolve authored syntax or find an imported identity's spelling inside a model container. */
+  resolveInputInModel(reference: string, container: object): { fqn: string; spelling: string } | undefined {
+    return resolveReferenceInput(reference, spelling => this.resolveInModel(spelling, container));
   }
 
   /**
@@ -746,6 +741,20 @@ export class DocumentReferenceResolver {
     }
     return scope;
   }
+}
+
+function resolveReferenceInput(reference: string, resolve: (spelling: string) => string | undefined): { fqn: string; spelling: string } | undefined {
+  const imported = splitImportedFqn(reference);
+  if (!imported) {
+    const fqn = resolve(reference);
+    return fqn === undefined ? undefined : { fqn, spelling: reference };
+  }
+  const segments = imported.localFqn.split('.');
+  for (let start = 0; start < segments.length; start++) {
+    const spelling = segments.slice(start).join('.');
+    if (resolve(spelling) === reference) return { fqn: reference, spelling };
+  }
+  return undefined;
 }
 
 /** One element reference written in a document, with the FQN LikeC4 links it to. */

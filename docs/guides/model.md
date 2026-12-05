@@ -19,6 +19,8 @@ imports stay in that provider's files.
 
 `listElements()` includes each imported root and its descendants once. Use an identity such as `@catalogue.platform.api` with `getElement`, `getElementSource`, or the `parentFqn` filter. `importedFrom` gives the provider project, file, local FQN, declaration range, and the contributing consumer import occurrences. The element source, own values, and kind defaults come from the provider. Structural element changes require a local declaration in an editable file.
 
+Model relationships accept a visible written endpoint such as `platform.api` or its identity `@catalogue.platform.api`. `addRelationship` writes a spelling that links in the destination file and model scope. A nested relationship still needs an editable local source element. Pass the canonical endpoint from `getRelationships` into `updateRelationship` or `removeRelationship` to select the consumer's relationship.
+
 [Documentation](../README.md)
 
 ## Supported properties reference

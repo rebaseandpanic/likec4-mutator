@@ -148,9 +148,9 @@ export function removeRelationNodeEdit(fullText: string, node: unknown): TextEdi
 
 /** Match clause used to locate a relationship to update. */
 export interface UpdateRelationshipMatcher {
-  /** Source FQN (or reference text as written, see {@link matchRelations}) — required */
+  /** Source FQN (local or project-qualified) or reference text as written — required */
   source: string;
-  /** Target FQN (or reference text as written, see {@link matchRelations}) — required */
+  /** Target FQN (local or project-qualified) or reference text as written — required */
   target: string;
   /** Optional: only match relations whose `kind` reference text equals this */
   matchKind?: string;
@@ -345,6 +345,7 @@ export function findMatchingRelations(
   const endpoints = (source: string, target: string, bidirectional: boolean): boolean =>
     (source === matcher.source && target === matcher.target) ||
     (bidirectional && source === matcher.target && target === matcher.source);
+  const acceptsText = (input: string, fqn: string, text: string): boolean => input.startsWith('@') ? fqn === input : text === input;
   for (const rel of resolved) {
     const r = rel.node as RelationAstNode & { isBidirectional?: boolean };
     const bidirectional = r.isBidirectional === true;
@@ -353,7 +354,8 @@ export function findMatchingRelations(
     if (matcher.matchBidirectional !== undefined && bidirectional !== matcher.matchBidirectional) continue;
     if (endpoints(rel.sourceFqn, rel.targetFqn, bidirectional)) {
       byFqn.push(rel);
-    } else if (endpoints(rel.sourceText, rel.targetText, bidirectional)) {
+    } else if ((acceptsText(matcher.source, rel.sourceFqn, rel.sourceText) && acceptsText(matcher.target, rel.targetFqn, rel.targetText)) ||
+      (bidirectional && acceptsText(matcher.target, rel.sourceFqn, rel.sourceText) && acceptsText(matcher.source, rel.targetFqn, rel.targetText))) {
       byText.push(rel);
     }
   }

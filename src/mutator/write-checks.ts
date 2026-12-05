@@ -34,7 +34,7 @@ import {
   type ParsedStyleProperty,
   type ViewRuleKeyword,
 } from '../parser/grammar.js';
-import { resolveFqnRef } from '../query/fqn.js';
+import { resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
 import type { GlobalType } from '../query/types.js';
 import type { CatalogueRole } from '../query/reference-catalogue.js';
 import type { LinkedTarget } from '../query/deployment-resolver.js';
@@ -160,6 +160,12 @@ export function checkReferenceForm(reference: string, field: string): void {
       `${quote(reference)} is not an element reference: expected LikeC4 identifiers joined by '.' (e.g. app.api)`,
     );
   }
+}
+
+/** A written reference or a project-qualified identity in a reference input. */
+export function checkReferenceInput(reference: string, field: string): void {
+  const imported = typeof reference === 'string' ? splitImportedFqn(reference) : undefined;
+  checkReferenceForm(imported?.localFqn ?? reference, field);
 }
 
 /**

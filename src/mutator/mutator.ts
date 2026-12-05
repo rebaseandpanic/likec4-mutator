@@ -39,7 +39,7 @@ import {
 } from '../query/reference-snapshot.js';
 import { buildReferenceCatalogue, type CatalogueEntry, type CatalogueRole, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import { affectedNameHits, newNameCaptures, unmodelledInventory, type UnmodelledName, type UnmodelledNameClass } from '../query/unmodelled.js';
-import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnRef } from '../query/fqn.js';
+import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
 import { isSameHierarchy } from '@likec4/core/utils';
 import { GrammarUtils, type CstNode } from 'langium';
 import { kindPlaces, type KindPlace } from '../query/kind-places.js';
@@ -307,6 +307,7 @@ import {
   checkKind,
   checkMetadata,
   checkReferenceForm,
+  checkReferenceInput,
   checkStyle,
   checkTagColor,
   checkTags,
@@ -2206,8 +2207,8 @@ export class LikeC4Mutator {
       shared?: boolean;
     },
   ): void {
-    checkReferenceForm(source, 'source');
-    checkReferenceForm(target, 'target');
+    checkReferenceInput(source, 'source');
+    checkReferenceInput(target, 'target');
     checkMetadata(opts?.metadata);
     const placementKind = opts?.placement ?? 'top';
     if (placementKind !== 'top' && placementKind !== 'nested') {
@@ -2235,8 +2236,19 @@ export class LikeC4Mutator {
     const filename = placement.file;
     const doc = this.document(filename);
     // The endpoints link from the top level of the chosen model block, as LikeC4 links them.
-    const sourceFqn = this.resolveWritten(doc, filename, source, 'source', { model: 0 });
-    const targetFqn = this.resolveWritten(doc, filename, target, 'target', { model: 0 });
+    const sourceRef = this.resolveWritten(doc, filename, source, 'source', { model: 0 });
+    const sourceFqn = sourceRef.fqn;
+    const sourceFile = placementKind === 'nested' ? this.findFileContaining(sourceFqn) : filename;
+    if (sourceFile === null) throw new InvalidWriteError('source', 'a nested relationship needs a local source declaration');
+    const sourceDoc = this.document(sourceFile);
+    const sourceNode = placementKind === 'nested' ? buildFqnIndex(sourceDoc.ast).get(sourceFqn)?.node : undefined;
+    if (placementKind === 'nested') this.requireEditable(sourceFile, 'source');
+    const resolver = new DocumentReferenceResolver(sourceDoc.ast, this.workspace);
+    const targetRef = sourceNode && this.boundProject
+      ? resolver.resolveInputInModel(target, sourceNode)
+      : this.resolveWritten(doc, filename, target, 'target', { model: 0 });
+    if (!targetRef) throw new InvalidWriteError('target', `'${target}' does not resolve inside the body of '${sourceFqn}'`);
+    const targetFqn = targetRef.fqn;
     // LikeC4 rejects a relationship between an element and itself or one of
     // its ancestors / descendants: `Invalid parent-child relationship`
     // (language-server `relationChecks`, `isSameHierarchy` of the resolved
@@ -2252,17 +2264,12 @@ export class LikeC4Mutator {
     const { placement: _placement, file: _file, shared: _shared, ...written } = opts ?? {};
     if (placementKind === 'top') {
       if (!opts?.shared) this.rejectExtendedIdentity(sourceFqn, targetFqn, this.newRelationTitle(doc, label), opts?.kind, opts?.bidirectional === true);
-      refusedOn('file', () => this.applyEdit(filename, addRelationshipEdit(doc, source, target, label, written, placement)));
+      refusedOn('file', () => this.applyEdit(filename, addRelationshipEdit(doc, sourceRef.spelling, targetRef.spelling, label, written, placement)));
       return;
     }
-    const sourceFile = this.findFileContaining(sourceFqn);
-    const sourceDoc = sourceFile ? this.document(sourceFile) : undefined;
-    const sourceNode = sourceDoc && buildFqnIndex(sourceDoc.ast).get(sourceFqn)?.node;
-    if (!sourceFile || !sourceDoc || !sourceNode) throw new Error(`Internal error: no declaration of '${sourceFqn}'`);
-    this.requireEditable(sourceFile, 'source');
-    const resolver = new DocumentReferenceResolver(sourceDoc.ast, this.workspace);
+    if (!sourceNode) throw new Error(`Internal error: no declaration of '${sourceFqn}'`);
     const segments = targetFqn.split('.');
-    const text = segments
+    const text = splitImportedFqn(targetFqn) ? targetRef.spelling : segments
       .map((_, i) => segments.slice(segments.length - 1 - i).join('.'))
       .find((candidate) => resolver.resolveInModel(candidate, sourceNode) === targetFqn);
     if (text === undefined) {
@@ -2579,7 +2586,7 @@ export class LikeC4Mutator {
       placement = block ? { file: filename, block } : { file: filename };
       if (!block && viewsFolder(opts.folder) !== undefined) header = { folder: opts.folder as string };
     }
-    const frame = target !== undefined ? this.resolveWritten(doc, filename, target, 'target', 'views') : undefined;
+    const frame = target !== undefined ? this.resolveWritten(doc, filename, target, 'target', 'views').fqn : undefined;
     const parent = parentId !== undefined ? extendsParent(this.views, opts.id, parentId) : undefined;
 
     const document = this.views.documents.findIndex((d) => d.file === filename);
@@ -5123,16 +5130,16 @@ export class LikeC4Mutator {
     reference: string,
     field: string,
     position: Parameters<typeof resolveReferenceText>[3],
-  ): string {
-    const fqn = resolveReferenceText(doc.ast, this.workspace, reference, position);
-    if (fqn === undefined) {
+  ): { fqn: string; spelling: string } {
+    const resolved = new DocumentReferenceResolver(doc.ast, this.workspace).resolveInput(reference, position);
+    if (resolved === undefined) {
       throw new InvalidWriteError(
         field,
         `'${reference}' does not resolve to an element of the loaded files when written into '${filename}' ` +
           `(LikeC4 would report: Could not resolve reference)`,
       );
     }
-    return fqn;
+    return resolved;
   }
 
   /**
