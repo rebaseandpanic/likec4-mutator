@@ -333,6 +333,22 @@ it('C07 validates the output root for an empty project and batch', async () => {
   expect(snapshot(box.root)).toEqual(before);
 });
 
+it.each(paths)('C07 %s reports a late output path outside the overlay before publication', async kind => {
+  const box = sandbox(overlayFiles);
+  const sibling = join(box.root, 'sibling');
+  writeTree(sibling, { 'last.c4': 'existing sibling file' });
+  const escapedParent = dirname(join(box.out, last));
+  mkdirSync(dirname(escapedParent), { recursive: true });
+  symlinkSync(sibling, escapedParent, 'junction');
+  const before = snapshot(box.root);
+
+  const denied = await update(kind, box, 'app', box.out);
+  expect([denied.code, denied.stdout]).toEqual([1, '']);
+  expect(denied.stderr).toContain(last);
+  expect(denied.stderr).toContain('resolves outside the output directory');
+  expect(snapshot(box.root)).toEqual(before);
+});
+
 it.each(paths.flatMap(kind => ['in-place', 'overlay'].map(mode => ({ kind, mode }))))(
   'C07 $kind rejects a multiply linked $mode target before publication', async ({ kind, mode }) => {
     const protectedFile = 'app/manual/index.likec4.snap';
