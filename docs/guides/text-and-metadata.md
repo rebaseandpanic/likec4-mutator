@@ -20,6 +20,11 @@ At a `MarkdownOrString` property, the library and `apply` accept `TextInput`: a 
 
 Markdown that would occupy a positional `String` slot goes into the corresponding body property. A plain edit to an existing body property keeps that placement. A dynamic step's body title takes precedence over its positional title. `title: null` on a step clears both written titles and allows its existing fallback. Rule replacements use the form in the supplied DSL.
 
+When creating a model element, deployment node or deployed instance, both
+`summary: ''` and `summary: { txt: '' }` write `summary ''` and suppress the
+inherited summary. Omit the field to inherit. `generateElement` uses the same
+rule.
+
 Positional `String` slots, group titles, link labels, view folders and selectors retain their existing grammar. A model element body has no `notation` property. Use its kind's notation or an applicable view style or predicate for the legend.
 
 ## Boolean metadata and migrating reads

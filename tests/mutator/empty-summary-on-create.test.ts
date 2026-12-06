@@ -1,0 +1,69 @@
+import { expect, it } from 'vitest';
+import { generateElement, LikeC4Mutator, type TextInput } from '../../src/index.js';
+import { buildLikeC4Model, plainText } from '../helpers/likec4-model.js';
+
+const source = `specification {
+  element service { summary 'Inherited element' }
+  deploymentNode vm { summary 'Inherited node' }
+}
+model {
+  target = service { summary 'Inherited instance' }
+}
+deployment {
+  prod = vm
+}
+`;
+
+const summaries: Array<{ name: string; summary: TextInput | undefined; authored: boolean }> = [
+  { name: 'omitted', summary: undefined, authored: false },
+  { name: 'plain empty', summary: '', authored: true },
+  { name: 'explicit plain empty', summary: { txt: '' }, authored: true },
+];
+
+it.each(summaries)('applies the $name summary to generation and logical element creation', async ({ summary, authored }) => {
+  const options = {
+    name: 'api', kind: 'service', title: 'API', summary, description: { md: '**Detailed**' }, technology: 'TS',
+  };
+  const snippet = generateElement({ indent: '  ', ...options });
+  const empty = authored ? "    summary ''\n" : '';
+  expect(snippet).toBe("  api = service 'API' {\n" + empty + "    description '''\n      **Detailed**\n    '''\n    technology 'TS'\n  }");
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
+  expect(mutator.addElement(null, options)).toBe('api');
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toContain(snippet);
+  expect(mutator.getElement('api')).toMatchObject({
+    title: 'API', summary: authored ? '' : 'Inherited element', description: '**Detailed**', technology: 'TS',
+  });
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.elements.api).toMatchObject({ title: 'API', description: { md: '**Detailed**' }, technology: 'TS' });
+  expect(plainText(native.elements.api?.summary)).toBe(authored ? '' : 'Inherited element');
+});
+
+it.each(summaries)('preserves the $name summary on deployment nodes and both instance forms', async ({ summary, authored }) => {
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
+  const options = { summary, description: 'Details', technology: 'Runtime' };
+  expect(mutator.addDeploymentNode(null, { ...options, name: 'box', kind: 'vm', title: 'Box' })).toBe('box');
+  expect(mutator.addDeploymentInstance('prod', { ...options, name: 'named', element: 'target', title: 'Named' })).toBe('prod.named');
+  expect(mutator.addDeploymentInstance('prod', { ...options, element: 'target', title: 'Unnamed' })).toBe('prod.target');
+  const edited = mutator.serialize();
+  expect(edited['model.c4']?.match(/summary ''/g) ?? []).toHaveLength(authored ? 3 : 0);
+  expect(edited['model.c4']).toContain("named = instanceOf target 'Named' {");
+  expect(edited['model.c4']).toContain("\n    instanceOf target 'Unnamed' {");
+  expect(mutator.getDeploymentNode('box')).toMatchObject({
+    title: 'Box', summary: authored ? '' : 'Inherited node', description: 'Details', technology: 'Runtime',
+  });
+  for (const [id, title] of [['prod.named', 'Named'], ['prod.target', 'Unnamed']] as const) {
+    expect(mutator.getDeploymentInstance(id)).toMatchObject({
+      title, summary: authored ? '' : 'Inherited instance', description: 'Details', technology: 'Runtime',
+    });
+  }
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  for (const [id, inherited] of [['box', 'Inherited node'], ['prod.named', 'Inherited instance'], ['prod.target', 'Inherited instance']] as const) {
+    const raw = native.deployments.elements[id];
+    expect(raw?.id).toBe(id);
+    if (authored) expect(plainText(raw?.summary)).toBe('');
+    expect(native.deployments.getters[id]?.summary).toBe(authored ? undefined : inherited);
+  }
+});

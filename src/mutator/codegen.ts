@@ -141,7 +141,8 @@ function declarationTexts(
   const textLiterals: Array<[string, string]> = [];
   for (const key of ELEMENT_STRING_KEYS) {
     const value = opts[key];
-    if (value === undefined || (value === '' && (key !== 'title' || modelName !== undefined))) continue;
+    const keepEmpty = key === 'summary' || (key === 'title' && modelName === undefined);
+    if (value === undefined || (value === '' && !keepEmpty)) continue;
     const literal = formatElementText(key, value, { indent: opts.indent + '  ', lineEnding, modelName });
     if (key === 'title' && !usesMarkdown(value)) inline = ` ${literal}`;
     else textLiterals.push([key, literal]);
