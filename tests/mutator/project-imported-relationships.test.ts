@@ -46,6 +46,9 @@ it('I05 round-trips a canonical endpoint without selecting the other provider', 
   expect(app.getRelationships({ targetFqn: imported })).toEqual([]);
   expect(app.getRelationships({ targetFqn: '@beta.remote.leaf' })[0]?.title).toBe('Other provider');
   expect(app.serialize()[b]).toBe(files[b]);
+  const afterRemoval = app.serialize();
+  expect(() => app.removeRelationship(selector)).toThrow();
+  expect(app.serialize()).toEqual(afterRemoval);
 
   // The pinned language server warns when the source is imported and the target is local.
   app.addRelationship('remote.leaf', 'client', 'Reply', { file: a });
@@ -60,6 +63,27 @@ it('I05 round-trips a canonical endpoint without selecting the other provider', 
   expect(() => app.addRelationship(imported, 'client', 'Foreign body', { placement: 'nested' }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'source' }));
   expect(app.serialize()).toEqual(saved);
+
+  const bidirectional = {
+    ...files,
+    [b]: "import remote from 'beta'\nmodel { group.client -> remote.leaf 'Other provider' }\n",
+    [a]: `import remote from 'alpha'
+specification { element service }
+model {
+  group = service { client = service }
+  client <-> remote.leaf 'Bidirectional request'
+}
+`,
+  };
+  const mixed = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: bidirectional, configs })).bind('app');
+  const reversed = { source: imported, target: 'client', bidirectional: true };
+  expect(mixed.updateRelationship(reversed, { label: 'Updated bidirectional request' })).toEqual({ changedFiles: [a] });
+  expect(mixed.getRelationships({ sourceFqn: 'group.client', targetFqn: imported })[0]?.title).toBe('Updated bidirectional request');
+  const afterUpdate = mixed.serialize();
+  expect(afterUpdate[b]).toBe(bidirectional[b]);
+  expect(() => mixed.removeRelationship({ ...reversed, source: '@beta.remote.leaf' })).toThrow();
+  expect(mixed.serialize()).toEqual(afterUpdate);
+  await expectValidLikeC4(afterUpdate, { configuredProjects });
 });
 
 it('W2 creates and merges an extension using the imported endpoint in the destination file', async () => {
