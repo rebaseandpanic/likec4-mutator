@@ -5,7 +5,10 @@ import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
 it('R03 resolves view frames, globals and nested chain endpoints where they are written', async () => {
   const files = {
     'provider/model.c4': `specification { element service }
-model { remote = service { api = service; db = service }; near = service }`,
+model {
+  remote = service { api = service; db = service; scope = service { leaf = service } }
+  near = service
+}`,
     'app/main.c4': `specification {
   element service
   deploymentNode zone
@@ -19,6 +22,7 @@ views {
     style remote.db { color amber }
     rank same { api, db }
   }
+  view nestedContext of remote.scope { include leaf }
   dynamic view flow {
     opt 'call' {
       client -> remote.api -> remote.db
@@ -42,6 +46,9 @@ global {
     include remote.api
   }
 }
+`,
+    'app/inherited.c4': `import remote from 'provider'
+views { view inherited extends context { include api, remote.db } }
 `,
   };
   const configs = {
@@ -91,4 +98,35 @@ global {
   expect(links.find(link => link.file === 'app/globals.c4' && link.text === 'near' && !link.unmodelled)?.target).toEqual({ deployment: 'near' });
   expect(target('app/consumer.c4', 'api')).toEqual({ model: 'remote.api' });
   expect(target('app/consumer.c4', 'remote.api')).toBeNull();
+
+  const inheritedFile = 'app/inherited.c4';
+  const inheritedRules = [{ items: [
+    { expression: element('api', '@provider.remote.api') },
+    { expression: element('remote.db', '@provider.remote.db') },
+  ] }];
+  expect(app.getView('inherited')?.rules).toMatchObject(inheritedRules);
+  const redundantImport = app.listImports().find(entry => entry.file === inheritedFile)!.items[0]!;
+  expect(app.removeImport({ address: redundantImport.address })).toEqual({ changedFiles: [inheritedFile] });
+  expect(app.listImports().filter(entry => entry.file === inheritedFile)).toEqual([]);
+  expect(app.getView('inherited')?.rules).toMatchObject(inheritedRules);
+  expect(app.serialize()['app/framed.c4']).toBe(files['app/framed.c4']);
+
+  const ambiguousFile = 'app/ambiguous.c4';
+  const ambiguousSources = {
+    ...files,
+    [ambiguousFile]: `import remote from 'provider'
+import remote from 'provider'
+views { view nestedChild extends nestedContext { include remote.scope.leaf } }
+`,
+  };
+  const ambiguous = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: ambiguousSources, configs })).bind('app');
+  expect(ambiguous.getView('nestedChild')?.rules).toMatchObject([{ items: [
+    { expression: element('remote.scope.leaf', null) },
+  ] }]);
+  const duplicateImport = ambiguous.listImports().find(entry => entry.file === ambiguousFile)!.items[0]!;
+  expect(() => ambiguous.removeImport({ address: duplicateImport.address })).toThrow(expect.objectContaining({
+    name: 'InvalidWriteError', field: 'address',
+    related: [expect.objectContaining({ file: ambiguousFile, line: 3, project: 'app' })],
+  }));
+  expect(ambiguous.serialize()).toEqual(ambiguousSources);
 });
