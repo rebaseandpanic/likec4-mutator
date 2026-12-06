@@ -252,4 +252,24 @@ describe('written text uses the line ending of the file', () => {
     expect(LikeC4Mutator.fromFiles(out).getElement('d')?.metadata?.['manifest']).toBe(expected);
     expect((await buildLikeC4Model(out)).elements['d']?.metadata?.['manifest']).toBe(expected);
   });
+
+  it('expands a compact CRLF body and keeps the LF in its authored metadata', async () => {
+    const retained = 'metadata { manifest """apiVersion: v1\nkind: X""" }';
+    const files = {
+      'spec.c4': SPEC.replaceAll('\n', '\r\n'),
+      'model.c4': `model {\r\n  d = service { ${retained} }\r\n}\r\n`,
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    const value = (await buildLikeC4Model(files)).elements.d?.metadata?.manifest;
+    expect(value).toBe('apiVersion: v1\nkind: X');
+
+    expect(m.updateElement('d', { style: { color: 'red' } })).toEqual({ changedFiles: ['model.c4'] });
+    const out = m.serialize();
+    expect(out['spec.c4']).toBe(files['spec.c4']);
+    expect(out['model.c4']).toContain(`d = service {\r\n    ${retained}\r\n`);
+    expect(out['model.c4']!.replace(retained, '')).not.toMatch(/(?<!\r)\n/);
+    expect(m.getElement('d')).toMatchObject({ style: { color: 'red' }, metadata: { manifest: value } });
+    await expectValidLikeC4(out);
+    expect((await buildLikeC4Model(out)).elements.d?.metadata?.manifest).toBe(value);
+  });
 });
