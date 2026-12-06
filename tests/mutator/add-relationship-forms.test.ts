@@ -131,6 +131,21 @@ describe('the file of a top-level relationship (row 148)', SLOW, () => {
     await expectAcceptedWrite(files, after);
   });
 
+  it.each(['LF', 'CRLF'] as const)('preserves the model prefix before an inline closing brace (%s)', async (ending) => {
+    const eol = ending === 'CRLF' ? '\r\n' : '\n';
+    const prefix = ['model {', '', '\t// Keep this comment and the preceding blank line', '  a = sys', '  b = sys', "  b -> a 'Existing'"].join(eol);
+    const suffix = eol + '// Keep the following line' + eol;
+    const files = { 'spec.c4': SPEC, 'model.c4': prefix + '}' + suffix };
+    const mutator = LikeC4Mutator.fromFiles(files);
+
+    mutator.addRelationship('a', 'b', 'Added');
+
+    const after = mutator.serialize();
+    expect(after).toEqual({ ...files, 'model.c4': prefix + eol + "  a -> b 'Added'" + eol + '}' + suffix });
+    await expectRelationshipsAgreeWithLikeC4(after, mutator.getRelationships());
+    await expectAcceptedWrite(files, after);
+  });
+
   it('creates a model block in a chosen file without one', async () => {
     const m = LikeC4Mutator.fromFiles(FILES);
     m.addRelationship('app', 'ext', 'uses', { file: 'spec.c4' });

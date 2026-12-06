@@ -16,8 +16,9 @@
  * - A block written over several lines — nothing but blanks or a `//`
  *   comment after `{` on its line, and the `}` alone on its line — gets
  *   zero-width insertions: the existing text keeps every byte.
- * - Any other block (`{ }`, `{ description 'd' }`, a `}` written after the
- *   last construct) is rewritten as one edit: its content, with the other
+ * - A pure append to a block that opens on its own line can also insert
+ *   directly before a closing brace attached to the last construct.
+ * - Other block layouts are rewritten as one edit. Their content, with the other
  *   edits of the operation applied to it, goes on its own lines between
  *   `{` and `}`, the new lines around it.
  */
@@ -254,18 +255,24 @@ export class BodyInsertions {
       const lines = [...this.start, ...this.properties, ...this.positioned.map((p) => p.snippet), ...this.end].join('');
       return [...edits, this.replacement(open + 1, close, this.eol + lines + this.block.indent)];
     }
-    if (this.isLaidOutOverLines()) return [...edits, ...this.insertIntoLines(edits)];
+    if (this.opensOnOwnLine()) {
+      if (/^[ \t]*$/.test(fullText.substring(lineStart(fullText, close), close))) {
+        return [...edits, ...this.insertIntoLines(edits)];
+      }
+      if (edits.length === 0 && this.start.length + this.properties.length + this.positioned.length === 0) {
+        return [this.replacement(close, close, this.eol + this.end.join('') + this.block.indent)];
+      }
+    }
     return this.rewriteBlock(edits);
   }
 
-  /** `{` followed by nothing but blanks or a line comment, and `}` alone on its line. */
-  private isLaidOutOverLines(): boolean {
+  /** `{` followed by nothing but blanks or a line comment before the next line. */
+  private opensOnOwnLine(): boolean {
     const { fullText } = this;
     const { open, close } = this.block;
     const openLineEnd = fullText.indexOf('\n', open + 1);
     if (openLineEnd === -1 || openLineEnd >= close) return false;
-    if (!/^[ \t]*(\/\/.*)?\r?$/.test(fullText.substring(open + 1, openLineEnd))) return false;
-    return /^[ \t]*$/.test(fullText.substring(lineStart(fullText, close), close));
+    return /^[ \t]*(\/\/.*)?\r?$/.test(fullText.substring(open + 1, openLineEnd));
   }
 
   /** Zero-width insertions into a block laid out over several lines. */

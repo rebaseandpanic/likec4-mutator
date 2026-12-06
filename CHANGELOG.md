@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Preserve blank lines and comments when adding a relationship before a model block's inline closing brace. (lc4m-55)
+
 ## [0.16.0] - 2026-12-05
 
 Project-aware LikeC4 1.60.0 workspaces, imports and library icons (lc4m-15.32.4).
