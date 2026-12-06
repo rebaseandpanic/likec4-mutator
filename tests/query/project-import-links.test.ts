@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { LikeC4Workspace } from '../../src/index.js';
+import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const configs = {
@@ -108,6 +108,35 @@ it('R01 preserves the full address across another file edit and revises it after
   });
   expect(revised.address.fingerprint).not.toBe(first.address.fingerprint);
   await expectValidLikeC4(app.serialize(), { configuredProjects });
+});
+
+it('R01 retains recovered import names and permits edits in a healthy neighboring file', async () => {
+  const missingProvider = 'app/incomplete.c4';
+  const partialList = 'app/partial-list.c4';
+  const healthy = 'app/model.c4';
+  const files = {
+    [missingProvider]: 'import remote from\n',
+    [partialList]: "import { remote, } from 'alpha'\n",
+    [healthy]: "specification { element service }\nmodel { local = service 'Original' }\n",
+    'alpha/model.c4': 'specification { element service }\nmodel { remote = service }\n',
+  };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(app.validate()).toEqual(expect.arrayContaining([
+    expect.stringContaining(`${missingProvider}:`), expect.stringContaining(`${partialList}:`),
+  ]));
+  const imports = app.listImports();
+  expect(imports.map(({ file, project, form, items }) => [file, project, form, items.map(({ name, target }) => [name, target?.fqn])]))
+    .toEqual([[partialList, 'alpha', 'list', [['remote', '@alpha.remote']]]]);
+  const recovered = imports[0]!.items[0]!;
+  expect(files[partialList].slice(recovered.range.offset, recovered.range.end)).toBe('remote');
+
+  app.updateElement('local', { title: 'Edited' });
+  expect(app.getElement('local')?.title).toBe('Edited');
+  expect(app.serialize()).toEqual({ ...files, [healthy]: files[healthy].replace("'Original'", "'Edited'") });
+  expect(app.listImports()).toEqual(imports);
+
+  const flat = LikeC4Mutator.fromFiles({ [partialList]: files[partialList] });
+  expect(flat.listImports()[0]?.items).toMatchObject([{ name: 'remote', range: recovered.range, target: null }]);
 });
 
 it('R02 resolves by source file with local precedence, cycles and explicit default', async () => {
