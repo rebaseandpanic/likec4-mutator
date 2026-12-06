@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { InvalidWriteError, LikeC4Workspace } from '../../src/index.js';
+import { LikeC4Mutator, LikeC4Workspace, type SourceAddress } from '../../src/index.js';
 import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const a = 'app/a.c4';
@@ -23,38 +23,53 @@ const base = {
 
 it('I01 edits one source occurrence and keeps the other file linked', async () => {
   const first = `import { peer, /* neighbor */ remote } from "provider"\n// keep model\n${base[a]}`.replaceAll('\n', '\r\n');
-  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: { ...base, [a]: first }, configs })).bind('app');
-  const valid = () => expectValidLikeC4(app.serialize(), { configuredProjects });
+  const secondProvider = 'other/model.c4';
+  const scope = [...configuredProjects, { root: 'other', config: { name: 'other' }, members: [secondProvider] }];
+  const files = { ...base, [a]: first, [secondProvider]: base[provider] };
+  const app = (await LikeC4Workspace.fromFiles({
+    rootName: 'workspace',
+    files,
+    configs: { ...configs, 'other/likec4.config.json': '{name:"other"}' },
+  })).bind('app');
+  const valid = () => expectValidLikeC4(app.serialize(), { configuredProjects: scope });
 
-  expect(app.addImport({ project: 'provider', name: 'remote', file: b })).toEqual({ changedFiles: [b] });
+  expect(app.addImport({ project: 'other', name: 'remote', file: b })).toEqual({ changedFiles: [b] });
   await valid();
-  app.addRelationship('client', '@provider.remote.leaf', 'use', { file: b });
+  expect(app.listImports()).toMatchObject([
+    { file: a, items: [{ name: 'peer' }, { name: 'remote', target: { fqn: '@provider.remote', file: provider } }] },
+    { file: b, items: [{ name: 'remote', target: { fqn: '@other.remote', file: secondProvider } }] },
+  ]);
+  app.addRelationship('client', '@other.remote.leaf', 'use', { file: b });
   await valid();
   expect(app.addImport({ project: 'default', name: 'helper', file: b, form: 'list' })).toEqual({ changedFiles: [b] });
   await valid();
   expect(app.listImports().find(({ project }) => project === 'default')).toMatchObject({
     form: 'list', items: [{ name: 'helper', target: { fqn: '@default.helper' } }],
   });
-  expect(app.removeImport({ project: 'default', name: 'helper', file: b })).toEqual({ changedFiles: [b] });
+  expect(app.removeImport({ project: 'default', name: 'helper' })).toEqual({ changedFiles: [b] });
   await valid();
   expect(app.serialize()[b]).not.toContain('helper');
 
   expect(app.removeImport({ project: 'provider', name: 'remote', file: a })).toEqual({ changedFiles: [a] });
   await valid();
   expect(app.serialize()[a]).toBe(first.replace('peer, /* neighbor */ remote', 'peer /* neighbor */ '));
-  expect(app.getRelationships({ sourceFqn: 'client' }).map(({ targetFqn }) => targetFqn)).toEqual(['@provider.remote.leaf']);
-  const links = await linkedCatalogueReferences(app.serialize(), { configuredProjects });
-  expect(links.find(ref => ref.file === b && ref.text === 'remote.leaf')?.target).toEqual({ model: 'remote.leaf' });
+  expect(app.getRelationships({ sourceFqn: 'client' }).map(({ targetFqn }) => targetFqn)).toEqual(['@other.remote.leaf']);
+  const links = await linkedCatalogueReferences(app.serialize(), { configuredProjects: scope, declarationLocations: true });
+  expect(links.find(ref => ref.file === b && ref.text === 'remote.leaf')).toMatchObject({
+    target: { model: 'remote.leaf' },
+    declaration: { file: secondProvider },
+  });
 
   app.removeImport({ project: 'provider', name: 'peer', file: a });
   await valid();
   expect(app.serialize()[a]).toBe(`/* neighbor */\n// keep model\n${base[a]}`.replaceAll('\n', '\r\n'));
-  app.removeRelationship('client', '@provider.remote.leaf');
+  app.removeRelationship('client', '@other.remote.leaf');
   await valid();
-  app.removeImport({ project: 'provider', name: 'remote', file: b });
+  app.removeImport({ project: 'other', name: 'remote', file: b });
   await valid();
   expect(app.listImports()).toEqual([]);
-  expect(app.serialize()[provider]).toBe(base[provider]);
+  expect(app.serialize()[provider]).toBe(files[provider]);
+  expect(app.serialize()[secondProvider]).toBe(files[secondProvider]);
 });
 
 it('C1 keeps the declaration after a removed import with inner comments', async () => {
@@ -133,41 +148,62 @@ it('W1 rejects an append to a recovered import list without its closing brace', 
   const files = { ...base, [a]: `import { peer from 'provider'\n${base[a]}` };
   const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
   expect(app.listImports()[0]).toMatchObject({ form: 'list', project: 'provider', items: [{ name: 'peer' }] });
+  expect(app.validate()).not.toEqual([]);
   expect(() => app.addImport({ project: 'provider', name: 'remote', file: a }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
   expect(app.serialize()).toEqual(files);
+  expect(app.removeImport({ address: app.listImports()[0]!.items[0]!.address })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(base);
+  expect(app.validate()).toEqual([]);
 });
 
 it('I02 rejects collisions, unavailable roots and removal of a live binding atomically', async () => {
   const source = `import { remote } from 'provider'\n${base[a].replace('client = service', 'client = service\n  client -> remote.leaf')}`;
+  const shared = 'shared/imports.c4';
   const files = {
     ...base,
     [a]: source,
-    [b]: "import remote from 'provider'\nmodel {}\n",
-    [provider]: base[provider].replace('  peer = service', '  duplicate = service'),
+    [b]: "import { spare, remote } from 'provider'\nmodel {}\n",
+    [shared]: "import remote from 'beta'\nmodel {}\n",
+    [provider]: base[provider].replace('  peer = service', '  duplicate = service\n  spare = service\n  self = service'),
     'provider/other.c4': 'model { duplicate = service }',
     'provider/excluded.c4': 'model { hidden = service }',
     'beta/model.c4': 'specification { element service }\nmodel { remote = service }\nviews { view overview }',
   };
   const allConfigs = {
     ...configs,
+    'app/likec4.config.json': '{name:"app",include:{paths:["../shared"]}}',
     'provider/likec4.config.json': '{name:"provider",exclude:["**/excluded.c4"]}',
     'beta/likec4.config.json': '{name:"beta"}',
   };
-  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: allConfigs })).bind('app');
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: allConfigs });
+  expect(workspace.bind('provider').getElement('self')).toMatchObject({ fqn: 'self' });
+  const app = workspace.bind('app');
   const before = app.serialize();
   for (const [project, name, field] of [
     ['provider', 'remote', 'name'], ['beta', 'remote', 'name'], ['unknown', 'remote', 'project'],
     ['app', 'client', 'project'], ['provider', 'leaf', 'name'], ['provider', 'missing', 'name'],
     ['provider', 'hidden', 'name'], ['provider', 'duplicate', 'name'], ['beta', 'overview', 'name'],
+    ['provider', 'two words', 'name'], ['provider', 'self', 'name'],
   ]) {
     expect(() => app.addImport({ project: project!, name: name!, file: a, form: 'single' }))
       .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
     expect(app.serialize()).toEqual(before);
   }
-  const live = app.listImports()[0]!.items[0]!;
+  expect(() => app.addImport({ project: 'provider', name: 'remote', file: b }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'name' }));
+  expect(app.serialize()).toEqual(before);
+  const live = app.listImports().find(entry => entry.file === a)!.items[0]!;
+  const readOnly = app.listImports().find(entry => entry.file === shared)!.items[0]!;
   expect(live.target?.fqn).toBe('@provider.remote');
+  expect(app.project?.editableFiles).not.toContain(shared);
   expect(() => app.removeImport({ project: 'provider', name: 'remote' })).toThrow(expect.objectContaining({ field: 'name' }));
+  expect(() => app.removeImport({ project: 'beta', name: 'remote', file: b }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'name' }));
+  expect(() => app.removeImport({ address: readOnly.address }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'address' }));
+  expect(() => app.removeImport({ project: 'beta', name: 'remote', file: shared }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
   expect(() => app.removeImport({ address: live.address })).toThrow(expect.objectContaining({
     name: 'InvalidWriteError', field: 'address', related: [expect.objectContaining({ file: a, line: 4 })],
   }));
@@ -178,9 +214,37 @@ it('I02 rejects collisions, unavailable roots and removal of a live binding atom
   const duplicate = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: { ...files, [a]: repeated }, configs: allConfigs })).bind('app');
   expect(duplicate.listImports().filter(item => item.file === a).map(item => item.items[0]?.target?.fqn))
     .toEqual(['@provider.remote', '@provider.remote']);
-  expect(() => duplicate.removeImport({ address: duplicate.listImports()[0]!.items[0]!.address }))
+  const duplicateAddress = duplicate.listImports().find(entry => entry.file === a)!.items[0]!.address;
+  expect(() => duplicate.removeImport({ address: duplicateAddress }))
     .toThrow(expect.objectContaining({ field: 'address', related: [expect.objectContaining({ file: a, line: 5 })] }));
   expect(duplicate.serialize()[a]).toBe(repeated);
+
+  const flat = LikeC4Mutator.fromFiles({ [b]: files[b] });
+  expect(flat.listImports()).toMatchObject([{ file: b, items: [
+    { name: 'spare', target: null, address: { project: 'default' } },
+    { name: 'remote', target: null, address: { project: 'default' } },
+  ] }]);
+  expect(() => flat.addImport({ project: 'provider', name: 'remote', file: b }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'project' }));
+  expect(() => flat.removeImport({ project: 'provider', name: 'remote' }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'name' }));
+  expect(flat.serialize()).toEqual({ [b]: files[b] });
+
+  const unused = (await LikeC4Workspace.fromFiles({
+    rootName: 'workspace',
+    files: { ...base, [b]: "import remote from 'provider'\nmodel {}\n" },
+    configs,
+  })).bind('app');
+  expect(unused.addElement(null, { name: 'remote', kind: 'service', file: b })).toBe('remote');
+  expect(unused.listImports()).toMatchObject([{ file: b, items: [{ name: 'remote', target: { fqn: '@provider.remote' } }] }]);
+  expect(unused.getElement('remote')).toMatchObject({ kind: 'service' });
+
+  const brokenFiles = { ...base, [b]: base[b] + 'model {\n' };
+  const broken = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: brokenFiles, configs })).bind('app');
+  expect(broken.validate()).not.toEqual([]);
+  expect(() => broken.addImport({ project: 'provider', name: 'remote', file: b }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'name' }));
+  expect(broken.serialize()).toEqual(brokenFiles);
 });
 
 it('I03 scopes an import address to the live file revision and selected project', async () => {
@@ -205,10 +269,39 @@ it('I03 scopes an import address to the live file revision and selected project'
   const other = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: otherConfigs })).bind('other');
   const foreign = other.listImports()[0]!.items[1]!.address;
   const restored = app.serialize();
-  expect(() => app.removeImport({ address: foreign })).toThrow(InvalidWriteError);
-  expect(() => app.removeImport({ address: foreign })).toThrow(expect.objectContaining({ field: 'address' }));
-  expect(app.serialize()).toEqual(restored);
-  expect(app.removeImport({ address: app.listImports()[0]!.items[1]!.address })).toEqual({ changedFiles: [a] });
+  const { revision: _revision, ...portable } = app.listImports()[0]!.items[1]!.address;
+  const foreignRevision = foreign.revision!;
+  for (const invalid of [
+    foreign,
+    { ...portable, kind: 'icon' },
+    { ...portable, file: b },
+    { ...portable, offset: portable.offset + 1 },
+    { ...portable, end: portable.end - 1 },
+    { ...portable, revision: { ...foreignRevision, version: 0.5 } },
+    { ...portable, revision: { ...foreignRevision, version: -1 } },
+    { ...portable, revision: { ...foreignRevision, issuer: 42 } },
+    { ...portable, revision: null },
+  ]) {
+    expect(() => app.removeImport({ address: invalid as SourceAddress }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'address' }));
+    expect(app.serialize()).toEqual(restored);
+  }
+  expect(app.removeImport({ address: portable })).toEqual({ changedFiles: [a] });
   await valid();
   expect(app.listImports()[0]!.items.map(({ name }) => name)).toEqual(['peer']);
+
+  const unresolved = "import remote from 'missing'\n";
+  const ghost = 'model { client -> ghost }\n';
+  const pending = (await LikeC4Workspace.fromFiles({
+    rootName: 'workspace',
+    files: { ...base, [a]: unresolved + unresolved + base[a], [b]: ghost },
+    configs,
+  })).bind('app');
+  expect(pending.listImports().map(({ items }) => items[0]?.target)).toEqual([null, null]);
+  const [removed, retained] = pending.listImports();
+  expect(pending.removeImport({ address: removed!.items[0]!.address })).toEqual({ changedFiles: [a] });
+  expect(pending.serialize()).toEqual({ ...base, [a]: unresolved + base[a], [b]: ghost });
+  expect(pending.listImports()).toMatchObject([{ project: retained!.project, file: a, items: [{ name: 'remote' }] }]);
+  const links = await linkedCatalogueReferences(pending.serialize(), { configuredProjects });
+  expect(links.find(ref => ref.file === b && ref.text === 'ghost')?.target).toBeNull();
 });
