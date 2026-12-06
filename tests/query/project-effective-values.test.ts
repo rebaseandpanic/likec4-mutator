@@ -71,6 +71,7 @@ views {
   view overview {
     group 'Default' { include a }
     group 'Own' { color amber; border solid; opacity 150%; include b }
+    autoLayout LeftRight spline
   }
   view override {
     routing spline
@@ -78,15 +79,16 @@ views {
     autoLayout LeftRight ortho
   }
   view layoutRouting {
-    include a
     autoLayout TopBottom ortho
     autoLayout LeftRight spline
+    include a
   }
+  view draft
 }`,
   };
   const projects: Projects = {
     app: { name: 'app', implicitViews: true, styles: { defaults: {
-      color: 'green', shape: 'cylinder', size: 'lg',
+      color: 'green', shape: 'cylinder', size: 'lg', opacity: 37,
       relationship: { color: 'blue', line: 'solid', arrow: 'vee' },
       group: { color: 'secondary', border: 'dashed', opacity: 21 },
       view: { routing: 'ortho' },
@@ -95,8 +97,9 @@ views {
   const app = (await workspace(files, projects)).bind('app');
   const model = (await nativeModels(files, projects))('app');
   for (const id of ['a', 'b', 'c']) {
-    const { shape, color, size } = model.element(id).style;
-    expect(app.getElement(id)?.style, id).toMatchObject({ shape, color, size });
+    const { shape, color, size, opacity } = model.element(id).style;
+    expect(opacity, id).toBe(37);
+    expect(app.getElement(id)?.style, id).toMatchObject({ shape, color, size, opacity: `${opacity}%` });
   }
   expect(app.getElement('a')?.ownStyle).toMatchObject({ shape: 'rectangle', size: 'sm' });
   expect(app.getElement('a')?.fromSpecification?.style).toMatchObject({ color: 'red', shape: 'browser' });
@@ -127,7 +130,7 @@ views {
   expect(overview.rules.find(rule => rule.title === 'Own')).toMatchObject({
     color: 'amber', border: 'solid', opacity: '150%', effectiveStyle: { opacity: '100%' },
   });
-  expect(overview.effectiveRouting).toBe(rendered.$view.routing);
+  expect(overview.effectiveRouting).toBe('spline');
   expect(overview.routing).toBeUndefined();
   expect(app.getView('override')?.effectiveRouting).toBe(model.findView('override')!.$view.routing ?? 'spline');
   expect(app.getView('override')?.routing).toBe('spline');
@@ -138,24 +141,32 @@ views {
   expect(layout.effectiveRouting).toBe(model.findView('layoutRouting')!.$view.routing ?? 'spline');
 
   expect(model.findView('__a')?.id).toBe('__a');
-  expect(app.listViews().map(view => view.id)).toEqual(['overview', 'override', 'layoutRouting']);
+  expect(app.listViews().map(view => view.id)).toEqual(['overview', 'override', 'layoutRouting', 'draft']);
+  expect(app.getView('draft')).toMatchObject({ inModel: false });
+  expect(app.getView('draft')?.effectiveRouting).toBeUndefined();
   expect(app.getView('__a')).toBeNull();
   expect(() => app.updateView('__a', { title: 'Generated' })).toThrow(InvalidWriteError);
   expect(app.serialize()['app/model.c4']).toBe(files['app/model.c4']);
 });
 
 it('E02 resolves technology and keeps authored icons in each source context', async () => {
-  const shared = `specification {
+  const shared = `likec4lib { icons { tech:fixture-icon-worker } }
+specification {
   element service { style { icon tech:postgresql } }
   element declared { technology 'Kind runtime'; style { icon tech:postgresql } }
 }
 model {
   aliased = service { icon @media/logo.svg }
   hidden = service { icon none }
+  styleHidden = service { style { icon none } }
   bodyFallsBack = service {
     icon @unknown/logo.svg
-    style { icon tech:codeclimate-icon }
+    style { icon tech:postgresql; icon tech:codeclimate-icon; shape browser }
   }
+  unknownIcon = service { icon tech:fixture-not-declared }
+  fileIcon = service { icon file:///tmp/fixture.svg }
+  bootstrapIcon = service { style { icon bootstrap:house } }
+  customIcon = service { style { icon tech:fixture-icon-worker } }
   awsService = service { icon aws:simple-storage-service }
   azureService = service { icon azure:virtual-machine }
   gcpService = service { icon gcp:cloud-run }
@@ -201,9 +212,16 @@ model {
     expect(model.element(id).technology, id).toBe(technology);
     expect(alpha.getElement(id)?.technology, id).toBe(technology);
   }
-  expect(alpha.getElement('bodyFallsBack')).toMatchObject({
-    bodyIcon: '@unknown/logo.svg', styleBlockIcon: 'tech:codeclimate-icon', ownStyle: { icon: '@unknown/logo.svg' },
+  const bodyFallsBack = alpha.getElement('bodyFallsBack');
+  expect(bodyFallsBack).toMatchObject({
+    bodyIcon: '@unknown/logo.svg', styleBlockIcon: 'tech:codeclimate-icon', ownStyle: { icon: '@unknown/logo.svg', shape: 'browser' },
   });
+  expect(alpha.getElement('bodyFallsBack')).toEqual(bodyFallsBack);
+  expect(alpha.getElement('unknownIcon')).toMatchObject({ bodyIcon: 'tech:fixture-not-declared', technology: 'Postgresql' });
+  expect(alpha.getElement('fileIcon')).toMatchObject({ bodyIcon: 'file:///tmp/fixture.svg', technology: 'Postgresql' });
+  expect(alpha.getElement('styleHidden')).toMatchObject({ styleBlockIcon: 'none', technology: undefined });
+  expect(alpha.getElement('bootstrapIcon')).toMatchObject({ styleBlockIcon: 'bootstrap:house', technology: undefined });
+  expect(alpha.getElement('customIcon')).toMatchObject({ styleBlockIcon: 'tech:fixture-icon-worker', technology: 'Fixture Icon Worker' });
   expect(alpha.getElement('empty')?.fromSpecification?.technology).toBe('Kind runtime');
   expect(ws.bind('disabled').getElement('techService')?.technology).toBeUndefined();
   expect(ws.bind('disabled').getElement('empty')?.technology).toBe('');
@@ -243,7 +261,16 @@ model { remote = service 'Remote service' { icon tech:postgresql; style { border
       style: { color: native.color, shape: native.style.shape, size: native.style.size, border: native.style.border },
     });
   }
-  expect(app.getElement('@provider.remote')?.importedFrom).toMatchObject({ project: 'provider', localFqn: 'remote' });
+  const importedOrigin = app.getElement('@provider.remote')?.importedFrom;
+  expect(importedOrigin).toMatchObject({
+    project: 'provider', localFqn: 'remote', file: 'provider/model.c4',
+    imports: [{ file: 'app/model.c4' }],
+  });
+  const importRange = importedOrigin!.imports[0]!.range;
+  expect(files['app/model.c4'].slice(importRange.offset, importRange.end)).toBe('remote');
+  const declarationRange = importedOrigin!.range;
+  expect(files['provider/model.c4'].slice(declarationRange.offset, declarationRange.end))
+    .toBe("remote = service 'Remote service' { icon tech:postgresql; style { border dashed } }");
 
   const implicit = oracle('default').element('looseRoot');
   const importedLoose = oracle('app').element('@default.looseRoot');
@@ -295,7 +322,7 @@ deployment {
     'provider/model.c4': `specification { element service { style { shape cylinder; border solid } } }
 model { remote = service { summary 'Remote summary'; icon tech:cloudflare } }`,
   };
-  const presentation = { color: 'green', size: 'lg', border: 'dashed', shape: 'rectangle', iconPosition: 'left' } as const;
+  const presentation = { color: 'green', size: 'lg', border: 'dashed', shape: 'rectangle', iconPosition: 'left', opacity: 37 } as const;
   const nativeProjects: Projects = {
     app: { name: 'app', styles: { defaults: { ...presentation, padding: 'xl', text: 'xs' } } },
     provider: { name: 'provider', styles: { defaults: { color: 'red' } } },
@@ -327,7 +354,8 @@ model { remote = service { summary 'Remote summary'; icon tech:cloudflare } }`,
     style: { color: 'green', opacity: '040%', icon: './server.svg' },
     fromSpecification: { style: { shape: 'browser', padding: 'sm', iconPosition: 'right' } },
   });
-  expect(app.listDeploymentNodes({ parentId: 'prod' })[0]?.style?.color).toBe('green');
+  expect(app.listDeploymentNodes({ parentId: 'prod' })[0]?.style).toMatchObject({ color: 'green', opacity: '040%' });
+  expect(app.getDeploymentNode('prod')?.style?.opacity).toBe('37%');
   expect(model.deployment.element('prod.server').style.opacity).toBe(40);
   expect(model.deployment.element('prod.server').style.icon).toMatch(/\/app\/server\.svg$/);
 
@@ -342,10 +370,15 @@ model { remote = service { summary 'Remote summary'; icon tech:cloudflare } }`,
     expect(actual?.technology, id).toBe(native.technology);
   }
   const local = app.getDeploymentInstance('prod.server.local');
-  expect(local).toMatchObject({ element: 'local', description: 'Local description', technology: 'Postgresql', style: { icon: 'tech:postgresql' } });
+  expect(local).toMatchObject({
+    element: 'local', description: 'Local description', technology: 'Postgresql', style: { icon: 'tech:postgresql', opacity: '37%' },
+  });
   expect(local?.summary).toBeUndefined();
   const remote = app.listDeploymentInstances({ element: '@provider.remote' })[0];
-  expect(remote).toMatchObject({ id: 'prod.server.remote', summary: 'Remote summary', technology: oracle('provider').element('remote').technology, style: { color: 'green' } });
+  expect(remote).toMatchObject({
+    id: 'prod.server.remote', summary: 'Remote summary', technology: oracle('provider').element('remote').technology,
+    style: { color: 'green', opacity: '37%' },
+  });
   expect(remote?.description).toBeUndefined();
   const replica = app.getDeploymentInstance('prod.server.replica');
   expect(replica).toMatchObject({ summary: 'Replica summary', description: 'Local description', technology: 'Written runtime', style: { icon: 'none', opacity: '055%' } });
