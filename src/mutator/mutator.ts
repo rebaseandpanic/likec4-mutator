@@ -4083,9 +4083,10 @@ export class LikeC4Mutator {
 
   /**
    * Add a deployment node as a child of node `parentId`, or as a root node
-   * when `parentId` is null.  The node is written in the `name = kind` form,
-   * with the title inline and summary, description, technology, tags,
-   * links, style and metadata in its body.
+   * when `parentId` is null. Omit `opts.declarationForm` or pass `name-first`
+   * to write `name = kind`. Pass `kind-first` to write `kind name`.
+   * Plain titles are inline. Markdown titles, summary, description,
+   * technology, tags, links, style and metadata are written in the body.
    *
    * A child node is written at the end of the body of its parent's
    * declaration (a body `{ ... }` is created when the declaration has none),
@@ -4099,6 +4100,7 @@ export class LikeC4Mutator {
    *    any loaded file already has the new id (children declared in `extend`
    *    blocks included) — field `name`;
    *  - `kind` is not declared as a deployment node kind — `kind`;
+   *  - the declaration form is invalid — `declarationForm`;
    *  - a tag is not declared, or a style value is invalid — `tags[i]`,
    *    `style.<field>`;
    *  - `parentId` is not declared, is an instance, or is declared more than
