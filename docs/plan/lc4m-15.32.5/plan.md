@@ -52,7 +52,7 @@ Use the LikeC4 language-module lexer override and subclass the pinned Langium `D
 
 #### T002 — Preserve the signature, exact source addresses and edit ranges [TEST]
 
-**Paths** `src/mutator/mutator.ts`, `src/mutator/text-edit.ts`, `src/mutator/block-placement.ts`, `src/mutator/cst-helpers.ts`, `src/mutator/import-ops.ts`, `src/query/import-index.ts`, `src/query/source-range.ts`, `src/workspace/source-address.ts`, `tests/mutator/project-import-edits.test.ts`, `tests/mutator/project-library-icon-edits.test.ts`, `tests/mutator/project-reference-stability.test.ts`, `tests/mutator/remove-element-references.test.ts`, `docs/guides/library.md`.
+**Paths** `src/mutator/mutator.ts`, `src/mutator/text-edit.ts`, `src/mutator/block-placement.ts`, `src/mutator/cst-helpers.ts`, `src/mutator/import-ops.ts`, `src/query/import-index.ts`, `src/query/source-range.ts`, `src/workspace/source-address.ts`, `docs/guides/library.md`, `tests/mutator/bom-source-edits.test.ts`, `tests/mutator/remove-element-references.test.ts`, `tests/mutator/project-import-edits.test.ts`, `tests/mutator/project-library-icon-edits.test.ts`.
 
 Use the existing decoded document as the canonical source for source copies, slices, identity and fingerprinting. Treat a signature-only source as an empty payload in both `blockInsertEdit` and the separate `addImportEdits` path so the first construct begins immediately after the signature. Anchor first-line and whole-line edits to the payload boundary. In `buildRemovalEdit`, only consume a preceding line ending if it exists in the payload. The EOF adjustment for a sole first-line declaration must never step back into the signature. Plan edits and carry maps against the same ranges. Reuse the existing source-address fingerprint and revision rules for imports and local icons. Document the coordinate convention and source-address snapshot.
 
@@ -60,7 +60,7 @@ Use the existing decoded document as the canonical source for source copies, sli
 
 #### T003 — Verify semantic diagnostics and CLI source transport [TEST]
 
-**Paths** `src/validation/likec4-check.ts`, `src/validation/project-workspace.ts`, `src/workspace/workspace.ts`, `src/cli.ts`, `src/cli/files.ts`, `src/cli/program.ts`, `src/cli/read-commands.ts`, `src/cli/validate-command.ts`, `tests/likec4-validate-oracle.test.ts`, `tests/workspace/project-validation.test.ts`, `tests/cli/cli-project-transport.test.ts`, `tests/cli/cli-read-commands.test.ts`, `tests/cli/cli-apply-publication.test.ts`, `docs/guides/cli.md`.
+**Paths** `src/validation/likec4-check.ts`, `src/validation/project-workspace.ts`, `src/workspace/workspace.ts`, `src/cli.ts`, `src/cli/files.ts`, `src/cli/program.ts`, `src/cli/read-commands.ts`, `src/cli/validate-command.ts`, `docs/guides/cli.md`, `tests/likec4-validate-oracle.test.ts`, `tests/workspace/project-validation.test.ts`, `tests/cli/cli-validate.test.ts`, `tests/cli/cli-read-commands.test.ts`, `tests/cli/cli-project-transport.test.ts`, `tests/cli/cli-apply-publication.test.ts`.
 
 Keep both document factories fed with the exact source and the shared lexer from T001. Exercise source-only and project-aware diagnostics and layout settings on genuine provider and shared contributions. Use the existing UTF-8 read and write helpers and publication preflight. Change a transport path only where it breaks the signed-source contract. Document the source slice, diagnostics and byte-preservation behavior in the public CLI guide.
 
@@ -70,7 +70,7 @@ Keep both document factories fed with the exact source and the shared lexer from
 
 #### T004 — Add the opt-in declaration form end to end [TEST]
 
-**Paths** `src/mutator/codegen.ts`, `src/mutator/element-ops.ts`, `src/mutator/deployment-ops.ts`, `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`, `src/cli/operation-commands.ts`, `src/index.ts`, `tests/mutator/codegen.test.ts`, `tests/mutator/element-ops.test.ts`, `tests/mutator/deployment-nodes-add.test.ts`, `tests/cli/cli-operation-commands.test.ts`, `docs/guides/model.md`, `docs/guides/deployment-writes.md`, `docs/guides/cli.md`, `docs/guides/batch-mutations.md`.
+**Paths** `src/mutator/codegen.ts`, `src/mutator/element-ops.ts`, `src/mutator/deployment-ops.ts`, `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`, `src/cli/operation-commands.ts`, `src/index.ts`, `docs/guides/model.md`, `docs/guides/deployment-writes.md`, `docs/guides/cli.md`, `docs/guides/batch-mutations.md`, `tests/mutator/codegen.test.ts`, `tests/mutator/declaration-form.test.ts`, `tests/cli/cli-operation-commands.test.ts`.
 
 Introduce the shared optional declaration-form input on logical elements, deployment nodes and the exported logical-element generator. Validate the permitted literals in direct writes and the generator, and use the operation field table and existing enum validation for standalone and batch. Pass the value explicitly through both operation switch branches. Choose the header spelling before the existing title and body generators. Follow the currently loaded file and project, name and resolution rules. Do not add this option to instance creation or update operations. Document SDK, standalone flag and batch fields in this commit.
 
@@ -78,7 +78,7 @@ Introduce the shared optional declaration-form input on logical elements, deploy
 
 #### T005 — Preserve explicit empty plain summaries on creation [TEST]
 
-**Paths** `src/mutator/codegen.ts`, `src/mutator/text-values.ts`, `src/operations/run-operation.ts`, `src/cli/encoding.ts`, `tests/mutator/codegen.test.ts`, `tests/mutator/element-ops.test.ts`, `tests/mutator/deployment-nodes-add.test.ts`, `tests/mutator/deployment-instances-write.test.ts`, `tests/cli/cli-operation-commands.test.ts`, `docs/guides/text-and-metadata.md`, `docs/guides/deployment-writes.md`, `docs/guides/batch-mutations.md`.
+**Paths** `src/mutator/codegen.ts`, `src/mutator/text-values.ts`, `src/operations/run-operation.ts`, `src/cli/encoding.ts`, `docs/guides/text-and-metadata.md`, `docs/guides/deployment-writes.md`, `docs/guides/batch-mutations.md`, `tests/mutator/empty-summary-on-create.test.ts`, `tests/cli/cli-empty-summary.test.ts`.
 
 Correct the shared `declarationTexts` omission predicate just for a supplied empty summary. Use the existing plain-text encoder and body rendering to keep bare and explicitly plain empty input equivalent. The generator and both name spellings inherit the same behavior. Preserve the existing title and Markdown rules and existing interpretation of empty description, technology and updated fields. Verify that the existing transport does not drop the empty value, including the plain flag versus explicitly typed JSON form. Document the inheritance consequence.
 
@@ -88,7 +88,7 @@ Correct the shared `declarationTexts` omission predicate just for a supplied emp
 
 #### T006 — Preserve authored separators in body link replacement [TEST]
 
-**Paths** `src/mutator/cst-helpers.ts`, `src/mutator/codegen.ts`, `src/query/likec4-text.ts`, `src/mutator/element-ops.ts`, `src/mutator/relationship-ops.ts`, `src/mutator/view-ops.ts`, `tests/mutator/element-ops.test.ts`, `tests/mutator/update-relationship.test.ts`, `tests/mutator/deployment-nodes-update-remove.test.ts`, `tests/mutator/deployment-instances-write.test.ts`, `tests/mutator/deployment-relationships-write.test.ts`, `tests/mutator/views-update.test.ts`, `tests/cli/cli-operation-commands.test.ts`, `docs/guides/write-behavior.md`.
+**Paths** `src/mutator/cst-helpers.ts`, `src/mutator/codegen.ts`, `src/query/likec4-text.ts`, `src/mutator/element-ops.ts`, `src/mutator/relationship-ops.ts`, `src/mutator/view-ops.ts`, `docs/guides/write-behavior.md`, `tests/mutator/link-replacement.test.ts`, `tests/mutator/update-relationship.test.ts`, `tests/mutator/deployment-nodes-update-remove.test.ts`, `tests/mutator/deployment-instances-write.test.ts`, `tests/mutator/deployment-relationships-write.test.ts`, `tests/mutator/views-update.test.ts`, `tests/cli/cli-link-replacement.test.ts`.
 
 Capture sorted occurrences, decoded URL and label, and keyword leaves within the current `LinkProperty` ranges using the grammar-aware CST helper. Ignore punctuation inside URI, label or comment tokens. Derive the new comparison label from existing render and decode semantics before `toSingleLine`. Match exact pairs in occurrence order, then consider only the unique unmatched old/new pair for a URL. Build the replacement list in new input order. Render flagged separators, with a separate terminator token even when a new label is omitted. Reuse the existing validators and error policies.
 
@@ -98,7 +98,7 @@ Use the current body collection anchor. Split off a trailing line comment as a s
 
 #### T007 — Apply the same link rules to kind defaults [TEST]
 
-**Paths** `src/mutator/specification-ops.ts`, `src/mutator/cst-helpers.ts`, `tests/mutator/specification-write.test.ts`, `tests/cli/cli-operation-commands.test.ts`, `docs/guides/specification.md`, `docs/guides/batch-mutations.md`.
+**Paths** `src/mutator/specification-ops.ts`, `src/mutator/cst-helpers.ts`, `docs/guides/specification.md`, `docs/guides/batch-mutations.md`, `tests/mutator/specification-write.test.ts`, `tests/cli/cli-kind-link-replacement.test.ts`.
 
 Use T006 capture, matching, rendering and removal with the kind's direct `props`. Keep kind appends in the existing `BodyInsertions` group. Coordinate link removal with simultaneous tags, strings and style edits on a shared line using disjoint spans or one composed range with exact source-copy locations for retained tokens. Preserve the existing EOL of each standalone comment at its vacated slot. Keep `addKind` defaults and inheritance and reuse the existing API dispatch.
 
@@ -106,7 +106,7 @@ Use T006 capture, matching, rendering and removal with the kind's direct `props`
 
 #### T008 — Complete extension cleanup and cross-file rollback [TEST]
 
-**Paths** `src/mutator/element-ops.ts`, `src/mutator/mutator.ts`, `src/mutator/cst-helpers.ts`, `tests/mutator/extend-properties-write.test.ts`, `tests/mutator/relationship-extends-write.test.ts`, `tests/mutator/deployment-extends-write.test.ts`, `tests/mutator/project-reference-stability.test.ts`, `tests/cli/cli-project-writes.test.ts`, `docs/guides/model.md`, `docs/guides/deployment-writes.md`.
+**Paths** `src/mutator/element-ops.ts`, `src/mutator/mutator.ts`, `src/mutator/cst-helpers.ts`, `docs/guides/model.md`, `docs/guides/deployment-writes.md`, `tests/mutator/extend-properties-write.test.ts`, `tests/mutator/relationship-extends-write.test.ts`, `tests/mutator/deployment-extends-write.test.ts`, `tests/cli/cli-project-writes.test.ts`.
 
 Confirm that element, logical relationship and deployment node extension contributions all clear links through T006's comment-aware removal. Reuse `clearExtendContributionsEdits` and `applyEditGroups`, which check all target files before committing. Match tokens against the direct declaration only. Keep editable extensions' unrelated source, existing comment terminators even in mixed EOL, and any surviving references on a shared line. Reuse T006's disjoint ranges or exact source-copy locations for combined link and neighboring edits, and preserve inherited behavior for empty replacements and the existing shared/noneditable rejection and CLI preflight. Document the cross-file extension rules. Product changes here are limited to making the existing cleanup path satisfy those gates if T006 does not cover it already.
 
@@ -116,7 +116,7 @@ Confirm that element, logical relationship and deployment node extension contrib
 
 #### T009 — Lock in the three documented grammar boundaries [TEST]
 
-**Paths** `tests/parser/parser.test.ts`, `docs/likec4-coverage.md`, `docs/plan/lc4m-15.32.5/spikes/pinned-grammar-baseline.md`.
+**Paths** `docs/likec4-coverage.md`, `docs/plan/lc4m-15.32.5/spikes/pinned-grammar-baseline.md`, `tests/parser/pinned-grammar-boundaries.test.ts`.
 
 Recheck the production parser using complete 1.60.0 source fixtures, each with a positive control and an exact expected presence or absence of a parse error. Include both unsupported incoming predicates with a declared relationship kind and their supported relation and conditional forms. Pair the deployment-style rejection with a valid deployment view and a successful logical view that uses the same declared global style. Record both the boundaries and controls against the pinned grammar. Do not expand parsing to match newer documentation.
 
