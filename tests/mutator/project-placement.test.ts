@@ -15,7 +15,20 @@ it('W10 places writes in editable files and preserves the snapshot on rejected d
   sharedApi = service 'Shared'
   sharedApi -> api
 }
-views { view sharedIndex { include * } }
+global {
+  predicateGroup sharedRules { include api }
+}
+views {
+  view sharedIndex { include * }
+  dynamic view sharedFlow {
+    par {
+      sharedApi -> api 'Parallel one'
+      sharedApi -> api 'Parallel two'
+    }
+    sharedApi -> api 'First'
+    sharedApi -> api 'Second'
+  }
+}
 deployment {
   environment live { example = instanceOf sharedApi }
   environment spare
@@ -48,6 +61,11 @@ deployment {
   const baseline = selected.serialize();
   expect(selected.getElement('api')?.title).toBe('App');
   expect(selected.getElement('sharedApi')?.title).toBe('Shared');
+  expect(selected.getView('sharedFlow')).toMatchObject({ file: 'aa-shared/shared.c4', type: 'dynamic' });
+  expect(selected.getGlobals().predicateGroups).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'sharedRules', file: 'aa-shared/shared.c4' }),
+  ]));
+  expect(selected.getDeploymentNode('live')).toMatchObject({ file: 'aa-shared/shared.c4', id: 'live' });
   expect(selected.project?.editableFiles).toEqual(['app/a.c4', 'app/b.c4']);
   expect(baseline).not.toHaveProperty(['aa-shared/omit.c4']);
 
@@ -72,17 +90,35 @@ deployment {
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'parent' }));
   expect(() => selected.updateViewsBlock({ file: 'aa-shared/shared.c4', index: 0 }, { folder: 'Denied' }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'block.file' }));
-  const noOpUpdates: ReadonlyArray<readonly [string, () => unknown]> = [
+  const readOnlyWrites: ReadonlyArray<readonly [string, () => unknown]> = [
     ['fqn', () => selected.updateElement('sharedApi', {})],
+    ['fqn', () => selected.removeElement('sharedApi')],
+    ['fqn', () => selected.renameElement('sharedApi', 'renamedShared')],
+    ['fqn', () => selected.moveElement('sharedApi', { parent: null, file: 'app/b.c4' })],
+    ['parent', () => selected.moveElement('sink', { parent: 'sharedApi' })],
+    ['fqn', () => selected.addElementExtend('sharedApi', { file: 'app/b.c4', metadata: { owner: 'Denied' } })],
     ['source', () => selected.updateRelationship({ source: 'sharedApi', target: 'api' }, {})],
+    ['position', () => selected.updateRelationship({ source: 'sharedApi', target: 'api', position: 1 }, { label: 'Denied' })],
+    ['source', () => selected.addRelationshipExtend({ source: 'sharedApi', target: 'api' }, {
+      file: 'app/b.c4', metadata: { owner: 'Denied' },
+    })],
+    ['source', () => selected.addRelationship('sharedApi', 'sink', undefined, { placement: 'nested' })],
     ['id', () => selected.updateView('sharedIndex', {})],
+    ['id', () => selected.removeView('sharedIndex')],
     ['id', () => selected.moveViewRule('sharedIndex', { index: 0 }, [0])],
+    ['newName', () => selected.renameGlobal('predicateGroup', 'sharedRules', 'renamedRules')],
+    ['name', () => selected.removeGlobal('predicateGroup', 'sharedRules')],
+    ['id', () => selected.updateViewFlow('sharedFlow', { path: [0] }, { title: 'Denied' })],
+    ['id', () => selected.updateViewStep('sharedFlow', { path: [1] }, { title: 'Denied' })],
+    ['id', () => selected.moveViewStep('sharedFlow', { path: [1] }, [3])],
+    ['parent', () => selected.addDeploymentNode('live', { name: 'denied', kind: 'environment' })],
     ['id', () => selected.updateDeploymentNode('live', {})],
     ['id', () => selected.updateDeploymentInstance('live.example', {})],
     ['source', () => selected.updateDeploymentRelationship({ source: { id: 'live' }, target: { id: 'spare' } }, {})],
   ];
-  for (const [field, write] of noOpUpdates) {
+  for (const [field, write] of readOnlyWrites) {
     expect(write).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
+    expect(selected.serialize()).toEqual(updated);
   }
   expect(() => selected.renameElement('api', 'renamed'))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
@@ -107,17 +143,21 @@ deployment {
 });
 
 it('W10 rejects implicit placement in a shared-only project', async () => {
+  const shared = model('Shared') + 'model { sink = service }\n';
   const workspace = await LikeC4Workspace.fromFiles({
     rootName: 'workspace',
-    files: { 'shared/model.c4': model('Shared') },
+    files: { 'shared/model.c4': shared },
     configs: { 'empty/.likec4rc': '{name:"empty", include:{paths:["../shared"]}}' },
   });
   const selected = workspace.bind();
   expect(selected.getElement('api')?.title).toBe('Shared');
+  expect(selected.getElement('sink')?.fqn).toBe('sink');
   expect(selected.project?.editableFiles).toEqual([]);
   expect(() => selected.addElement(null, { name: 'denied', kind: 'service' }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
-  expect(selected.serialize()).toEqual({ 'shared/model.c4': model('Shared') });
+  expect(() => selected.addRelationship('api', 'sink', undefined, { placement: 'nested' }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'source' }));
+  expect(selected.serialize()).toEqual({ 'shared/model.c4': shared });
 });
 
 it('W10 validates the exact implicit and single configured view scopes after a write', async () => {
