@@ -92,6 +92,14 @@ model {
   });
 
   const saved = app.serialize();
+  for (const [field, source, target] of [
+    ['source', { fqn: 'client' }, imported],
+    ['target', 'client', 42],
+  ] as const) {
+    expect(() => app.addRelationship(source as unknown as string, target as unknown as string, undefined, { file: a }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
+    expect(app.serialize()).toEqual(saved);
+  }
   expect(() => app.addRelationship('client', imported, 'Invisible', { file: plain }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
   expect(() => app.addRelationship('betaClient', imported, 'Invisible at the nested source', { placement: 'nested' }))
