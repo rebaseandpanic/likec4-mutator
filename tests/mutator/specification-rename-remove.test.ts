@@ -20,6 +20,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { LikeC4Workspace } from '../../src/workspace/workspace.js';
 import type { KindType } from '../../src/mutator/specification-ops.js';
 import { InvalidWriteError, ReferencedRemovalError, type RemovalReference } from '../../src/mutator/write-checks.js';
 import {
@@ -845,6 +846,54 @@ describe('kind names in globals and in unrecovered text (row 122; lc4m-15.32.1 r
     expectRejected(m, () => rename(m, 'deploymentNode', 'vm', 'fresh'), 'name');
     const error = expectReferencedRemoval(m, () => remove(m, 'deploymentNode', 'vm'), 'name');
     expect(error.references).toEqual([{ ...place(files, 'model.c4', 'a -> -> vm', 'vm'), role: 'unrecovered', cascadable: false }]);
+  });
+
+  it('a refused kind removal preserves subsequent import-name checks in both workspace modes', async () => {
+    const model = 'app/model.c4';
+    const provider = 'provider/model.c4';
+    const source = "import remote from 'provider'\n" + SPEC + 'model {\n  client = sys\n}\n';
+    const add = (mutator: LikeC4Mutator) => mutator.addElement(null, { name: 'remote', kind: 'sys', file: model });
+    const refuseRemoval = (mutator: LikeC4Mutator) => {
+      const error = expectReferencedRemoval(mutator, () => mutator.removeKind('element', 'sys'), 'name');
+      expect(error.references).toMatchObject([{ file: model, role: 'declaration:element', cascadable: false }]);
+    };
+
+    const flatFiles = { [model]: source };
+    const flat = LikeC4Mutator.fromFiles(flatFiles);
+    expect(flat.listImports()).toMatchObject([{ file: model, items: [{ name: 'remote', target: null }] }]);
+    const flatControl = LikeC4Mutator.fromFiles(flatFiles);
+    expectRejected(flatControl, () => add(flatControl), 'name');
+    refuseRemoval(flat);
+    expectRejected(flat, () => add(flat), 'name');
+    expect(flat.serialize()).toEqual(flatFiles);
+
+    const files = {
+      ...flatFiles,
+      [provider]: 'specification { element sys }\nmodel { remote = sys }\n',
+    };
+    const configs = {
+      'app/likec4.config.json': '{name:"app"}',
+      'provider/likec4.config.json': '{name:"provider"}',
+    };
+    const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+    const control = workspace.bind('app');
+    expect(add(control)).toBe('remote');
+
+    const bound = workspace.bind('app');
+    const imports = bound.listImports().map(({ items }) => items.map(({ target }) => target));
+    expect(imports).toMatchObject([[{ file: provider, fqn: '@provider.remote' }]]);
+    refuseRemoval(bound);
+    expect(bound.serialize()).toEqual(files);
+    expect(bound.getElement('remote')).toBeNull();
+    expect(add(bound)).toBe('remote');
+    expect(bound.serialize()).toEqual(control.serialize());
+    expect(bound.serialize()[provider]).toBe(files[provider]);
+    expect(bound.getElement('remote')).toMatchObject({ fqn: 'remote', kind: 'sys' });
+    expect(bound.listImports().map(({ items }) => items.map(({ target }) => target))).toEqual(imports);
+    await expectValidLikeC4(bound.serialize(), { configuredProjects: [
+      { root: 'app', config: { name: 'app' }, members: [model] },
+      { root: 'provider', config: { name: 'provider' }, members: [provider] },
+    ] });
   });
 
   // Inside `global { }` the places are modelled: the rename rewrites them, the removal lists them with their definition.
