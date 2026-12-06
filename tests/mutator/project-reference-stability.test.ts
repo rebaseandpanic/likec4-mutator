@@ -146,7 +146,11 @@ it('R05 keeps the exact targets of a moved branch through reference rewrites and
   const origin = 'provider/a.c4';
   const destination = 'provider/z.c4';
   const viewFile = 'provider/zz-view.c4';
-  const landing = "model {\r\n  landing = service {\r\n    endpoint = service 'Different name in the new scope'\r\n";
+  const incoming = "observer -> home.traveler.module 'Follow the traveler'";
+  const rewrittenIncoming = "observer -> landing.traveler.module 'Follow the traveler'";
+  const observer = "observer = service 'Landing observer'";
+  const compact = `${incoming} /* Keep this note */ ${observer} endpoint = service 'Different name in the new scope'`;
+  const landing = `model {\r\n  landing = service {\r\n    ${compact}\r\n`;
   // The view target and the first carried endpoint share a numeric offset in distinct files.
   const endpointOffset = (landing + '    traveler = service {\r\n      -> ').length;
   const viewPrefix = 'views { view focused of ';
@@ -155,18 +159,21 @@ it('R05 keeps the exact targets of a moved branch through reference rewrites and
 model {
   holder = service { endpoint = service 'Original' }
   container = service { terminal = service }
-  traveler = service {
-    -> endpoint 'early rewrite'
-    module = service
-    module -> endpoint 'rewrite'
-    module -> stable 'leave form'
-    module -> terminal 'disambiguate'
+  home = service {
+    traveler = service {
+      -> endpoint 'early rewrite'
+      module = service
+      module -> endpoint 'rewrite'
+      module -> stable 'leave form'
+      module -> terminal 'disambiguate'
+      module -> landing.observer 'Keep the peer'
+    }
   }
   stable = service
 }
 `,
-    [destination]: landing + '  }\r\n}\r\n',
-    [viewFile]: `${' '.repeat(endpointOffset - viewPrefix.length)}${viewPrefix}traveler { include * } }
+    [destination]: `model {\r\n  landing = service { ${compact} }\r\n}\r\n`,
+    [viewFile]: `${' '.repeat(endpointOffset - viewPrefix.length)}${viewPrefix}home.traveler { include * } }
 import client from 'app'
 model {
   other = service { terminal = service }
@@ -180,20 +187,31 @@ model {
     { root: 'provider', config: config('provider'), members: [origin, destination, viewFile] },
   ];
   const provider = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('provider');
-  expect(provider.getRelationships({ sourceFqn: 'traveler.module' }).map(rel => rel.targetFqn))
-    .toEqual(['holder.endpoint', 'stable', 'container.terminal']);
-  expect(provider.getView('focused')?.of?.target).toBe('traveler');
+  expect(provider.getRelationships({ sourceFqn: 'home.traveler.module' }).map(rel => rel.targetFqn))
+    .toEqual(['holder.endpoint', 'stable', 'container.terminal', 'landing.observer']);
+  expect(provider.getView('focused')?.of?.target).toBe('home.traveler');
   expect(provider.getRelationships({ sourceFqn: 'other' })[0]?.targetFqn).toBe('@app.client');
-  expect(provider.moveElement('traveler', { parent: 'landing' })).toMatchObject({
+  const before = await linkedCatalogueReferences(files, { configuredProjects, declarationLocations: true });
+  expect(before.find(ref => ref.file === origin && ref.text === 'landing.observer')).toMatchObject({
+    target: { model: 'landing.observer' }, declaration: { file: destination, offset: files[destination].indexOf(observer) },
+  });
+  expect(before.find(ref => ref.file === destination && ref.text === 'home.traveler.module')).toMatchObject({
+    target: { model: 'home.traveler.module' }, declaration: { file: origin, offset: files[origin].indexOf('module = service') },
+  });
+  expect(provider.moveElement('home.traveler', { parent: 'landing' })).toMatchObject({
     fqn: 'landing.traveler', changedFiles: [origin, destination, viewFile],
   });
   const updated = provider.serialize();
+  expect(updated[destination]).toContain("-> holder.endpoint 'early rewrite'\r\n");
   expect(updated[destination]).toContain("module -> holder.endpoint 'rewrite'\r\n");
   expect(updated[destination]).toContain("module -> stable 'leave form'\r\n");
+  expect(updated[destination]).toContain("module -> container.terminal 'disambiguate'\r\n");
+  expect(updated[destination]).toContain(`${rewrittenIncoming} /* Keep this note */ ${observer}`);
+  expect(updated[destination]).toContain("module -> landing.observer 'Keep the peer'\r\n");
   expect(updated[destination]!.replace(/\r\n/g, '')).not.toContain('\n');
   expect(provider.getRelationships({ sourceFqn: 'landing.traveler' }).map(rel => rel.targetFqn)).toEqual(['holder.endpoint']);
   expect(provider.getRelationships({ sourceFqn: 'landing.traveler.module' }).map(rel => rel.targetFqn))
-    .toEqual(['holder.endpoint', 'stable', 'container.terminal']);
+    .toEqual(['holder.endpoint', 'stable', 'container.terminal', 'landing.observer']);
   expect(provider.getRelationships({ sourceFqn: 'other' })[0]?.targetFqn).toBe('@app.client');
   expect(provider.listImports()[0]?.items[0]?.target).toMatchObject({ fqn: '@app.client', file: appFile });
   await expectValidLikeC4(updated, { configuredProjects });
@@ -203,7 +221,7 @@ model {
     declaration: { file: origin, offset: updated[origin]!.indexOf('endpoint = service') }, target: { model: 'holder.endpoint' },
   };
   expect(inMovedBranch('holder.endpoint')).toMatchObject([{
-    ...originalEndpoint, offset: endpointOffset,
+    ...originalEndpoint, offset: endpointOffset + rewrittenIncoming.length - incoming.length,
   }, originalEndpoint]);
   expect(linked.find(ref => ref.file === viewFile && ref.role === 'view-of')).toMatchObject({
     offset: endpointOffset, target: { model: 'landing.traveler' },
@@ -219,7 +237,16 @@ model {
     declaration: { file: origin, offset: updated[origin]!.indexOf('terminal = service') },
     target: { model: 'container.terminal' },
   }]);
+  expect(inMovedBranch('landing.observer')).toMatchObject([{
+    declaration: { file: destination, offset: updated[destination]!.indexOf(observer) },
+    target: { model: 'landing.observer' },
+  }]);
+  expect(inMovedBranch('landing.traveler.module')).toMatchObject([{
+    declaration: { file: destination, offset: updated[destination]!.indexOf('module = service') },
+    target: { model: 'landing.traveler.module' },
+  }]);
   expect(inMovedBranch('module')).toMatchObject([
+    { declaration: { file: destination, offset: updated[destination]!.indexOf('module = service') } },
     { declaration: { file: destination, offset: updated[destination]!.indexOf('module = service') } },
     { declaration: { file: destination, offset: updated[destination]!.indexOf('module = service') } },
     { declaration: { file: destination, offset: updated[destination]!.indexOf('module = service') } },
