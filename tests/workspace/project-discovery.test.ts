@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { WithFileSystem } from '@likec4/language-server/filesystem';
@@ -62,13 +62,31 @@ it('W01 discovers supported extensions in LikeC4 order and prunes scanner direct
     expect(workspace.sources).not.toHaveProperty([`outside/${dir}/workspace-sentinel.c4`]);
     expect(workspace.sources).not.toHaveProperty([`shared/${dir}/include-sentinel.c4`]);
   }
+
+  const aliases = disk({
+    'project/.likec4rc': '{ name:"store", include:{paths:["../shared","../vendor"]}, exclude:[] }',
+    'project/app.c4': source('app'),
+    'shared/legal.c4': source('legal'),
+    'node_modules/hidden.c4': source('hidden'),
+  });
+  symlinkSync('node_modules', join(aliases, 'vendor'), 'dir');
+  symlinkSync('missing', join(aliases, '.git'), 'dir');
+  symlinkSync('project/app.c4', join(aliases, 'notes.txt'));
+  const admitted = await LikeC4Workspace.fromDirectory(aliases);
+  expect(admitted.select('store')).toMatchObject({
+    files: ['project/app.c4', 'shared/legal.c4'], editableFiles: ['project/app.c4'],
+  });
+  expect(admitted.select('default').files).toEqual([]);
+  expect(Object.keys(admitted.sources)).toEqual(['project/app.c4', 'shared/legal.c4']);
 });
 
 it('W02 admits deep shared input in both disk and supplied inventories', async () => {
   const configs = { 'project/.likec4rc': '{name:"store", include:{paths:["../common"], maxDepth:1}}' };
   const files = {
     'project/z.c4': source('zed'),
+    'project/a1.c4': source('unpadded'),
     'common/deep/deeper/deepest.c4': source('deep'),
+    'project/a01.c4': source('padded'),
     'project/a.c4': source('alpha'),
     'loose.c4': source('loose'),
   };
@@ -76,8 +94,8 @@ it('W02 admits deep shared input in both disk and supplied inventories', async (
   const supplied = await LikeC4Workspace.fromFiles({ rootName: 'workspace', configs, files });
   const { root, files: members, editableFiles } = supplied.select('store');
   expect(root).toBe('project');
-  expect(members).toEqual(['common/deep/deeper/deepest.c4', 'project/a.c4', 'project/z.c4']);
-  expect(editableFiles).toEqual(['project/a.c4', 'project/z.c4']);
+  expect(members).toEqual(['common/deep/deeper/deepest.c4', 'project/a.c4', 'project/a01.c4', 'project/a1.c4', 'project/z.c4']);
+  expect(editableFiles).toEqual(['project/a.c4', 'project/a01.c4', 'project/a1.c4', 'project/z.c4']);
   expect(fromDisk.projects).toEqual(supplied.projects);
   expect(fromDisk.sources).toEqual(supplied.sources);
 });
@@ -116,18 +134,27 @@ deployment { environment prod '${label} deployment' }
     'parent/child/root.c4': declaration('Child'),
     'parent/child/extra.c4': source('childOnly'),
     'parent/child/excluded.c4': source('excludedChild'),
+    'parentish/root.c4': declaration('Loose'),
   }));
   const parent = workspace.bind('parent');
   const child = workspace.bind('child');
-  expect(parent.project?.files).toEqual(['parent/root.c4']);
-  expect(child.project?.files).toEqual(['parent/child/extra.c4', 'parent/child/root.c4']);
+  expect(parent.project).toMatchObject({
+    files: ['parent/root.c4'], editableFiles: ['parent/root.c4'],
+  });
+  expect(child.project).toMatchObject({
+    files: ['parent/child/extra.c4', 'parent/child/root.c4'],
+    editableFiles: ['parent/child/extra.c4', 'parent/child/root.c4'],
+  });
   expect(parent.getElement('api')?.title).toBe('Parent API');
   expect(child.getElement('api')?.title).toBe('Child API');
   expect(parent.getDeploymentNode('prod')?.title).toBe('Parent deployment');
   expect(child.getDeploymentNode('prod')?.title).toBe('Child deployment');
   expect(parent.getElement('childOnly')).toBeNull();
   expect(child.getElement('childOnly')?.fqn).toBe('childOnly');
-  expect(workspace.select('default').files).toEqual([]);
+  expect(workspace.select('default')).toMatchObject({
+    files: ['parentish/root.c4'], editableFiles: ['parentish/root.c4'],
+  });
+  expect(workspace.bind('default').getElement('api')?.title).toBe('Loose API');
   expect(workspace.sources).not.toHaveProperty(['parent/child/excluded.c4']);
 });
 
@@ -148,8 +175,11 @@ it('W04 assigns LikeC4 suffixes and selects exact project IDs', async () => {
   expect(identities).toEqual(upstream.ProjectsManager.all.map(id => [upstream.ProjectsManager.getProject(id).config.name, id]));
   expect(workspace.bind('store-2').getElement('ten')?.fqn).toBe('ten');
   expect(workspace.bind('default').getElement('loose')?.fqn).toBe('loose');
+  expect(workspace.select('store-2').configFile).toBe('app10/.likec4rc');
+  expect(workspace.select('default')).not.toHaveProperty('configFile');
   expect(() => workspace.bind()).toThrow(WorkspaceProjectError);
   expect(() => workspace.bind('absent')).toThrow(expect.objectContaining({
+    name: 'WorkspaceProjectError',
     project: 'absent',
     available: ['store', 'store-1', 'store-2', 'default'],
   }));
@@ -187,7 +217,8 @@ it('W05 distinguishes shared exclusions from unclaimed sources and supplied scan
 
   const sentinel = 'shared/node_modules/sentinel.c4';
   const legal = 'shared/normal.c4';
-  const files = { [sentinel]: source('sentinel'), [legal]: source('normal') };
+  const unclaimed = 'node_modules/unclaimed.c4';
+  const files = { [sentinel]: source('sentinel'), [legal]: source('normal'), [unclaimed]: source('unclaimed') };
   const configs = {
     'empty/.likec4rc': '{name:"empty", include:{paths:["../shared"]}, exclude:[]}',
     'implicit/.likec4rc': '{name:"implicit", include:{paths:["../shared"]}}',
@@ -200,6 +231,7 @@ it('W05 distinguishes shared exclusions from unclaimed sources and supplied scan
   expect(supplied.select('implicit').files).toEqual([legal]);
   expect(supplied.select('explicit').files).toEqual([legal]);
   expect(supplied.select('default').files).toEqual([]);
+  expect(supplied.sources).not.toHaveProperty([unclaimed]);
 });
 
 it('W11 retains provider paths in bound and legacy syntax validation', async () => {
