@@ -17,7 +17,11 @@ import remote from 'beta'
 import unknown from 'missing'
 import local from 'app'
 specification { element service }
-model { local = service }
+model {
+  local = service
+  local -> remote 'Ambiguous import'
+  local -> peer 'Unique import'
+}
 `;
   const files = {
     'app/model.c4': source,
@@ -45,9 +49,19 @@ model { remote = service { leaf = service }; peer = service; duplicate = service
   expect(items.map(item => item.target?.fqn ?? null)).toEqual([
     '@alpha.remote', '@alpha.peer', null, null, null, '@beta.remote', null, null,
   ]);
-  const first = items[0]!.target!;
-  expect(first).toMatchObject({ project: 'alpha', file: 'alpha/main.c4', localFqn: 'remote' });
-  expect(files[first.file as keyof typeof files].slice(first.range.offset, first.range.end)).toContain('remote = service');
+  const providerSource = files['alpha/main.c4'];
+  const declaration = 'remote = service { leaf = service }';
+  const offset = providerSource.indexOf(declaration);
+  expect(items[0]?.target).toEqual({
+    project: 'alpha', file: 'alpha/main.c4', localFqn: 'remote', fqn: '@alpha.remote',
+    range: { offset, end: offset + declaration.length, line: 1, column: 8 },
+  });
+  expect(selected.getRelationships({ sourceFqn: 'local' }).map(({ title, targetFqn }) => [title, targetFqn])).toEqual([
+    ['Ambiguous import', 'remote'],
+    ['Unique import', '@alpha.peer'],
+  ]);
+  items[0]!.target!.range.offset = 0;
+  expect(selected.listImports()[0]?.items[0]?.target?.range.offset).toBe(offset);
 
   const oracle = await linkedCatalogueReferences({
     'app/model.c4': "import { remote, peer, leaf } from 'alpha'\nimport unknown from 'missing'",
