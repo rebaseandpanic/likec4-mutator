@@ -3,9 +3,47 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { C4Parser } from '../../src/parser/parser.js';
 import { C4Query } from '../../src/query/query.js';
-import { LikeC4Mutator, WorkspaceIndex, type SourceRange, type SpecificationInfo } from '../../src/index.js';
+import { LikeC4Mutator, LikeC4Workspace, WorkspaceIndex, type SourceRange, type SpecificationInfo } from '../../src/index.js';
 
 const parser = new C4Parser();
+
+it('WorkspaceIndex distinguishes unbound, unresolved and bound imported identities', async () => {
+  const appFile = 'app/model.c4';
+  const providerFile = 'provider/model.c4';
+  const files = {
+    [appFile]: "import remote from 'provider'\nimport unknown from 'missing'\nmodel { local = service }\n",
+    [providerFile]: 'specification { element service }\nmodel { remote = service { leaf = service } }\n',
+  };
+  const ast = parser.parse(files[appFile]).ast;
+  const providerAst = parser.parse(files[providerFile]).ast;
+  const index = new WorkspaceIndex([{ file: appFile, ast }]);
+  const occurrenceOffset = files[appFile].indexOf('remote');
+  expect(index.importOccurrence(ast, occurrenceOffset)).toBeUndefined();
+  expect(index.declarationName('@provider.remote')).toBeUndefined();
+  expect(index.importForIdentity(ast, '@provider.remote')).toBeUndefined();
+  expect(index.uniqueDescendants('@missing.remote').size).toBe(0);
+
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': '{name:"app"}',
+    'provider/likec4.config.json': '{name:"provider"}',
+  } })).bind('app');
+  const declarations = app.listImports();
+  const imports = declarations.flatMap(({ items }) => items);
+  const provider = new WorkspaceIndex([{ file: providerFile, ast: providerAst }]);
+  index.bindDocumentImports(ast, new Map(imports.map(item => [item.name, item])), new Map([['provider', provider]]), declarations);
+
+  expect(index.importOccurrence(ast, occurrenceOffset)).toEqual(imports[0]);
+  expect(index.rootReference(ast, 'remote')).toBe('@provider.remote');
+  expect(index.declarationName('@provider.remote')).toMatchObject({ file: providerFile });
+  expect(index.importForIdentity(ast, '@provider.remote.leaf')).toEqual(imports[0]);
+  expect([...index.uniqueDescendants('@provider.remote')]).toEqual([['leaf', '@provider.remote.leaf']]);
+  expect(index.rootReference(ast, 'unknown')).toBeUndefined();
+  expect(index.importForIdentity(ast, '@missing.unknown')).toBeUndefined();
+  expect(index.importForIdentity(ast, '@provider.unimported')).toBeUndefined();
+  expect(index.importForIdentity(ast, '@other.remote')).toBeUndefined();
+  expect(index.declarationName('@unknown.remote')).toBeUndefined();
+  expect(index.uniqueDescendants('@unknown.remote').size).toBe(0);
+});
 
 it('Local and workspace kind and declaration selection', () => {
   const z = `specification {
