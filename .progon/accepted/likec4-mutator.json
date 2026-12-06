@@ -1935,6 +1935,2294 @@
       },
       "reason": "The preceding comma is used only when there is no following comma. A lexer comma cannot overlap an identifier, so in that branch all commas precede it.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:42Z",
+      "digest": "sha256:00eebd7dd6e839de3b7530fe6437c1480a6a60f44f813348fd9b2373ca2339e3",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!document || !onlyBlock(document, 'imports')",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 51,
+            "line": 471,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r00eebd7dd6e839de3b7530fe6437c1480a6a60f44f813348fd9b2373ca2339e3",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 472,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!document || !onlyBlock(document, 'imports')"
+      },
+      "reason": "The only caller supplies a generated import snippet with one validated identifier and a quoted, escaped registered project ID. It always parses as a single declaration.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:42Z",
+      "digest": "sha256:56fd3f103d4a4d63f03bfa7879643195b2154993d48b500dae07c4ed6e91dd1c",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!document || !onlyBlock(document, 'imports')",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 51,
+            "line": 471,
+            "start": 7
+          },
+          "replacement": "!document && !onlyBlock(document, 'imports')",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r56fd3f103d4a4d63f03bfa7879643195b2154993d48b500dae07c4ed6e91dd1c",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 472,
+        "mutator": "LogicalOperator",
+        "replacement": "!document && !onlyBlock(document, 'imports')",
+        "source": "!document || !onlyBlock(document, 'imports')"
+      },
+      "reason": "The only caller supplies a generated import snippet with one validated identifier and a quoted, escaped registered project ID. It always parses as a single declaration.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:44Z",
+      "digest": "sha256:04276775b5e1b817e5c33d71188aebcd78dc7699262aa9b78e887f618aa69ae7",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "declaration.imports?.prev === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 85,
+            "line": 473,
+            "start": 46
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r04276775b5e1b817e5c33d71188aebcd78dc7699262aa9b78e887f618aa69ae7",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 474,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "declaration.imports?.prev === undefined"
+      },
+      "reason": "The generated bare or braced import contains one identifier. The previous-item grammar property can only be present for a list with multiple names.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:46Z",
+      "digest": "sha256:410349fafcf752d34dbec83ef9d5134b5beb3554db35e53a98eb025dfadb5d8b",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "declaration.imports?.imported?.$refText === name",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 137,
+            "line": 473,
+            "start": 89
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r410349fafcf752d34dbec83ef9d5134b5beb3554db35e53a98eb025dfadb5d8b",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 474,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "declaration.imports?.imported?.$refText === name"
+      },
+      "reason": "The caller validates the imported identifier and inserts it verbatim. The grammar reads that same token as the only import name.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:43Z",
+      "digest": "sha256:6e0c2b27cf3c44dd8ab077e27f431bce650343ef3b51fa4cb66287dd2c1a0d63",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "declaration?.project",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 30,
+            "line": 473,
+            "start": 10
+          },
+          "replacement": "declaration.project",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6e0c2b27cf3c44dd8ab077e27f431bce650343ef3b51fa4cb66287dd2c1a0d63",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 474,
+        "mutator": "OptionalChaining",
+        "replacement": "declaration.project",
+        "source": "declaration?.project"
+      },
+      "reason": "The only-block check requires one import declaration. Its first array entry therefore exists before reading the project.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:45Z",
+      "digest": "sha256:9e183269f7040466d8461c0d499440673411699f91c626d9b96c5ec69a8d6e61",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "declaration.imports?.prev",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 71,
+            "line": 473,
+            "start": 46
+          },
+          "replacement": "declaration.imports.prev",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9e183269f7040466d8461c0d499440673411699f91c626d9b96c5ec69a8d6e61",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 474,
+        "mutator": "OptionalChaining",
+        "replacement": "declaration.imports.prev",
+        "source": "declaration.imports?.prev"
+      },
+      "reason": "Both supported generated import forms contain the mandatory import item and its identifier reference. The reference text is populated before semantic linking.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:45Z",
+      "digest": "sha256:ba09b3aff5e576210a56c2d4739a197cf0087b2884a5d159c0235f5f9cdb79bf",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "declaration.imports?.imported",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 118,
+            "line": 473,
+            "start": 89
+          },
+          "replacement": "declaration.imports.imported",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rba09b3aff5e576210a56c2d4739a197cf0087b2884a5d159c0235f5f9cdb79bf",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 474,
+        "mutator": "OptionalChaining",
+        "replacement": "declaration.imports.imported",
+        "source": "declaration.imports?.imported"
+      },
+      "reason": "Both supported generated import forms contain the mandatory import item and its identifier reference. The reference text is populated before semantic linking.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:45Z",
+      "digest": "sha256:cbe93cc91812b722ea70226475a7cea2a2ebb51b8ccaf3d712075d237d6eb36d",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "declaration.imports?.imported?.$refText",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 128,
+            "line": 473,
+            "start": 89
+          },
+          "replacement": "declaration.imports?.imported.$refText",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rcbe93cc91812b722ea70226475a7cea2a2ebb51b8ccaf3d712075d237d6eb36d",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 474,
+        "mutator": "OptionalChaining",
+        "replacement": "declaration.imports?.imported.$refText",
+        "source": "declaration.imports?.imported?.$refText"
+      },
+      "reason": "Both supported generated import forms contain the mandatory import item and its identifier reference. The reference text is populated before semantic linking.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:48Z",
+      "digest": "sha256:22564af7a31c8dd1aadac0f6297930d54b1a85d17cc96f0741b34e2da1faaf31",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "block?.icons.length === 1",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 35,
+            "line": 481,
+            "start": 10
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r22564af7a31c8dd1aadac0f6297930d54b1a85d17cc96f0741b34e2da1faaf31",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 482,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "block?.icons.length === 1"
+      },
+      "reason": "The remaining first-token equality cannot succeed for input containing more than one icon token. The clean library grammar requires an icon.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:47Z",
+      "digest": "sha256:395f3ee20c48505d79ecf1c2c1b52fdb3b9e7acf58229de280de8ce968beb093",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "block.icons[0]?.name",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 59,
+            "line": 481,
+            "start": 39
+          },
+          "replacement": "block.icons[0].name",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r395f3ee20c48505d79ecf1c2c1b52fdb3b9e7acf58229de280de8ce968beb093",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 482,
+        "mutator": "OptionalChaining",
+        "replacement": "block.icons[0].name",
+        "source": "block.icons[0]?.name"
+      },
+      "reason": "The only-block check guarantees the library block, and the length check guarantees its first icon before the property access.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:47Z",
+      "digest": "sha256:ec8af526a88e4cd1f02fdd263718e682104ddc1bd978abc60edec70742033753",
+      "fingerprint": {
+        "file": "src/parser/grammar.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e97e0817868f1ab13b6fe5ca9e03718cc77a2d4d95981bff145531fb2f556437",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "block?.icons",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 22,
+            "line": 481,
+            "start": 10
+          },
+          "replacement": "block.icons",
+          "scope": null,
+          "tree": "src/parser/grammar.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/grammar.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rec8af526a88e4cd1f02fdd263718e682104ddc1bd978abc60edec70742033753",
+      "readable": {
+        "file": "src/parser/grammar.ts",
+        "line": 482,
+        "mutator": "OptionalChaining",
+        "replacement": "block.icons",
+        "source": "block?.icons"
+      },
+      "reason": "The only-block check guarantees the library block, and the length check guarantees its first icon before the property access.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:49Z",
+      "digest": "sha256:9eb453adf4e6c7284306584c342679deee2ec61dd6c8a0bb8f953ebf6ccd0b2d",
+      "fingerprint": {
+        "file": "src/query/icon-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6c2bded1a169c8f4fae420d0453d8c4362ca5acdc86f516bce1401699a0c1e32",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "declarations.length > 0",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 34,
+            "line": 51,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/query/icon-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/icon-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9eb453adf4e6c7284306584c342679deee2ec61dd6c8a0bb8f953ebf6ccd0b2d",
+      "readable": {
+        "file": "src/query/icon-index.ts",
+        "line": 52,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "declarations.length > 0"
+      },
+      "reason": "Without declarations, the extra fingerprint computation only precedes an empty traversal. The resulting index is still empty.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:49Z",
+      "digest": "sha256:eede0f036c86704b7ad35c7fbe70045bd3b77b24c667404aaddba0fe7f0cba83",
+      "fingerprint": {
+        "file": "src/query/icon-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6c2bded1a169c8f4fae420d0453d8c4362ca5acdc86f516bce1401699a0c1e32",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "declarations.length > 0",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 34,
+            "line": 51,
+            "start": 11
+          },
+          "replacement": "declarations.length >= 0",
+          "scope": null,
+          "tree": "src/query/icon-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/icon-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "reede0f036c86704b7ad35c7fbe70045bd3b77b24c667404aaddba0fe7f0cba83",
+      "readable": {
+        "file": "src/query/icon-index.ts",
+        "line": 52,
+        "mutator": "EqualityOperator",
+        "replacement": "declarations.length >= 0",
+        "source": "declarations.length > 0"
+      },
+      "reason": "Without declarations, the extra fingerprint computation only precedes an empty traversal. The resulting index is still empty.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:51Z",
+      "digest": "sha256:56730e6605ea54e4b9bec1bec8e7dfc560f733e695c496b3da5682dbef1e6c64",
+      "fingerprint": {
+        "file": "src/query/icon-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6c2bded1a169c8f4fae420d0453d8c4362ca5acdc86f516bce1401699a0c1e32",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "node.$type !== 'IconProperty'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 42,
+            "line": 65,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/query/icon-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/icon-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r56730e6605ea54e4b9bec1bec8e7dfc560f733e695c496b3da5682dbef1e6c64",
+      "readable": {
+        "file": "src/query/icon-index.ts",
+        "line": 66,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "node.$type !== 'IconProperty'"
+      },
+      "reason": "The pinned grammar exposes a libicon reference only on an icon property. Reading it from the other visited nodes yields undefined.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:49Z",
+      "digest": "sha256:838aed0b9872a92fc4341c242395cc2e9232a644228eb58a88a20d2f6e318d80",
+      "fingerprint": {
+        "file": "src/query/import-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:5d193468247e3d9c8395f8f699254c6fedb8e28c0347793d4f8a2eb3ee5a28e5",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "nodes.length === 0",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 25,
+            "line": 53,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/query/import-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/import-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r838aed0b9872a92fc4341c242395cc2e9232a644228eb58a88a20d2f6e318d80",
+      "readable": {
+        "file": "src/query/import-index.ts",
+        "line": 54,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "nodes.length === 0"
+      },
+      "reason": "Without declarations, the extra fingerprint computation only precedes an empty traversal. The resulting index is still empty.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:50Z",
+      "digest": "sha256:4d812024c683f577cac0b71b6d0f6b291d36055d8dd092d68b186b2a3a24ebc0",
+      "fingerprint": {
+        "file": "src/query/import-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:5d193468247e3d9c8395f8f699254c6fedb8e28c0347793d4f8a2eb3ee5a28e5",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "items[0]?.target",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 47,
+            "line": 102,
+            "start": 31
+          },
+          "replacement": "items[0].target",
+          "scope": null,
+          "tree": "src/query/import-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/import-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4d812024c683f577cac0b71b6d0f6b291d36055d8dd092d68b186b2a3a24ebc0",
+      "readable": {
+        "file": "src/query/import-index.ts",
+        "line": 103,
+        "mutator": "OptionalChaining",
+        "replacement": "items[0].target",
+        "source": "items[0]?.target"
+      },
+      "reason": "The lookup reads the first import item only after requiring exactly one item. The index contains complete import-item records.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:52Z",
+      "digest": "sha256:df99fea07d80ed7d4cf6014342ff586ec6f903cd3307aae04fadf3b00053da99",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2c3dc31d295804fb344fe730a16f36d222aa8571221feedaba936685b2901263",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "start < segments.length",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 46,
+            "line": 760,
+            "start": 23
+          },
+          "replacement": "start <= segments.length",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rdf99fea07d80ed7d4cf6014342ff586ec6f903cd3307aae04fadf3b00053da99",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 761,
+        "mutator": "EqualityOperator",
+        "replacement": "start <= segments.length",
+        "source": "start < segments.length"
+      },
+      "reason": "The extra iteration only offers an empty element spelling. Binding resolution rejects it before lookup.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:55Z",
+      "digest": "sha256:3f2d4c84b1d12d14c2b5b44e41bde6f5ef7a0bc2cdcb53326b275d858748cc4d",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`expected one of ${Sizes.join(', ')}`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 114,
+            "line": 81,
+            "start": 77
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r3f2d4c84b1d12d14c2b5b44e41bde6f5ef7a0bc2cdcb53326b275d858748cc4d",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 82,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`expected one of ${Sizes.join(', ')}`"
+      },
+      "reason": "Only the prose hint listing supported sizes changes. Invalid sizes still return the same configuration error, file and field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:55Z",
+      "digest": "sha256:d4fc7ca7b9da68d70693079ea1107fa54bda9cb697341afb092df5c0a66642a7",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "', '",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 111,
+            "line": 81,
+            "start": 107
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd4fc7ca7b9da68d70693079ea1107fa54bda9cb697341afb092df5c0a66642a7",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 82,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "', '"
+      },
+      "reason": "Only the prose hint listing supported sizes changes. Invalid sizes still return the same configuration error, file and field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:53Z",
+      "digest": "sha256:11dc3ce948a384e4c118ff79f9ba2945ecac0a093b55047d0c6c2f11abb30af5",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "styles.defaults.padding === undefined && styles.defaults.text === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 84,
+            "line": 92,
+            "start": 9
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r11dc3ce948a384e4c118ff79f9ba2945ecac0a093b55047d0c6c2f11abb30af5",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 93,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "styles.defaults.padding === undefined && styles.defaults.text === undefined"
+      },
+      "reason": "When neither special size field is present, the additional normalization makes the same schema call and restores no size properties.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:54Z",
+      "digest": "sha256:7269e34231183e58a739087575dda0fd47f5f056b8aea71c9b4b990fcff3e4d3",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "/^  → at (.+)$/m",
+          "gaps": [],
+          "mutator": "Regex",
+          "position": {
+            "end": 35,
+            "line": 115,
+            "start": 19
+          },
+          "replacement": "/^  → at (.+)/m",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7269e34231183e58a739087575dda0fd47f5f056b8aea71c9b4b990fcff3e4d3",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 116,
+        "mutator": "Regex",
+        "replacement": "/^  → at (.+)/m",
+        "source": "/^  → at (.+)$/m"
+      },
+      "reason": "The field capture already consumes the complete nonempty diagnostic line. Removing the end anchor does not change the captured field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:56Z",
+      "digest": "sha256:32d63d6735d692ea4325b4651f03fc16e68e79376e25525146bb5a4999617d56",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ cause: error }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 82,
+            "line": 116,
+            "start": 66
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r32d63d6735d692ea4325b4651f03fc16e68e79376e25525146bb5a4999617d56",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 117,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ cause: error }"
+      },
+      "reason": "Only the stored underlying parser exception changes. The public configuration error keeps its class, file and field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:59Z",
+      "digest": "sha256:1065a2ef9d561cb7a5fd1462017845143328222e88ff3ec662e92775813b6429",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'executable project configurations are unsupported'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 115,
+            "line": 143,
+            "start": 64
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r1065a2ef9d561cb7a5fd1462017845143328222e88ff3ec662e92775813b6429",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 144,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'executable project configurations are unsupported'"
+      },
+      "reason": "Only the explanation text for an inadmissible configuration path changes. The same path is rejected before reading its contents.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:00Z",
+      "digest": "sha256:11e94a3f06b4b13a31ba7dc00eb1c124d801848e9937a67a3f948d8b7ddad430",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`competing configuration '${previous.key}'`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 107,
+            "line": 147,
+            "start": 64
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r11e94a3f06b4b13a31ba7dc00eb1c124d801848e9937a67a3f948d8b7ddad430",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 148,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`competing configuration '${previous.key}'`"
+      },
+      "reason": "The error for competing configuration files still identifies the conflicting file. The wording about the other candidate is not a separate diagnostic field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:57Z",
+      "digest": "sha256:afe37adf18eaa32d73f915709e3039a23ecd7a3746b50077516ebec39b617f17",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "cached",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 15,
+            "line": 156,
+            "start": 9
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rafe37adf18eaa32d73f915709e3039a23ecd7a3746b50077516ebec39b617f17",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 157,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "cached"
+      },
+      "reason": "Only reuse of stable configuration inputs or schema values is lost. The public snapshot and rejection results do not depend on the count of reads or normalization calls.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:56Z",
+      "digest": "sha256:e6ac89db13a8119b4d7e41f6219e2726638df74e7b2bde2d5357ddc36e91925a",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ cause: error }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 96,
+            "line": 170,
+            "start": 80
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re6ac89db13a8119b4d7e41f6219e2726638df74e7b2bde2d5357ddc36e91925a",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 171,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ cause: error }"
+      },
+      "reason": "Only the stored underlying parser exception changes. The public configuration error keeps its class, file and field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:57Z",
+      "digest": "sha256:80d9cc4c85e5cfd0666b1554b081a565f34089cc66d0d73203a6a97d7fe6f490",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "parsed.set(candidate.physicalPath, value);",
+          "gaps": [],
+          "mutator": "CallExpression",
+          "position": {
+            "end": 47,
+            "line": 175,
+            "start": 5
+          },
+          "replacement": ";",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r80d9cc4c85e5cfd0666b1554b081a565f34089cc66d0d73203a6a97d7fe6f490",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 176,
+        "mutator": "CallExpression",
+        "replacement": ";",
+        "source": "parsed.set(candidate.physicalPath, value);"
+      },
+      "reason": "Only reuse of stable configuration inputs or schema values is lost. The public snapshot and rejection results do not depend on the count of reads or normalization calls.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:01Z",
+      "digest": "sha256:8cf5cadf74c437646712c7c112cdabeb19f25636e411ed81b3f82d7c299c0c37",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'executable project configurations are unsupported'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 78,
+            "line": 191,
+            "start": 27
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8cf5cadf74c437646712c7c112cdabeb19f25636e411ed81b3f82d7c299c0c37",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 192,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'executable project configurations are unsupported'"
+      },
+      "reason": "The unsupported inheritance target still returns the same located extends rejection before opening the file. The changed detail is explanatory text or an underlying cause.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:01Z",
+      "digest": "sha256:663a6f31aaadd5d501fb1728ad7432170612bb5d76603d109ab72c2d6ba4cf51",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`'${ancestor.key}' resolves to an executable project configuration`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 94,
+            "line": 195,
+            "start": 27
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r663a6f31aaadd5d501fb1728ad7432170612bb5d76603d109ab72c2d6ba4cf51",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 196,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`'${ancestor.key}' resolves to an executable project configuration`"
+      },
+      "reason": "The unsupported inheritance target still returns the same located extends rejection before opening the file. The changed detail is explanatory text or an underlying cause.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:01Z",
+      "digest": "sha256:cfe7aa526db7c7fa62857dfcfbc0c90cb6dd8d766ddae740f6b4b13024eb46b0",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ cause: error }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 114,
+            "line": 198,
+            "start": 98
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rcfe7aa526db7c7fa62857dfcfbc0c90cb6dd8d766ddae740f6b4b13024eb46b0",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 199,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ cause: error }"
+      },
+      "reason": "The unsupported inheritance target still returns the same located extends rejection before opening the file. The changed detail is explanatory text or an underlying cause.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:02Z",
+      "digest": "sha256:1e50f8262e5f23dbfa7cd080db5263959c5c2419dc431fe9daa3811bd9e0ebd0",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "' -> '",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 85,
+            "line": 201,
+            "start": 79
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r1e50f8262e5f23dbfa7cd080db5263959c5c2419dc431fe9daa3811bd9e0ebd0",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 202,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "' -> '"
+      },
+      "reason": "Only the explanatory display of the inheritance cycle changes. The cycle is still detected and reported at the same configuration field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:02Z",
+      "digest": "sha256:56281037f62a8a1345e4a5834d8f517b03af06b76c65a9bb483f3c6526632f43",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "item => item.key",
+          "gaps": [],
+          "mutator": "ArrowFunction",
+          "position": {
+            "end": 57,
+            "line": 201,
+            "start": 41
+          },
+          "replacement": "() => undefined",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r56281037f62a8a1345e4a5834d8f517b03af06b76c65a9bb483f3c6526632f43",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 202,
+        "mutator": "ArrowFunction",
+        "replacement": "() => undefined",
+        "source": "item => item.key"
+      },
+      "reason": "Only the explanatory display of the inheritance cycle changes. The cycle is still detected and reported at the same configuration field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:02Z",
+      "digest": "sha256:af45a29435e5ba00393cbd23f12bea55f70e5dd73455374324d3220cb5951059",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[...nextStack.map(item => item.key), ancestor.key]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 73,
+            "line": 201,
+            "start": 23
+          },
+          "replacement": "[]",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "raf45a29435e5ba00393cbd23f12bea55f70e5dd73455374324d3220cb5951059",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 202,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[]",
+        "source": "[...nextStack.map(item => item.key), ancestor.key]"
+      },
+      "reason": "Only the explanatory display of the inheritance cycle changes. The cycle is still detected and reported at the same configuration field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:57Z",
+      "digest": "sha256:aedab21cc25672542ac869e1df81feab0a8fd65bbf8e66e04775c9e9774d92b5",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!fragment",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 20,
+            "line": 205,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "raedab21cc25672542ac869e1df81feab0a8fd65bbf8e66e04775c9e9774d92b5",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 206,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "!fragment"
+      },
+      "reason": "Only reuse of stable configuration inputs or schema values is lost. The public snapshot and rejection results do not depend on the count of reads or normalization calls.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:36:57Z",
+      "digest": "sha256:f738a2cc44da1d05ad8d51b5bad23e8ae07bdf38e221837079f141eca40756f4",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "fragments.set(ancestor.physicalPath, fragment);",
+          "gaps": [],
+          "mutator": "CallExpression",
+          "position": {
+            "end": 56,
+            "line": 208,
+            "start": 9
+          },
+          "replacement": ";",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf738a2cc44da1d05ad8d51b5bad23e8ae07bdf38e221837079f141eca40756f4",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 209,
+        "mutator": "CallExpression",
+        "replacement": ";",
+        "source": "fragments.set(ancestor.physicalPath, fragment);"
+      },
+      "reason": "Only reuse of stable configuration inputs or schema values is lost. The public snapshot and rejection results do not depend on the count of reads or normalization calls.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:02Z",
+      "digest": "sha256:17a9ac5cadf1f0784aaee73b440ed3ebda617a3dae575022dfdeeae28a7d2616",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 49,
+            "line": 220,
+            "start": 47
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r17a9ac5cadf1f0784aaee73b440ed3ebda617a3dae575022dfdeeae28a7d2616",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 221,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "Only the explanatory display of the inheritance cycle changes. The cycle is still detected and reported at the same configuration field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:03Z",
+      "digest": "sha256:59eeeb6c902052661f6ff6473fcd5dc102764e66db522266e63ea31bc007c3e7",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'.'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 35,
+            "line": 223,
+            "start": 32
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r59eeeb6c902052661f6ff6473fcd5dc102764e66db522266e63ea31bc007c3e7",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 224,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'.'"
+      },
+      "reason": "Resolving the empty relative directory and the current-directory component from the same workspace root yields the same directory and workspace key.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:03Z",
+      "digest": "sha256:dace7e6a6f2b46b4be49f5e6b6e99235eb073c8bddb7c4721e7aa69b4d2c2093",
+      "fingerprint": {
+        "file": "src/workspace/config.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f98e8323b765731eb17ffd3721bd0fcd5a45586ebe557c8d3344999d26ac3cc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "directory === '.'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 35,
+            "line": 223,
+            "start": 18
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/workspace/config.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/config.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rdace7e6a6f2b46b4be49f5e6b6e99235eb073c8bddb7c4721e7aa69b4d2c2093",
+      "readable": {
+        "file": "src/workspace/config.ts",
+        "line": 224,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "directory === '.'"
+      },
+      "reason": "Resolving the empty relative directory and the current-directory component from the same workspace root yields the same directory and workspace key.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:04Z",
+      "digest": "sha256:83e5b10aa32c5f982d131c10a2e86c015daf77fc008ff3da2d66371c8bac8a22",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "error instanceof Error && 'code' in error",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 51,
+            "line": 60,
+            "start": 10
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r83e5b10aa32c5f982d131c10a2e86c015daf77fc008ff3da2d66371c8bac8a22",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 61,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "error instanceof Error && 'code' in error"
+      },
+      "reason": "The path resolver throws a workspace error without an ENOENT code or a filesystem error. The remaining ENOENT code comparison classifies both the same way.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:04Z",
+      "digest": "sha256:84040bebb66f31790e4dd0167f148e3af3fad9789950b843f714a78bcaae4d02",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "error instanceof Error && 'code' in error",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 51,
+            "line": 60,
+            "start": 10
+          },
+          "replacement": "error instanceof Error || 'code' in error",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r84040bebb66f31790e4dd0167f148e3af3fad9789950b843f714a78bcaae4d02",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 61,
+        "mutator": "LogicalOperator",
+        "replacement": "error instanceof Error || 'code' in error",
+        "source": "error instanceof Error && 'code' in error"
+      },
+      "reason": "The path resolver throws a workspace error without an ENOENT code or a filesystem error. The remaining ENOENT code comparison classifies both the same way.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:03Z",
+      "digest": "sha256:4c5d9346fc42a5757f4e02948f09990e7da946a3bb96ac904eef4152bc3f874d",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'.'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 42,
+            "line": 72,
+            "start": 39
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4c5d9346fc42a5757f4e02948f09990e7da946a3bb96ac904eef4152bc3f874d",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 73,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'.'"
+      },
+      "reason": "Resolving the empty relative directory and the current-directory component from the same workspace root yields the same directory and workspace key.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:05Z",
+      "digest": "sha256:9ef57d5cde3f48280df3ec26d22328b21b37b118a60677a8c183f8ed84e3cf22",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'expected a directory'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 75,
+            "line": 83,
+            "start": 53
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9ef57d5cde3f48280df3ec26d22328b21b37b118a60677a8c183f8ed84e3cf22",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 84,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'expected a directory'"
+      },
+      "reason": "Only the explanation text of the invalid include target changes. The located error still reports the declaring file and indexed include paths field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:06Z",
+      "digest": "sha256:df2558b45c797a2ed1855c5fb27990bf3c1b3e3558a5de0f41d523d6b24a97d6",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'expected a regular configuration data file'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 97,
+            "line": 91,
+            "start": 53
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rdf2558b45c797a2ed1855c5fb27990bf3c1b3e3558a5de0f41d523d6b24a97d6",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 92,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'expected a regular configuration data file'"
+      },
+      "reason": "Only the explanation text for the invalid inheritance target type changes. Its configured path still rejects the lookup.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:03Z",
+      "digest": "sha256:f35aef9a444a2da2d4558bde7d0bf25e736bf12c241a4777728eb857da895d98",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'.'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 25,
+            "line": 135,
+            "start": 22
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf35aef9a444a2da2d4558bde7d0bf25e736bf12c241a4777728eb857da895d98",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 136,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'.'"
+      },
+      "reason": "Resolving the empty relative directory and the current-directory component from the same workspace root yields the same directory and workspace key.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:03Z",
+      "digest": "sha256:b7893b716b3f273adf1b416346fac8351e095aee996e0e202de03914642f9f61",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'.'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 42,
+            "line": 137,
+            "start": 39
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rb7893b716b3f273adf1b416346fac8351e095aee996e0e202de03914642f9f61",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 138,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'.'"
+      },
+      "reason": "Resolving the empty relative directory and the current-directory component from the same workspace root yields the same directory and workspace key.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:05Z",
+      "digest": "sha256:c2980b4b90dadcaf6b338e423eb8ded28b4a74be3eae5396e792bb01132e54c9",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'expected a directory but encountered a supplied file'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 109,
+            "line": 141,
+            "start": 55
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc2980b4b90dadcaf6b338e423eb8ded28b4a74be3eae5396e792bb01132e54c9",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 142,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'expected a directory but encountered a supplied file'"
+      },
+      "reason": "Only the explanation text of the invalid include target changes. The located error still reports the declaring file and indexed include paths field.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:07Z",
+      "digest": "sha256:daee72f017c3d238cc6139e802fda1e17d03237be22b1c3e2efd282840f8d120",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "project.file === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 35,
+            "line": 164,
+            "start": 9
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rdaee72f017c3d238cc6139e802fda1e17d03237be22b1c3e2efd282840f8d120",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 165,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "project.file === undefined"
+      },
+      "reason": "The implicit project is not a configured include owner. Extra internal include entries or visits for that project do not create contributions or change the reported inventory.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:08Z",
+      "digest": "sha256:8eeeda75da33ff288a13b5cf2b2710e73445904d3964d5192f70422d456da263",
+      "fingerprint": {
+        "file": "src/workspace/discovery.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677891b25e019f8ebcd872651e1cdf42b0a42fb73ac70aea176aa2255171d088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 30,
+            "line": 190,
+            "start": 28
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/workspace/discovery.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/discovery.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8eeeda75da33ff288a13b5cf2b2710e73445904d3964d5192f70422d456da263",
+      "readable": {
+        "file": "src/workspace/discovery.ts",
+        "line": 191,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "The added shared-list value occurs only when an owner already exists. The result uses that owner directly and discards the shared list.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:09Z",
+      "digest": "sha256:e562c78233490c72473b82e6a7cf3a43343d1f5c00bec3de98f4f3b7e46baf49",
+      "fingerprint": {
+        "file": "src/workspace/registry.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d1002f55e6c9ae00b79cd0f5b5e0d2f465140d5c485674e9200b10b3829ca8d1",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Select a project'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 61,
+            "line": 31,
+            "start": 43
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/registry.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/registry.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re562c78233490c72473b82e6a7cf3a43343d1f5c00bec3de98f4f3b7e46baf49",
+      "readable": {
+        "file": "src/workspace/registry.ts",
+        "line": 32,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Select a project'"
+      },
+      "reason": "Only the leading explanation for an invalid project selector changes. Its typed field and available project IDs remain.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:10Z",
+      "digest": "sha256:a30dda394ee27cced3bb21cf55db382a089dc56771f2268cb16576c5b59944f3",
+      "fingerprint": {
+        "file": "src/workspace/registry.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d1002f55e6c9ae00b79cd0f5b5e0d2f465140d5c485674e9200b10b3829ca8d1",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ cause }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 85,
+            "line": 49,
+            "start": 76
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/workspace/registry.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/registry.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra30dda394ee27cced3bb21cf55db382a089dc56771f2268cb16576c5b59944f3",
+      "readable": {
+        "file": "src/workspace/registry.ts",
+        "line": 50,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ cause }"
+      },
+      "reason": "The invalid include keeps the same public error class, declaring file and indexed field. Only the internal filesystem cause is removed.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:11Z",
+      "digest": "sha256:00d39d648f372d5c4a3e0de6bc07560cc14e04eede701f50067f1bf149b93cea",
+      "fingerprint": {
+        "file": "src/workspace/registry.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d1002f55e6c9ae00b79cd0f5b5e0d2f465140d5c485674e9200b10b3829ca8d1",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'LikeC4 could not install the exclusion matcher'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 105,
+            "line": 91,
+            "start": 57
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/registry.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/registry.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r00d39d648f372d5c4a3e0de6bc07560cc14e04eede701f50067f1bf149b93cea",
+      "readable": {
+        "file": "src/workspace/registry.ts",
+        "line": 92,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'LikeC4 could not install the exclusion matcher'"
+      },
+      "reason": "The unusable exclusion matcher still rejects the same configuration on the exclude field. Only the diagnostic prose changes.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:37:07Z",
+      "digest": "sha256:019b705fa5e15200ee33b96f40268dff9ce77cf35bb9f54127768b248e195d3d",
+      "fingerprint": {
+        "file": "src/workspace/registry.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d1002f55e6c9ae00b79cd0f5b5e0d2f465140d5c485674e9200b10b3829ca8d1",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 23,
+            "line": 109,
+            "start": 21
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/workspace/registry.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/registry.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r019b705fa5e15200ee33b96f40268dff9ce77cf35bb9f54127768b248e195d3d",
+      "readable": {
+        "file": "src/workspace/registry.ts",
+        "line": 110,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "The implicit project is not a configured include owner. Extra internal include entries or visits for that project do not create contributions or change the reported inventory.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
     }
   ],
   "format": 1

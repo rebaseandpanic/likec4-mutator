@@ -353,6 +353,9 @@ it.each(paths)('C07 %s preserves a source that is also an inherited configuratio
 
 const nestedPath = 'app/nested/model.c4';
 const nestedProject = { root: 'app', config: { name: 'app' }, members: [nestedPath] };
+const selectorProvider = {
+  root: 'provider', config: { name: 'provider' }, members: ['provider/model.c4'],
+};
 const nestedModel = `specification { element service }
 model {
   app = service
@@ -362,7 +365,8 @@ model {
 views {
   view overview { include * }
 }
-likec4lib { icons { tech:nested-fixture } }
+likec4lib { icons { tech:nested-fixture tech:by-name-fixture } }
+import { addressed, named } from 'provider'
 `;
 
 it.each(paths.flatMap(kind => [
@@ -370,14 +374,20 @@ it.each(paths.flatMap(kind => [
   { kind, mode: 'simulated Windows separator', separator: win32.sep },
 ]))('C05 $kind uses the $mode in nested file selectors', async ({ kind, separator }) => {
   selectorSeparator.value = separator;
-  const box = sandbox({ 'app/likec4.config.json': '{name:"app"}', [nestedPath]: nestedModel });
+  const providerSource = 'specification { element service }\nmodel { addressed = service named = service }\n';
+  const box = sandbox({
+    'app/likec4.config.json': '{name:"app"}',
+    [nestedPath]: nestedModel,
+    'provider/likec4.config.json': '{name:"provider"}',
+    'provider/model.c4': providerSource,
+  });
   const file = nestedPath.split('/').join(separator ?? sep);
   const metadata = { file: 'literal\\path' };
   const block = { file, index: 0 };
   const position = { file, line: 5, column: 3 };
   const icons = await invoke(['list-library-icons', '--dir', box.input, '--project', 'app', '--kind', 'custom', '--json']);
   expect([icons.code, icons.stderr]).toEqual([0, '']);
-  const [icon] = JSON.parse(icons.stdout);
+  const icon = JSON.parse(icons.stdout).find((entry: { name: string }) => entry.name === 'tech:nested-fixture');
   expect(icon).toMatchObject({ name: 'tech:nested-fixture', address: { file: nestedPath } });
   const address = { ...icon.address, file };
 
@@ -394,11 +404,34 @@ it.each(paths.flatMap(kind => [
       mutation: { op: 'updateRelationship', source: 'app', target: 'target', position, label: 'Edited relation' },
       args: ['update-relationship', '--source', 'app', '--target', 'target', '--position', JSON.stringify(position), '--label', 'Edited relation'],
     },
+    {
+      mutation: { op: 'replaceViewRule', id: 'overview', address: { index: 0 }, rule: { kind: 'include', expression: 'target' } },
+      args: ['replace-view-rule', '--id', 'overview', '--address', '{"index":0}', '--rule', '{"kind":"include","expression":"target"}'],
+    },
+    {
+      mutation: { op: 'removeImport', project: 'provider', name: 'named', file },
+      args: ['remove-import', '--provider', 'provider', '--name', 'named', '--file', file],
+    },
+    {
+      mutation: { op: 'removeLibraryIcon', name: 'tech:by-name-fixture', file },
+      args: ['remove-library-icon', '--name', 'tech:by-name-fixture', '--file', file],
+    },
   ];
   // Consume the address before editing its file, so it still denotes the same bytes.
   const removed = await mutate(kind, box, { op: 'removeLibraryIcon', address },
     ['remove-library-icon', '--address', JSON.stringify(address)]);
   expect([removed.code, removed.stderr]).toEqual([0, '']);
+  const list = await invoke(['list-imports', '--dir', box.input, '--project', 'app', '--json']);
+  expect([list.code, list.stderr]).toEqual([0, '']);
+  const [declaration] = JSON.parse(list.stdout);
+  expect(declaration).toMatchObject({ project: 'provider', items: [{ name: 'addressed', address: { file: nestedPath } }, { name: 'named' }] });
+  const importAddress = { ...declaration.items[0].address, file };
+  const addressed = await mutate(kind, box, { op: 'removeImport', address: importAddress },
+    ['remove-import', '--address', JSON.stringify(importAddress)]);
+  expect([addressed.code, addressed.stderr]).toEqual([0, '']);
+  const retained = await invoke(['list-imports', '--dir', box.input, '--project', 'app', '--json']);
+  expect([retained.code, retained.stderr]).toEqual([0, '']);
+  expect(JSON.parse(retained.stdout)).toMatchObject([{ items: [{ name: 'named' }] }]);
   for (const { mutation, args } of cases) {
     const result = await mutate(kind, box, mutation, args);
     expect([result.code, result.stderr]).toEqual([0, '']);
@@ -406,7 +439,11 @@ it.each(paths.flatMap(kind => [
   const written = filesAt(box.input);
   expect(written[nestedPath]).toContain("views 'Nested folder'");
   expect(written[nestedPath]).toContain("app -> target 'Edited relation'");
+  expect(written[nestedPath]).toContain('include target');
   expect(written[nestedPath]).not.toContain('tech:nested-fixture');
+  expect(written[nestedPath]).not.toContain('tech:by-name-fixture');
+  expect(written[nestedPath]).not.toContain("from 'provider'");
+  expect(written['provider/model.c4']).toBe(providerSource);
   const result = await invoke(['get-element', '--dir', box.input, '--project', 'app', '--fqn', 'extra', '--json']);
   expect([result.code, result.stderr]).toEqual([0, '']);
   expect(JSON.parse(result.stdout)).toMatchObject({ fqn: 'extra', metadata });
@@ -414,7 +451,7 @@ it.each(paths.flatMap(kind => [
   expect((await mutate(kind, box, { op: 'addElement', kind: 'service', id: 'nope', file: alias },
     ['add-element', '--kind', 'service', '--id', 'nope', '--file', alias])).code).toBe(1);
   expect(filesAt(box.input)).toEqual(written);
-  await expectValidLikeC4(sources(written), { configuredProjects: [nestedProject] });
+  await expectValidLikeC4(sources(written), { configuredProjects: [nestedProject, selectorProvider] });
 });
 
 it.skipIf(sep !== '/').each(paths)('C05 %s preserves a literal backslash in a POSIX file selector', async kind => {
