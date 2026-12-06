@@ -9,7 +9,7 @@
  *    the syntax-error guard (row 63).
  *  - Removal: the cascade and deployment views (row 61).
  *  - Selectors of update and removal (row 87).
- *  - Additions and removals against existing references (row 62).
+ *  - Additions, retargeting and removals against existing references (row 62).
  *
  * Expected values come from the request itself, the input text, and the
  * model LikeC4 1.60.0 builds from the same files (`buildLikeC4Model`,
@@ -31,6 +31,7 @@ import {
   expectDeploymentNodesAgreeWithLikeC4,
   expectDeploymentRelationshipsAgreeWithLikeC4,
   expectValidLikeC4,
+  linkedCatalogueReferences,
   linkedReferences,
   validateLikeC4,
 } from '../helpers/likec4-model.js';
@@ -465,6 +466,17 @@ describe('D9 / D14 metadata (row 60)', () => {
     const inheritedOnly = LikeC4Mutator.fromFiles(EXAMPLE);
     expectRejected(inheritedOnly, 'metadata.region', () => inheritedOnly.updateDeploymentInstance('prod.other', { metadata: { region: null } }));
 
+    const retainedFiles = edited(EXAMPLE, 'a.c4', "region 'eu'", "region 'eu'\n        owner 'ops'");
+    const reduced = LikeC4Mutator.fromFiles(retainedFiles);
+    expect(instance(reduced, 'prod.other')).toMatchObject({ metadata: { region: 'eu', owner: 'ops' } });
+    expect(instance(reduced, 'prod.other').declared.metadata).toBeUndefined();
+    expect(reduced.updateDeploymentInstance('prod.other', { metadata: { region: null } })).toEqual({ changedFiles: ['b.c4'] });
+    expect(instance(reduced, 'prod.other').metadata).toEqual({ owner: 'ops' });
+    expect(instance(reduced, 'prod.other').declared.metadata).toEqual({ owner: 'ops' });
+    expect(reduced.serialize()['a.c4']).toBe(retainedFiles['a.c4']);
+    expect((await buildLikeC4Model(reduced.serialize())).deployments.getters['prod.other']?.metadata).toEqual({ owner: 'ops' });
+    await expectValidWrite(reduced);
+
     // Upserts whose values are empty after trimming, with and without an own map.
     const cases: Array<{ files: Record<string, string>; id: string; patch: MetadataPatch; field: string }> = [
       { files: zones, id: 'prod.eu.vm1.api', patch: { tier: '   ' }, field: 'metadata.tier' },
@@ -575,6 +587,11 @@ describe('D9 / D14 metadata (row 60)', () => {
 
     expect(m.updateDeploymentInstance(id, { metadata: { missingKey: null } })).toEqual({ changedFiles: [] });
     expect(m.serialize()).toEqual(files);
+    expect(m.updateDeploymentInstance(id, { title: 'Updated title', metadata: { missingKey: null } }))
+      .toEqual({ changedFiles: ['deployment.c4'] });
+    expect(instance(m, id).title).toBe('Updated title');
+    expect(instance(m, id).metadata).toEqual(expected);
+    expect(instance(m, id).declared.metadata).toBeUndefined();
     expect(m.updateDeploymentInstance(id, { metadata: { missingKey: null, newKey: { md: 'new **content**' } } }))
       .toEqual({ changedFiles: ['deployment.c4'] });
     const output = m.serialize();
@@ -810,7 +827,7 @@ describe('instance selectors of update and remove (row 87)', () => {
   });
 });
 
-describe('additions and removals vs existing references (row 62)', () => {
+describe('additions, retargeting and removals vs existing references (row 62)', () => {
   it('(a) a second instance that makes a view rule ambiguous is rejected; a named one is accepted', async () => {
     const files = {
       'a.c4': `${SPEC}model {\n  db = service\n}\ndeployment {\n  vm n1 {\n    instanceOf db\n  }\n  vm n2\n}\nviews {\n  deployment view v {\n    include db\n  }\n}\n`,
@@ -898,5 +915,48 @@ deployment {
 
     const m = LikeC4Mutator.fromFiles(files);
     expectRejected(m, 'id', () => m.removeDeploymentInstance('outer.prod.b.n'));
+  });
+
+  it('rejects retargeting an instance reached through an existing endpoint', async () => {
+    const file = 'a.c4';
+    const path = 'prod.copy.leaf';
+    const source = `${SPEC}model {
+  original = service { leaf = service 'Original leaf' }
+  alternative = service { leaf = service 'Alternative leaf' }
+}
+deployment {
+  vm origin
+  vm prod { copy = instanceOf original }
+  origin -> ${path}
+}
+`;
+    const files = { [file]: source };
+    const endpoint = async (sources: Record<string, string>) => {
+      const refs = await linkedCatalogueReferences(sources, { declarationLocations: true });
+      return refs.find(ref => ref.file === file && ref.role === 'deployment-relationship-endpoint' && ref.text === path);
+    };
+    const original = {
+      target: { deployment: 'prod.copy', element: 'original.leaf' },
+      declaration: { file, offset: source.indexOf("leaf = service 'Original leaf'") },
+    };
+    expect(await endpoint(files)).toMatchObject(original);
+    const manuallyRetargeted = edited(files, file, 'instanceOf original', 'instanceOf alternative');
+    expect(await endpoint(manuallyRetargeted)).toMatchObject({
+      target: { deployment: 'prod.copy', element: 'alternative.leaf' },
+      declaration: { file, offset: source.indexOf("leaf = service 'Alternative leaf'") },
+    });
+
+    const m = LikeC4Mutator.fromFiles(files);
+    const error = expectRejected(m, 'element', () => m.updateDeploymentInstance('prod.copy', { element: 'alternative' }));
+    const offset = source.indexOf(path);
+    const precedingLines = source.slice(0, offset).split('\n');
+    const line = precedingLines.length;
+    const column = precedingLines.at(-1)!.length + 1;
+    expect(error.related).toEqual([{
+      project: 'default', file, line, column, construct: 'project-reference',
+      range: { offset, end: offset + path.length, line: line - 1, column: column - 1 },
+    }]);
+    expect(instance(m, 'prod.copy').element).toBe('original');
+    expect(await endpoint(m.serialize())).toMatchObject(original);
   });
 });
