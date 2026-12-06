@@ -1,6 +1,6 @@
 # LikeC4 1.60.0 coverage audit
 
-This ledger covers the release source at `4eff13c5cfba09059bb0abb30a42754680fff4f7` and the pinned grammar tests in `3a2f824`. Baseline keys and ratings are from `9f824e9e67c8e1c7a4b633643bea14e1f7e992dd`.
+This ledger covers the release source at `4eff13c5cfba09059bb0abb30a42754680fff4f7` and the pinned grammar tests in `3a2f824`, with the computed G02 oracle in `9a2ec6e047ec903975eef4814b78b780a2f6c224`. Baseline keys and ratings are from `9f824e9e67c8e1c7a4b633643bea14e1f7e992dd`.
 
 Each cell shows baseline → release status, disposition, and its source or fixture group. A supported or fixed cell can also carry a linked exception for an operation or placement outside its working subset. The last column describes each cell at the public operation boundary. Inapplicable cells are scored on the receiving or child construct. The end of this file gives the reviewed source entry points, matching fixtures and follow-up contracts.
 
