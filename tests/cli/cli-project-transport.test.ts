@@ -168,9 +168,9 @@ it.each(paths)('C08 %s exports the real orphan without either shared source', as
   ] });
 });
 
-it('C09 consumes, releases and removes imports and icons in one overlay batch', async () => {
+it.each(['single', 'list'] as const)('C09 consumes, releases and removes %s imports and icons in one overlay batch', async form => {
   const introduction = [
-    { op: 'addImport', project: 'provider', name: 'remote', file: appFile, form: 'single' },
+    { op: 'addImport', project: 'provider', name: 'remote', file: appFile, form },
     { op: 'addLibraryIcon', name: 'tech:fixture', file: appFile },
     { op: 'addView', id: 'composed', type: 'element', includes: ['remote with { icon tech:fixture }'], file: appFile },
   ];
@@ -186,6 +186,8 @@ it('C09 consumes, releases and removes imports and icons in one overlay batch', 
   writeTree(prefixMatching, prefixOverlay);
   const prefixSources = sources(readTree(prefixMatching));
   const prefixApp = prefixSources[appFile]!;
+  const addedImport = form === 'list' ? "import { keep, drop, remote } from 'provider'" : "import remote from 'provider'";
+  expect(prefixApp.split('\n')).toContain(addedImport);
   expect(prefixApp).toContain('\n    include remote with { icon tech:fixture }\n');
   expect(prefixApp).toContain('\n    tech:fixture\n');
   await expectValidLikeC4(prefixSources, {
@@ -329,7 +331,39 @@ it('C10 validates a later payload before applying a semantically invalid first o
   const box = sandbox(inputFiles);
   const first = { op: 'addImport', project: 'missing', name: 'remote', file: appFile };
   expectField(await apply(box, 'app', [first], box.out), 'mutations[0].project');
-  expectField(await apply(box, 'app', [first, { op: 'removeLibraryIcon', address: [] }], box.out), 'mutations[1].address');
+  const address = await readAddress(box, 'import');
+  expect(address.revision).toBeDefined();
+  const malformedMutations = [
+    [{ op: 'removeLibraryIcon', address: [] }, 'address'],
+    [{ op: 'removeLibraryIcon', address }, 'address.kind'],
+    [{ op: 'removeImport', name: 'drop' }, 'project'],
+    [{ op: 'removeImport', name: 'drop', project: 'provider', file: 42 }, 'file'],
+    [{ op: 'removeImport', address, project: 'provider' }, 'address'],
+    [{ op: 'addImport', name: 'remote', project: 'provider', form: 'tuple' }, 'form'],
+    [{ op: 'addImport', name: 'remote', project: 'provider', file: 42 }, 'file'],
+    [{ op: 'addLibraryIcon', name: 'tech:fixture', file: 42 }, 'file'],
+  ] as const;
+  const malformedAddresses = [
+    [{ offset: -1 }, 'offset'],
+    [{ offset: 0.5 }, 'offset'],
+    [{ offset: Number.MAX_SAFE_INTEGER + 1 }, 'offset'],
+    [{ end: address.offset }, 'end'],
+    [{ end: address.offset - 1 }, 'end'],
+    [{ fingerprint: 'short' }, 'fingerprint'],
+    [{ fingerprint: [address.fingerprint] }, 'fingerprint'],
+    [{ fingerprint: `!${address.fingerprint}` }, 'fingerprint'],
+    [{ fingerprint: `${address.fingerprint}!` }, 'fingerprint'],
+    [{ revision: [] }, 'revision'],
+    [{ revision: { ...address.revision, unknown: true } }, 'revision.unknown'],
+    [{ revision: { ...address.revision, version: -1 } }, 'revision.version'],
+  ] as const;
+  for (const [mutation, field] of malformedMutations) {
+    expectField(await apply(box, 'app', [first, mutation], box.out), `mutations[1].${field}`);
+  }
+  for (const [patch, field] of malformedAddresses) {
+    const mutation = { op: 'removeImport', address: { ...address, ...patch } };
+    expectField(await apply(box, 'app', [first, mutation], box.out), `mutations[1].address.${field}`);
+  }
   expect(readTree(box.input)).toEqual(inputFiles);
   expect(existsSync(box.out)).toBe(false);
 });
@@ -372,11 +406,20 @@ async function readAddress(box: Sandbox, kind: SourceAddress['kind']): Promise<S
   return address;
 }
 
-it.each(paths.flatMap(transport => (['import', 'icon'] as const).flatMap(kind => [false, true].map(changedOther => ({
-  transport, kind, changedOther, state: changedOther ? 'after another file changes' : 'without source changes',
-})))))('C11 $transport removes the exact $kind address $state', async ({ transport, kind, changedOther }) => {
+const addressStates = [
+  { changedOther: false, omitRevision: false, state: 'without source changes' },
+  { changedOther: true, omitRevision: false, state: 'after another file changes' },
+  { changedOther: false, omitRevision: true, state: 'without a revision' },
+];
+
+it.each(paths.flatMap(transport => (['import', 'icon'] as const).flatMap(kind => addressStates.map(state => ({
+  transport, kind, ...state,
+})))))('C11 $transport removes the exact $kind address $state', async ({ transport, kind, changedOther, omitRevision }) => {
   const box = sandbox(inputFiles);
-  const address = await readAddress(box, kind);
+  const originalAddress = await readAddress(box, kind);
+  const { revision, ...portableAddress } = originalAddress;
+  expect(revision).toBeDefined();
+  const address = omitRevision ? portableAddress : originalAddress;
   const updated = '// An independent change\n';
   if (changedOther) writeFileSync(join(box.input, otherFile), updated);
   const remove = kind === 'import' ? { op: 'removeImport', command: 'remove-import' } : { op: 'removeLibraryIcon', command: 'remove-library-icon' };

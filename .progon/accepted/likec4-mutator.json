@@ -1,0 +1,181 @@
+{
+  "entries": [
+    {
+      "date": "2026-12-06T07:18:31Z",
+      "digest": "sha256:9f609106d1142ce0991ff0c3a2658e5b05f5a705a25ce7f3ca4ff5a9ea369696",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e3ece8989e30e018b64b52ebe786d9b8f615f5f4cb7eeb5f0220a13ef23f8b61",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "true",
+          "gaps": [],
+          "mutator": "BooleanLiteral",
+          "position": {
+            "end": 77,
+            "line": 1094,
+            "start": 73
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9f609106d1142ce0991ff0c3a2658e5b05f5a705a25ce7f3ca4ff5a9ea369696",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 1095,
+        "mutator": "BooleanLiteral",
+        "replacement": "false",
+        "source": "true"
+      },
+      "reason": "The selector handles an absent address before this call. For every address that reaches the object check, the required argument has no effect.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:18:33Z",
+      "digest": "sha256:15296dec58cd1c1affb6bbf297931838e3c4c182dcdd7322c55a20443cefe58a",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e3ece8989e30e018b64b52ebe786d9b8f615f5f4cb7eeb5f0220a13ef23f8b61",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'a source address'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 77,
+            "line": 1095,
+            "start": 59
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r15296dec58cd1c1affb6bbf297931838e3c4c182dcdd7322c55a20443cefe58a",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 1096,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'a source address'"
+      },
+      "reason": "Only the prose label for the address object is lost. The error still reports the offending field path and the allowed keys.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:18:34Z",
+      "digest": "sha256:16488ab9600c5af9c2ba386351cbc09f2062ff1033e6bc5d4e7a4ed57d85a0c4",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e3ece8989e30e018b64b52ebe786d9b8f615f5f4cb7eeb5f0220a13ef23f8b61",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'a source revision'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 80,
+            "line": 1107,
+            "start": 61
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r16488ab9600c5af9c2ba386351cbc09f2062ff1033e6bc5d4e7a4ed57d85a0c4",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 1108,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'a source revision'"
+      },
+      "reason": "Only the prose label for the revision object is lost. The error still reports the offending field path and the allowed keys.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:18:32Z",
+      "digest": "sha256:e35162fe3d9693f6a15d9306dc99dfd4730c402cebde0d26c2b917e63b29c08d",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e3ece8989e30e018b64b52ebe786d9b8f615f5f4cb7eeb5f0220a13ef23f8b61",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "case 'addLibraryIcon':\n      requireString(m, 'name', path);\n      optionalString(m, 'file', path);\n      return;",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 14,
+            "line": 1763,
+            "start": 5
+          },
+          "replacement": "case 'addLibraryIcon':",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re35162fe3d9693f6a15d9306dc99dfd4730c402cebde0d26c2b917e63b29c08d",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 1764,
+        "mutator": "ConditionalExpression",
+        "replacement": "case 'addLibraryIcon':",
+        "source": "case 'addLibraryIcon':\n      requireString(m, 'name', path);\n      optionalString(m, 'file', path);\n      return;"
+      },
+      "reason": "Add-library-icon rejects the address key before the switch. Falling through to the icon name selector still requires the same name and validates the same optional file.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    }
+  ],
+  "format": 1
+}
