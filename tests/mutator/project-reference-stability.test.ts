@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { InvalidWriteError, LikeC4Workspace, type LikeC4Mutator } from '../../src/index.js';
+import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const config = (name: string, shared = false) => ({ name, ...(shared ? { include: { paths: ['../shared'] } } : {}) });
@@ -96,17 +96,21 @@ const descendantConsumers: ReadonlyArray<{ name: string; dsl: string; read: (app
 it('R05 rejects moving a reference onto a physically different declaration with the same FQN', async () => {
   const origin = 'provider/a.c4';
   const destination = 'provider/z.c4';
+  const firstSlot = "slot = service 'First'";
+  const otherSlot = "slot = service 'Other'";
+  const traveler = '  traveler = service {\n    -> slot\n  }\n';
   const source = `specification { element service }
 model {
-  slot = service 'First'
-  traveler = service {
-    -> slot
-  }
-}
+  ${firstSlot}
+${traveler}}
 `;
+  const offset = source.indexOf(firstSlot);
+  const destinationPrefix = '\r\nmodel {\r\n  ';
+  const comment = '//'.padEnd(offset - destinationPrefix.length, '-');
+  const destinationBody = `${comment}${destinationPrefix}${otherSlot}\r\n`;
   const files = {
     [origin]: source,
-    [destination]: "model {\r\n  slot = service 'Second'\r\n}\r\n",
+    [destination]: destinationBody + '}\r\n',
   };
   const configuredProjects = [{ root: 'provider', config: config('provider'), members: [origin, destination] }];
   const provider = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
@@ -116,16 +120,20 @@ model {
     const linked = await linkedCatalogueReferences(sources, { configuredProjects, declarationLocations: true });
     return linked.find(ref => ref.file === file && ref.role === 'relationship-endpoint' && ref.text === 'slot');
   };
+  const sourceRange = { offset, end: offset + firstSlot.length };
+  for (const [file, text] of Object.entries(files)) {
+    expect(LikeC4Mutator.fromFiles({ [file]: text }).getElement('slot')).toMatchObject({ sourceRange });
+  }
   expect(provider.getRelationships({ sourceFqn: 'traveler' })).toMatchObject([{ targetFqn: 'slot' }]);
-  const first = { target: { model: 'slot' }, declaration: { file: origin, offset: source.indexOf('slot = service') } };
+  const first = { target: { model: 'slot' }, declaration: { file: origin, offset } };
   expect(await selected(files, origin)).toMatchObject(first);
   // Independent counterexample: transplanting the spelling in this scope selects the second declaration.
   const other = {
-    [origin]: "specification { element service }\nmodel { slot = service 'First' }\n",
-    [destination]: "model {\r\n  slot = service 'Second'\r\n  traveler = service { -> slot }\r\n}\r\n",
+    [origin]: source.replace(traveler, ''),
+    [destination]: destinationBody + traveler.replaceAll('\n', '\r\n') + '}\r\n',
   };
   expect(await selected(other, destination)).toMatchObject({
-    target: { model: 'slot' }, declaration: { file: destination, offset: other[destination].indexOf('slot = service') },
+    target: { model: 'slot' }, declaration: { file: destination, offset },
   });
   assertBlockedAt(() => provider.moveElement('traveler', { parent: null, file: destination }), 'file', 'provider', origin, source, 'slot');
   expect(provider.serialize()).toEqual(files);
