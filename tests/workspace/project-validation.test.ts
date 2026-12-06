@@ -7,7 +7,7 @@ import type { LikeC4Model } from '@likec4/core/model';
 import { isLikeC4Builtin } from '@likec4/language-server/likec4lib';
 import { AstUtils, type AstNode, type LangiumDocument, type Reference } from 'langium';
 import { afterEach, expect, it, vi } from 'vitest';
-import { LikeC4Workspace } from '../../src/index.js';
+import { LikeC4Workspace, WorkspaceProjectError } from '../../src/index.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 type Services = ReturnType<typeof import('@likec4/language-server/module').createLanguageServices>;
@@ -89,23 +89,40 @@ it.each([
   const beta = 'beta/model.c4';
   const orphan = 'loose/orphan.c4';
   const earlier = '0-icons/first.c4';
+  const firstPriority = 'alpha/a2.c4';
+  const laterPriority = 'alpha/a10.c4';
   const omitted = 'shared/omitted.c4';
   const files = {
-    [alpha]: `specification { element service }
+    [alpha]: `specification { element service deploymentNode zone }
 likec4lib { icons { tech:alpha-mark tech:overlap-mark tech:postgresql } }
-model { available = service 'Alpha witness' }`,
-    [beta]: `specification { element service }
+model { available = service 'Alpha witness' }
+deployment { zone onlyAlpha }`,
+    [beta]: `specification { element service deploymentNode zone }
 likec4lib { icons { tech:beta-mark } }
 model { other = service 'Beta witness' }`,
     [orphan]: `specification { element service }
 model { orphan = service 'Orphan witness' }`,
     [earlier]: `likec4lib { icons { tech:overlap-mark } }
 // First declaration witness`,
+    [laterPriority]: 'likec4lib { icons { tech:priority-mark } }\n// Later priority witness',
+    [firstPriority]: 'likec4lib { icons { tech:priority-mark } }\n// Early priority witness',
     [shared]: `likec4lib { icons { tech:shared-mark } }
 model {
   common = service 'Shared witness' { icon tech:shared-mark }
-${'  common -> available\n'.repeat(repetitions)}  overlap = service { icon tech:overlap-mark }
+${'  common -> available\n'.repeat(repetitions)}  available -> common
+  other -> common
+  common -> common
+  overlap = service { icon tech:overlap-mark }
   builtinOverlap = service { icon tech:postgresql }
+  priority = service { icon tech:priority-mark }
+  engine = service { icon tech:go }
+  cloud = service { icon azure:virtual-machine }
+}
+deployment {
+  zone commonZone
+  onlyAlpha -> commonZone
+  commonZone -> onlyAlpha
+  commonZone ->
 }`,
     ...(filter && { [omitted]: `likec4lib { icons { tech:omitted-mark } }
 model { missing = unknownKind 'Omitted witness' }` }),
@@ -116,18 +133,24 @@ model { missing = unknownKind 'Omitted witness' }` }),
   const workspace = await input(files, configs);
   // The physical winner precedes alpha by path but belongs to the last virtual project.
   expect(workspace.projects.map(({ id }) => id)).toEqual(['alpha', 'beta', 'default']);
-  const expected = [`alpha:${alpha}`, `alpha:${shared}`, `beta:${beta}`, `beta:${shared}`, `default:${orphan}`, `default:${earlier}`].sort();
+  const expected = [
+    `alpha:${alpha}`, `alpha:${firstPriority}`, `alpha:${laterPriority}`, `alpha:${shared}`,
+    `beta:${beta}`, `beta:${shared}`, `default:${orphan}`, `default:${earlier}`,
+  ].sort();
   const inventory = workspace.projects.flatMap(project => project.files.map(file => `${project.id}:${file}`)).sort();
   expect(inventory).toEqual(expected);
   const iconTargets = [
-    { name: 'tech:shared-mark', file: shared },
-    { name: 'tech:overlap-mark', file: earlier },
-    { name: 'tech:postgresql', file: alpha },
+    { name: 'tech:shared-mark', kind: 'custom', file: shared },
+    { name: 'tech:overlap-mark', kind: 'custom', file: earlier },
+    { name: 'tech:postgresql', kind: 'custom', file: alpha },
+    { name: 'tech:priority-mark', kind: 'custom', file: firstPriority },
+    { name: 'tech:go', kind: 'builtin', file: undefined },
+    { name: 'azure:virtual-machine', kind: 'builtin', file: undefined },
   ];
   for (const project of ['alpha', 'beta']) {
     const bound = workspace.bind(project);
-    expect(bound.listLibraryIconUses({ file: shared })).toMatchObject(iconTargets.map(({ name, file }) => ({
-      name, target: { name, kind: 'custom', file },
+    expect(bound.listLibraryIconUses({ file: shared })).toMatchObject(iconTargets.map(({ name, kind, file }) => ({
+      name, target: { name, kind, ...(file && { file }) },
     })));
   }
   let inspected = 0;
@@ -135,6 +158,7 @@ model { missing = unknownKind 'Omitted witness' }` }),
     const native = nativeFiles(services, {
       [alpha]: 'Alpha witness', [beta]: 'Beta witness', [orphan]: 'Orphan witness', [shared]: 'Shared witness',
       [earlier]: 'First declaration witness', [omitted]: 'Omitted witness',
+      [firstPriority]: 'Early priority witness', [laterPriority]: 'Later priority witness',
     });
     const contributions = native.map(({ project, file }) => `${project}:${file}`).sort();
     expect(contributions).toEqual(expected);
@@ -146,7 +170,7 @@ model { missing = unknownKind 'Omitted witness' }` }),
     const resolved = targetReference(alphaShared, 'Relation', 'available').ref;
     expect(resolved).toBeDefined();
     expect(AstUtils.getDocument(resolved!)).toBe(alphaDeclaration);
-    expect(resolved?.$cstNode?.text).toBe("available = service 'Alpha witness'");
+    expect((resolved as AstNode & { name?: string }).name).toBe('available');
     const unresolved = targetReference(betaShared, 'Relation', 'available');
     expect(unresolved.ref).toBeUndefined();
     expect(unresolved.error).toBeDefined();
@@ -154,27 +178,54 @@ model { missing = unknownKind 'Omitted witness' }` }),
     for (const document of [alphaShared, betaShared]) {
       type IconProperty = AstNode & { libicon: Reference<AstNode> };
       const icons = AstUtils.streamAst(document.parseResult.value).filter(node => node.$type === 'IconProperty').toArray() as IconProperty[];
-      expect(icons.map(({ libicon }) => ({
-        name: libicon.ref?.$cstNode?.text,
-        file: libicon.ref && native.find(entry => entry.document === AstUtils.getDocument(libicon.ref!))?.file,
-      }))).toEqual(iconTargets);
+      expect(icons.map(({ libicon }) => {
+        const target = libicon.ref && AstUtils.getDocument(libicon.ref);
+        return {
+          name: libicon.ref?.$cstNode?.text,
+          kind: target && (isLikeC4Builtin(target) ? 'builtin' : 'custom'),
+          file: native.find(entry => entry.document === target)?.file,
+        };
+      })).toEqual(iconTargets);
       const icon = icons[0]!;
       const scope = services.likec4.references.ScopeProvider.getScope({ container: icon, property: 'libicon', reference: icon.libicon });
-      const fixtureIcons = ['tech:alpha-mark', 'tech:beta-mark', 'tech:shared-mark', 'tech:omitted-mark', 'tech:overlap-mark', 'tech:postgresql'];
+      const fixtureIcons = [
+        'tech:alpha-mark', 'tech:beta-mark', 'tech:shared-mark', 'tech:omitted-mark', 'tech:overlap-mark',
+        'tech:postgresql', 'tech:priority-mark', 'tech:go', 'azure:virtual-machine',
+      ];
       expect(scope.getAllElements().map(candidate => candidate.name).filter(name => fixtureIcons.includes(name)).toArray().sort())
-        .toEqual(['tech:alpha-mark', 'tech:beta-mark', 'tech:overlap-mark', 'tech:overlap-mark', 'tech:postgresql', 'tech:postgresql', 'tech:shared-mark']);
+        .toEqual([
+          'azure:virtual-machine', 'tech:alpha-mark', 'tech:beta-mark', 'tech:go', 'tech:overlap-mark',
+          'tech:overlap-mark', 'tech:postgresql', 'tech:postgresql', 'tech:priority-mark', 'tech:priority-mark', 'tech:shared-mark',
+        ]);
     }
     inspected++;
   };
 
-  expect(await workspace.bind('alpha').validateModel({ layout: false })).toEqual([]);
-  const selected = await workspace.validateModel({ project: 'beta', layout: false });
+  const located = (project: string, line: number, column: number) =>
+    ({ file: shared, project, line, column, origin: 'language-services', message: expect.any(String) });
+  const alphaDiagnostics = [
+    located('alpha', 5 + repetitions, 3),
+    located('alpha', 6 + repetitions, 3),
+    located('alpha', 17 + repetitions, 3),
+    located('alpha', 18 + repetitions, 1),
+  ];
+  const betaDiagnostics = [
+    ...Array.from({ length: repetitions }, (_, i) => located('beta', 4 + i, 13)),
+    located('beta', 4 + repetitions, 3),
+    located('beta', 6 + repetitions, 3),
+    located('beta', 15 + repetitions, 3),
+    located('beta', 16 + repetitions, 17),
+    located('beta', 17 + repetitions, 3),
+    located('beta', 18 + repetitions, 1),
+  ];
+  const byLocation = (a: { line?: number }, b: { line?: number }) => (a.line ?? 0) - (b.line ?? 0);
+  const selectedAlpha = await workspace.bind('alpha').validateModel({ layout: false });
+  const selectedBeta = await workspace.validateModel({ project: 'beta', layout: false });
   const whole = await workspace.validateModel({ layout: false });
-  const locations = repetitions === 1 ? [4] : [4, 5];
-  for (const records of [selected, whole]) {
-    expect(records.map(({ file, project, line, column, origin }) => [file, project, line, column, origin]))
-      .toEqual(locations.map(line => [shared, 'beta', line, 13, 'language-services']));
-  }
+  expect(selectedAlpha.sort(byLocation)).toEqual(alphaDiagnostics);
+  expect(selectedBeta.sort(byLocation)).toEqual(betaDiagnostics);
+  expect(whole).toHaveLength(alphaDiagnostics.length + betaDiagnostics.length);
+  expect(whole).toEqual(expect.arrayContaining([...alphaDiagnostics, ...betaDiagnostics]));
   expect(inspected).toBe(3);
 });
 
@@ -253,6 +304,9 @@ views { view orphanOverview { include * } }`,
   const loose = { ...named, project: 'default', file: looseFile };
   const namedLayout = { origin: 'views', project: 'app', message: 'Named layout fixture' };
   const looseLayout = { origin: 'views', project: 'default', message: 'Default layout fixture' };
+  const invalid = workspace.validateModel({ project: 'absent', layout: false });
+  await expect(invalid).rejects.toBeInstanceOf(WorkspaceProjectError);
+  await expect(invalid).rejects.toMatchObject({ project: 'absent', available: ['app', 'default'] });
   expect(await workspace.validateModel({ project: 'default' })).toEqual([loose, looseLayout]);
   expect(await workspace.bind('app').validateModel()).toEqual([named, namedLayout]);
   expect(await workspace.validateModel()).toEqual([named, loose, namedLayout, looseLayout]);
@@ -324,22 +378,34 @@ model {
   });
 });
 
-it('V03 lays out a nonempty deployment view with both size defaults and keeps resources inert', async () => {
+it.each([
+  { padding: 'xl', text: 'xs', css: true },
+  { padding: 'xl', text: undefined, css: false },
+  { padding: undefined, text: 'xs', css: false },
+] as const)('V03 lays out deployment with padding $padding and text $text while resources stay inert', async ({
+  padding, text, css: withCss,
+}) => {
   const root = fs.mkdtempSync(join(tmpdir(), 'likec4-project-validate-'));
   const configFile = 'app/likec4.config.json';
   const fragment = 'app/style-defaults.json5';
   const sourceFile = 'app/model.c4';
-  const asset = 'app/images/logo.svg';
+  const asset = 'app/assets/logo.svg';
   const css = 'app/theme.css';
   const manual = 'app/manual/deployOverview.likec4.snap';
   const fixture = {
-    [configFile]: `{name:"app",extends:"./style-defaults.json5",imageAliases:{"@":"./images"},manualLayouts:{outDir:"manual"},styles:{customCss:"./theme.css",defaults:{text:"xs"}}}`,
-    [fragment]: `{ styles: { defaults: { padding: 'xl', }, }, }`,
+    [configFile]: JSON.stringify({
+      name: 'app',
+      extends: padding && './style-defaults.json5',
+      imageAliases: { '@assets': './assets' },
+      manualLayouts: { outDir: 'manual' },
+      styles: { customCss: withCss ? './theme.css' : undefined, defaults: { text, color: 'red' } },
+    }),
+    [fragment]: JSON.stringify({ styles: { defaults: { padding } } }),
     [sourceFile]: `specification {
   element service
   deploymentNode zone
 }
-model { appRoot = service { icon @/logo.svg } }
+model { appRoot = service { icon @assets/logo.svg } }
 deployment { zone prod { instanceOf appRoot } }
 views { deployment view deployOverview { include * } }`,
     [asset]: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
@@ -362,7 +428,8 @@ views { deployment view deployOverview { include * } }`,
     probe.layout = (project, model) => {
       layouts.push(project);
       expect(model.findView('deployOverview')?.$view.nodes.length).toBeGreaterThan(0);
-      expect(model.$styles.defaults).toMatchObject({ padding: 'xl', text: 'xs' });
+      expect(model.$styles.defaults).toMatchObject({ color: 'red', ...(padding && { padding }), ...(text && { text }) });
+      expect(model.element('appRoot').style.icon).toMatch(/\/assets\/logo\.svg$/);
     };
     probe.layoutResult = (project, viewIds) => results.push([project, viewIds]);
     expect(await workspace.validateModel({ project: 'app' })).toEqual([]);
@@ -370,7 +437,8 @@ views { deployment view deployOverview { include * } }`,
     expect(layouts).toEqual(['app']);
     expect(results).toEqual([['app', expect.arrayContaining(['deployOverview'])]]);
     const readPaths = [...sync.mock.calls, ...async.mock.calls].map(([path]) => path instanceof URL ? fileURLToPath(path) : String(path));
-    expect(readPaths).toEqual(expect.arrayContaining([join(root, configFile), join(root, fragment), join(root, sourceFile)]));
+    expect(readPaths).toEqual(expect.arrayContaining([join(root, configFile), join(root, sourceFile)]));
+    if (padding) expect(readPaths).toContain(join(root, fragment));
     for (const file of [asset, css, manual]) expect(readPaths).not.toContain(join(root, file));
   } finally {
     sync.mockRestore();
