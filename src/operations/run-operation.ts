@@ -80,6 +80,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const createdFqn = mutator.addElement(m.parent ?? null, {
         name: m.id,
         kind: m.kind,
+        declarationForm: m.declarationForm,
         title: m.title,
         file: m.file,
         summary: m.summary,
@@ -416,6 +417,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const createdId = mutator.addDeploymentNode(m.parent ?? null, {
         name: m.name,
         kind: m.kind,
+        declarationForm: m.declarationForm,
         title: m.title,
         summary: m.summary,
         description: m.description,

@@ -8,7 +8,7 @@ The examples below run on one workspace. `deployment.c4` declares the environmen
 
 ## Adding nodes
 
-`addDeploymentNode(parentId, opts)` adds a node under the node `parentId`, or a root node when `parentId` is `null`, and returns its id. It is written as `name = kind`, with a plain title inline and a Markdown title in the body. Summary, description, technology, tags, links, style and metadata go into the body. A node has no inline technology.
+`addDeploymentNode(parentId, opts)` adds a node under the node `parentId`, or a root node when `parentId` is `null`, and returns its id. Omit `declarationForm` or use `'name-first'` for `name = kind`. Pass `'kind-first'` to write `kind name` with the same id. A plain title is inline and a Markdown title goes in the body. Summary, description, technology, tags, links, style and metadata go into the body. A node has no inline technology.
 
 ```typescript
 mutator.addDeploymentNode('prod.eu', {

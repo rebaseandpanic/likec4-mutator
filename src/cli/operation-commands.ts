@@ -124,7 +124,9 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
     .command(operationCommandName(op))
     .description(kept?.description ?? `The apply operation ${op}, its fields given as flags`)
     .requiredOption('--dir <path>', context.dirDescription);
-  const describe = (flag: FieldFlag): string => kept?.descriptions[flag.field] ?? `Field ${flag.field} of ${op}`;
+  const describe = (flag: FieldFlag): string => flag.field === 'declarationForm'
+    ? "Declaration spelling, 'name-first' (default) or 'kind-first'"
+    : kept?.descriptions[flag.field] ?? `Field ${flag.field} of ${op}`;
   addFieldOptions(command, flags, describe, new Set(kept?.requiredOptions));
   command
     .option('--project <id>', 'Select an exact project')

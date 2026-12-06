@@ -173,6 +173,7 @@ export type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js'
 // Codegen helpers — useful for consumers that want to preview generated text
 export { generateElement, generateRelationship, generateView } from './mutator/codegen.js';
 export type {
+  DeclarationForm,
   GenerateElementOpts,
   GenerateRelationshipOpts,
   GenerateViewOpts,

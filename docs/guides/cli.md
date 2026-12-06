@@ -304,6 +304,9 @@ computation. The CLI reports that failure under the affected project.
 
 Add a new element, at the model level or as a child of `--parent`. `--kind` and `--id` are required; every other field of [addElement](batch-mutations.md#addelement) has its flag.
 
+Both `add-element` and `add-deployment-node` accept `--declaration-form kind-first`
+to write `kind name`. Omit the flag or pass `name-first` for `name = kind`.
+
 ```bash
 likec4-mutator add-element --dir ./c4 \
   --parent app \

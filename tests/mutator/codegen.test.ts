@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import type { DeclarationForm } from '../../src/index.js';
+import { buildLikeC4Model } from '../helpers/likec4-model.js';
 import {
   generateElement,
   generateRelationship,
@@ -12,6 +14,24 @@ import {
 // ---------------------------------------------------------------------------
 
 describe('generateElement', () => {
+  const forms: Array<[DeclarationForm | undefined, string]> = [
+    [undefined, '  api = service'],
+    ['name-first', '  api = service'],
+    ['kind-first', '  service api'],
+  ];
+  it.each(forms)('generates %s without changing the native element', async (declarationForm, header) => {
+    const snippet = generateElement({ indent: '  ', name: 'api', kind: 'service', declarationForm, title: 'API', technology: 'TS' });
+    expect(snippet).toBe(header + " 'API' {\n    technology 'TS'\n  }");
+    const model = await buildLikeC4Model({ 'model.c4': 'specification { element service }\nmodel {\n' + snippet + '\n}\n' });
+    expect(model.errors).toEqual([]);
+    expect(model.elements.api).toMatchObject({ title: 'API', technology: 'TS' });
+  });
+
+  it('rejects an invalid declaration form on the generator field', () => {
+    expect(() => generateElement({ indent: '', name: 'api', kind: 'service', declarationForm: 'mixed' as DeclarationForm }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'declarationForm' }));
+  });
+
   it('should produce a single-line declaration with title only (no body)', () => {
     const result = generateElement({ indent: '  ', name: 'api', kind: 'service', title: 'My API' });
     expect(result).toBe("  api = service 'My API'");

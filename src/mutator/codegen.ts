@@ -10,6 +10,7 @@ import type { ViewRuleSpec } from './rule-specs.js';
 import type { LineEnding } from './text-edit.js';
 import { formatNotation, formatTextValue, formatViewText, type TextInput } from './text-values.js';
 import { formatMetadataBlock, formatMetadataValue, validateMetadataInput, type MetadataInput } from './metadata-values.js';
+import { InvalidWriteError } from './write-checks.js';
 
 // ---------------------------------------------------------------------------
 // Element generation
@@ -47,6 +48,17 @@ export interface ElementStyle {
   iconSize?: string;
 }
 
+export const DECLARATION_FORMS = ['name-first', 'kind-first'] as const;
+export type DeclarationForm = (typeof DECLARATION_FORMS)[number];
+
+function declarationHeader(name: string, kind: string, form: DeclarationForm = 'name-first'): string {
+  switch (form) {
+    case 'name-first': return `${name} = ${kind}`;
+    case 'kind-first': return `${kind} ${name}`;
+    default: throw new InvalidWriteError('declarationForm', "expected 'name-first' or 'kind-first'");
+  }
+}
+
 export interface GenerateElementOpts {
   /** Leading whitespace for the element declaration line */
   indent: string;
@@ -54,6 +66,8 @@ export interface GenerateElementOpts {
   name: string;
   /** Element kind reference, e.g. 'service' */
   kind: string;
+  /** Declaration spelling. Defaults to `name = kind`. */
+  declarationForm?: DeclarationForm;
   /** Title, written inline when ordinary text */
   title?: TextInput;
   /** Optional short summary shown on diagrams */
@@ -85,9 +99,10 @@ export interface GenerateElementOpts {
  * Otherwise a `{ ... }` block is produced with the appropriate inner indent.
  */
 export function generateElement(opts: GenerateElementOpts, lineEnding: LineEnding = '\n'): string {
-  const { indent, name, kind, tags, links, style, bodyIcon, metadata } = opts;
+  const { indent, name, kind, declarationForm, tags, links, style, bodyIcon, metadata } = opts;
+  const header = declarationHeader(name, kind, declarationForm);
   const { inline, textLiterals } = declarationTexts(opts, lineEnding, name);
-  return `${indent}${name} = ${kind}${inline}` + generateBody(indent, {
+  return indent + header + inline + generateBody(indent, {
     tags,
     textLiterals,
     bodyIcon,
@@ -361,6 +376,8 @@ export interface GenerateDeploymentNodeOpts extends DeploymentElementOpts {
   name: string;
   /** Deployment node kind, e.g. 'vm' */
   kind: string;
+  /** Declaration spelling. Defaults to `name = kind`. */
+  declarationForm?: DeclarationForm;
 }
 
 export interface GenerateDeployedInstanceOpts extends DeploymentElementOpts {
@@ -384,13 +401,13 @@ function deploymentElementTail(opts: DeploymentElementOpts, lineEnding: LineEndi
 }
 
 /**
- * Generate a deployment node declaration in the `name = kind` form:
+ * Generate a deployment node declaration, by default in the `name = kind` form:
  * `prod = vm 'Production' { ... }`.  The title is written inline whenever it
  * is defined (an empty title is kept as `''`); summary, description and
  * technology go into the body.
  */
 export function generateDeploymentNode(opts: GenerateDeploymentNodeOpts, lineEnding: LineEnding = '\n'): string {
-  return `${opts.indent}${opts.name} = ${opts.kind}${deploymentElementTail(opts, lineEnding)}`;
+  return opts.indent + declarationHeader(opts.name, opts.kind, opts.declarationForm) + deploymentElementTail(opts, lineEnding);
 }
 
 /**

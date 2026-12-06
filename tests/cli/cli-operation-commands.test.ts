@@ -350,6 +350,45 @@ async function runApply(model: Model, mutation: object | readonly object[]): Pro
 
 const SUMMARY = 'Applied 1 mutation(s) successfully';
 
+describe('Declaration spelling through standalone and batch creation', SLOW, () => {
+  const logical = {
+    flags: ['add-element', '--id', 'created', '--kind', 'service'],
+    create: { op: 'addElement', id: 'created', kind: 'service' },
+    update: { op: 'updateElement', fqn: 'created', title: 'Addressed' },
+    legacy: 'created = service', alternate: 'service created',
+  };
+  const deployment = {
+    flags: ['add-deployment-node', '--name', 'created', '--kind', 'vm'],
+    create: { op: 'addDeploymentNode', name: 'created', kind: 'vm' },
+    update: { op: 'updateDeploymentNode', id: 'created', title: 'Addressed' },
+    legacy: 'created = vm', alternate: 'vm created',
+  };
+  it.each([logical, deployment].flatMap(route => [undefined, 'name-first', 'kind-first'].map(form => ({
+    route, form, operation: route.create.op, header: form === 'kind-first' ? route.alternate : route.legacy,
+  }))))('$operation emits $header and a later batch operation uses its existing identity', async ({ route, form, header }) => {
+    const flag = form === undefined ? [] : ['--declaration-form', form];
+    const standalone = await runCommand('contract', [...route.flags, ...flag]);
+    const batch = await runApply('contract', [{ ...route.create, declarationForm: form }, route.update]);
+    expect([standalone.code, standalone.stderr, batch.code, batch.stderr]).toEqual([0, '', 0, '']);
+    expect(standalone.files['model.c4']).toContain('  ' + header + '\n');
+    expect(batch.files['model.c4']).toContain('  ' + header + " 'Addressed'\n");
+    const native = await buildLikeC4Model(batch.files);
+    expect(native.errors).toEqual([]);
+    expect(route === logical ? native.elements.created : native.deployments.elements.created)
+      .toMatchObject({ title: 'Addressed' });
+  });
+
+  it.each([logical, deployment])('rejects invalid declaration spelling for $create.op before writing', async route => {
+    const standalone = await runCommand('contract', [...route.flags, '--declaration-form', 'mixed']);
+    const batch = await runApply('contract', { ...route.create, declarationForm: 'mixed' });
+    expect([standalone.code, standalone.stdout, batch.code, batch.stdout]).toEqual([1, '', 1, '']);
+    expect(standalone.stderr).toContain('--declaration-form:');
+    expect(batch.stderr).toContain('mutations[0].declarationForm:');
+    expect(standalone.files).toEqual(modelFiles('contract'));
+    expect(batch.files).toEqual(modelFiles('contract'));
+  });
+});
+
 /** `apply`'s stdout lines for one mutation, without the summary line. */
 function applyLines(stdout: string): string[] {
   const lines = stdout.split('\n');

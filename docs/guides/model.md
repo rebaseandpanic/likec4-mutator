@@ -39,6 +39,10 @@ Which LikeC4 DSL constructs the library can read, add, update and remove — rul
 
 ### Element properties
 
+`addElement` and `generateElement` accept `declarationForm: 'kind-first'` to
+write `kind name`. Omit the option or pass `'name-first'` for `name = kind`.
+The spelling leaves the element's FQN and values unchanged.
+
 | Property | Type | addElement | updateElement | DSL syntax |
 |----------|------|:----------:|:-------------:|------------|
 | title | `TextInput` | yes | yes (replace) | `= kind 'Title'` |

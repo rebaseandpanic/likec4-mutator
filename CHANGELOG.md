@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Offer kind-first creation of logical elements and deployment nodes in the SDK, standalone CLI and batch. The default spelling is name-first. (lc4m-15.32.5.2.3.1)
+
 ### Fixed
 
 - Accept a leading UTF-8 BOM in LikeC4 source parsing and preserve original text and positions. (lc4m-15.32.5.2.2.1)

@@ -24,6 +24,7 @@ import {
   formatTag,
   quoteOrdinaryText,
   usesMarkdown,
+  type DeclarationForm,
   type ElementStringKey,
   type ElementStyle,
 } from './codegen.js';
@@ -151,6 +152,8 @@ export interface AddElementOpts {
   name: string;
   /** Element kind reference, e.g. 'service' */
   kind: string;
+  /** Declaration spelling. Defaults to `name = kind`. */
+  declarationForm?: DeclarationForm;
   /** Optional title, written inline when ordinary text */
   title?: TextInput;
   /** Optional short summary shown on diagrams */
@@ -240,15 +243,10 @@ export function updateElementEdit(
   return updateDeclarationEdits(entry.node, doc, props, elementInlineAnchor(entry.node), { modelName: entry.name });
 }
 
-/**
- * The inline anchor of an element: its kind reference (in both declaration
- * forms the strings follow the kind).  Undefined when the kind carries no
- * token.
- */
+/** Inline text starts after the final token of either declaration spelling. */
 export function elementInlineAnchor(node: AstElementNode): InlineAnchor | undefined {
-  const kindCst = node.kind?.$refNode;
-  if (!node.$cstNode || !kindCst) return undefined;
-  return { offset: kindCst.end, strings: node.props ?? [] };
+  const offset = declarationInlineOffset(node.$cstNode as CstNodeLike | undefined, node.kind?.$refNode);
+  return offset === undefined ? undefined : { offset, strings: node.props ?? [] };
 }
 
 /**
@@ -256,13 +254,16 @@ export function elementInlineAnchor(node: AstElementNode): InlineAnchor | undefi
  * `kind name` form, the kind reference in the `name = kind` form.
  */
 export function deploymentNodeInlineAnchor(node: AstDeploymentNode): InlineAnchor | undefined {
-  const cst = node.$cstNode as CstNodeLike | undefined;
-  const kindCst = node.kind?.$refNode;
+  const offset = declarationInlineOffset(node.$cstNode as CstNodeLike | undefined, node.kind?.$refNode);
+  return offset === undefined ? undefined : { offset, strings: [node.title, node.summary] };
+}
+
+function declarationInlineOffset(
+  cst: CstNodeLike | undefined, kindCst: Pick<CstNodeLike, 'offset' | 'end'> | undefined,
+): number | undefined {
   if (!cst || !kindCst) return undefined;
   const kindFirst = firstVisibleLeaf(cst, cst.offset)?.offset === kindCst.offset;
-  const offset = kindFirst ? firstVisibleLeaf(cst, kindCst.end)?.end : kindCst.end;
-  if (offset === undefined) return undefined;
-  return { offset, strings: [node.title, node.summary] };
+  return kindFirst ? firstVisibleLeaf(cst, kindCst.end)?.end : kindCst.end;
 }
 
 /**

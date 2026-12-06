@@ -22,7 +22,7 @@ import { blockInsertEdit, chooseBlockPlacement, type BlockPlacement } from './bl
 import { getNodeIndent } from './indent.js';
 import { BodyInsertions } from './body-layout.js';
 import type { BodyOwnerNode, CstNodeLike } from './cst-helpers.js';
-import type { ElementStyle, RelationshipStyle } from './codegen.js';
+import type { DeclarationForm, ElementStyle, RelationshipStyle } from './codegen.js';
 import type { UpdateElementPatch } from './element-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 import { checkFile, checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
@@ -33,6 +33,8 @@ export interface AddDeploymentNodeOpts {
   name: string;
   /** Deployment node kind, declared by a specification (`deploymentNode vm`) */
   kind: string;
+  /** Declaration spelling. Defaults to `name = kind`. */
+  declarationForm?: DeclarationForm;
   /** Title, written inline when ordinary text, including `''`. */
   title?: TextInput;
   /** Summary, written in the body */

@@ -9,7 +9,7 @@
  * misspelled field would otherwise be silently ignored) and reports the first
  * violation with its JSON path, e.g. `mutations[2].links[0].url`.
  */
-import type { ElementStyle, RelationshipStyle } from './mutator/codegen.js';
+import { DECLARATION_FORMS, type DeclarationForm, type ElementStyle, type RelationshipStyle } from './mutator/codegen.js';
 import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
 import type { AddImportOptions, RemoveImportSelector } from './mutator/import-ops.js';
 import type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
@@ -53,6 +53,7 @@ export interface AddElementMutation {
   parent?: string;
   kind: string;
   id: string;
+  declarationForm?: DeclarationForm;
   /** Absent: LikeC4 shows the kind's title, else the name */
   title?: TextInput;
   /** Model-level elements only: the loaded file to write into */
@@ -549,6 +550,7 @@ export interface AddDeploymentNodeMutation {
   parent?: string;
   name: string;
   kind: string;
+  declarationForm?: DeclarationForm;
   title?: TextInput;
   summary?: TextInput;
   description?: TextInput;
@@ -1460,6 +1462,7 @@ export const MUTATION_FIELDS = {
     parent: str,
     kind: reqStr,
     id: reqStr,
+    declarationForm: str,
     title: text,
     file: str,
     summary: text,
@@ -1592,6 +1595,7 @@ export const MUTATION_FIELDS = {
     parent: str,
     name: reqStr,
     kind: reqStr,
+    declarationForm: str,
     title: text,
     summary: text,
     description: text,
@@ -1771,6 +1775,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'addElement':
       for (const key of ['kind', 'id']) requireString(m, key, path);
+      optionalEnum(m, 'declarationForm', path, DECLARATION_FORMS);
       for (const key of ['parent', 'file', 'bodyIcon']) optionalString(m, key, path);
       for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
@@ -2158,6 +2163,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalString(m, 'parent', path);
       requireString(m, 'name', path);
       requireString(m, 'kind', path);
+      optionalEnum(m, 'declarationForm', path, DECLARATION_FORMS);
       optionalString(m, 'file', path);
       for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);

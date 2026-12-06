@@ -61,6 +61,10 @@ source location. The source address rules are the same as for import removal.
 
 ### addElement
 
+On `addElement` and `addDeploymentNode`, `"declarationForm": "kind-first"`
+writes `kind name`. Omitting it or specifying `"name-first"` writes
+`name = kind`. Later operations still use the ordinary FQN or deployment id.
+
 Adds a new element inside a parent, or at model level when `parent` is absent. All fields except `op`, `kind`, `id` are optional. Without `title`, LikeC4 shows the kind's title, else the name. `file` (a loaded file name, exactly as loaded) chooses the file of a model-level element — its first `model` block, else a new one at its end; without it the default file is used (see [Placement and file choice](write-behavior.md#placement-and-file-choice)). `file` together with `parent` fails on `mutations[i].file`: a child goes into the file of its parent.
 
 ```json
