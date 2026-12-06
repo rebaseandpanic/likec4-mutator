@@ -175,6 +175,842 @@
       },
       "reason": "Add-library-icon rejects the address key before the switch. Falling through to the icon name selector still requires the same name and validates the same optional file.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:35Z",
+      "digest": "sha256:21709163564af766e94ce4c70ef8b73a4acc2f83b68eaf632fb5bfe8d07e4c7d",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "lineStart > block.$cstNode.offset",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 67,
+            "line": 33,
+            "start": 34
+          },
+          "replacement": "lineStart >= block.$cstNode.offset",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r21709163564af766e94ce4c70ef8b73a4acc2f83b68eaf632fb5bfe8d07e4c7d",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 34,
+        "mutator": "EqualityOperator",
+        "replacement": "lineStart >= block.$cstNode.offset",
+        "source": "lineStart > block.$cstNode.offset"
+      },
+      "reason": "A whitespace-only prefix before the closing brace places that brace on a later line than the opening library token. The extra offset test is redundant.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:35Z",
+      "digest": "sha256:75ac773e08cb1869a6f92ea60b1ff5143fd09491b458244406bd76c213c22c1a",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "lineStart > block.$cstNode.offset",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 67,
+            "line": 33,
+            "start": 34
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r75ac773e08cb1869a6f92ea60b1ff5143fd09491b458244406bd76c213c22c1a",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 34,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "lineStart > block.$cstNode.offset"
+      },
+      "reason": "A whitespace-only prefix before the closing brace places that brace on a later line than the opening library token. The extra offset test is redundant.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:37Z",
+      "digest": "sha256:02bd372757081788b25197e4990aeb81ee6445ba682d00a2f36a1941c4a1b863",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "-1",
+          "gaps": [],
+          "mutator": "UnaryOperator",
+          "position": {
+            "end": 35,
+            "line": 34,
+            "start": 33
+          },
+          "replacement": "+1",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r02bd372757081788b25197e4990aeb81ee6445ba682d00a2f36a1941c4a1b863",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 35,
+        "mutator": "UnaryOperator",
+        "replacement": "+1",
+        "source": "-1"
+      },
+      "reason": "Only the indentation for a newly inserted icon can change. The inserted name, physical destination, ordering and existing source content stay the same.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:37Z",
+      "digest": "sha256:6c2d518d087af7fa92c4fbb4e331c88a66a3bdb7d143f3bfe794f8cb82d71d38",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "fullText.lastIndexOf('\\n', last.offset - 1) + 1",
+          "gaps": [],
+          "mutator": "ArithmeticOperator",
+          "position": {
+            "end": 76,
+            "line": 35,
+            "start": 29
+          },
+          "replacement": "fullText.lastIndexOf('\\n', last.offset - 1) - 1",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6c2d518d087af7fa92c4fbb4e331c88a66a3bdb7d143f3bfe794f8cb82d71d38",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 36,
+        "mutator": "ArithmeticOperator",
+        "replacement": "fullText.lastIndexOf('\\n', last.offset - 1) - 1",
+        "source": "fullText.lastIndexOf('\\n', last.offset - 1) + 1"
+      },
+      "reason": "Only the indentation for a newly inserted icon can change. The inserted name, physical destination, ordering and existing source content stay the same.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:37Z",
+      "digest": "sha256:a65861b4795c0265611a99bf9ef1c1369b8faba9d6400f14b3a03b2f8ab9ebc0",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'\\n'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 54,
+            "line": 35,
+            "start": 50
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra65861b4795c0265611a99bf9ef1c1369b8faba9d6400f14b3a03b2f8ab9ebc0",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 36,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'\\n'"
+      },
+      "reason": "Only the indentation for a newly inserted icon can change. The inserted name, physical destination, ordering and existing source content stay the same.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:36Z",
+      "digest": "sha256:a68d9a3029bfb078058a6c8a64b769d94f11f9c1263fd298ad9d1ebebda9f318",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "last.offset - 1",
+          "gaps": [],
+          "mutator": "ArithmeticOperator",
+          "position": {
+            "end": 71,
+            "line": 35,
+            "start": 56
+          },
+          "replacement": "last.offset + 1",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra68d9a3029bfb078058a6c8a64b769d94f11f9c1263fd298ad9d1ebebda9f318",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 36,
+        "mutator": "ArithmeticOperator",
+        "replacement": "last.offset + 1",
+        "source": "last.offset - 1"
+      },
+      "reason": "The first two positions covered by the two lookups cannot contain a line break in the parsed icon name. The previous line boundary is the same.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:37Z",
+      "digest": "sha256:ba4ba9781299433186ff7c48651b555d3fc6aef7c51f5828f2ef34ed300d64e7",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "fullText.slice(lastLine, last.offset)",
+          "gaps": [],
+          "mutator": "MethodExpression",
+          "position": {
+            "end": 68,
+            "line": 36,
+            "start": 31
+          },
+          "replacement": "fullText",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rba4ba9781299433186ff7c48651b555d3fc6aef7c51f5828f2ef34ed300d64e7",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 37,
+        "mutator": "MethodExpression",
+        "replacement": "fullText",
+        "source": "fullText.slice(lastLine, last.offset)"
+      },
+      "reason": "Only the indentation for a newly inserted icon can change. The inserted name, physical destination, ordering and existing source content stay the same.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:37Z",
+      "digest": "sha256:40ba7758de4e530362ee2f2ecbf9c9e61318441c98b1ee961493ecd666db6c7b",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "/^[\\t ]+$/",
+          "gaps": [],
+          "mutator": "Regex",
+          "position": {
+            "end": 42,
+            "line": 37,
+            "start": 32
+          },
+          "replacement": "/^[\\t ]$/",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r40ba7758de4e530362ee2f2ecbf9c9e61318441c98b1ee961493ecd666db6c7b",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 38,
+        "mutator": "Regex",
+        "replacement": "/^[\\t ]$/",
+        "source": "/^[\\t ]+$/"
+      },
+      "reason": "Only the indentation for a newly inserted icon can change. The inserted name, physical destination, ordering and existing source content stay the same.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:37Z",
+      "digest": "sha256:77f0a39a9db58324c2a353fc36f17a10f11832ecfb384352a861e7f2919880dd",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:87a49ffc113a0b8e775a534bcec417e12e69db82df8b0f529ad88ccb5c7660f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "last && /^[\\t ]+$/.test(lastIndent)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 59,
+            "line": 37,
+            "start": 24
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r77f0a39a9db58324c2a353fc36f17a10f11832ecfb384352a861e7f2919880dd",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 38,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "last && /^[\\t ]+$/.test(lastIndent)"
+      },
+      "reason": "Only the indentation for a newly inserted icon can change. The inserted name, physical destination, ordering and existing source content stay the same.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:29Z",
+      "digest": "sha256:9dead36fc42c8efde901d14ea9d6edf166ed0cbaf56d68bfe0e43d2797083f7e",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "getServices().likec4.parser.Lexer.tokenize(text.slice(offset, declaration.range.end)).tokens\n    .filter(token => token.image === ',' || token.image === '}' || token.image === ';')",
+          "gaps": [],
+          "mutator": "MethodExpression",
+          "position": {
+            "end": 88,
+            "line": 23,
+            "start": 10
+          },
+          "replacement": "getServices().likec4.parser.Lexer.tokenize(text.slice(offset, declaration.range.end)).tokens",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9dead36fc42c8efde901d14ea9d6edf166ed0cbaf56d68bfe0e43d2797083f7e",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 24,
+        "mutator": "MethodExpression",
+        "replacement": "getServices().likec4.parser.Lexer.tokenize(text.slice(offset, declaration.range.end)).tokens",
+        "source": "getServices().likec4.parser.Lexer.tokenize(text.slice(offset, declaration.range.end)).tokens\n    .filter(token => token.image === ',' || token.image === '}' || token.image === ';')"
+      },
+      "reason": "The callers separately select closing braces, commas and semicolons by token image. Keeping other lexer tokens cannot change those selections or their offsets.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:29Z",
+      "digest": "sha256:d3a1e062b8b3600a87bb7ac118d40abd983d17c58afd387c79fcebd0f6387c5f",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "token.image === ',' || token.image === '}' || token.image === ';'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 87,
+            "line": 24,
+            "start": 22
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd3a1e062b8b3600a87bb7ac118d40abd983d17c58afd387c79fcebd0f6387c5f",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 25,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "token.image === ',' || token.image === '}' || token.image === ';'"
+      },
+      "reason": "The callers separately select closing braces, commas and semicolons by token image. Keeping other lexer tokens cannot change those selections or their offsets.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:30Z",
+      "digest": "sha256:b2f5ed10da72fd7cc7f438ed6530e35d8d079edd3fbddf542e9535cbaf23dd35",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "end > 0",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 30,
+            "line": 37,
+            "start": 23
+          },
+          "replacement": "end >= 0",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rb2f5ed10da72fd7cc7f438ed6530e35d8d079edd3fbddf542e9535cbaf23dd35",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 38,
+        "mutator": "EqualityOperator",
+        "replacement": "end >= 0",
+        "source": "end > 0"
+      },
+      "reason": "Only an empty source receives a leading line break. The added import and its binding are unchanged, and there is no existing source text to preserve.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:30Z",
+      "digest": "sha256:be1fd634063b3c9e43a296081dca8cc2328bef1e05078cd0b64f51e81ff2716d",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "end > 0",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 30,
+            "line": 37,
+            "start": 23
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbe1fd634063b3c9e43a296081dca8cc2328bef1e05078cd0b64f51e81ff2716d",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 38,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "end > 0"
+      },
+      "reason": "Only an empty source receives a leading line break. The added import and its binding are unchanged, and there is no existing source text to preserve.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:31Z",
+      "digest": "sha256:83dc6f8aa7ce45d19f3f08369084e4dff6a5a624625592bb86bab87619749645",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'the import list has no recovered closing brace'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 99,
+            "line": 44,
+            "start": 51
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r83dc6f8aa7ce45d19f3f08369084e4dff6a5a624625592bb86bab87619749645",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 45,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'the import list has no recovered closing brace'"
+      },
+      "reason": "A missing closing brace still rejects the write with InvalidWriteError on the file field. Only the prose reason changes.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:32Z",
+      "digest": "sha256:6f969ff2d4ac6457f545814cf53d567000d8f22d8bdff37ffc00526aca8d6cd8",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "token.offset < close.offset",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 105,
+            "line": 45,
+            "start": 78
+          },
+          "replacement": "token.offset <= close.offset",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6f969ff2d4ac6457f545814cf53d567000d8f22d8bdff37ffc00526aca8d6cd8",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 46,
+        "mutator": "EqualityOperator",
+        "replacement": "token.offset <= close.offset",
+        "source": "token.offset < close.offset"
+      },
+      "reason": "The widened range adds the closing brace token. The consumers of the range select only commas and semicolons.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:33Z",
+      "digest": "sha256:70bffd18076e4fd9d6251665d7bd03e94d24b8b8342ce10be121a906e6c5989b",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "line > last.range.end",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 28,
+            "line": 52,
+            "start": 7
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r70bffd18076e4fd9d6251665d7bd03e94d24b8b8342ce10be121a906e6c5989b",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 53,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "line > last.range.end"
+      },
+      "reason": "An identifier is nonempty and cannot contain a line break. A whitespace-only prefix on the line of the closing brace already places that line after the last identifier.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:33Z",
+      "digest": "sha256:9c289dbe8ad8a15e409527a67ce7d697b3b728f71b5e4c2a5c859e0012cc0edb",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "line > last.range.end",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 28,
+            "line": 52,
+            "start": 7
+          },
+          "replacement": "line >= last.range.end",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9c289dbe8ad8a15e409527a67ce7d697b3b728f71b5e4c2a5c859e0012cc0edb",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 53,
+        "mutator": "EqualityOperator",
+        "replacement": "line >= last.range.end",
+        "source": "line > last.range.end"
+      },
+      "reason": "An identifier is nonempty and cannot contain a line break. A whitespace-only prefix on the line of the closing brace already places that line after the last identifier.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:34Z",
+      "digest": "sha256:667f7f03bd9f8c05155671305f80a5b7f6fa84e1714d42df8e935617a730994c",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "commas.filter(token => token.end <= item.range.offset)",
+          "gaps": [],
+          "mutator": "MethodExpression",
+          "position": {
+            "end": 75,
+            "line": 69,
+            "start": 21
+          },
+          "replacement": "commas",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r667f7f03bd9f8c05155671305f80a5b7f6fa84e1714d42df8e935617a730994c",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 70,
+        "mutator": "MethodExpression",
+        "replacement": "commas",
+        "source": "commas.filter(token => token.end <= item.range.offset)"
+      },
+      "reason": "The preceding comma is used only when there is no following comma. A lexer comma cannot overlap an identifier, so in that branch all commas precede it.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:24:34Z",
+      "digest": "sha256:ee4fb5094a5bce5d84670f37a88e3e5326c7fe584d534441ae9d4d1101a79a72",
+      "fingerprint": {
+        "file": "src/mutator/import-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a48e5a7060396f830ab6e2fd5850838362f16280c31e29f2142bfa081a77b91f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "token.end <= item.range.offset",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 74,
+            "line": 69,
+            "start": 44
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/import-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ree4fb5094a5bce5d84670f37a88e3e5326c7fe584d534441ae9d4d1101a79a72",
+      "readable": {
+        "file": "src/mutator/import-ops.ts",
+        "line": 70,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "token.end <= item.range.offset"
+      },
+      "reason": "The preceding comma is used only when there is no following comma. A lexer comma cannot overlap an identifier, so in that branch all commas precede it.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
     }
   ],
   "format": 1

@@ -32,7 +32,9 @@ it('I01 edits one source occurrence and keeps the other file linked', async () =
   await valid();
   expect(app.addImport({ project: 'default', name: 'helper', file: b, form: 'list' })).toEqual({ changedFiles: [b] });
   await valid();
-  expect(app.listImports().find(({ project }) => project === 'default')?.items[0]?.target?.fqn).toBe('@default.helper');
+  expect(app.listImports().find(({ project }) => project === 'default')).toMatchObject({
+    form: 'list', items: [{ name: 'helper', target: { fqn: '@default.helper' } }],
+  });
   expect(app.removeImport({ project: 'default', name: 'helper', file: b })).toEqual({ changedFiles: [b] });
   await valid();
   expect(app.serialize()[b]).not.toContain('helper');
@@ -66,19 +68,65 @@ it('C1 keeps the declaration after a removed import with inner comments', async 
   await expectValidLikeC4(app.serialize(), { configuredProjects });
 });
 
-it('W1 adds a braced import item before its own terminator', async () => {
-  const source = `import {\n  peer /* after peer */; // list terminator\n} from 'provider'; // declaration terminator\n${base[a]}`;
-  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: { ...base, [a]: source }, configs })).bind('app');
+it.each([
+  {
+    name: 'a list with an internal terminator after a comment',
+    before: "import {\n  peer /* after peer */; // list terminator\n} from 'provider'; // declaration terminator\n",
+    after: "import {\n  peer /* after peer */, remote; // list terminator\n} from 'provider'; // declaration terminator\n",
+    names: ['peer', 'remote'],
+  },
+  {
+    name: 'a list with its terminator next to an identifier',
+    before: "import {\n  peer; // list terminator\n} from 'provider'\n",
+    after: "import {\n  peer, remote; // list terminator\n} from 'provider'\n",
+    names: ['peer', 'remote'],
+  },
+  {
+    name: 'a list with two entries and only a declaration terminator',
+    before: "import { peer, spare } from 'provider';\n",
+    after: "import { peer, spare, remote } from 'provider';\n",
+    names: ['peer', 'spare', 'remote'],
+  },
+])('W1 appends an import to $name', async ({ before, after, names }) => {
+  const providerModel = base[provider].replace('peer = service', 'peer = service\n  spare = service');
+  const files = { ...base, [a]: before + base[a], [provider]: providerModel };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
   expect(app.addImport({ project: 'provider', name: 'remote', file: a })).toEqual({ changedFiles: [a] });
-  expect(app.serialize()[a]).toBe(`import {\n  peer /* after peer */, remote; // list terminator\n} from 'provider'; // declaration terminator\n${base[a]}`);
-  expect(app.listImports()[0]).toMatchObject({
-    form: 'list',
-    items: [{ name: 'peer', target: { fqn: '@provider.peer' } }, { name: 'remote', target: { fqn: '@provider.remote' } }],
-  });
+  expect(app.serialize()[a]).toBe(after + base[a]);
+  expect(app.listImports()).toMatchObject([{
+    form: 'list', items: names.map(name => ({ name, target: { fqn: `@provider.${name}` } })),
+  }]);
   await expectValidLikeC4(app.serialize(), { configuredProjects });
   const linked = await linkedCatalogueReferences(app.serialize(), { configuredProjects });
   expect(linked.filter(ref => ref.file === a && ref.role === 'global-or-import').map(ref => ref.target))
-    .toEqual([{ model: 'peer' }, { model: 'remote' }]);
+    .toEqual(names.map(name => ({ model: name })));
+});
+
+it('I01 appends an explicit bare import after an unterminated source line', async () => {
+  const source = `import { peer } from 'provider'\n${base[a]}// keep this comment`;
+  const files = { ...base, [a]: source };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(app.addImport({ project: 'provider', name: 'remote', file: a, form: 'single' })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual({ ...files, [a]: `${source}\nimport remote from 'provider'\n` });
+  expect(app.listImports()).toMatchObject([
+    { form: 'list', items: [{ name: 'peer' }] },
+    { form: 'single', items: [{ name: 'remote', target: { fqn: '@provider.remote' } }] },
+  ]);
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
+});
+
+it.each([
+  { clause: '{peer,remote}', removed: 'peer', retained: 'remote', preserved: '// model follows' },
+  { clause: '{peer,remote}', removed: 'remote', retained: 'peer', preserved: '// model follows' },
+  { clause: '{\n  peer, // keep this comment\n  remote\n}', removed: 'peer', retained: 'remote', preserved: '// keep this comment' },
+])('I01 removes $removed from $clause without losing the neighboring import or comment', async ({ clause, removed, retained, preserved }) => {
+  const files = { ...base, [a]: `import ${clause} from 'provider'\n// model follows\n${base[a]}` };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(app.removeImport({ project: 'provider', name: removed, file: a })).toEqual({ changedFiles: [a] });
+  expect(app.listImports()).toMatchObject([{ items: [{ name: retained, target: { fqn: `@provider.${retained}` } }] }]);
+  expect(app.serialize()[a]).toContain(preserved);
+  expect(app.serialize()[b]).toBe(files[b]);
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
 });
 
 it('W1 rejects an append to a recovered import list without its closing brace', async () => {

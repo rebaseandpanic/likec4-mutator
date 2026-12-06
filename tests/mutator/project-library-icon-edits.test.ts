@@ -56,6 +56,25 @@ it('K03 creates, uses and removes one icon and preserves an existing library', a
   expect(app.serialize()[icons]).toBe(library);
 });
 
+it.each([
+  { name: 'inline', library: 'likec4lib { icons { tech:neighbor } }\n' },
+  { name: 'closing brace beside the name', library: 'likec4lib {\n  icons {\n    tech:neighbor }\n}\n' },
+  { name: 'name beside the opening brace', library: 'likec4lib {\n  icons { tech:neighbor\n  }\n}\n' },
+])('K03 adds one declaration to an existing library with $name', async ({ library }) => {
+  const files = { [model]: rawModel, [icons]: library, [reader]: 'model {}\n' };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(app.addLibraryIcon({ name: 'tech:added', file: icons })).toEqual({ changedFiles: [icons] });
+  const written = app.serialize();
+  expect({ ...written, [icons]: library }).toEqual(files);
+  const original = customAt(app, 'tech:neighbor', icons).address;
+  const added = customAt(app, 'tech:added', icons).address;
+  expect(original.offset).toBeLessThan(added.offset);
+  expect(written[icons]!.slice(original.offset, original.end)).toBe('tech:neighbor');
+  expect(written[icons]!.slice(added.offset, added.end)).toBe('tech:added');
+  expect(app.listLibraryIcons({ kind: 'custom' })).toHaveLength(2);
+  await expectValidLikeC4(written, { configuredProjects });
+});
+
 it('C2 keeps the declaration after a removed icon library with CRLF comments', async () => {
   const name = 'tech:storefront-last';
   const tail = ` ${rawModel}views { view kept { include client } }\n`;
@@ -163,4 +182,15 @@ it('K05 rejects stale and cross-project addresses after byte-identical recreatio
   expect(app.removeLibraryIcon({ address: fresh })).toEqual({ changedFiles: [icons] });
   await valid();
   expect(app.serialize()[icons]).toBe(declaration(other));
+});
+
+it('K05 removes the final icon of the second library in one file', async () => {
+  const first = 'tech:first-library';
+  const other = 'tech:second-library';
+  const files = { [icons]: declaration(first) + declaration(other), [model]: rawModel, [reader]: 'model {}\n' };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(app.removeLibraryIcon({ address: customAt(app, other, icons).address })).toEqual({ changedFiles: [icons] });
+  expect(app.serialize()).toEqual({ ...files, [icons]: declaration(first) });
+  expect(app.listLibraryIcons({ kind: 'custom' })).toMatchObject([{ name: first, file: icons }]);
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
 });
