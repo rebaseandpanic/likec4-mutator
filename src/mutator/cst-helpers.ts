@@ -401,7 +401,7 @@ export function planBodyLinkReplacement(
     const insert = buildInsertBodySnippet(
       node,
       indent,
-      (ii) => written.map((link) => ii + link + '\n').join(''),
+      (ii) => written.map(({ text }) => ii + text + '\n').join(''),
       inserts,
     );
     return neighbors => insert ? [...neighbors, insert] : [...neighbors];
@@ -423,6 +423,11 @@ interface LinkOccurrence {
   label: string;
   colon: boolean;
   terminator: boolean;
+}
+
+interface WrittenLink {
+  text: string;
+  endsWithUrl: boolean;
 }
 
 /** Match authored links before formatting the replacement in the caller's order. */
@@ -463,11 +468,12 @@ export function planLinkReplacement(props: readonly LinkProperty[], links: reado
     const candidates = [...remaining].filter(link => link.url === url);
     if (candidates.length === 1) matches[indices[0]!] = candidates[0];
   }
-  const written = input.map(({ url, literal }, index) => {
+  const written = input.map(({ url, literal }, index): WrittenLink => {
     const match = matches[index];
     const separator = match?.colon ? 'link: ' : 'link ';
-    if (literal) return separator + url + ' ' + literal + (match?.terminator ? ';' : '');
-    return separator + url + (match?.terminator ? ' ;' : '');
+    const label = literal ? ' ' + literal : '';
+    const terminator = match?.terminator ? (literal ? ';' : ' ;') : '';
+    return { text: separator + url + label + terminator, endsWithUrl: label === '' && terminator === '' };
   });
   return { existing, written };
 }
@@ -477,7 +483,7 @@ export function editLinkSpans(
   fullText: string,
   existing: readonly Pick<LinkOccurrence, 'offset' | 'end'>[],
   neighbors: readonly TextEdit[],
-  replacement: readonly string[] = [],
+  replacement: readonly WrittenLink[] = [],
   innerIndent = '',
 ): TextEdit[] {
   const spans: Array<{ offset: number; end: number }> = [];
@@ -521,10 +527,10 @@ export function editLinkSpans(
         for (const edit of prior) edits.splice(edits.indexOf(edit), 1);
         edits.push({
           offset: start, end: comment, copies, preserveLineEndings: true, retainedLineComment,
-          newText: prefix + (hasCode ? eol : '') + written.map(link => (hasCode ? innerIndent : indentation) + link + eol).join('') + indentation,
+          newText: prefix + (hasCode ? eol : '') + written.map(({ text }) => (hasCode ? innerIndent : indentation) + text + eol).join('') + indentation,
         });
       } else {
-        const lines = written.map(link => (ownLine ? indentation : innerIndent) + link + eol).join('');
+        const lines = written.map(({ text }) => (ownLine ? indentation : innerIndent) + text + eol).join('');
         edits.push({ offset: before, end: comment, newText: (ownLine ? '' : eol) + lines + indentation, retainedLineComment });
       }
       continue;
@@ -541,9 +547,11 @@ export function editLinkSpans(
       edits.push({ ...removal, offset: start, end: stop });
     }
     else if (removal.wholeLines) {
-      edits.push({ ...removal, newText: written.map(link => indentation + link + '\n').join('') });
+      edits.push({ ...removal, newText: written.map(({ text }) => indentation + text + '\n').join('') });
     } else {
-      edits.push({ offset, end, newText: written.join(' ') });
+      // The URI lexer would absorb a neighboring token after a bare URL.
+      const separator = written.at(-1)?.endsWithUrl && /\S/.test(fullText.charAt(end)) ? ' ' : '';
+      edits.push({ offset, end, newText: written.map(({ text }) => text).join(' ') + separator });
     }
   }
   return edits;

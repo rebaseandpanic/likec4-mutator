@@ -263,7 +263,7 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
     if (patch.tags.length > 0) inserts.prepend(`${inner}${patch.tags.map(formatTag).join(' ')}\n`);
   }
   const links = patch.links === undefined ? undefined : planLinkReplacement(props, patch.links);
-  for (const written of links?.written ?? []) inserts.append(inner + written + '\n');
+  for (const { text } of links?.written ?? []) inserts.append(inner + text + '\n');
 
   const styleEntries: Array<[string, string | null]> = [];
   for (const [key, value] of Object.entries(patch.style ?? {})) {

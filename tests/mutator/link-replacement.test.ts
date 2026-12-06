@@ -77,6 +77,40 @@ it.each([
   expect(native.elements.app?.links?.map(({ url, title }) => ({ url, title }))).toEqual(effective);
 });
 
+it.each([
+  {
+    position: 'at the end of a compact body',
+    old: "link: https://same.example 'A'}",
+    written: 'link: https://same.example }',
+    links: [{ url: same }],
+    original: [{ url: same, title: 'A' }],
+    effective: [{ url: same }],
+  },
+  {
+    position: 'before an adjacent link on the same line',
+    old: "link: https://same.example 'A'link https://next.example 'B';}",
+    written: "link: https://same.example link https://next.example 'B';}",
+    links: [{ url: same }, { url: 'https://next.example', label: 'B' }],
+    original: [{ url: same, title: 'A' }, { url: 'https://next.example', title: 'B' }],
+    effective: [{ url: same }, { url: 'https://next.example', title: 'B' }],
+  },
+])('delimits an unlabeled URL $position without adding a terminator', async ({ old, written, links, original, effective }) => {
+  const head = 'specification { element service }\nmodel { app = service { ';
+  const tail = ' }\n';
+  const before = { 'model.c4': head + old + tail };
+  const nativeBefore = await buildLikeC4Model(before);
+  expect(nativeBefore.errors).toEqual([]);
+  expect(nativeBefore.elements.app?.links?.map(({ url, title }) => ({ url, title }))).toEqual(original);
+
+  const mutator = LikeC4Mutator.fromFiles(before);
+  expect(mutator.updateElement('app', { links }).changedFiles).toEqual(['model.c4']);
+  const after = mutator.serialize();
+  expect(after['model.c4']).toBe(head + written + tail);
+  const nativeAfter = await buildLikeC4Model(after);
+  expect(nativeAfter.errors).toEqual([]);
+  expect(nativeAfter.elements.app?.links?.map(({ url, title }) => ({ url, title }))).toEqual(effective);
+});
+
 it('splits reordered CRLF links before the original LF comment and keeps the scoped binding', async () => {
   const file = 'app/model.c4';
   const start = 'specification { element service }\r\nmodel {\r\n  app = service {\r\n'
