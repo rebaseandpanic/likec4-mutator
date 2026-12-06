@@ -15,6 +15,7 @@
  * (`error.related` equals a literal list), P (a precondition asserted first).
  */
 import { describe, expect, it } from 'vitest';
+import { LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
@@ -32,6 +33,35 @@ import {
 const SLOW = { timeout: 120_000 };
 
 type Files = Record<string, string>;
+
+it.each([
+  { layout: 'compact', before: ' ', after: '\r\n  ', tags: [] },
+  { layout: 'compact with a tag reference', before: ' #watched ', after: '\r\n    #watched\r\n  ', tags: ['watched'] },
+  { layout: 'multiline', before: '\r\n    #watched\r\n    ', after: '\r\n    #watched\r\n    ', tags: ['watched'] },
+])('preserves the physical trailing link comment when appending kind links ($layout)', SLOW, async ({ before, after, tags }) => {
+  const file = 'app/model.c4';
+  const head = 'specification {\r\n  tag watched\r\n  element ordinary\r\n  element edited {';
+  const comment = '// preserve exactly \t \n';
+  const tail = '  }\r\n}\r\nmodel { consumer = edited control = ordinary }\r\n';
+  const input = head + before + "link: https://kind.example 'Old'; " + comment + tail;
+  const mutator = (await LikeC4Workspace.fromFiles({
+    rootName: 'workspace',
+    configs: { 'app/likec4.config.json': '{"name":"app"}' },
+    files: { [file]: input },
+  })).bind('app');
+  expect(mutator.getElement('consumer')?.tags ?? []).toEqual(tags);
+  expect(mutator.updateKind('element', 'edited', { links: [{ url: 'https://kind.example', label: 'New' }] }))
+    .toEqual({ changedFiles: [file] });
+
+  const edited = mutator.serialize();
+  expect(edited[file]).toBe(head + after + comment + "    link: https://kind.example 'New';\r\n" + tail);
+  expect(mutator.getElement('consumer')?.tags ?? []).toEqual(tags);
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.elements.consumer?.links?.map(({ url, title }) => ({ url, title })))
+    .toEqual([{ url: 'https://kind.example', title: 'New' }]);
+  expect(native.elements.control?.links ?? []).toEqual([]);
+});
 
 it.each([
   { type: 'element', use: 'model { a = edited b = control }\r\n' },

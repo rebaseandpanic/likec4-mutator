@@ -332,12 +332,25 @@ export class BodyInsertions {
       );
       const local = own.map((e) => ({ offset: e.offset - start, end: e.end - start, newText: e.newText }));
       const rendered = applyEdits(fullText.substring(start, stop), local);
-      const content = rendered.trim();
-      if (content === '') return;
-      const leading = rendered.length - rendered.trimStart().length;
-      const trailing = leading + content.length;
-      newText += this.innerIndent;
-      for (const copy of sourceCopies(fullText, start, stop, own)) {
+      let leading = rendered.length - rendered.trimStart().length;
+      let trailing = rendered.trimEnd().length;
+      if (trailing <= leading) return;
+      let indentation = this.innerIndent;
+      const original = sourceCopies(fullText, start, stop, own);
+      for (const { retainedLineComment: comment } of own) {
+        if (!comment) continue;
+        const copy = original.find(span => span.offset <= comment.offset && span.end >= comment.end);
+        if (!copy) continue;
+        const commentStart = copy.at + comment.offset - copy.offset;
+        if (commentStart === leading) {
+          // The link edit already laid out this standalone comment.
+          leading = lineStart(rendered, commentStart);
+          indentation = '';
+        }
+        trailing = Math.max(trailing, copy.at + comment.end - copy.offset);
+      }
+      newText += indentation;
+      for (const copy of original) {
         const begin = Math.max(leading, copy.at);
         const end = Math.min(trailing, copy.at + copy.end - copy.offset);
         if (begin < end) copies.push({
@@ -346,7 +359,9 @@ export class BodyInsertions {
           at: newText.length + begin - leading,
         });
       }
-      newText += content + this.eol;
+      const content = rendered.slice(leading, trailing);
+      newText += content;
+      if (!/[\r\n]$/.test(content)) newText += this.eol;
     };
     let start = from;
     for (const [offset, lines] of anchored) {

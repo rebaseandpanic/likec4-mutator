@@ -494,6 +494,8 @@ export function editLinkSpans(
     const commentLead = /^[ \t]*(?=\/\/)/.exec(fullText.slice(end));
     if (commentLead) {
       const comment = end + commentLead[0].length;
+      const commentText = /^[^\r\n]*(?:\r\n|[\r\n])?/.exec(fullText.slice(comment))![0];
+      const retainedLineComment = { offset: comment, end: comment + commentText.length };
       const trimmedPrefix = fullText.slice(lineStart, offset).replace(/[ \t]+$/, '');
       const before = lineStart + trimmedPrefix.length;
       const eol = lineEndingOf(fullText);
@@ -518,12 +520,12 @@ export function editLinkSpans(
           });
         for (const edit of prior) edits.splice(edits.indexOf(edit), 1);
         edits.push({
-          offset: start, end: comment, copies, preserveLineEndings: true,
+          offset: start, end: comment, copies, preserveLineEndings: true, retainedLineComment,
           newText: prefix + (hasCode ? eol : '') + written.map(link => (hasCode ? innerIndent : indentation) + link + eol).join('') + indentation,
         });
       } else {
         const lines = written.map(link => (ownLine ? indentation : innerIndent) + link + eol).join('');
-        edits.push({ offset: before, end: comment, newText: (ownLine ? '' : eol) + lines + indentation });
+        edits.push({ offset: before, end: comment, newText: (ownLine ? '' : eol) + lines + indentation, retainedLineComment });
       }
       continue;
     }
