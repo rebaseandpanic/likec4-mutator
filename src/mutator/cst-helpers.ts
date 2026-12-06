@@ -4,7 +4,7 @@
  * operate on offsets, raw text, and minimal AST shapes.
  */
 import { commentRanges } from '../parser/grammar.js';
-import { lineEndingOf, sourceCopies, type TextEdit } from './text-edit.js';
+import { lineEndingOf, sourceCopies, sourcePayloadStart, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { escapeString, formatLinkUrl, formatTag } from './codegen.js';
 
@@ -108,7 +108,8 @@ export interface RemovalEdit extends TextEdit {
 export function buildRemovalEdit(
   fullText: string, offset: number, end: number, options?: { keepLineComments?: boolean },
 ): RemovalEdit {
-  const lineStart = fullText.lastIndexOf('\n', offset - 1) + 1;
+  const payloadStart = sourcePayloadStart(fullText);
+  const lineStart = Math.max(payloadStart, fullText.lastIndexOf('\n', offset - 1) + 1);
   const newlineAfter = fullText.indexOf('\n', end);
   const lineEnd = newlineAfter === -1 ? fullText.length : newlineAfter;
   const leading = fullText.substring(lineStart, offset);
@@ -127,9 +128,9 @@ export function buildRemovalEdit(
     // that ends the previous line instead (nothing follows, so nothing can
     // be joined to it).
     let start = lineStart;
-    if (start > 0) {
+    if (start > payloadStart) {
       start--;
-      if (start > 0 && fullText[start - 1] === '\r') start--;
+      if (start > payloadStart && fullText[start - 1] === '\r') start--;
     }
     return { offset: start, end: fullText.length, newText: '', wholeLines: true };
   }
@@ -451,7 +452,7 @@ export function buildReplaceTagsInPlaceEdit(
   tagsCst: { offset: number; end: number },
   tags: string[],
 ): TextEdit {
-  const lineStart = fullText.lastIndexOf('\n', tagsCst.offset - 1) + 1;
+  const lineStart = Math.max(sourcePayloadStart(fullText), fullText.lastIndexOf('\n', tagsCst.offset - 1) + 1);
   const leading = fullText.substring(lineStart, tagsCst.offset);
   const separator = /^[ \t]*$/.test(leading) ? '\n' + leading : ' ';
   return { offset: tagsCst.offset, end: tagsCst.end, newText: tags.map((t) => formatTag(t)).join(separator) };
@@ -462,7 +463,7 @@ export function buildReplaceTagsInPlaceEdit(
  * precedes `offset` on that line, else undefined.
  */
 export function ownLineIndent(fullText: string, offset: number): string | undefined {
-  const lineStart = fullText.lastIndexOf('\n', offset - 1) + 1;
+  const lineStart = Math.max(sourcePayloadStart(fullText), fullText.lastIndexOf('\n', offset - 1) + 1);
   const leading = fullText.substring(lineStart, offset);
   return /^[ \t]*$/.test(leading) ? leading : undefined;
 }

@@ -1,7 +1,7 @@
 /**
  * Core primitive for text-level mutations.
  *
- * A TextEdit describes a replacement of a byte range in the source string.
+ * A TextEdit describes a replacement of a UTF-16 range in the source string.
  * Edits must not overlap; applyEdits will sort them in reverse offset order
  * so that applying each edit does not shift the positions of earlier ones.
  */
@@ -22,6 +22,11 @@ export interface SourceCopy {
   offset: number;
   end: number;
   at: number;
+}
+
+/** Offset of the source payload after an optional UTF-8 signature. */
+export function sourcePayloadStart(source: string): number {
+  return source.startsWith('\uFEFF') ? 1 : 0;
 }
 
 /** Map original text into a rendered range using the copies declared by each edit. */

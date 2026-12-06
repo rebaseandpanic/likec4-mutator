@@ -5,7 +5,7 @@ import type { ImportDeclaration, ImportItem } from '../query/import-index.js';
 import type { SourceAddress } from '../workspace/source-address.js';
 import { escapeString } from './codegen.js';
 import { buildRemovalEdit, removeBlockKeepingComments } from './cst-helpers.js';
-import type { TextEdit } from './text-edit.js';
+import { sourcePayloadStart, type TextEdit } from './text-edit.js';
 import { InvalidWriteError } from './write-checks.js';
 
 export interface AddImportOptions {
@@ -35,7 +35,7 @@ export function addImportEdits(doc: ParsedDocument, declarations: readonly Impor
   const list = form === 'single' ? undefined : declarations.find(entry => entry.project === project && entry.form === 'list' && entry.items.length > 0);
   if (!list) {
     const end = fullText.length;
-    const separator = end > 0 && !fullText.endsWith('\n') ? '\n' : '';
+    const separator = end > sourcePayloadStart(fullText) && !fullText.endsWith('\n') ? '\n' : '';
     return [{ offset: end, end, newText: `${separator}${snippet}\n` }];
   }
 

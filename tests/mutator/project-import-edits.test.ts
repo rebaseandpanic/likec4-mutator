@@ -21,6 +21,58 @@ const base = {
   [loose]: 'specification { element service }\nmodel { helper = service }\n',
 };
 
+it('adds and removes the sole import in a signed source without consuming the signature', async () => {
+  const signed = "\uFEFFimport remote from 'provider'";
+  const bind = async (text: string) => (await LikeC4Workspace.fromFiles({
+    rootName: 'workspace', files: { ...base, [b]: text }, configs,
+  })).bind('app');
+
+  const empty = await bind('\uFEFF');
+  expect(empty.addImport({ project: 'provider', name: 'remote', file: b })).toEqual({ changedFiles: [b] });
+  expect(empty.serialize()[b]).toBe(signed + '\n');
+  expect(empty.listImports()).toMatchObject([{ file: b, items: [{ name: 'remote', target: { fqn: '@provider.remote' } }] }]);
+
+  const populated = await bind(signed);
+  const address = populated.listImports()[0]!.items[0]!.address;
+  expect(populated.removeImport({ address })).toEqual({ changedFiles: [b] });
+  expect(populated.serialize()).toEqual({ ...base, [b]: '\uFEFF' });
+
+  const withNeighbor = await bind("\uFEFFimport peer from 'provider'\nimport remote from 'provider'");
+  expect(withNeighbor.removeImport({ address: withNeighbor.listImports()[1]!.items[0]!.address }))
+    .toEqual({ changedFiles: [b] });
+  expect(withNeighbor.serialize()[b]).toBe("\uFEFFimport peer from 'provider'");
+  expect(withNeighbor.listImports()).toMatchObject([{ file: b, items: [{ name: 'peer', target: { fqn: '@provider.peer' } }] }]);
+});
+
+it('requires a fresh import address after replacing or removing only the signature', async () => {
+  const payload = "import { peer, remote } from 'provider'\n";
+  const files = (prefix: string) => ({ ...base, [b]: prefix + payload });
+  const workspace = (prefix: string) => LikeC4Workspace.fromFiles({
+    rootName: 'workspace', files: files(prefix), configs,
+  });
+  const signed = await workspace('\uFEFF');
+  const address = signed.bind('app').listImports()[0]!.items[1]!.address;
+  const freshSigned = signed.bind('app');
+  expect(freshSigned.removeImport({ address })).toEqual({ changedFiles: [b] });
+  expect(freshSigned.serialize()[b]).toBe("\uFEFFimport { peer } from 'provider'\n");
+
+  for (const sample of [
+    { prefix: ' ', offset: address.offset, end: address.end },
+    { prefix: '', offset: address.offset - 1, end: address.end - 1 },
+  ]) {
+    const changed = (await workspace(sample.prefix)).bind('app');
+    const current = changed.listImports()[0]!.items[1]!.address;
+    expect(current).toMatchObject({ offset: sample.offset, end: sample.end });
+    expect(current.fingerprint).not.toBe(address.fingerprint);
+    expect(() => changed.removeImport({ address })).toThrow(
+      expect.objectContaining({ name: 'InvalidWriteError', field: 'address' }),
+    );
+    expect(changed.serialize()).toEqual(files(sample.prefix));
+    expect(changed.removeImport({ address: current })).toEqual({ changedFiles: [b] });
+    expect(changed.listImports()[0]!.items).toMatchObject([{ name: 'peer', target: { fqn: '@provider.peer' } }]);
+  }
+});
+
 it('I01 edits one source occurrence and keeps the other file linked', async () => {
   const first = `import { peer, /* neighbor */ remote } from "provider"\n// keep model\n${base[a]}`.replaceAll('\n', '\r\n');
   const secondProvider = 'other/model.c4';

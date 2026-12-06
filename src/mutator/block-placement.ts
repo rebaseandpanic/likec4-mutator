@@ -13,7 +13,7 @@ import { getNodeIndent } from './indent.js';
 import { BodyInsertions } from './body-layout.js';
 import type { CstNodeLike } from './cst-helpers.js';
 import type { TextEdit } from './text-edit.js';
-import { lineEndingOf, withLineEnding } from './text-edit.js';
+import { lineEndingOf, sourcePayloadStart, withLineEnding } from './text-edit.js';
 import { checkFile, InvalidWriteError } from './write-checks.js';
 
 /** Keyword of a top-level block a construct can be placed in. */
@@ -144,7 +144,7 @@ export function blockInsertEdit(
     if (!edit) throw new Error(`internal: no edit for the ${keyword} block insertion`);
     return withLineEnding([edit], eol)[0]!;
   }
-  const separator = fullText === '' ? '' : /\r?\n$/.test(fullText) ? '\n' : '\n\n';
+  const separator = fullText.length === sourcePayloadStart(fullText) ? '' : /\r?\n$/.test(fullText) ? '\n' : '\n\n';
   const folder = header?.folder !== undefined ? ` '${escapeString(header.folder)}'` : '';
   const newText = `${separator}${keyword}${folder} {\n${snippet('  ')}\n}\n`;
   return withLineEnding([{ offset: fullText.length, end: fullText.length, newText }], eol)[0]!;

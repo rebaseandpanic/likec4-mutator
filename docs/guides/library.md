@@ -230,6 +230,13 @@ A change anywhere in the addressed file requires a fresh address. Changes to a
 different file leave the address usable. The issuing live mutator also tracks
 the file revision. [Import details](model.md#imports) · [Library icon details](model.md#library-icons)
 
+The parser accepts a single leading UTF-8 byte order mark (BOM). Full source
+snapshots and serialized files retain it, and occurrence fingerprints include it.
+Offsets and columns count UTF-16 code units in the original decoded text. The
+first token immediately after a BOM starts at offset 1 and zero-based column 1.
+Later lines use their ordinary columns. A declaration slice starts at the
+declaration token, so it excludes the file's signature.
+
 ## Migrating to 0.16.0
 
 - **Input and scope.** Directory CLI reads and writes select a single project. A

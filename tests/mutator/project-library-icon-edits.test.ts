@@ -23,6 +23,47 @@ function customAt(app: LikeC4Mutator, name: string, file?: string): CustomLibrar
   return icon;
 }
 
+it('requires a fresh icon address after replacing or removing only the signature', async () => {
+  const unused = 'tech:signed-unused';
+  const neighbor = 'tech:signed-neighbor';
+  const files = (prefix: string) => ({
+    [icons]: prefix + declaration(unused, neighbor),
+    [model]: 'specification { element service }\nmodel { client = service { icon tech:signed-neighbor } }\n',
+    [reader]: 'model {}\n',
+  });
+  const workspace = (prefix: string) => LikeC4Workspace.fromFiles({
+    rootName: 'workspace', files: files(prefix), configs,
+  });
+  const checkNeighbor = (app: LikeC4Mutator) => expect(app.listLibraryIconUses({ name: neighbor }))
+    .toMatchObject([{ file: model, target: { file: icons, kind: 'custom', name: neighbor } }]);
+  const signed = await workspace('\uFEFF');
+  const freshSigned = signed.bind('app');
+  const address = customAt(signed.bind('app'), unused).address;
+  checkNeighbor(freshSigned);
+  expect(freshSigned.removeLibraryIcon({ address })).toEqual({ changedFiles: [icons] });
+  expect(freshSigned.serialize()[icons]).toBe('\uFEFF' + declaration(neighbor));
+  checkNeighbor(freshSigned);
+
+  for (const sample of [
+    { prefix: ' ', offset: address.offset, end: address.end },
+    { prefix: '', offset: address.offset - 1, end: address.end - 1 },
+  ]) {
+    const changed = (await workspace(sample.prefix)).bind('app');
+    checkNeighbor(changed);
+    const current = customAt(changed, unused).address;
+    expect(current).toMatchObject({ offset: sample.offset, end: sample.end });
+    expect(current.fingerprint).not.toBe(address.fingerprint);
+    expect(() => changed.removeLibraryIcon({ address })).toThrow(
+      expect.objectContaining({ name: 'InvalidWriteError', field: 'address' }),
+    );
+    expect(changed.serialize()).toEqual(files(sample.prefix));
+    expect(changed.removeLibraryIcon({ address: current })).toEqual({ changedFiles: [icons] });
+    expect(changed.serialize()[icons]).toBe(sample.prefix + declaration(neighbor));
+    expect(changed.listLibraryIcons({ kind: 'custom' })).toMatchObject([{ name: neighbor, file: icons }]);
+    checkNeighbor(changed);
+  }
+});
+
 it('K03 creates, uses and removes one icon and preserves an existing library', async () => {
   const neighbor = 'tech:storefront-neighbor';
   const newIcon = 'tech:storefront-inline';

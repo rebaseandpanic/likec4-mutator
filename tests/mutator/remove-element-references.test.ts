@@ -1264,6 +1264,41 @@ describe('a cascade in a CRLF file (row 55)', SLOW, () => {
   });
 });
 
+it('uses original UTF-16 coordinates for signed view rules and cascades', SLOW, async () => {
+  const viewFile = 'views.c4';
+  const views = '\uFEFF/* 🧭 */ views { view first { include doomed, keep } }\r\n'
+    + 'views { view second {\r\n  include doomed, keep\r\n} }';
+  const model = 'specification { element service }\nmodel {\n  doomed = service\n  keep = service\n}\n';
+  const files = { [viewFile]: views, 'model.c4': model };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const firstRule = mutator.getView('first')!.rules[0]!;
+  const secondRule = mutator.getView('second')!.rules[0]!;
+  expect(firstRule.sourceRange).toEqual({ offset: 31, end: 51, line: 0, column: 31 });
+  expect(secondRule.sourceRange).toEqual({ offset: 82, end: 102, line: 2, column: 2 });
+  expect(firstRule.text).toBe('include doomed, keep');
+  expect(secondRule.text).toBe('include doomed, keep');
+
+  const error = expectRRE(files, 'doomed', false, mutator);
+  const positions = [
+    { file: viewFile, line: 1, column: 40, role: 'predicate-item' },
+    { file: viewFile, line: 3, column: 11, role: 'predicate-item' },
+  ];
+  expect(error.references).toEqual([
+    { ...positions[0], view: 'first', cascadable: true },
+    { ...positions[1], view: 'second', cascadable: true },
+  ]);
+  expect(mutator.removeElement('doomed', { cascade: true }).cascaded).toEqual(positions);
+  const edited = mutator.serialize();
+  expect(edited).toEqual({
+    [viewFile]: '\uFEFF/* 🧭 */ views { view first { include keep } }\r\n'
+      + 'views { view second {\r\n  include keep\r\n} }',
+    'model.c4': 'specification { element service }\nmodel {\n  keep = service\n}\n',
+  });
+  const retained = await linkedCatalogueReferences({ ...edited, [viewFile]: edited[viewFile]!.slice(1) });
+  expect(retained.filter(({ role }) => role === 'predicate-item').map(({ target }) => target))
+    .toEqual([{ model: 'keep' }, { model: 'keep' }]);
+});
+
 describe('a removal after a write that shifts positions (row 56)', SLOW, () => {
   it('reports the cascade at the positions of the state before the removal', async () => {
     const fx = readFixture('refs-flows');
