@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-06
+
 ### Fixed
 
 - Preserve blank lines and comments when adding a relationship before a model block's inline closing brace. (lc4m-55)
