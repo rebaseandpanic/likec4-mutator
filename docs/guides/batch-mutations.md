@@ -220,6 +220,9 @@ Contribute through an `extend` block, as the library's `addElementExtend(fqn, { 
 
 ### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
 
+`updateKind` link replacements preserve matched separators and keep comments
+at their former slots. [Specification defaults](specification.md#writing)
+
 Kinds use `type: "element"`, `"relationship"` or `"deploymentNode"`. `updateKind` needs at least one field. `style` is checked against the selected kind and merges per field, with `null` removing a field. Relationship kinds also have a separate `multiple` Boolean. `addTag` takes optional `color`, and `updateTag` takes `color` or `null` to clear. `addColor` and `updateColor` take `name` and a literal `value`. `removeColor` takes `name`. A rejection names `mutations[i].<field>`. See [Specification defaults](specification.md#specification-defaults).
 
 ```json

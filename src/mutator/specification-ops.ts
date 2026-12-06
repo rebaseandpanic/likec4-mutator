@@ -7,7 +7,7 @@ import {
   elementStyleEntries, escapeString, formatLinkUrl, formatTag, generateStyleBlock,
   relationshipStyleEntries, type ElementStyle, type RelationshipStyle,
 } from './codegen.js';
-import { removalEditsForRanges, type CstNodeLike } from './cst-helpers.js';
+import { editLinkSpans, planLinkReplacement, removalEditsForRanges, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import { patchStyleFields } from './style-ops.js';
 import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
@@ -88,6 +88,8 @@ export interface KindNode {
 interface KindProperty {
   $type?: string;
   key?: string;
+  title?: unknown;
+  value?: unknown;
   $cstNode?: CstNodeLike & CstNode;
   props?: KindProperty[];
 }
@@ -260,10 +262,8 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
     for (let tags = node.tags; tags; tags = tags.prev) if (tags.$cstNode) removed.push(tags.$cstNode);
     if (patch.tags.length > 0) inserts.prepend(`${inner}${patch.tags.map(formatTag).join(' ')}\n`);
   }
-  if (patch.links !== undefined) {
-    for (const prop of props) if (prop.$type === 'LinkProperty' && prop.$cstNode) removed.push(prop.$cstNode);
-    for (const link of patch.links) inserts.append(kindLinkLine(link, inner));
-  }
+  const links = patch.links === undefined ? undefined : planLinkReplacement(props, patch.links);
+  for (const written of links?.written ?? []) inserts.append(inner + written + '\n');
 
   const styleEntries: Array<[string, string | null]> = [];
   for (const [key, value] of Object.entries(patch.style ?? {})) {
@@ -287,5 +287,6 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
       if (elementStyleEntries(style).length > 0) inserts.append(generateStyleBlock(style, inner));
     }
   }
-  return inserts.apply([...edits, ...removalEditsForRanges(fullText, removed, { keepLineComments: true })]);
+  edits.push(...removalEditsForRanges(fullText, removed, { keepLineComments: true }));
+  return inserts.apply(links ? editLinkSpans(fullText, links.existing, edits) : edits);
 }

@@ -33,6 +33,41 @@ const SLOW = { timeout: 120_000 };
 
 type Files = Record<string, string>;
 
+it.each([
+  { type: 'element', use: 'model { a = edited b = control }\r\n' },
+  { type: 'deploymentNode', use: 'model { a = control }\r\ndeployment { prod = edited }\r\n' },
+  { type: 'relationship', use: 'model { a = control b = control a -[edited]-> b }\r\n' },
+] as const)('appends $type kind links while keeping the old comment before the next property', SLOW, async ({ type, use }) => {
+  const head = "specification {\r\n  element control { link: https://foreign.example 'Foreign'; }\r\n"
+    + '  ' + type + ' edited {\r\n';
+  const tail = '  }\r\n}\r\n' + use;
+  const old = "    technology 'Old' link: https://first.example 'A' // keep LF\n"
+    + "    description 'Following'\r\n    link https://second.example 'B';\r\n";
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': head + old + tail });
+  expect(mutator.updateKind(type, 'edited', {
+    technology: 'New',
+    links: [
+      { url: 'https://second.example', label: 'B' },
+      { url: 'https://first.example', label: 'A' },
+      { url: 'https://foreign.example', label: 'Foreign' },
+    ],
+  })).toEqual({ changedFiles: ['model.c4'] });
+  const middle = "    technology 'New'\r\n    // keep LF\n    description 'Following'\r\n";
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toBe(head + middle + "    link https://second.example 'B';\r\n"
+    + "    link: https://first.example 'A'\r\n    link https://foreign.example 'Foreign'\r\n" + tail);
+  const actual = await buildLikeC4Model(edited);
+  expect(actual.errors).toEqual([]);
+  const affected = type === 'element' ? actual.elements.a
+    : type === 'relationship' ? actual.relations[0] : actual.deployments.elements.prod;
+  expect(affected?.technology).toBe('New');
+  expect(affected?.links?.map(({ url, title }) => [url, title])).toEqual([
+    ['https://second.example', 'B'], ['https://first.example', 'A'], ['https://foreign.example', 'Foreign'],
+  ]);
+  expect(mutator.updateKind(type, 'edited', { links: [] })).toEqual({ changedFiles: ['model.c4'] });
+  expect(mutator.serialize()['model.c4']).toBe(head + middle + tail);
+});
+
 it('Custom palette declaration lifecycle', SLOW, async () => {
   const files = {
     'a.c4': 'specification {\n  element service\n  color neighbour #112233\n}\n',

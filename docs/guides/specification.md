@@ -99,6 +99,11 @@ mutator.updateKind('relationship', 'async', { title: null, technology: 'Kafka' }
 | relationship `description: S` / `technology: S` | `S`, `''` included. An empty relationship description written after the title reads as the kind description. |
 | `metadata` | as without kind defaults |
 
+An `updateKind` link replacement keeps matched separators from that kind.
+Replacement links are appended at the usual kind insertion point. Each old
+trailing comment stays at its original slot on a line of its own, ahead of
+any properties that followed it. [Link matching](write-behavior.md#replacing-links)
+
 ## Palette and tag colors
 
 ```typescript
