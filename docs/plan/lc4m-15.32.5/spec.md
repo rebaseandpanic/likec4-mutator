@@ -1,0 +1,84 @@
+# Final LikeC4 1.60.0 coverage pass
+
+## Problem and goal
+
+Bring the coverage matrix in line with the supported editing contracts, close bounded source-fidelity gaps, and prepare the next minor release. The baseline has 302 grammar rows and 22 rows outside the grammar. Of these, 188 contain at least one incomplete cell. Those cells include several descriptions of the same limit.
+
+## Scope
+
+The audit covers every rated row and the three grammar discrepancies in [the coverage matrix](../../likec4-coverage.md). The feature scope is kind-first creation for named model elements and deployment nodes, explicit empty summaries on creation, leading UTF-8 BOM handling, and preserving authored separators on matched links. Compound extensions such as relationship identity changes, kind changes, extension-block placements and independently editable expression fragments remain separate. The audit assigns each remaining product gap to a linked follow-up. Executable settings and native layout artifacts stay outside the source-editing contract, with their limits recorded in the matrix and README. Verify earlier released behaviors and complete cells as well as the known gaps.
+
+Existing operations continue to accept the same inputs and emit the same default form. The new selector for a declaration form applies only at creation. Existing source syntax and model references remain subject to LikeC4 1.60.0. The release version is 0.17.0.
+
+The baseline parser and native-model probes confirm the supported forms and the syntax discrepancies. [Pinned grammar baseline](spikes/pinned-grammar-baseline.md)
+
+## Scenarios and acceptance
+
+### US-1 — Audit the rated DSL and source behavior
+
+Deliver a complete audit attached to the parent coverage issue. Its baseline key is the grammar rule and sub-row label, or the section and topic for a non-grammar row. Match the exact set of 324 baseline keys, including the initially complete rows. For each Read, Add, Update and Remove cell, or the single status on an outside-grammar row, record the baseline and final status, the observable contract, supporting source or native-model evidence, and a disposition of supported, fixed, inapplicable or exception. Record each independent limit in that cell. Shared evidence can cover multiple keys. Inapplicable cells name the reason and related rated child where applicable. A remaining actionable limit names the affected operation, matrix entry, README entry and linked follow-up. An intentional product boundary names the affected operation and explains the exclusion in both documents. Recheck each of the three documented differences on the production parser with a full input and successful control. The deployment view also has a control that uses the named global style successfully in a logical view.
+
+### US-2 — Choose the written form of a new declaration
+
+Add a named logical element or deployment node using the existing form by default. An explicit `declarationForm` of `kind-first` writes `kind name`. An explicit `name-first` writes `name = kind`. Both forms yield the same identity and effective values when their inputs are equal. The exported logical-element generator also accepts the choice so preview and writes agree. Root and nested insertion, explicit target files, existing properties, and project binding obey the existing placement, reference and eligibility rules. An explicit file is accepted for a root addition and rejected for a child. The SDK, standalone CLI (`--declaration-form`) and batch JSON expose the same two choices. Invalid values report `declarationForm`, `--declaration-form` or `mutations[i].declarationForm` at their respective entry points. A later batch operation addresses the new item by its existing identity. Deployed instances use their own declaration syntax.
+
+### US-3 — Create a declaration with an explicitly empty summary
+
+For logical elements, deployment nodes, and named and unnamed deployed instances, a plain empty string and an explicitly plain empty text value produce the same `summary ''` body property. Both suppress kind or target inheritance. An omitted summary emits no property and retains inheritance. The source-facing SDK reports the explicit empty summary where it reads authored empty text. LikeC4 retains the property in model data, and its deployment getters display no summary for the empty value. Description, title and technology keep their independent values. The direct logical-element generator has the same authored behavior. Check the SDK, standalone CLI and batch input surfaces. Update operations, other empty properties and explicit Markdown retain their existing behavior.
+
+### US-4 — Edit a file with a UTF-8 BOM
+
+A single leading UTF-8 BOM is supported in valid UTF-8 LikeC4 sources. The public parser exposes the original full text. The source-only SDK and workspaces loaded from memory or disk can read, edit and serialize these files. Syntax checks, source-only and project-aware semantic checks, and CLI validation for a selected project or the whole workspace accept the same valid source, with text and JSON diagnostics and either layout setting. Shared and provider files participate in reading and reference resolution under existing edit rules. Complete source snapshots and written files preserve the BOM, line endings and existing final newline behavior. In-place changes touch only changed editable files. A separate output contains the editable sources at their existing relative paths, with unchanged copies byte-identical. Shared, provider and excluded sources outside the editable set stay in the input workspace.
+
+Ranges, source slices, occurrence addresses, reference and cascade positions, and diagnostics use the original decoded UTF-16 text and their existing indexing conventions. A token immediately after the BOM has offset 1 and zero-based column 1, or column 2 in a one-based diagnostic. A second leading BOM is processed as DSL text at that position. Any later U+FEFF follows the ordinary rules at its location, including inside literals. On later lines the BOM contributes no extra column. An individual element's source slice is the exact original declaration range, starting at the declaration token. Plain `get-element --source` writes that slice followed by a LF. The JSON form writes the serialized JSON string followed by its own LF. Address fingerprints include the full original file snapshot. Changing only its BOM invalidates a previously issued import or local icon address. Selecting and removing an occurrence by an address from a BOM-bearing snapshot still works, and unrelated references keep their meaning.
+
+### US-5 — Preserve separators when editing existing links
+
+Apply the rule to link collection replacements on logical elements and relationships, deployment nodes, instances and relationships, views, and element, deployment node and relationship kinds through the SDK, standalone commands and batch. A new link may inherit separators only from its match in the same edited declaration. Compare the old parsed URL with the new validated URL exactly, including its case and encoding. Compare the old label's effective single-line value with the effective value that LikeC4 would read back after rendering the new label. For example, an incoming tab rendered as a space matches the corresponding existing single space. An absent or empty label has the same comparison value on either side. An exact URL and effective label match keeps its separators on reorder. For identical duplicates, the first new copy matches the first old copy, the second matches the second, and so on. Among links left unmatched after those matches, retain separators when exactly one old and one new link share the same URL, such as a label replacement or removal. Different URLs and ambiguous unmatched duplicates are removals and additions. New entries use the existing rendering style. Carry over only actual parsed separators. A semicolon that is part of the URL stays part of its value. When removing a label, a retained standalone semicolon stays separate from the URL.
+
+Keep the current collection order, placement and extension cleanup rules. When the write clears links from one or more extension blocks, their tokens do not transfer to the declaration. Cleanup in an uneditable shared file rejects the complete operation and leaves source and output unchanged. Existing inherited behavior on an empty replacement remains. Interleaved standalone comments and properties keep their bytes and relative order. When a link is rewritten or removed, its trailing `//` comment becomes a standalone comment at the original indentation. If replacement links are inserted at the old line's slot, the standalone comment follows that inserted group. Otherwise the comment stays at the vacated slot. This applies to kind updates that append the replacement links and to cleared links in editable extension blocks. Untouched link lines keep their original text.
+
+For example, reordering `link: https://a 'A';` and `link https://a 'B'` carries the colon and terminating semicolon with label A. After keeping an exact match for B and changing A's label, the unique unmatched same-URL pair carries those tokens to A's replacement. Replacing A's URL emits a new link with default formatting. If two exact duplicate links had different separators, reducing the list to one retains the separators of the first declaration. An old `link: https://a '';` matches an unlabeled replacement even when a second link at that URL changes its label. A normalized single-line label also matches its source spelling under the existing effective-read normalization.
+
+## Architectural boundaries and invariants
+
+- INV-1. Every added form uses the same parser, validation and workspace eligibility contract as its existing equivalent.
+- INV-2. An invalid `declarationForm` uses the field and batch item locations in US-2. Existing link validation errors keep their current behavior. Link URL rejection includes the indexed field where the operation already reports it. Other paths can still report a general invalid URL error, which is an audit follow-up for consistent field locations. A rejected SDK operation preserves its input sources. A standalone or batch validation failure, including a late batch failure after earlier in-memory changes, produces no disk writes.
+- INV-3. Changes outside the deliberate source ranges, including unrelated comments and file signatures, remain byte-identical.
+- INV-4. Read and edit behavioral evidence comes from actual LikeC4 1.60.0 semantics and the public interfaces. Grammar fingerprints establish inventory consistency.
+- INV-5. Executable project configuration remains inert. This release has no new dependencies or network requirements for end users.
+
+Library writes operate on the loaded source set. Directory commands preserve project membership, check destinations before output, and publish changed files sequentially. Their existing I/O-failure behavior applies during publication. There is no persisted data migration or remote service contract. The default declaration spelling stays identical. The release notes distinguish the new option, the empty-summary correction and byte-preservation improvements.
+
+## Success criteria
+
+- SC-001. The audit contains the exact baseline set of 324 keys, with cell-level evidence and decisions, even for earlier complete cells. Every actionable limit has a linked follow-up.
+- SC-002. The production parser rejects each of the three documented unsupported forms and accepts its controls in a complete pinned-version fixture.
+- SC-003. Default, kind-first and name-first additions yield equivalent native definitions and the requested source form. SDK, standalone, batch and the logical generator meet their respective form contracts, including nested placement, invalid form and batch identity cases.
+- SC-004. SDK and native reads distinguish omitted and explicitly empty summaries in each in-scope declaration. Plain and explicit plain empty forms suppress inheritance, and the source-facing SDK and native deployment display getters retain their distinct meanings.
+- SC-005. The source inputs, parsers, edit and validation paths in US-4 accept a single signature. Assertions cover original positions on the first and following lines, the second BOM, the exact SDK element slice, the full text and JSON CLI output including the final LF, stale addressing, in-place and overlay bytes and membership, and rollback on batch validation failure.
+- SC-006. Link replacement paths in US-5 preserve parsed tokens according to the matching examples, including a distinct same-URL pair whose first new label normalizes a tab to a space and whose second label changes. Verify reorders, duplicate additions or removals, URL changes, label removal and adjacent URI or standalone semicolons. A reordered collection that inserts two new lines at the first commented link yields both inserted lines followed by its standalone comment. In kind and extension cleanup, the comment at the removed link stays before later originally following content even when replacement links are written elsewhere. Verify native link values, cross-file cleanup and rollback when an extension is uneditable. Invalid URLs continue to reject without writes.
+- SC-007. The complete unit suite, compile checks, grammar synchronization and production build pass. Measure the changed source with the configured mutation runner, confirm the base and measured scope, and review the full survivor list. Strengthen assertions for real gaps. Record each accepted equivalent or unproductive mutant with a reason in the project registry. Report uncovered mutants, errors, pending results and timeouts separately, and resolve what affects confidence in the run.
+- SC-008. The package manifest, lockfile, matrix, README and changelog describe the prepared 0.17.0 release. Releases are published only on separate owner authorization.
+
+## Clarifications and decisions
+
+- Q: Finish every operation extension before this release, or close the audit with explicit follow-ups? Options: a single release for every semantic/API expansion, or a bounded source-fidelity release plus separate contracts for larger gaps. Decision: the bounded release. A row count overstates independent gaps, and changes to identity, scope and configuration have their own compatibility and reference policies. The parent requirements explicitly allow linked follow-ups. Acceptance still requires a row-by-row outcome.
+- Q: Change the default declaration style or offer an explicit selection? Options: infer it from neighboring text, change the default, or support an opt-in choice. Decision: explicit choice so existing generated source and placement stay predictable.
+- Q: Should the direct generator expose the same behavior? Options: separate preview/writes or share the contract. Decision: parity for the added form option and explicit empty summary, since callers use the public generator to preview authored text.
+- Q: Strip a leading signature in output or keep it? Options: reject, permanently strip it, or interpret it during parsing and preserve the original bytes. Decision: preserve the signature so source files can be edited without an encoding rewrite.
+- Q: Match links by position, URL or URL and label? Decision: keep exact matches first, then unambiguous same-URL label changes within the edited declaration. This keeps author intent for reorders without guessing among unresolved duplicates or moving syntax between blocks.
+- Q: Support DSL examples from newer online documentation? Options: extend recognition beyond the target grammar, or follow 1.60.0. Decision: verify against the pinned version and record upstream differences.
+- Q: How should residual mutation work be handled? Options: rerun or reclassify earlier, unrelated changes, or measure this release's actual changes. Decision: measure this release's changed source and retain source-based reasons for accepted survivors.
+
+### Verification
+
+Unit coverage includes in-process SDK, native LikeC4 model and CLI command tests, source-fixture round trips, and representative file-output scenarios. Use focused checks for each change, then the complete configured unit and changed-source mutation runs. Compile and lint checks include the coverage matrix's grammar synchronization. The existing test suite needs no project credentials. Dedicated integration, end-to-end, deployment smoke and binary-contract test levels are outside this library's test setup.
+
+## Decomposition preview
+
+1. Baseline evidence, parser incompatibilities and row dispositions.
+2. Declaration form and explicit empty summaries.
+3. Source encoding and coordinate preservation.
+4. Link separator preservation.
+5. Follow-up contracts, documentation, and the local release.
