@@ -8,6 +8,7 @@
  * These cases run through `buildProgram`. The expected record positions and
  * the records returned by `validateModel` define the CLI output.
  */
+import { rmSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
@@ -61,6 +62,67 @@ async function run(...args: string[]): Promise<Run> {
   const code = await program.run(args);
   return { code, stdout, stderr };
 }
+
+it('validates signed configured workspaces with selected, whole-workspace and layout modes', SLOW, async () => {
+  const main = 'app/model.c4';
+  const files = {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+    'provider/likec4.config.json': '{"name":"provider"}',
+    'other/likec4.config.json': '{"name":"other"}',
+    [main]: "\uFEFFimport remote from 'provider'\nspecification { element service deploymentNode zone }\n"
+      + 'model { api = service api -> remote api -> common }\nviews { view signedOverview { include api, common } }\n',
+    'provider/model.c4': '\uFEFFspecification { element service }\nmodel { remote = service { leaf = service } }\n',
+    'shared/common.c4': '\uFEFFmodel { common = service }\n',
+    'other/model.c4': '\uFEFFspecification { element service }\nmodel { isolated = service }\n',
+  };
+  const healthy = validationDirectory(files);
+  const descendant = validationDirectory({
+    ...files,
+    [main]: files[main] + 'deployment { zone prod { replica = instanceOf remote } zone origin origin -> prod.replica.leaf }\n',
+  });
+  const invalid = validationDirectory({
+    ...files,
+    'other/first.c4': '\uFEFF\x60model {}',
+    'other/later.c4': '\uFEFFmodel {\n  \x60}\n',
+    'other/signature.c4': '\uFEFF\uFEFFmodel {}',
+  });
+  const selected = ['--project', 'app'];
+  const valid = { code: 0, stdout: '[]\n', stderr: '' };
+  const check = (dir: string, ...flags: string[]) => run('validate', '--dir', dir, ...flags);
+  try {
+    for (const scope of [selected, []]) {
+      expect(await check(healthy, ...scope, '--json')).toEqual(valid);
+      expect(await check(healthy, ...scope, '--json', '--no-layout')).toEqual(valid);
+      expect(await check(descendant, ...scope, '--json', '--no-layout')).toEqual(valid);
+      const result = await check(descendant, ...scope, '--json');
+      expect([result.code, result.stderr]).toEqual([1, '']);
+      expect(JSON.parse(result.stdout)).toEqual([
+        { project: 'app', origin: 'views', message: expect.stringContaining('remote.leaf') },
+      ]);
+    }
+    const text = await check(descendant, ...selected);
+    expect([text.code, text.stdout]).toEqual([1, '']);
+    expect(text.stderr).toMatch(/^\[app\] .*remote\.leaf/);
+
+    expect(await check(invalid, ...selected, '--json')).toEqual(valid);
+    const locations = [
+      { file: 'other/first.c4', line: 1, column: 2 },
+      { file: 'other/later.c4', line: 2, column: 3 },
+      { file: 'other/signature.c4', line: 1, column: 2 },
+    ];
+    const json = await check(invalid, '--no-layout', '--json');
+    expect([json.code, json.stderr]).toEqual([1, '']);
+    expect(JSON.parse(json.stdout)).toEqual(locations.map(location => ({
+      ...location, project: 'other', origin: 'language-services', message: expect.any(String),
+    })));
+    const invalidText = await check(invalid, '--no-layout');
+    expect([invalidText.code, invalidText.stdout]).toEqual([1, '']);
+    expect(lines(invalidText.stderr).map(line => line.split(': ').shift()))
+      .toEqual(locations.map(({ file, line, column }) => '[other] ' + file + ':' + line + ':' + column));
+  } finally {
+    for (const dir of [healthy, descendant, invalid]) rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 /** The lines of a stream, without the final line end. */
 function lines(text: string): string[] {

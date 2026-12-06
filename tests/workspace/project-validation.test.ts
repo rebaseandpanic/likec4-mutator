@@ -268,6 +268,68 @@ views { view providerOverview { include * } }`,
   expect(healthy).toEqual(['provider']);
 });
 
+it.each(['memory', 'directory'] as const)('validates signed provider and shared contributions from %s', async (mode) => {
+  const main = 'app/model.c4';
+  const provider = 'provider/model.c4';
+  const shared = 'shared/model.c4';
+  const configs = {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+    'provider/likec4.config.json': '{"name":"provider"}',
+    'other/likec4.config.json': '{"name":"other"}',
+  };
+  const files = {
+    [main]: "\uFEFFimport remote from 'provider'\n"
+      + 'specification { element service deploymentNode zone }\n'
+      + 'model { api = service api -> remote api -> common }\n'
+      + 'views { view signedOverview { include api, common } }\n',
+    [provider]: '\uFEFFspecification { element service }\nmodel { remote = service { leaf = service } }\n',
+    [shared]: '\uFEFFmodel { common = service }\n',
+    'other/model.c4': '\uFEFFspecification { element service }\nmodel { separate = service }\n',
+  };
+  const root = mode === 'directory' ? fs.mkdtempSync(join(tmpdir(), 'likec4-signed-project-')) : undefined;
+  const load = async (sources: Files) => {
+    if (root === undefined) return input(sources, configs);
+    for (const [file, source] of Object.entries({ ...sources, ...configs })) {
+      const destination = join(root, file);
+      fs.mkdirSync(dirname(destination), { recursive: true });
+      fs.writeFileSync(destination, source);
+    }
+    return LikeC4Workspace.fromDirectory(root);
+  };
+  try {
+    const workspace = await load(files);
+    const app = workspace.bind('app');
+    expect(app.getElement('@provider.remote')?.fqn).toBe('@provider.remote');
+    expect(app.getElement('common')?.fqn).toBe('common');
+    expect(app.getElement('separate')).toBeNull();
+    for (const file of [shared, provider]) {
+      expect(() => app.addElement(null, { file, name: 'rejected', kind: 'service' }))
+        .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
+    }
+    expect(app.serialize()).toEqual(files);
+    expect(await app.validateModel({ layout: false })).toEqual([]);
+    const rendered: string[] = [];
+    probe.layoutResult = (project, views) => {
+      if (project === 'app') rendered.push(...views);
+    };
+    expect(await workspace.validateModel({ project: 'app' })).toEqual([]);
+    expect(rendered).toContain('signedOverview');
+    expect(await workspace.validateModel()).toEqual([]);
+
+    const descendant = await load({
+      ...files,
+      [main]: files[main] + 'deployment { zone prod { replica = instanceOf remote } zone origin origin -> prod.replica.leaf }\n',
+    });
+    expect(await descendant.validateModel({ project: 'app', layout: false })).toEqual([]);
+    expect(await descendant.validateModel({ project: 'other' })).toEqual([]);
+    const failure = { origin: 'views', project: 'app', message: expect.stringContaining('remote.leaf') };
+    expect(await descendant.validateModel({ project: 'app' })).toEqual([failure]);
+    expect(await descendant.validateModel()).toEqual([failure]);
+  } finally {
+    if (root !== undefined) fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it('V02 validates the exact default and continues layout after project failures', async () => {
   const namedFile = 'app/model.c4';
   const looseFile = 'loose/orphan.c4';

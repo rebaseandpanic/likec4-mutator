@@ -6,6 +6,7 @@
 
 - Accept a leading UTF-8 BOM in LikeC4 source parsing and preserve original text and positions. (lc4m-15.32.5.2.2.1)
 - Preserve the UTF-8 signature when editing source files and include it in occurrence fingerprints. (lc4m-15.32.5.2.2.2)
+- Support signed files in CLI source reads, validation and output overlays. (lc4m-15.32.5.2.2.3)
 
 ### Documentation
 

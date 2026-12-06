@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -116,6 +116,36 @@ const configuredProjects = [
   { root: 'app', config: { name: 'app', include: { paths: ['../shared'] }, exclude: ['**/excluded.c4'] }, members: [appFile, otherFile, sharedFile] },
   { root: 'provider', config: { name: 'provider' }, members: [providerFile] },
 ];
+
+it('preserves signed inputs in standalone in-place and batch overlay writes', async () => {
+  const files = {
+    ...inputFiles,
+    [appFile]: "\uFEFFimport keep from 'provider'\r\nspecification { element service }\r\nmodel { app = service 'Original' app -> keep }",
+    [otherFile]: '\uFEFF// Keep this editable file verbatim\r\n',
+    [sharedFile]: '\uFEFF' + sharedBytes,
+    [providerFile]: '\uFEFF' + providerBytes,
+  };
+  const changed = "\uFEFFimport keep from 'provider'\r\nspecification { element service }\r\nmodel { app = service 'Edited' app -> keep }";
+  const inPlace = sandbox(files);
+  const unchanged = join(inPlace.input, otherFile);
+  const oldTimestamp = new Date('2000-01-01T00:00:00Z');
+  utimesSync(unchanged, oldTimestamp, oldTimestamp);
+  const oldMtime = statSync(unchanged).mtimeMs;
+  const standalone = await run(inPlace.input, 'update-element', '--project', 'app', '--fqn', 'app', '--title', 'Edited');
+  expect([standalone.code, standalone.stderr]).toEqual([0, '']);
+  expect(readTree(inPlace.input)).toEqual({ ...files, [appFile]: changed });
+  expect(statSync(unchanged).mtimeMs).toBe(oldMtime);
+
+  const overlay = sandbox(files);
+  const batch = await apply(overlay, 'app', [{ op: 'updateElement', fqn: 'app', title: 'Edited' }], overlay.out);
+  expect([batch.code, batch.stderr]).toEqual([0, '']);
+  expect(readTree(overlay.input)).toEqual(files);
+  const published = readTree(overlay.out);
+  expect(published).toEqual({ [appFile]: changed, [otherFile]: files[otherFile] });
+  const recomposed = Object.fromEntries(Object.entries(sources({ ...files, ...published }))
+    .map(([file, source]) => [file, source.replace(/^\uFEFF/, '')]));
+  await expectValidLikeC4(recomposed, { configuredProjects });
+});
 
 const orphanBytes = "specification { element looseKind }\nmodel { looseElement = looseKind }\n";
 const eligible: Files = {

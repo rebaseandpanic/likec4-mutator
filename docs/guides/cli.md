@@ -33,6 +33,9 @@ Every command discovers LikeC4 sources (`.c4`, `.likec4`, `.like-c4`) and any pr
 
 An in-place edit writes only changed, editable sources of the selected project. A separate destination receives all its editable sources at their original workspace-relative paths. Unchanged sources are copied byte for byte. Shared, foreign and excluded sources, configs, manual layouts and resources stay in the input workspace.
 
+LikeC4 source files can begin with a single UTF-8 byte order mark (BOM).
+Edits preserve this signature and the existing line-ending convention.
+
 Use the loaded workspace-relative names for file selectors and occurrence addresses.
 Input accepts the host path separator, including `\` on Windows. Reported file keys
 use `/`. A file excluded from a project cannot be selected for its edits.
@@ -233,7 +236,11 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 | `get-deployment-instance` | `getDeploymentInstance` | `--id` |
 | `list-deployment-relationships` | `listDeploymentRelationships` | `--source`, `--target`, `--kind` |
 
-A `get-*` command whose construct does not exist exits 1 with the reason on stderr (`View 'nope' not found`) and nothing on stdout. `get-specification` of a model without a specification succeeds (`--json` prints `null`), and so does an empty list. `get-element --source` prints the raw DSL text of the element; with `--json`, that text as a JSON string. An unnamed view is listed by `list-views` and cannot be addressed by `get-view`.
+A `get-*` command whose construct does not exist exits 1 with the reason on stderr (`View 'nope' not found`) and nothing on stdout. `get-specification` of a model without a specification succeeds (`--json` prints `null`), and so does an empty list. An unnamed view is listed by `list-views` and cannot be addressed by `get-view`.
+
+`get-element --source` prints the exact declaration slice followed by a LF.
+With `--json` it prints the slice as a JSON string followed by a LF. The slice
+starts at the declaration token and excludes the file's UTF-8 signature.
 
 `list-projects` reports the entire workspace, including `default`. Other reads
 accept `--project <id>` and use an exact ID from that inventory. With a single
@@ -266,6 +273,10 @@ Omit `--project` to check the whole workspace. Select an exact ID to report diag
 ```
 
 `--json` prints the records on stdout (`[]` when valid). Each record carries `origin`, `message` and `project`. Located records also carry `file`, `line` and `column`.
+
+Located diagnostics count columns in the original decoded UTF-16 text. A
+first-line error immediately after the BOM is reported at column 2. The BOM
+does not affect columns on subsequent lines.
 
 ```json
 [

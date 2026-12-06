@@ -22,10 +22,32 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LikeC4Mutator } from '../src/index.js';
 import { expectValidLikeC4, validateLikeC4 } from './helpers/likec4-model.js';
 import { GHOST, NESTED_ACTOR } from './helpers/validation-models.js';
+
+const layoutWitness = vi.hoisted(() => ({ rejectView: undefined as string | undefined }));
+
+vi.mock('@likec4/language-server/module', async importOriginal => {
+  const actual = await importOriginal<typeof import('@likec4/language-server/module')>();
+  return {
+    ...actual,
+    createLanguageServices: (...args: Parameters<typeof actual.createLanguageServices>) => {
+      const services = actual.createLanguageServices(...args);
+      const language = services.likec4.likec4.LanguageServices;
+      const diagrams = language.diagrams.bind(language);
+      language.diagrams = async (project, token) => {
+        if (layoutWitness.rejectView) {
+          const model = await language.computedModel(project, token);
+          if (model.findView(layoutWitness.rejectView)) throw new Error('Signed view layout witness');
+        }
+        return diagrams(project, token);
+      };
+      return services;
+    },
+  };
+});
 
 const spec = `specification {
   element actor
@@ -379,6 +401,33 @@ describe('reference fixtures pass likec4 validate', () => {
 function locations(records: ReadonlyArray<{ file?: string; line?: number }>): string[] {
   return records.map((r) => `${r.file}:${r.line}`).sort();
 }
+
+it('validates signed source and scopes layout while retaining original diagnostic positions', async () => {
+  const valid = "specification { element service }\nmodel { api = service }\nviews { view signedOverview { include api } }\n";
+  for (const prefix of ['', '\uFEFF']) {
+    const mutator = LikeC4Mutator.fromFiles({ 'valid.c4': prefix + valid });
+    expect(await mutator.validateModel()).toEqual([]);
+    expect(await mutator.validateModel({ layout: false })).toEqual([]);
+  }
+
+  const invalid = LikeC4Mutator.fromFiles({
+    'valid.c4': '\uFEFF' + valid,
+    'positions.c4': '\uFEFF\x60model {\n  \x60worker = service\n}\n',
+  });
+  const language = [
+    { origin: 'language-services', file: 'positions.c4', line: 1, column: 2, message: expect.any(String) },
+    { origin: 'language-services', file: 'positions.c4', line: 2, column: 3, message: expect.any(String) },
+  ];
+  layoutWitness.rejectView = 'signedOverview';
+  try {
+    expect(await invalid.validateModel({ layout: false })).toEqual(language);
+    expect(await invalid.validateModel()).toEqual([
+      ...language, { origin: 'views', message: 'Signed view layout witness' },
+    ]);
+  } finally {
+    layoutWitness.rejectView = undefined;
+  }
+});
 
 describe('validateModel reports what likec4 validate reports (row 32)', () => {
   it.each(Object.entries(cliErrorLocations))('%s', async (name, expected) => {

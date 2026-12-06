@@ -84,14 +84,14 @@ describe('whole-batch publication for nested flow writes', () => {
 
 describe('Later rejected batch is filesystem-atomic', () => {
   const files = {
-    'model.c4': "specification { element service }\nmodel { a = service b = service a -> b 'before' }\n",
-    'extend.c4': "model { extend a -> b 'before' { metadata { team 'ops' } } }\n",
+    'model.c4': "\uFEFFspecification { element service }\r\nmodel { a = service b = service a -> b 'before' }",
+    'extend.c4': "\uFEFFmodel { extend a -> b 'before' { metadata { team 'ops' } } }\n",
   };
   const first = { op: 'renameElement', fqn: 'a', newName: 'renamed' };
   const later = { op: 'updateElement', fqn: 'b', style: { color: 'undeclaredPaint' } };
   const modes = ['in-place', 'missing output', 'existing output'] as const;
 
-  it.each(modes)('keeps original bytes, files and stdout for %s', { timeout: 60_000 }, async (mode) => {
+  it.each(modes)('keeps signed source bytes, files and stdout for %s', { timeout: 60_000 }, async (mode) => {
     const root = mkdtempSync(join(tmpdir(), 'likec4-mutator-batch-atomic-'));
     const output = join(root, 'output');
     function setup(name: string): string {
@@ -115,9 +115,11 @@ describe('Later rejected batch is filesystem-atomic', () => {
       expect([accepted.status, accepted.stderr]).toEqual([0, '']);
       expect(accepted.stdout).toContain('renameElement');
       const changed = read(control);
-      expect(changed['model.c4']).toContain("renamed -> b 'before'");
-      expect(changed['extend.c4']).toContain("extend renamed -> b 'before'");
-      await expectValidLikeC4(changed);
+      expect(changed).toEqual({
+        'model.c4': "\uFEFFspecification { element service }\r\nmodel { renamed = service b = service renamed -> b 'before' }",
+        'extend.c4': "\uFEFFmodel { extend renamed -> b 'before' { metadata { team 'ops' } } }\n",
+      });
+      await expectValidLikeC4(Object.fromEntries(Object.entries(changed).map(([file, source]) => [file, source.slice(1)])));
 
       const input = setup('source');
       if (mode === 'existing output') {

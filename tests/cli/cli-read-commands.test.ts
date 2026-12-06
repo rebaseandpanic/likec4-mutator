@@ -337,12 +337,20 @@ describe('row 27: with --json each read mode prints the value of its library met
     expect(JSON.parse(result.stdout)).toStrictEqual(asJson(value));
   });
 
-  it('get-element --source --json prints the source as a JSON string', async () => {
-    const result = await read(RICH, ['get-element', '--fqn', 'portal.gateway', '--source', '--json']);
-    expect(result.code).toBe(0);
-    const parsed = JSON.parse(result.stdout) as unknown;
-    expect(typeof parsed).toBe('string');
-    expect(parsed).toBe((await mutatorOf(RICH)).getElementSource('portal.gateway'));
+  it('prints the exact element slice from signed source with a final output LF', async () => {
+    const files = { 'model.c4': "\uFEFFspecification { element service }\r\nmodel {\r\n  api = service 'API' {\r\n    technology 'TypeScript'\r\n  }\r\n}" };
+    const slice = "api = service 'API' {\r\n    technology 'TypeScript'\r\n  }";
+    expect(LikeC4Mutator.fromFiles(files).getElementSource('api')).toBe(slice);
+    const dir = modelOf(files);
+    try {
+      const args = ['get-element', '--fqn', 'api', '--source'];
+      expect(await read(dir, args)).toEqual({ code: 0, stderr: '', stdout: slice + '\n' });
+      expect(await read(dir, [...args, '--json'])).toEqual({
+        code: 0, stderr: '', stdout: "\"api = service 'API' {\\r\\n    technology 'TypeScript'\\r\\n  }\"\n",
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
