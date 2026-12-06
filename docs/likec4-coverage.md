@@ -445,8 +445,10 @@ Syntax the LikeC4 documentation at likec4.dev shows that the installed 1.60.0 gr
 
 | Documented syntax | Where in the docs | 1.60.0 |
 | --- | --- | --- |
-| Incoming relation predicate with a kind: `include -[http-request]-> backend` | [Views › Predicates › Filter](https://likec4.dev/dsl/views/predicates/#filter) | Parse error (`Expecting: one of these possible Token sequences: 1. [->] ...`): `IncomingRelationExpr` is `'->' to=FqnExpr`, without a kind. `include a -[http-request]-> b` (with a source) parses. |
-| Incoming relation predicate with a dot kind: `include .http-request backend` | [Views › Predicates › Filter](https://likec4.dev/dsl/views/predicates/#filter) | Parse error, same message. The equivalent `include -> backend where kind is http-request` parses. |
-| `global style applications` inside a `deployment view` (the docs mark it "does not work") | [Deployment › Views](https://likec4.dev/dsl/deployment/views/#view-predicates) | Parse error (``Expecting token of type '}' but found `global` ``): `DeploymentViewRule` has no `ViewRuleGlobalStyle` alternative. |
+| Incoming relation predicate with a kind: `include -[http-request]-> backend` | [Views › Predicates › Filter](https://likec4.dev/dsl/views/predicates/#filter) | Parse error at the predicate. `IncomingRelationExpr` accepts `->` with a target. The complete fixture accepts `include frontend -[http-request]-> backend` with both endpoints and the kind declared. |
+| Incoming relation predicate with a dot kind: `include .http-request backend` | [Views › Predicates › Filter](https://likec4.dev/dsl/views/predicates/#filter) | Parse error at the predicate. The same fixture accepts `include -> backend where kind is http-request`. |
+| `global style applications` inside a `deployment view` (the docs mark it "does not work") | [Deployment › Views](https://likec4.dev/dsl/deployment/views/#view-predicates) | Parse error at the rule. `DeploymentViewRule` has no `ViewRuleGlobalStyle` alternative. The native model builds a deployment view including an explicit instance and a logical view using the same declared global style. |
+
+The [pinned grammar tests](../tests/parser/pinned-grammar-boundaries.test.ts) use complete sources and the shipped parser.
 
 The docs also list `with { }` in deployment views as not working; it parses in 1.60.0 without a diagnostic (see `DeploymentViewRulePredicate`), so it is not in this table.
