@@ -97,6 +97,7 @@ model { orphan = service 'Orphan service' }`,
   const inventory = await invoke(root, 'list-projects');
   expect([inventory.code, inventory.stderr]).toEqual([0, '']);
   expect(inventory.stdout).toContain('app-1  (alpha/nested)');
+  expect(inventory.stdout).toContain('default  (.)');
   expect(inventory.stdout).toContain('loose/orphan.c4');
 
   expect(await json(root, 'get-project-config', '--project', 'app')).toMatchObject({
@@ -106,6 +107,7 @@ model { orphan = service 'Orphan service' }`,
   const config = await invoke(root, 'get-project-config', '--project', 'app-1');
   expect([config.code, config.stderr]).toEqual([0, '']);
   expect(config.stdout).toMatch(/Project:\s+app-1\n/);
+  expect(config.stdout).toContain('alpha/nested/likec4.config.json');
 
   expect(await json(root, 'get-element', '--project', 'app', '--fqn', 'api')).toMatchObject({ title: 'Parent API', style: { color: 'green' } });
   expect(await json(root, 'get-element', '--project', 'app-1', '--fqn', 'api')).toMatchObject({ title: 'Nested API' });
@@ -252,8 +254,12 @@ views { view orphanOverview { include * } }`,
   expect([withLayout.code, withLayout.stderr]).toEqual([1, '']);
   const diagnostic = expect.objectContaining({ project: 'default', file: 'loose/orphan.c4', origin: 'language-services' });
   expect(JSON.parse(withLayout.stdout)).toEqual([diagnostic, { project: 'default', origin: 'views', message: 'Orphan CLI layout fixture' }]);
+  const textLayout = await invoke(root, 'validate', '--project', 'default');
+  expect([textLayout.code, textLayout.stdout]).toEqual([1, '']);
+  expect(textLayout.stderr).toMatch(/^\[default\] loose\/orphan\.c4:\d+:\d+: /m);
+  expect(textLayout.stderr.split('\n')).toContain('[default] Orphan CLI layout fixture');
   const language = await invoke(root, 'validate', '--project', 'default', '--no-layout', '--json');
   expect([language.code, language.stderr]).toEqual([1, '']);
   expect(JSON.parse(language.stdout)).toEqual([diagnostic]);
-  expect(observed).toEqual(['default']);
+  expect(observed).toEqual(['default', 'default']);
 });

@@ -1,6 +1,930 @@
 {
   "entries": [
     {
+      "date": "2026-12-06T07:29:22Z",
+      "digest": "sha256:883106263f26142ba4565f099dfcee5bf06e0fd298b247ff458f180c90fefb42",
+      "fingerprint": {
+        "file": "src/cli/encoding.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:785804793be8f4502703d0d314ea4e85aa551deb31276f7dd4eadff1058741a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "separator === '/'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 24,
+            "line": 256,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/cli/encoding.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/encoding.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r883106263f26142ba4565f099dfcee5bf06e0fd298b247ff458f180c90fefb42",
+      "readable": {
+        "file": "src/cli/encoding.ts",
+        "line": 257,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "separator === '/'"
+      },
+      "reason": "For the POSIX separator, splitting and rejoining a file selector with the same separator preserves its complete text. Copying the decoded records has no CLI-visible effect.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:22Z",
+      "digest": "sha256:e1fd6d1cde5af0a6ac31951e5537abc6e54a5eccc0c1346a58208e01c147af6f",
+      "fingerprint": {
+        "file": "src/cli/encoding.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:785804793be8f4502703d0d314ea4e85aa551deb31276f7dd4eadff1058741a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'/'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 24,
+            "line": 256,
+            "start": 21
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/encoding.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/encoding.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re1fd6d1cde5af0a6ac31951e5537abc6e54a5eccc0c1346a58208e01c147af6f",
+      "readable": {
+        "file": "src/cli/encoding.ts",
+        "line": 257,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'/'"
+      },
+      "reason": "For the POSIX separator, splitting and rejoining a file selector with the same separator preserves its complete text. Copying the decoded records has no CLI-visible effect.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:23Z",
+      "digest": "sha256:4848cda691ede6ded917409a5bd25925546bf6a15aea9c96b70ae2d4d91f0367",
+      "fingerprint": {
+        "file": "src/cli/encoding.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:785804793be8f4502703d0d314ea4e85aa551deb31276f7dd4eadff1058741a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'file' in normalized && normalized.file !== undefined",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 60,
+            "line": 259,
+            "start": 7
+          },
+          "replacement": "'file' in normalized || normalized.file !== undefined",
+          "scope": null,
+          "tree": "src/cli/encoding.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/encoding.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4848cda691ede6ded917409a5bd25925546bf6a15aea9c96b70ae2d4d91f0367",
+      "readable": {
+        "file": "src/cli/encoding.ts",
+        "line": 260,
+        "mutator": "LogicalOperator",
+        "replacement": "'file' in normalized || normalized.file !== undefined",
+        "source": "'file' in normalized && normalized.file !== undefined"
+      },
+      "reason": "The CLI supplies either a string file selector or no file property. JSON input and flag decoding cannot produce an own file property with an undefined value.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:23Z",
+      "digest": "sha256:7a530c6c9185088e59f8f2541b01edc13c4b85174100d648753c2c6e6933d358",
+      "fingerprint": {
+        "file": "src/cli/encoding.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:785804793be8f4502703d0d314ea4e85aa551deb31276f7dd4eadff1058741a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "normalized.file !== undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 60,
+            "line": 259,
+            "start": 31
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/cli/encoding.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/encoding.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7a530c6c9185088e59f8f2541b01edc13c4b85174100d648753c2c6e6933d358",
+      "readable": {
+        "file": "src/cli/encoding.ts",
+        "line": 260,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "normalized.file !== undefined"
+      },
+      "reason": "The CLI supplies either a string file selector or no file property. JSON input and flag decoding cannot produce an own file property with an undefined value.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:24Z",
+      "digest": "sha256:f17a5e3e726fdf292603ebca06d418b96a8ae96774394420f6b44f10cd8e4beb",
+      "fingerprint": {
+        "file": "src/cli/encoding.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:785804793be8f4502703d0d314ea4e85aa551deb31276f7dd4eadff1058741a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'position' in normalized && normalized.position",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 54,
+            "line": 261,
+            "start": 7
+          },
+          "replacement": "'position' in normalized || normalized.position",
+          "scope": null,
+          "tree": "src/cli/encoding.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/encoding.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf17a5e3e726fdf292603ebca06d418b96a8ae96774394420f6b44f10cd8e4beb",
+      "readable": {
+        "file": "src/cli/encoding.ts",
+        "line": 262,
+        "mutator": "LogicalOperator",
+        "replacement": "'position' in normalized || normalized.position",
+        "source": "'position' in normalized && normalized.position"
+      },
+      "reason": "The validated CLI position is either absent or a defined object with a file selector. The two presence guards agree on those inputs.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:30Z",
+      "digest": "sha256:67655aa72bb5954a80fd7d43b17fc5cadee4b47bbed1d1bce6ef26ccba521c70",
+      "fingerprint": {
+        "file": "src/cli/operation-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:301f14aecc2dd5bcf20c46c7f4dca678201c4033109073c4b1f0e5b3137aa046",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "op === 'addImport' || op === 'removeImport'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 92,
+            "line": 121,
+            "start": 49
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/cli/operation-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/operation-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r67655aa72bb5954a80fd7d43b17fc5cadee4b47bbed1d1bce6ef26ccba521c70",
+      "readable": {
+        "file": "src/cli/operation-commands.ts",
+        "line": 122,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "op === 'addImport' || op === 'removeImport'"
+      },
+      "reason": "Only add-import and remove-import declare the project operation field. Other operation schemas never consult that rename entry.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:26Z",
+      "digest": "sha256:63992bd2f2c185a02c518d4710cef5b5e6f4a8fdb3a764108247ecd7ddb35350",
+      "fingerprint": {
+        "file": "src/cli/operation-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:301f14aecc2dd5bcf20c46c7f4dca678201c4033109073c4b1f0e5b3137aa046",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Select an exact project'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 56,
+            "line": 129,
+            "start": 31
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/operation-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/operation-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r63992bd2f2c185a02c518d4710cef5b5e6f4a8fdb3a764108247ecd7ddb35350",
+      "readable": {
+        "file": "src/cli/operation-commands.ts",
+        "line": 130,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Select an exact project'"
+      },
+      "reason": "Only the wording of the project option in help changes. The option, exact project selection and rejection behavior remain intact.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:31Z",
+      "digest": "sha256:62880f10e13ca39a653dd19bd17cd081c309c0a217fc16b39f6e801edf03b41a",
+      "fingerprint": {
+        "file": "src/cli/operation-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:301f14aecc2dd5bcf20c46c7f4dca678201c4033109073c4b1f0e5b3137aa046",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Separate output directory (omit for in-place)'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 79,
+            "line": 130,
+            "start": 32
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/operation-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/operation-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r62880f10e13ca39a653dd19bd17cd081c309c0a217fc16b39f6e801edf03b41a",
+      "readable": {
+        "file": "src/cli/operation-commands.ts",
+        "line": 131,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Separate output directory (omit for in-place)'"
+      },
+      "reason": "Only the help prose for the output option changes. Its default and explicit destination behavior remain unchanged.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:26Z",
+      "digest": "sha256:055c7d9eed0c64d2d1afa939b024e10ac40db601e4b96cba02509f0eb226eae0",
+      "fingerprint": {
+        "file": "src/cli/program.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd6a3da6e6d0c766b92f1f71069844210f7b9103ec54e0c56edeb091b9aea06e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Select an exact project'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 56,
+            "line": 94,
+            "start": 31
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/program.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/program.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r055c7d9eed0c64d2d1afa939b024e10ac40db601e4b96cba02509f0eb226eae0",
+      "readable": {
+        "file": "src/cli/program.ts",
+        "line": 95,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Select an exact project'"
+      },
+      "reason": "Only the wording of the project option in help changes. The option, exact project selection and rejection behavior remain intact.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:32Z",
+      "digest": "sha256:126139fdd84138300b0fd50b91d17bf1c5eef40c7b56308e3f0c7a4a531383f8",
+      "fingerprint": {
+        "file": "src/cli/program.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd6a3da6e6d0c766b92f1f71069844210f7b9103ec54e0c56edeb091b9aea06e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'utf-8'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 61,
+            "line": 107,
+            "start": 54
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/program.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/program.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r126139fdd84138300b0fd50b91d17bf1c5eef40c7b56308e3f0c7a4a531383f8",
+      "readable": {
+        "file": "src/cli/program.ts",
+        "line": 108,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'utf-8'"
+      },
+      "reason": "The encoding default yields a Buffer that JSON.parse converts to UTF-8 text. The resulting text and syntax validation are the same.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:26Z",
+      "digest": "sha256:0cfb7806ecbb9562623321a3345d656fbc89e8731685cf0a6cc75e4fc48aec91",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Select an exact project'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 56,
+            "line": 385,
+            "start": 31
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r0cfb7806ecbb9562623321a3345d656fbc89e8731685cf0a6cc75e4fc48aec91",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 386,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Select an exact project'"
+      },
+      "reason": "Only the wording of the project option in help changes. The option, exact project selection and rejection behavior remain intact.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:25Z",
+      "digest": "sha256:f6fa69323c784c4028ff3cbc747ab38c3b161268e0dae0f146c1e5d30fbe4258",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "entry.form === 'filter'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 36,
+            "line": 390,
+            "start": 13
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf6fa69323c784c4028ff3cbc747ab38c3b161268e0dae0f146c1e5d30fbe4258",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 391,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "entry.form === 'filter'"
+      },
+      "reason": "Only the filter command form declares a file flag. The remaining string check rejects the absent file value in the other forms.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:27Z",
+      "digest": "sha256:0276bf6ce090a2f1a4814bfc59bc7d1682aba62d8811125576065eb1f67e51e7",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'List all projects and their contributing files'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 66,
+            "line": 421,
+            "start": 18
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r0276bf6ce090a2f1a4814bfc59bc7d1682aba62d8811125576065eb1f67e51e7",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 422,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'List all projects and their contributing files'"
+      },
+      "reason": "Only introductory help prose changes. The command still returns the same project data.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:28Z",
+      "digest": "sha256:ba7c88803705c952d805fe7dec92eaf5110539d968f642dc1cfea653d80aab05",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Output the project inventory as JSON'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 61,
+            "line": 423,
+            "start": 23
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rba7c88803705c952d805fe7dec92eaf5110539d968f642dc1cfea653d80aab05",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 424,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Output the project inventory as JSON'"
+      },
+      "reason": "Only the explanatory help text for JSON output changes. The JSON option and its data are still available.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:29Z",
+      "digest": "sha256:301a1b96743d8618e3683276aa66b8ce6578acc6aaae53af1bcb560f335110e5",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'\\n'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 80,
+            "line": 427,
+            "start": 76
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r301a1b96743d8618e3683276aa66b8ce6578acc6aaae53af1bcb560f335110e5",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 428,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'\\n'"
+      },
+      "reason": "The removed newline follows the complete JSON value. Consumers parse the same data, and this format does not require terminal whitespace.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:27Z",
+      "digest": "sha256:ed6074f54683cfad0236bd814b6c7380af5b9dc58eea2d64b85d7bfbe2ea782c",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Show the effective configuration of the selected project'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 76,
+            "line": 439,
+            "start": 18
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "red6074f54683cfad0236bd814b6c7380af5b9dc58eea2d64b85d7bfbe2ea782c",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 440,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Show the effective configuration of the selected project'"
+      },
+      "reason": "Only introductory help prose changes. The command still returns the same project data.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:26Z",
+      "digest": "sha256:48a2b98c7a1e96adaef4991dde0d5b8aea32f45be19dddd6e23ef1db606c90e1",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Select an exact project'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 56,
+            "line": 441,
+            "start": 31
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r48a2b98c7a1e96adaef4991dde0d5b8aea32f45be19dddd6e23ef1db606c90e1",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 442,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Select an exact project'"
+      },
+      "reason": "Only the wording of the project option in help changes. The option, exact project selection and rejection behavior remain intact.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:28Z",
+      "digest": "sha256:2ab696fe567e19309f819afb5d455c9ce8275d3e4b16821c6df8610841a3ef3d",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Output the effective configuration as JSON'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 67,
+            "line": 442,
+            "start": 23
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2ab696fe567e19309f819afb5d455c9ce8275d3e4b16821c6df8610841a3ef3d",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 443,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Output the effective configuration as JSON'"
+      },
+      "reason": "Only the explanatory help text for JSON output changes. The JSON option and its data are still available.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:29Z",
+      "digest": "sha256:971cbac4fa391b7de0ea4a0259bfa237dcd116482884d0b0e0d5b1dc79e8d679",
+      "fingerprint": {
+        "file": "src/cli/read-commands.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d13360b4d648f6305ab0c9390e00786e0be769fc4d62b66dcc070fb56d77899c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'\\n'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 86,
+            "line": 447,
+            "start": 82
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/read-commands.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/read-commands.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r971cbac4fa391b7de0ea4a0259bfa237dcd116482884d0b0e0d5b1dc79e8d679",
+      "readable": {
+        "file": "src/cli/read-commands.ts",
+        "line": 448,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'\\n'"
+      },
+      "reason": "The removed newline follows the complete JSON value. Consumers parse the same data, and this format does not require terminal whitespace.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:33Z",
+      "digest": "sha256:227296891282e2b0a0a454bc5deadbeb8dc92aaca4d256cb1ecea35c6ce128dc",
+      "fingerprint": {
+        "file": "src/cli/validate-command.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4c37d484359b71c8c942c97ba920bb20a95c0ccb04dcbb9b91739ad87267a9d8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "record.project !== undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 46,
+            "line": 19,
+            "start": 18
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/cli/validate-command.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/validate-command.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r227296891282e2b0a0a454bc5deadbeb8dc92aaca4d256cb1ecea35c6ce128dc",
+      "readable": {
+        "file": "src/cli/validate-command.ts",
+        "line": 20,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "record.project !== undefined"
+      },
+      "reason": "Workspace validation supplies a project for every diagnostic that reaches this CLI formatter, including diagnostics from the implicit project.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-06T07:29:26Z",
+      "digest": "sha256:2f0488ac1e88672dc6a681b76239af234c5895b189f92b4fb96222a3d4c50c91",
+      "fingerprint": {
+        "file": "src/cli/validate-command.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4c37d484359b71c8c942c97ba920bb20a95c0ccb04dcbb9b91739ad87267a9d8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'Validate only this project'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 59,
+            "line": 31,
+            "start": 31
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/cli/validate-command.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cli/validate-command.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2f0488ac1e88672dc6a681b76239af234c5895b189f92b4fb96222a3d4c50c91",
+      "readable": {
+        "file": "src/cli/validate-command.ts",
+        "line": 32,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'Validate only this project'"
+      },
+      "reason": "Only the wording of the project option in help changes. The option, exact project selection and rejection behavior remain intact.",
+      "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
       "date": "2026-12-06T07:18:31Z",
       "digest": "sha256:9f609106d1142ce0991ff0c3a2658e5b05f5a705a25ce7f3ca4ff5a9ea369696",
       "fingerprint": {
