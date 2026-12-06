@@ -16,8 +16,8 @@ export interface TextEdit {
   copies?: readonly SourceCopy[];
   /** Replacement already has its layout EOL and may contain verbatim literal bytes. */
   preserveLineEndings?: boolean;
-  /** Original range of a trailing link comment left in place, including its line ending. */
-  retainedLineComment?: { offset: number; end: number };
+  /** Keep standalone line comment trivia if a surrounding block is laid out again. */
+  preserveStandaloneLineComments?: boolean;
 }
 
 export interface SourceCopy {

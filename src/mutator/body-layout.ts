@@ -22,6 +22,7 @@
  *   edits of the operation applied to it, goes on its own lines between
  *   `{` and `}`, the new lines around it.
  */
+import { commentRanges } from '../parser/grammar.js';
 import { applyEdits, sourceCopies, type LineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import { findClosingBraceOffset, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 
@@ -325,6 +326,7 @@ export class BodyInsertions {
       }
     }
     const copies: SourceCopy[] = [];
+    const keepLineComments = inside.some(edit => edit.preserveStandaloneLineComments);
     let newText = this.eol + this.start.join('');
     const appendPart = (start: number, stop: number): void => {
       const own = inside.filter((e) =>
@@ -336,21 +338,24 @@ export class BodyInsertions {
       let trailing = rendered.trimEnd().length;
       if (trailing <= leading) return;
       let indentation = this.innerIndent;
-      const original = sourceCopies(fullText, start, stop, own);
-      for (const { retainedLineComment: comment } of own) {
-        if (!comment) continue;
-        const copy = original.find(span => span.offset <= comment.offset && span.end >= comment.end);
-        if (!copy) continue;
-        const commentStart = copy.at + comment.offset - copy.offset;
-        if (commentStart === leading) {
-          // The link edit already laid out this standalone comment.
-          leading = lineStart(rendered, commentStart);
+      if (keepLineComments) {
+        const comments = commentRanges(rendered).filter(({ offset }) => {
+          const line = lineStart(rendered, offset);
+          return (line !== 0 || start !== from)
+            && rendered.startsWith('//', offset) && /^[ \t]*$/.test(rendered.slice(line, offset));
+        });
+        if (comments[0]?.offset === leading) {
+          leading = lineStart(rendered, leading);
           indentation = '';
         }
-        trailing = Math.max(trailing, copy.at + comment.end - copy.offset);
+        const last = comments.at(-1);
+        if (last && last.end >= trailing) {
+          const ending = /^(?:\r\n|[\r\n])/.exec(rendered.slice(last.end));
+          trailing = last.end + (ending?.[0].length ?? 0);
+        }
       }
       newText += indentation;
-      for (const copy of original) {
+      for (const copy of sourceCopies(fullText, start, stop, own)) {
         const begin = Math.max(leading, copy.at);
         const end = Math.min(trailing, copy.at + copy.end - copy.offset);
         if (begin < end) copies.push({

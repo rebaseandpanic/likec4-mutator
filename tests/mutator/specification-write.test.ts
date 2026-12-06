@@ -34,16 +34,19 @@ const SLOW = { timeout: 120_000 };
 
 type Files = Record<string, string>;
 
+const oldKindLink = "link: https://kind.example 'Old';";
+
 it.each([
-  { layout: 'compact', before: ' ', after: '\r\n  ', tags: [] },
-  { layout: 'compact with a tag reference', before: ' #watched ', after: '\r\n    #watched\r\n  ', tags: ['watched'] },
-  { layout: 'multiline', before: '\r\n    #watched\r\n    ', after: '\r\n    #watched\r\n    ', tags: ['watched'] },
-])('preserves the physical trailing link comment when appending kind links ($layout)', SLOW, async ({ before, after, tags }) => {
+  { layout: 'compact', before: ' ' + oldKindLink + ' ', after: '\r\n  ', tags: [] },
+  { layout: 'compact with a tag reference', before: ' #watched ' + oldKindLink + ' ', after: '\r\n    #watched\r\n  ', tags: ['watched'] },
+  { layout: 'multiline', before: '\r\n    #watched\r\n    ' + oldKindLink + ' ', after: '\r\n    #watched\r\n    ', tags: ['watched'] },
+  { layout: 'compact with a standalone comment', before: ' ' + oldKindLink + '\r\n \t   ', after: '\r\n \t   ', tags: [] },
+])('preserves the physical line comment when appending kind links ($layout)', SLOW, async ({ before, after, tags }) => {
   const file = 'app/model.c4';
   const head = 'specification {\r\n  tag watched\r\n  element ordinary\r\n  element edited {';
   const comment = '// preserve exactly \t \n';
   const tail = '  }\r\n}\r\nmodel { consumer = edited control = ordinary }\r\n';
-  const input = head + before + "link: https://kind.example 'Old'; " + comment + tail;
+  const input = head + before + comment + tail;
   const mutator = (await LikeC4Workspace.fromFiles({
     rootName: 'workspace',
     configs: { 'app/likec4.config.json': '{"name":"app"}' },

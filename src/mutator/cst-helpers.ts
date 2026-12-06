@@ -500,8 +500,6 @@ export function editLinkSpans(
     const commentLead = /^[ \t]*(?=\/\/)/.exec(fullText.slice(end));
     if (commentLead) {
       const comment = end + commentLead[0].length;
-      const commentText = /^[^\r\n]*(?:\r\n|[\r\n])?/.exec(fullText.slice(comment))![0];
-      const retainedLineComment = { offset: comment, end: comment + commentText.length };
       const trimmedPrefix = fullText.slice(lineStart, offset).replace(/[ \t]+$/, '');
       const before = lineStart + trimmedPrefix.length;
       const eol = lineEndingOf(fullText);
@@ -526,12 +524,14 @@ export function editLinkSpans(
           });
         for (const edit of prior) edits.splice(edits.indexOf(edit), 1);
         edits.push({
-          offset: start, end: comment, copies, preserveLineEndings: true, retainedLineComment,
+          offset: start, end: comment, copies, preserveLineEndings: true, preserveStandaloneLineComments: true,
           newText: prefix + (hasCode ? eol : '') + written.map(({ text }) => (hasCode ? innerIndent : indentation) + text + eol).join('') + indentation,
         });
       } else {
         const lines = written.map(({ text }) => (ownLine ? indentation : innerIndent) + text + eol).join('');
-        edits.push({ offset: before, end: comment, newText: (ownLine ? '' : eol) + lines + indentation, retainedLineComment });
+        edits.push({
+          offset: before, end: comment, newText: (ownLine ? '' : eol) + lines + indentation, preserveStandaloneLineComments: true,
+        });
       }
       continue;
     }
@@ -544,14 +544,18 @@ export function editLinkSpans(
         if (edit.offset < offset && edit.end <= offset) start = Math.max(start, edit.end);
         if (edit.offset >= end && edit.end > end) stop = Math.min(stop, edit.offset);
       }
-      edits.push({ ...removal, offset: start, end: stop });
+      edits.push({ ...removal, offset: start, end: stop, preserveStandaloneLineComments: true });
     }
     else if (removal.wholeLines) {
-      edits.push({ ...removal, newText: written.map(({ text }) => indentation + text + '\n').join('') });
+      edits.push({
+        ...removal, newText: written.map(({ text }) => indentation + text + '\n').join(''), preserveStandaloneLineComments: true,
+      });
     } else {
       // The URI lexer would absorb a neighboring token after a bare URL.
       const separator = written.at(-1)?.endsWithUrl && /\S/.test(fullText.charAt(end)) ? ' ' : '';
-      edits.push({ offset, end, newText: written.map(({ text }) => text).join(' ') + separator });
+      edits.push({
+        offset, end, newText: written.map(({ text }) => text).join(' ') + separator, preserveStandaloneLineComments: true,
+      });
     }
   }
   return edits;
