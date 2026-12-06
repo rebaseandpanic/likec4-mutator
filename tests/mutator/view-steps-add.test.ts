@@ -586,6 +586,8 @@ describe('addViewStep rejections (row 76)', SLOW, () => {
     { name: 'navigateTo an element view', rejected: { source: 'user', target: 'app.db', navigateTo: 'index' }, field: 'step.navigateTo', accepted: { source: 'user', target: 'app.db', navigateTo: 'later' }, entry: step('user', 'app.db', null) },
     { name: 'navigateTo an unknown view', rejected: { source: 'user', target: 'app.db', navigateTo: 'nope' }, field: 'step.navigateTo', accepted: { source: 'user', target: 'app.db', navigateTo: 'later' }, entry: step('user', 'app.db', null) },
     { name: 'an undeclared color', rejected: { source: 'user', target: 'app.db', color: 'nocolor' }, field: 'step.color', accepted: { source: 'user', target: 'app.db', color: 'brand' }, entry: step('user', 'app.db', null) },
+    { name: 'a non-string source', rejected: { source: 7 as unknown as string, target: 'app.db' }, field: 'step.source', accepted: { source: 'user', target: 'app.db' }, entry: step('user', 'app.db', null) },
+    { name: 'a non-string target', rejected: { source: 'user', target: null as unknown as string }, field: 'step.target', accepted: { source: 'user', target: 'app.db' }, entry: step('user', 'app.db', null) },
     { name: 'an endpoint that smuggles DSL', rejected: { source: 'user -> app.api', target: 'app.db' }, field: 'step.source', accepted: { source: 'user', target: 'app.db' }, entry: step('user', 'app.db', null) },
     { name: 'a kind that smuggles DSL', rejected: { source: 'user', target: 'app.db', kind: 'async]-> app.api' }, field: 'step.kind', accepted: { source: 'user', target: 'app.db', kind: 'async' }, entry: step('user', 'app.db', null, { kind: 'async' }) },
     { name: 'a navigateTo that smuggles DSL', rejected: { source: 'user', target: 'app.db', navigateTo: 'later }' }, field: 'step.navigateTo', accepted: { source: 'user', target: 'app.db', navigateTo: 'later' }, entry: step('user', 'app.db', null) },
@@ -653,6 +655,32 @@ describe('bodyless, one-line and CRLF dynamic views (row 77)', SLOW, () => {
     m.addViewStep('d', NEW);
     expect(m.serialize()).toEqual({ 'm.c4': `${MODEL}views {\n  dynamic view d {\n    user -> app.api\n    app.db -> user\n  }\n}\n` });
     await expectAccepted(m, before, 'd', (g) => [...g, { parallel: false, steps: [ENTRY] }]);
+  });
+
+  it('keeps both existing steps when inserting inside a compact body', async () => {
+    const before = {
+      'm.c4': `${MODEL}views {
+  dynamic view d { user -> app.api 'First'
+    app.api -> app.db 'Last' }
+}
+`,
+    };
+    await expectValidLikeC4(before);
+    const m = LikeC4Mutator.fromFiles(before);
+    expect(m.addViewStep('d', NEW, { path: [1] })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()).toEqual({
+      'm.c4': `${MODEL}views {
+  dynamic view d {
+    user -> app.api 'First'
+    app.db -> user
+    app.api -> app.db 'Last'
+  }
+}
+`,
+    });
+    await expectAccepted(m, before, 'd', ([first, last]) => [
+      first!, { parallel: false, steps: [ENTRY] }, last!,
+    ]);
   });
 
   it('writes CRLF into a CRLF file, the rest unchanged', async () => {
