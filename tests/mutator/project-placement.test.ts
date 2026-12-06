@@ -98,7 +98,9 @@ deployment {
     ['parent', () => selected.moveElement('sink', { parent: 'sharedApi' })],
     ['fqn', () => selected.addElementExtend('sharedApi', { file: 'app/b.c4', metadata: { owner: 'Denied' } })],
     ['source', () => selected.updateRelationship({ source: 'sharedApi', target: 'api' }, {})],
-    ['position', () => selected.updateRelationship({ source: 'sharedApi', target: 'api', position: 1 }, { label: 'Denied' })],
+    ['position', () => selected.updateRelationship({
+      source: 'sharedApi', target: 'api', position: { file: 'aa-shared/shared.c4', line: 3, column: 3 },
+    }, { label: 'Denied' })],
     ['source', () => selected.addRelationshipExtend({ source: 'sharedApi', target: 'api' }, {
       file: 'app/b.c4', metadata: { owner: 'Denied' },
     })],
