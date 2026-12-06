@@ -229,30 +229,36 @@ it.each(paths.flatMap(kind => ['same root', 'root alias', 'no output', 'nested c
   },
 );
 
-const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; files?: Files; applyOnly?: true }> = [
-  { name: 'configured descendant', prepare: box => join(box.input, 'new-copy') },
-  { name: 'configured ancestor', prepare: box => box.root },
-  { name: 'configured same root', prepare: box => box.input },
-  { name: 'configured aliased descendant', prepare: box => {
-    symlinkSync(join(box.input, 'app'), box.out, 'junction');
-    return join(box.out, 'new-copy');
-  } },
+const disjointOutput = 'A configured output directory must be physically disjoint from the input workspace';
+const inputCollision = `Output target for '${last}' collides with an input file`;
+const duplicateDestination = `Multiple output files identify the target for '${last}'`;
+const conflicts: Array<{ name: string; reason: string; prepare: (box: Sandbox) => string; files?: Files; applyOnly?: true }> = [
+  { name: 'configured descendant', reason: disjointOutput, prepare: box => join(box.input, 'new-copy') },
+  { name: 'configured ancestor', reason: disjointOutput, prepare: box => box.root },
+  { name: 'configured same root', reason: disjointOutput, prepare: box => box.input },
+  {
+    name: 'configured aliased descendant', reason: disjointOutput,
+    prepare: box => {
+      symlinkSync(join(box.input, 'app'), box.out, 'junction');
+      return join(box.out, 'new-copy');
+    },
+  },
   ...['provider/remote.c4', 'shared/common.c4'].map(file => ({
-    name: `target hardlinked to ${file}`,
+    name: `target hardlinked to ${file}`, reason: inputCollision,
     prepare: (box: Sandbox) => {
       linkSync(join(box.input, file), join(box.out, last));
       return box.out;
     },
   })),
   {
-    name: 'target hardlinked to the batch file', applyOnly: true,
+    name: 'target hardlinked to the batch file', reason: inputCollision, applyOnly: true,
     prepare: box => {
       linkSync(box.batch, join(box.out, last));
       return box.out;
     },
   },
   {
-    name: 'target is the batch file', applyOnly: true,
+    name: 'target is the batch file', reason: inputCollision, applyOnly: true,
     prepare: box => {
       box.batch = join(box.out, last);
       writeFileSync(box.batch, JSON.stringify({ mutations: [edit] }));
@@ -260,7 +266,7 @@ const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; files?
     },
   },
   {
-    name: 'two new targets behind aliased directories',
+    name: 'two new targets behind aliased directories', reason: duplicateDestination,
     files: { ...overlayFiles, 'app/y-pair/last.c4': 'model { duplicateTarget = service }\n' },
     prepare: box => {
       const firstDirectory = dirname(join(box.out, middle));
@@ -272,7 +278,7 @@ const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; files?
     },
   },
   {
-    name: 'two targets hardlinked to the same file',
+    name: 'two targets hardlinked to the same file', reason: duplicateDestination,
     prepare: box => {
       writeFileSync(join(box.out, last), 'destination sentinel');
       mkdirSync(dirname(join(box.out, middle)), { recursive: true });
@@ -281,7 +287,7 @@ const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; files?
     },
   },
   {
-    name: 'parent is a regular file',
+    name: 'parent is a regular file', reason: 'Output parent is not a directory',
     prepare: box => {
       rmdirSync(dirname(join(box.out, last)));
       writeFileSync(dirname(join(box.out, last)), 'parent sentinel');
@@ -289,7 +295,7 @@ const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; files?
     },
   },
   {
-    name: 'target is a directory',
+    name: 'target is a directory', reason: 'Output target is not a regular file',
     prepare: box => {
       mkdirSync(join(box.out, last));
       return box.out;
@@ -297,9 +303,9 @@ const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; files?
   },
 ];
 
-it.each(conflicts.flatMap(({ name, prepare, files, applyOnly }) =>
-  (applyOnly ? ['apply'] as const : paths).map(kind => ({ name, kind, prepare, files }))))(
-  'C07 $kind rejects $name before any publication', async ({ kind, prepare, name, files }) => {
+it.each(conflicts.flatMap(({ name, reason, prepare, files, applyOnly }) =>
+  (applyOnly ? ['apply'] as const : paths).map(kind => ({ name, reason, kind, prepare, files }))))(
+  'C07 $kind rejects $name before any publication', async ({ kind, prepare, name, reason, files }) => {
     const box = sandbox(files ?? overlayFiles);
     if (name !== 'configured aliased descendant') {
       writeTree(box.out, { 'keep.txt': 'keep output' });
@@ -309,7 +315,7 @@ it.each(conflicts.flatMap(({ name, prepare, files, applyOnly }) =>
     const before = snapshot(box.root);
     const result = await update(kind, box, 'app', output);
     expect([result.code, result.stdout]).toEqual([1, '']);
-    expect(result.stderr).not.toBe('');
+    expect(result.stderr).toContain(reason);
     expect(snapshot(box.root)).toEqual(before);
     expect(existsSync(join(output, first))).toBe(output === box.input);
   },
