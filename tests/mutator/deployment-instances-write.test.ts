@@ -466,6 +466,16 @@ describe('D9 / D14 metadata (row 60)', () => {
     const inheritedOnly = LikeC4Mutator.fromFiles(EXAMPLE);
     expectRejected(inheritedOnly, 'metadata.region', () => inheritedOnly.updateDeploymentInstance('prod.other', { metadata: { region: null } }));
 
+    const unresolvedFiles = edited(EXAMPLE, 'b.c4', 'other = instanceOf app.db', 'other = instanceOf missing');
+    const unresolved = LikeC4Mutator.fromFiles(unresolvedFiles);
+    expect(unresolved.validate()).toEqual([]);
+    const unresolvedReferences = await linkedCatalogueReferences(unresolvedFiles);
+    expect(unresolvedReferences.find(ref => ref.file === 'b.c4' && ref.role === 'instance-of' && ref.text === 'missing'))
+      .toMatchObject({ target: null });
+    expect(unresolved.getDeploymentInstance('prod.other')).toBeNull();
+    expectRejected(unresolved, 'metadata.owner', () =>
+      unresolved.updateDeploymentInstance('prod.other', { metadata: { owner: 'ops' } }));
+
     const retainedFiles = edited(EXAMPLE, 'a.c4', "region 'eu'", "region 'eu'\n        owner 'ops'");
     const reduced = LikeC4Mutator.fromFiles(retainedFiles);
     expect(instance(reduced, 'prod.other')).toMatchObject({ metadata: { region: 'eu', owner: 'ops' } });
@@ -917,12 +927,19 @@ deployment {
     expectRejected(m, 'id', () => m.removeDeploymentInstance('outer.prod.b.n'));
   });
 
-  it('rejects retargeting an instance reached through an existing endpoint', async () => {
+  it.each([
+    {
+      outcome: 'changes the leaf',
+      body: " { leaf = service 'Alternative leaf' }",
+      target: { deployment: 'prod.copy', element: 'alternative.leaf' },
+    },
+    { outcome: 'loses the leaf', body: '', target: null },
+  ])('rejects retargeting an instance reached through an existing endpoint when it $outcome', async ({ body, target }) => {
     const file = 'a.c4';
     const path = 'prod.copy.leaf';
     const source = `${SPEC}model {
   original = service { leaf = service 'Original leaf' }
-  alternative = service { leaf = service 'Alternative leaf' }
+  alternative = service${body}
 }
 deployment {
   vm origin
@@ -942,8 +959,8 @@ deployment {
     expect(await endpoint(files)).toMatchObject(original);
     const manuallyRetargeted = edited(files, file, 'instanceOf original', 'instanceOf alternative');
     expect(await endpoint(manuallyRetargeted)).toMatchObject({
-      target: { deployment: 'prod.copy', element: 'alternative.leaf' },
-      declaration: { file, offset: source.indexOf("leaf = service 'Alternative leaf'") },
+      target,
+      ...(target && { declaration: { file, offset: source.indexOf("leaf = service 'Alternative leaf'") } }),
     });
 
     const m = LikeC4Mutator.fromFiles(files);
