@@ -185,6 +185,29 @@ it.each(paths)('C06 %s exports only the complete editable overlay and keeps inpu
   await expectValidLikeC4(sources(filesAt(matching)), { configuredProjects: configured });
 });
 
+it.skipIf(process.platform === 'win32')(
+  'C06 preserves case-distinct overlay destinations on a case-sensitive filesystem', async ({ skip }) => {
+    const main = 'app/model.c4';
+    const control = 'app/Model.c4';
+    const controlSource = 'model { control = service }\n';
+    for (const kind of paths) {
+      const box = sandbox({ 'app/likec4.config.json': '{name:"app"}', [main]: model('Original') });
+      if (existsSync(join(box.input, control))) skip();
+      writeTree(box.input, { [control]: controlSource });
+      const before = snapshot(box.input);
+
+      const result = await update(kind, box, 'app', box.out);
+      expect([result.code, result.stderr], kind).toEqual([0, '']);
+      const written = filesAt(box.out);
+      expect(written).toEqual({ [main]: selected, [control]: controlSource });
+      expect(snapshot(box.input)).toEqual(before);
+      await expectValidLikeC4(written, {
+        configuredProjects: [{ root: 'app', config: { name: 'app' }, members: [main, control] }],
+      });
+    }
+  },
+);
+
 it.each(paths.flatMap(kind => ['same root', 'root alias', 'no output', 'nested copy'].map(mode => ({ kind, mode }))))(
   'C06 $kind classifies flat $mode by physical destination', async ({ kind, mode }) => {
     const files = { 'a/model.c4': model('Original'), 'z/control.c4': '// Unchanged source\nmodel { control = service }\n' };
@@ -291,6 +314,24 @@ it.each(conflicts.flatMap(({ name, prepare, files, applyOnly }) =>
     expect(existsSync(join(output, first))).toBe(output === box.input);
   },
 );
+
+it('C07 validates the output root for an empty project and batch', async () => {
+  const box = sandbox({ 'empty/likec4.config.json': '{name:"empty"}', ...beta });
+  writeFileSync(box.batch, JSON.stringify({ mutations: [] }));
+  writeFileSync(box.out, 'preexisting file');
+  const validOutput = join(box.root, 'valid-output');
+  writeTree(validOutput, { 'keep.txt': 'preexisting directory member' });
+  const before = snapshot(box.root);
+
+  const accepted = await update('apply', box, 'empty', validOutput);
+  expect([accepted.code, accepted.stderr]).toEqual([0, '']);
+  expect(snapshot(box.root)).toEqual(before);
+
+  const denied = await update('apply', box, 'empty', box.out);
+  expect([denied.code, denied.stdout]).toEqual([1, '']);
+  expect(denied.stderr).toContain('Output root is not a directory');
+  expect(snapshot(box.root)).toEqual(before);
+});
 
 it.each(paths.flatMap(kind => ['in-place', 'overlay'].map(mode => ({ kind, mode }))))(
   'C07 $kind rejects a multiply linked $mode target before publication', async ({ kind, mode }) => {
