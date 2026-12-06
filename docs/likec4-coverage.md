@@ -268,6 +268,12 @@ Remaining gaps include preservation of separators on regenerated links and sourc
 | `WhereRelation` › `WhereRelationTag` | `tag is not #sync` | yes | partial | partial | partial | Read structured; written within the text of a rule. |
 | `Participant` | `source`, `target` | n/a | n/a | n/a | n/a | Keyword values of `WhereRelation`: `source`, `target`. <!-- grammar-hash: 308fe77024aa --> |
 
+### Descendant selectors in deployment views
+
+In LikeC4 1.60.0, `include environment.**` selects descendants that are endpoints of relationships included in the view. With a lone instance at `environment.n.i`, this computes a view with zero nodes. The result is also empty with a single level of nesting. Use `include environment.n.i` to display the instance by name, or `include environment.*` to display the direct child `environment.n`.
+
+If `environment.n.i` has a deployment relationship to `peer.db`, selecting `peer.db` and `environment.**` includes the instance and the relationship. An unconnected descendant is still omitted. The LikeC4 CLI JSON export with `--skip-layout` and the in-memory model used by the tests agree on the nodes and edges. [LikeC4 1.60.0 implementation](https://github.com/likec4/likec4/blob/v1.60.0/packages/core/src/compute-view/deployment-view/predicates/deploymentRefs.ts)
+
 ## Dynamic views
 
 | Rule | DSL example | Read | Add | Update | Remove | Notes |

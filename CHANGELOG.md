@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Documentation
+
+- Document when a deployment view's descendant selector `.**` yields an empty view in LikeC4 1.60.0. (lc4m-50)
+
 ## [0.16.1] - 2026-12-06
 
 ### Fixed
