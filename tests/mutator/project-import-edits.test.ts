@@ -70,6 +70,16 @@ it('I01 edits one source occurrence and keeps the other file linked', async () =
   expect(app.listImports()).toEqual([]);
   expect(app.serialize()[provider]).toBe(files[provider]);
   expect(app.serialize()[secondProvider]).toBe(files[secondProvider]);
+
+  app.addElement(null, { name: 'peer', kind: 'service', file: b });
+  app.addRelationship('client', 'peer', 'Local peer', { file: b });
+  expect(app.addImport({ project: 'provider', name: 'peer', file: b, form: 'single' })).toEqual({ changedFiles: [b] });
+  expect(app.listImports()).toMatchObject([{ file: b, items: [{ name: 'peer', target: { fqn: '@provider.peer', file: provider } }] }]);
+  const peerLinks = await linkedCatalogueReferences(app.serialize(), { configuredProjects: scope, declarationLocations: true });
+  expect(peerLinks.filter(ref => ref.file === b && ref.text === 'peer')).toMatchObject([
+    { role: 'relationship-endpoint', target: { model: 'peer' }, declaration: { file: b } },
+    { role: 'global-or-import', target: { model: 'peer' } },
+  ]);
 });
 
 it('C1 keeps the declaration after a removed import with inner comments', async () => {
