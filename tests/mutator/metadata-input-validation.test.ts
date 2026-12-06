@@ -12,7 +12,7 @@ model {
   a -> b 'existing'
 }
 deployment {
-  prod = host
+  prod = host { instanceOf a }
 }
 `;
 const PATHS = [
@@ -20,6 +20,10 @@ const PATHS = [
   [null, 'metadata'],
   ['owner', 'metadata'],
   [{ owner: [] }, 'metadata.owner'],
+  [{ owner: '' }, 'metadata.owner'],
+  [{ owner: { txt: ' \t ' } }, 'metadata.owner'],
+  [{ owner: { md: '\n \n' } }, 'metadata.owner'],
+  [{ owner: ['', { md: '\n \n' }] }, 'metadata.owner'],
   [{ owner: ['ok', false] }, 'metadata.owner[1]'],
   [{ 'invalid key': 'valid' }, 'metadata.invalid key'],
   [{ owner: ['ok', { md: 'bad', txt: 'also bad' }] }, 'metadata.owner[1]'],
@@ -34,14 +38,20 @@ describe('Typed validation paths across library and decoder routes', () => {
     const originalElement = m.getElement('a');
     const originalRelations = m.getRelationships();
     const originalNode = m.getDeploymentNode('prod');
+    const originalInstance = m.getDeploymentInstance('prod.a');
     expect(originalElement).not.toBeNull();
     expect(originalNode).not.toBeNull();
+    expect(originalInstance).not.toBeNull();
     expect(originalRelations).toHaveLength(1);
     const calls = [
+      () => m.addElement(null, { name: 'newElement', kind: 'service', metadata }),
       () => m.updateElement('a', { metadata }),
+      () => m.addElementExtend('a', { file: 'model.c4', metadata }),
       () => m.addRelationship('a', 'b', 'new', { metadata }),
       () => m.updateRelationship({ source: 'a', target: 'b' }, { metadata }),
+      () => m.addRelationshipExtend({ source: 'a', target: 'b' }, { file: 'model.c4', metadata }),
       () => m.addDeploymentNode('prod', { name: 'newHost', kind: 'host', metadata }),
+      () => m.updateDeploymentInstance('prod.a', { metadata }),
       () => generateElement({ indent: '', name: 'newElement', kind: 'service', metadata }),
     ];
     for (const call of calls) {
@@ -50,6 +60,7 @@ describe('Typed validation paths across library and decoder routes', () => {
       expect(m.getElement('a')).toEqual(originalElement);
       expect(m.getRelationships()).toEqual(originalRelations);
       expect(m.getDeploymentNode('prod')).toEqual(originalNode);
+      expect(m.getDeploymentInstance('prod.a')).toEqual(originalInstance);
     }
   });
 
@@ -57,8 +68,11 @@ describe('Typed validation paths across library and decoder routes', () => {
     const ops = [
       { op: 'addElement', id: 'newElement', kind: 'service' },
       { op: 'updateElement', fqn: 'a' },
+      { op: 'addElementExtend', fqn: 'a', file: 'model.c4' },
       { op: 'addRelationship', source: 'a', target: 'b', label: 'new' },
       { op: 'updateRelationship', source: 'a', target: 'b' },
+      { op: 'addRelationshipExtend', source: 'a', target: 'b', file: 'model.c4' },
+      { op: 'updateDeploymentInstance', id: 'prod.a' },
     ];
     for (const op of ops) {
       expect(() => parseMutationsFile({ mutations: [
@@ -68,7 +82,7 @@ describe('Typed validation paths across library and decoder routes', () => {
   });
 
   it('allows unset only on a patch and accepts keys in the pinned vocabulary', () => {
-    const metadata = { element: null, model: { md: 'replacement' }, true1: ['valid'] };
+    const metadata = { element: null, model: { md: 'replacement' }, true1: ['', 'valid'] };
     expect(() => parseMutationsFile({ mutations: [{ op: 'addElement', id: 'newElement', kind: 'service', metadata }] }))
       .toThrow(expect.objectContaining({ name: 'MutationsFileError', path: 'mutations[0].metadata.element' }));
     expect(() => generateElement({ indent: '', name: 'newElement', kind: 'service', metadata: metadata as unknown as MetadataInput }))

@@ -1,4 +1,5 @@
 import { isLikeC4Id } from '../parser/grammar.js';
+import { removeIndent } from '../query/likec4-text.js';
 import { formatTextValue, readTextInput, type TextInput } from './text-values.js';
 import { InvalidWriteError } from './write-checks.js';
 
@@ -17,12 +18,15 @@ export function validateMetadataInput(metadata: unknown, allowUnset: boolean, fi
     if (!isLikeC4Id(key)) {
       throw new InvalidWriteError(path, 'expected a metadata key accepted by the LikeC4 Id rule');
     }
-    if (allowUnset && value === null) continue;
-    if (Array.isArray(value)) {
-      if (value.length === 0) throw new InvalidWriteError(path, 'empty array not allowed by LikeC4 grammar');
-      for (const [index, item] of value.entries()) readTextInput(item, `${path}[${index}]`);
-    } else if (typeof value !== 'boolean') {
-      readTextInput(value, path);
+    if ((allowUnset && value === null) || typeof value === 'boolean') continue;
+    if (Array.isArray(value) && value.length === 0) {
+      throw new InvalidWriteError(path, 'empty array not allowed by LikeC4 grammar');
+    }
+    const values = Array.isArray(value)
+      ? Array.from(value, (item, index) => readTextInput(item, `${path}[${index}]`).value)
+      : [readTextInput(value, path).value];
+    if (values.every((text) => removeIndent(text) === '')) {
+      throw new InvalidWriteError(path, 'at least one text value must remain after trimming for LikeC4 to read the metadata key');
     }
   }
 }

@@ -5,6 +5,7 @@
 ### Fixed
 
 - Preserve blank lines and comments when adding a relationship before a model block's inline closing brace. (lc4m-55)
+- Reject metadata writes whose text would be dropped entirely by LikeC4, reporting the exact key. (lc4m-56)
 
 ## [0.16.0] - 2026-12-05
 

@@ -26,6 +26,8 @@ Positional `String` slots, group titles, link labels, view folders and selectors
 
 `MetadataInput` accepts `TextInput`, a bare Boolean or a nonempty array of `TextInput` per key. `MetadataPatch` also accepts `null` per key to remove it. This applies to every existing metadata write, including `extend` operations. Boolean array items are rejected at their index. Write `false` for a bare Boolean and `'false'` for text.
 
+LikeC4 drops text that is empty after trimming. A metadata write rejects a blank scalar or an all-blank array on `metadata.<key>`. An array with a nonblank item remains valid.
+
 The effective `metadata` of an element, relationship, deployment node, instance or deployment relationship is a `MetadataMap` (`Record<string, string | boolean | (string | boolean)[]>`). Its `declared` and applicable `extendedBy` metadata are `DeclaredMetadataMap` (`Record<string, string | boolean | string[]>`). Update TypeScript consumers to narrow before using string methods and to check each item before writing mixed effective arrays back.
 
 ```typescript
