@@ -141,6 +141,8 @@ it.each(paths.flatMap(kind => [undefined, 'absent'].map(project => ({ kind, proj
     const before = snapshot(box.root);
     const result = await update(kind, box, project, box.out);
     expect([result.code, result.stdout]).toEqual([1, '']);
+    if (project === undefined) expect(result.stderr).not.toContain('undefined');
+    else expect(result.stderr).toContain(project);
     for (const id of ['alpha', 'beta', 'default']) expect(result.stderr).toContain(id);
     expect(snapshot(box.root)).toEqual(before);
   },
