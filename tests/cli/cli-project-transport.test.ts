@@ -334,11 +334,11 @@ it('C10 validates a later payload before applying a semantically invalid first o
   const address = await readAddress(box, 'import');
   expect(address.revision).toBeDefined();
   const malformedMutations = [
-    [{ op: 'removeLibraryIcon', address: [] }, 'address'],
+    [{ op: 'removeLibraryIcon', address: [] }, 'address', 'source address object'],
     [{ op: 'removeLibraryIcon', address }, 'address.kind'],
     [{ op: 'removeImport', name: 'drop' }, 'project'],
     [{ op: 'removeImport', name: 'drop', project: 'provider', file: 42 }, 'file'],
-    [{ op: 'removeImport', address, project: 'provider' }, 'address'],
+    [{ op: 'removeImport', address, project: 'provider' }, 'address', 'supply an address or a name selector'],
     [{ op: 'addImport', name: 'remote', project: 'provider', form: 'tuple' }, 'form'],
     [{ op: 'addImport', name: 'remote', project: 'provider', file: 42 }, 'file'],
     [{ op: 'addLibraryIcon', name: 'tech:fixture', file: 42 }, 'file'],
@@ -353,16 +353,20 @@ it('C10 validates a later payload before applying a semantically invalid first o
     [{ fingerprint: [address.fingerprint] }, 'fingerprint'],
     [{ fingerprint: `!${address.fingerprint}` }, 'fingerprint'],
     [{ fingerprint: `${address.fingerprint}!` }, 'fingerprint'],
-    [{ revision: [] }, 'revision'],
+    [{ revision: [] }, 'revision', 'revision object'],
     [{ revision: { ...address.revision, unknown: true } }, 'revision.unknown'],
     [{ revision: { ...address.revision, version: -1 } }, 'revision.version'],
   ] as const;
-  for (const [mutation, field] of malformedMutations) {
-    expectField(await apply(box, 'app', [first, mutation], box.out), `mutations[1].${field}`);
+  for (const [mutation, field, reason] of malformedMutations) {
+    const result = await apply(box, 'app', [first, mutation], box.out);
+    expectField(result, `mutations[1].${field}`);
+    if (reason) expect(result.stderr).toContain(reason);
   }
-  for (const [patch, field] of malformedAddresses) {
+  for (const [patch, field, reason] of malformedAddresses) {
     const mutation = { op: 'removeImport', address: { ...address, ...patch } };
-    expectField(await apply(box, 'app', [first, mutation], box.out), `mutations[1].address.${field}`);
+    const result = await apply(box, 'app', [first, mutation], box.out);
+    expectField(result, `mutations[1].address.${field}`);
+    if (reason) expect(result.stderr).toContain(reason);
   }
   expect(readTree(box.input)).toEqual(inputFiles);
   expect(existsSync(box.out)).toBe(false);
