@@ -9,8 +9,21 @@ it('I05 round-trips a canonical endpoint without selecting the other provider', 
   const alpha = 'alpha/model.c4';
   const beta = 'beta/model.c4';
   const files = {
-    [a]: `import remote from 'alpha'\nspecification { element service }\nmodel { client = service }\n`,
-    [b]: `import remote from 'beta'\nmodel { client -> remote.leaf 'Other provider' }\n`,
+    [a]: `import remote from 'alpha'
+specification { element service }
+model {
+  client = service { sink = service }
+  sink = service
+  east = service { worker = service }
+}
+model { west = service { worker = service } }
+`,
+    [b]: `import remote from 'beta'
+model {
+  betaClient = service
+  client -> remote.leaf 'Other provider'
+}
+`,
     [plain]: 'model {}\n',
     [alpha]: 'specification { element service }\nmodel { remote = service { leaf = service } }\n',
     [beta]: "specification { element service }\nmodel { remote = service 'Beta' { leaf = service } }\n",
@@ -57,8 +70,31 @@ it('I05 round-trips a canonical endpoint without selecting the other provider', 
   app.addRelationship('client', imported, 'Nested request', { placement: 'nested' });
   await valid();
   expect(app.serialize()[a]).toContain("-> remote.leaf 'Nested request'");
+  app.addRelationship('betaClient', '@beta.remote.leaf', 'Nested in the other file', { placement: 'nested' });
+  expect(app.serialize()[b]).toContain("-> remote.leaf 'Nested in the other file'");
+  expect(app.getRelationships({ sourceFqn: 'betaClient' })).toMatchObject([{ targetFqn: '@beta.remote.leaf' }]);
+
+  app.addRelationship('worker', 'sink', 'First model source', { file: a });
+  app.addRelationship('client', 'worker', 'First model target', { file: a });
+  app.addRelationship('client', 'sink', 'Model root target', { file: a });
+  expect(app.getRelationships({ sourceFqn: 'east.worker', targetFqn: 'sink' })).toMatchObject([{ title: 'First model source' }]);
+  expect(app.getRelationships({ sourceFqn: 'client', targetFqn: 'east.worker' })).toMatchObject([{ title: 'First model target' }]);
+  expect(app.getRelationships({ sourceFqn: 'client', targetFqn: 'sink' })).toMatchObject([{ title: 'Model root target' }]);
+  await valid();
+  const scoped = await linkedCatalogueReferences(app.serialize(), { configuredProjects, declarationLocations: true });
+  expect(scoped.filter(ref => ref.file === a && ref.role === 'relationship-endpoint' && ref.text === 'worker').map(ref => ref.target))
+    .toEqual([{ model: 'east.worker' }, { model: 'east.worker' }]);
+  const nestedTargetOffset = app.serialize()[b]!.indexOf("remote.leaf 'Nested in the other file'");
+  expect(scoped.find(ref => ref.file === b && ref.offset === nestedTargetOffset)).toMatchObject({
+    text: 'remote.leaf',
+    target: { model: 'remote.leaf' },
+    declaration: { file: beta },
+  });
+
   const saved = app.serialize();
   expect(() => app.addRelationship('client', imported, 'Invisible', { file: plain }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
+  expect(() => app.addRelationship('betaClient', imported, 'Invisible at the nested source', { placement: 'nested' }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
   expect(() => app.addRelationship(imported, 'client', 'Foreign body', { placement: 'nested' }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'source' }));
@@ -90,7 +126,11 @@ it('W2 creates and merges an extension using the imported endpoint in the destin
   const main = 'app/main.c4';
   const extension = 'app/extensions.c4';
   const plain = 'app/plain.c4';
+  const alternate = 'app/alternate.c4';
+  const shadow = 'app/shadow.c4';
   const provider = 'provider/model.c4';
+  const other = 'other/model.c4';
+  const multiline = 'First line\nSecond line';
   const files = {
     [main]: `import remote from 'provider'
 specification {
@@ -99,21 +139,33 @@ specification {
 }
 model {
   client = service
+  observer = service
+  worker = service
+  work = service { localTarget = service }
   client -> remote.api 'Request'
   remote.api -> client 'Reply'
+  observer -> remote.api
+  worker -> remote.api 'First line\\nSecond line'
+  client -> work.localTarget 'Internal'
 }
 `,
     [extension]: "import remote from 'provider'\n",
     [plain]: 'model {}\n',
+    [alternate]: "import remote from 'other'\nmodel {}\n",
+    [shadow]: 'model { first = service { work = service { localTarget = service } } }\n'
+      + 'model { second = service { work = service { localTarget = service } } }\n',
     [provider]: 'specification { element service }\nmodel { remote = service { api = service } }\n',
+    [other]: 'specification { element service }\nmodel { remote = service { api = service } }\n',
   };
   const configs = {
     'app/likec4.config.json': '{name:"app"}',
     'provider/likec4.config.json': '{name:"provider"}',
+    'other/likec4.config.json': '{name:"other"}',
   };
   const configuredProjects = [
-    { root: 'app', config: { name: 'app' }, members: [main, extension, plain] },
+    { root: 'app', config: { name: 'app' }, members: [main, extension, plain, alternate, shadow] },
     { root: 'provider', config: { name: 'provider' }, members: [provider] },
+    { root: 'other', config: { name: 'other' }, members: [other] },
   ];
   const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
   const valid = () => expectValidLikeC4(app.serialize(), { configuredProjects });
@@ -124,6 +176,10 @@ model {
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
   expect(() => app.addRelationshipExtend({ source: remote, target: 'client' }, { file: plain, tags: ['observed'] }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'source' }));
+  expect(() => app.addRelationshipExtend(request, { file: alternate, tags: ['observed'] }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
+  expect(() => app.addRelationshipExtend({ source: 'client', target: 'work.localTarget' }, { file: shadow, tags: ['observed'] }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
   expect(app.serialize()).toEqual(files);
 
   expect(app.addRelationshipExtend(request, { file: extension, tags: ['observed'] })).toEqual({ changedFiles: [extension], merged: false });
@@ -148,4 +204,15 @@ model {
     title: 'Renamed', tags: ['observed'], metadata: { tier: 'observed' }, extendedBy: [{ file: extension }],
   });
   expect(app.getRelationships({ sourceFqn: remote })[0]?.extendedBy).toEqual([]);
+
+  expect(app.addRelationshipExtend({ source: 'observer', target: remote }, { file: extension, tags: ['observed'] }))
+    .toEqual({ changedFiles: [extension], merged: false });
+  expect(app.addRelationshipExtend({ source: 'worker', target: remote, matchTitle: multiline }, { file: extension, tags: ['observed'] }))
+    .toEqual({ changedFiles: [extension], merged: false });
+  expect(app.serialize()[extension]).toContain('extend observer -> remote.api {');
+  expect(app.getRelationships({ sourceFqn: 'observer', targetFqn: remote })).toMatchObject([{ tags: ['observed'] }]);
+  expect(app.getRelationships({ sourceFqn: 'worker', targetFqn: remote })).toMatchObject([{
+    title: multiline, tags: ['observed'], extendedBy: [{ file: extension }],
+  }]);
+  await valid();
 });
