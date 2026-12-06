@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { LikeC4Workspace, type CustomLibraryIcon, type LikeC4Mutator } from '../../src/index.js';
+import { LikeC4Mutator, LikeC4Workspace, type CustomLibraryIcon } from '../../src/index.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const model = 'app/model.c4';
@@ -114,6 +114,8 @@ it('K04 guards the exact active icon binding across projects', async () => {
   const uses = app.listLibraryIconUses({ file: reader });
   expect(uses.map(({ name, target }) => [name, target?.kind === 'custom' && target.file]))
     .toEqual([[duplicate, icons], [foreignOnly, icons]]);
+  expect(customAt(app, duplicate, later).range).toEqual(customAt(app, duplicate, icons).range);
+  expect(app.getLibraryIcon(duplicate)).toEqual(customAt(app, duplicate, icons));
   const refuses: Array<[string, () => unknown]> = [
     ['name', () => app.addLibraryIcon({ name: 'tech:postgresql' })],
     ['name', () => app.addLibraryIcon({ name: duplicate, file: model })],
@@ -123,6 +125,7 @@ it('K04 guards the exact active icon binding across projects', async () => {
     ['file', () => app.addLibraryIcon({ name: 'tech:storefront-new', file: reader })],
     ['file', () => app.addLibraryIcon({ name: 'tech:storefront-new', file: shared })],
     ['address', () => app.removeLibraryIcon({ address: customAt(app, 'tech:storefront-shared').address })],
+    ['file', () => app.removeLibraryIcon({ name: 'tech:storefront-shared', file: shared })],
     ['file', () => workspace.bind('guest').addLibraryIcon({ name: 'tech:storefront-new' })],
     ['file', () => workspace.bind('empty').addLibraryIcon({ name: 'tech:storefront-new' })],
   ];
@@ -130,14 +133,24 @@ it('K04 guards the exact active icon binding across projects', async () => {
     expect(write).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
     expect(app.serialize()).toEqual(original);
   }
-  for (const [name, line] of [[duplicate, 3], [foreignOnly, 4]] as const) {
+  for (const [name, line, column] of [[duplicate, 3, 28], [foreignOnly, 4, 25]] as const) {
+    const offset = files[reader].indexOf(name);
     expect(() => app.removeLibraryIcon({ address: customAt(app, name, icons).address })).toThrow(expect.objectContaining({
-      name: 'InvalidWriteError', field: 'address', related: [expect.objectContaining({ file: reader, project: 'reader', line })],
+      name: 'InvalidWriteError',
+      field: 'address',
+      related: [{
+        file: reader,
+        project: 'reader',
+        construct: 'project-reference',
+        line,
+        column,
+        range: { line: line - 1, column: column - 1, offset, end: offset + name.length },
+      }],
     }));
     expect(app.serialize()).toEqual(original);
     expect(app.listLibraryIconUses({ file: reader })).toEqual(uses);
   }
-  expect(app.removeLibraryIcon({ address: customAt(app, duplicate, later).address })).toEqual({ changedFiles: [later] });
+  expect(app.removeLibraryIcon({ name: duplicate, file: later })).toEqual({ changedFiles: [later] });
   await expectValidLikeC4(app.serialize(), { configuredProjects: [
     { root: 'app', config: { name: 'app', include: { paths: ['../shared'] } } },
     { root: 'guest', config: { name: 'guest', include: { paths: ['../shared'] } } },
@@ -147,6 +160,40 @@ it('K04 guards the exact active icon binding across projects', async () => {
   expect(app.listLibraryIconUses({ file: reader })).toEqual(uses);
   expect(app.serialize()[later]).toBe('');
   expect(app.serialize()[icons]).toBe(files[icons]);
+  expect(app.getLibraryIcon(duplicate)).toEqual(customAt(app, duplicate, icons));
+
+  const adjacentFiles = {
+    [icons]: declaration(duplicate, duplicate),
+    [model]: rawModel.replace('client = service', 'client = service { icon ' + duplicate + ' }'),
+  };
+  const adjacent = LikeC4Mutator.fromFiles(adjacentFiles);
+  const [active, shadow] = adjacent.listLibraryIcons({ kind: 'custom' });
+  expect(active).toMatchObject({ name: duplicate, address: { project: 'default' } });
+  expect(shadow).toMatchObject({ name: duplicate, file: icons });
+  expect(adjacent.getLibraryIcon(duplicate)).toEqual(active);
+  const activeRange = customAt(adjacent, duplicate).range;
+  const adjacentUses = adjacent.listLibraryIconUses({ file: model });
+  expect(adjacentUses).toMatchObject([{ target: active }]);
+
+  expect(() => adjacent.removeLibraryIcon({ address: customAt(adjacent, duplicate, icons).address }))
+    .toThrow(expect.objectContaining({
+      name: 'InvalidWriteError',
+      field: 'address',
+      related: [expect.objectContaining({ file: model, project: 'default', construct: 'project-reference' })],
+    }));
+  expect(adjacent.serialize()).toEqual(adjacentFiles);
+  expect(adjacent.listLibraryIconUses({ file: model })).toEqual(adjacentUses);
+  if (shadow?.kind !== 'custom') throw new Error('Expected the second custom declaration');
+  expect(adjacent.removeLibraryIcon({ address: shadow.address })).toEqual({ changedFiles: [icons] });
+  expect(adjacent.serialize()).toEqual({ ...adjacentFiles, [icons]: declaration(duplicate) });
+  expect(adjacent.getLibraryIcon(duplicate)).toMatchObject({ kind: 'custom', file: icons, range: activeRange });
+  await expectValidLikeC4(adjacent.serialize());
+
+  const broken = { ...files, [model]: rawModel + 'model {\n' };
+  const invalid = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: broken, configs: localConfigs })).bind('app');
+  expect(() => invalid.addLibraryIcon({ name: 'tech:storefront-new', file: model }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
+  expect(invalid.serialize()).toEqual(broken);
 });
 
 it('K05 rejects stale and cross-project addresses after byte-identical recreation', async () => {
