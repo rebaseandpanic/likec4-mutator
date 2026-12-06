@@ -60,10 +60,29 @@ it.each(summaries)('preserves the $name summary on deployment nodes and both ins
   }
   const native = await buildLikeC4Model(edited);
   expect(native.errors).toEqual([]);
-  for (const [id, inherited] of [['box', 'Inherited node'], ['prod.named', 'Inherited instance'], ['prod.target', 'Inherited instance']] as const) {
+  // LikeC4's instance display uses its own description before the target's
+  // summary when no summary is authored. The SDK reports both fields independently.
+  for (const [id, displayFallback] of [['box', 'Inherited node'], ['prod.named', 'Details'], ['prod.target', 'Details']] as const) {
     const raw = native.deployments.elements[id];
     expect(raw?.id).toBe(id);
     if (authored) expect(plainText(raw?.summary)).toBe('');
-    expect(native.deployments.getters[id]?.summary).toBe(authored ? undefined : inherited);
+    expect(native.deployments.getters[id]?.summary).toBe(authored ? undefined : displayFallback);
+    expect(native.deployments.getters[id]?.description).toBe('Details');
+  }
+});
+
+it('inherits the target summary on both instance forms without an own summary or description', async () => {
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
+  expect(mutator.addDeploymentInstance('prod', { name: 'named', element: 'target' })).toBe('prod.named');
+  expect(mutator.addDeploymentInstance('prod', { element: 'target' })).toBe('prod.target');
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toContain('    named = instanceOf target\n    instanceOf target\n');
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  for (const id of ['prod.named', 'prod.target']) {
+    expect(mutator.getDeploymentInstance(id)?.summary).toBe('Inherited instance');
+    expect(native.deployments.elements[id]).toMatchObject({ id, element: 'target' });
+    expect(native.deployments.elements[id]?.summary).toBeUndefined();
+    expect(native.deployments.getters[id]?.summary).toBe('Inherited instance');
   }
 });
