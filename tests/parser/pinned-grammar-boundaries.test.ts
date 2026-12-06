@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { C4Parser } from '../../src/index.js';
-import { buildLikeC4Model } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, computedViews } from '../helpers/likec4-model.js';
 
 const parser = new C4Parser();
 
@@ -59,7 +59,10 @@ it('rejects the deployment global-style rule and accepts the deployment and logi
 
   const valid = applications('');
   expect(parser.parse(valid).errors).toEqual([]);
-  const native = await buildLikeC4Model({ 'model.c4': valid });
+  const files = { 'model.c4': valid };
+  const native = await buildLikeC4Model(files);
   expect(native.errors).toEqual([]);
-  expect(Object.keys(native.views)).toEqual(expect.arrayContaining(['deployed', 'logical']));
+  const computed = await computedViews(files);
+  expect(computed.logical?.nodeDetails.backend?.color).toBe('red');
+  expect(computed.deployed?.nodes).toContain('prod.app');
 });
