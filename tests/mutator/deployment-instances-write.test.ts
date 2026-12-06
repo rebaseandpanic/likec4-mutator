@@ -338,6 +338,15 @@ describe('unsafe reference input (row 88)', () => {
     const m = LikeC4Mutator.fromFiles(zones);
     expectRejected(m, field, () => m.addDeploymentInstance(node, { element }));
   });
+
+  it.each(['@.remote', '@provider.'])('reports the full malformed identity %s before an invalid tag', (element) => {
+    const m = LikeC4Mutator.fromFiles(zones);
+    const node = 'prod.eu.vm2';
+    const tags = ['undeclared'];
+    expectRejected(m, 'tags[0]', () => m.addDeploymentInstance(node, { element: 'shop.db', tags }));
+    const error = expectRejected(m, 'element', () => m.addDeploymentInstance(node, { element, tags }));
+    expect(error.detail).toContain(element);
+  });
 });
 
 describe('D9 own values (row 59)', () => {
