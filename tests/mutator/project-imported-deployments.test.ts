@@ -18,6 +18,7 @@ deployment {
   zone origin
   zone same { instanceOf leaf }
   zone character { instanceOf l }
+  zone nested { instanceOf l }
   origin -> prod.local 'Stable deployment id'
 }
 `,
@@ -27,7 +28,10 @@ deployment {
   deploymentNode zone
 }
 model {
-  remote = service 'Remote system' { leaf = service }
+  remote = service 'Remote system' {
+    leaf = service
+    l = service { next = service }
+  }
   different = service { leaf = service }
   final = service
 }
@@ -50,6 +54,9 @@ deployment { zone foreign }\n`,
   expect(app.updateDeploymentInstance('character.l', { element: '@provider.final' })).toEqual({ changedFiles: [main] });
   expect(app.getDeploymentInstance('character.l')).toMatchObject({ element: '@provider.final' });
   expect(app.serialize()[main]).toContain('zone character { l = instanceOf final }');
+  expect(app.updateDeploymentInstance('nested.l', { element: '@provider.remote.l.next' })).toEqual({ changedFiles: [main] });
+  expect(app.getDeploymentInstance('nested.l')).toMatchObject({ element: '@provider.remote.l.next' });
+  expect(app.serialize()[main]).toContain('zone nested { l = instanceOf remote.l.next }');
   await valid();
   expect(app.addDeploymentInstance('prod', { name: 'newCopy', element: imported })).toBe('prod.newCopy');
   await valid();
