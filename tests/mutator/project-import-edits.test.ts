@@ -170,6 +170,7 @@ it('W1 rejects an append to a recovered import list without its closing brace', 
 it('I02 rejects collisions, unavailable roots and removal of a live binding atomically', async () => {
   const source = `import { remote } from 'provider'\n${base[a].replace('client = service', 'client = service\n  client -> remote.leaf')}`;
   const shared = 'shared/imports.c4';
+  const multilineProvider = 'remote\nteam';
   const files = {
     ...base,
     [a]: source,
@@ -179,22 +180,25 @@ it('I02 rejects collisions, unavailable roots and removal of a live binding atom
     'provider/other.c4': 'model { duplicate = service }',
     'provider/excluded.c4': 'model { hidden = service }',
     'beta/model.c4': 'specification { element service }\nmodel { remote = service }\nviews { view overview }',
+    'multiline/model.c4': 'specification { element service }\nmodel { available = service }',
   };
   const allConfigs = {
     ...configs,
     'app/likec4.config.json': '{name:"app",include:{paths:["../shared"]}}',
     'provider/likec4.config.json': '{name:"provider",exclude:["**/excluded.c4"]}',
     'beta/likec4.config.json': '{name:"beta"}',
+    'multiline/likec4.config.json': JSON.stringify({ name: multilineProvider }),
   };
   const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: allConfigs });
   expect(workspace.bind('provider').getElement('self')).toMatchObject({ fqn: 'self' });
+  expect(workspace.bind(multilineProvider).getElement('available')).toMatchObject({ fqn: 'available' });
   const app = workspace.bind('app');
   const before = app.serialize();
   for (const [project, name, field] of [
     ['provider', 'remote', 'name'], ['beta', 'remote', 'name'], ['unknown', 'remote', 'project'],
     ['app', 'client', 'project'], ['provider', 'leaf', 'name'], ['provider', 'missing', 'name'],
     ['provider', 'hidden', 'name'], ['provider', 'duplicate', 'name'], ['beta', 'overview', 'name'],
-    ['provider', 'two words', 'name'], ['provider', 'self', 'name'],
+    ['provider', 'two words', 'name'], ['provider', 'self', 'name'], [multilineProvider, 'available', 'project'],
   ]) {
     expect(() => app.addImport({ project: project!, name: name!, file: a, form: 'single' }))
       .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field }));
