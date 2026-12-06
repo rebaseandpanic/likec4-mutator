@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '@likec4/config/node';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -45,7 +45,7 @@ const configNames = ['likec4.config.json', '.likec4.config.json', '.likec4rc'];
 const source = "specification { element service }\nmodel { app = service }";
 
 it.each(configNames)('W06 loads JSON5, derives the name and retains a snapshot for %s', async file => {
-  const text = '/* project */ { implicitViews: true, }';
+  const text = '/* project */ { implicitViews: true, metadata: { owner: null, }, }';
   const path = `store/${file}`;
   const root = fixture({ [path]: text, 'store/app.c4': source });
   const disk = await LikeC4Workspace.fromDirectory(root);
@@ -59,10 +59,19 @@ it.each(configNames)('W06 loads JSON5, derives the name and retains a snapshot f
   });
   expect(virtual.select().id).toBe('virtual');
   const bound = disk.bind();
+  const config = disk.select().config;
+  expect(config.metadata).toEqual({ owner: null });
+  Reflect.set(config, 'implicitViews', false);
+  Reflect.set(config.metadata!, 'owner', 'external edit');
+  expect(disk.select().config).toMatchObject({ implicitViews: true, metadata: { owner: null } });
   fs.writeFileSync(join(root, path), '{ name: "renamed", implicitViews: false }');
   const reloaded = await LikeC4Workspace.fromDirectory(root);
   expect(reloaded.bind().project).toMatchObject({ id: 'renamed', config: { implicitViews: false } });
   expect(bound.project).toMatchObject({ id: 'store', config: { implicitViews: true } });
+  const blank = await LikeC4Workspace.fromFiles({
+    rootName: 'blank', files: { 'app.c4': source }, configs: { [file]: ' \n\t ' },
+  });
+  expect(blank.select()).toMatchObject({ id: 'blank', configFile: file, files: ['app.c4'] });
   await expect(LikeC4Workspace.fromFiles({
     rootName: 'invalid.root', files: {}, configs: { [file]: text },
   })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file, field: 'name' });
@@ -82,6 +91,8 @@ it('W07 merges inherited styles in LikeC4 order and keeps root settings', async 
     }`,
     'app/app.c4': source,
     'clean/.likec4rc': '{name:"clean"}',
+    'spacing/.likec4rc': '{styles:{defaults:{padding:"xl"}}}',
+    'type/.likec4rc': '{styles:{defaults:{text:"xs"}}}',
     'base/first.json': '{extends:"nested/deep.json", styles:{defaults:{color:"red", border:"solid"}}}',
     'base/later.json': '{name:"ancestor", styles:{defaults:{border:"dashed"}}, inferTechnologyFromIcon:true}',
     'base/nested/deep.json': '{include:{paths:["../../external"]}, styles:{defaults:{size:"lg"}}}',
@@ -103,11 +114,18 @@ it('W07 merges inherited styles in LikeC4 order and keeps root settings', async 
   expect(workspace.select('clean').config).toMatchObject({
     imageAliases: { '@': './images' }, inferTechnologyFromIcon: true, implicitViews: false,
   });
+  expect(workspace.select('clean').config).not.toHaveProperty('styles');
+  expect(workspace.select('spacing').config.styles?.defaults).toStrictEqual({ padding: 'xl' });
+  expect(workspace.select('type').config.styles?.defaults).toStrictEqual({ text: 'xs' });
 });
 
 it.each([
   { body: '{ nonsense', field: undefined },
+  { body: 'null', field: undefined },
+  { body: '[]', field: undefined },
+  { body: '{ landingPage: 42 }', field: undefined },
   { body: '{ implicitViews: "yes" }', field: 'implicitViews' },
+  { body: '{ styles: { defaults: {"  → at misleading": true} } }', field: 'styles.defaults' },
   { body: '{ name: "default" }', field: 'name' },
   { body: '{ name: "a.b" }', field: 'name' },
   { body: '{ name: "a@b" }', field: 'name' },
@@ -126,9 +144,14 @@ it('W08 reports competing roots, missing ancestors and inheritance cycles', asyn
   await expect(load({ 'app/.likec4rc': '{}', 'app/likec4.config.json': '{}' })).rejects.toMatchObject({
     name: 'WorkspaceConfigError', file: 'app/likec4.config.json', field: undefined,
   });
-  await expect(load({ 'app/.likec4rc': '{extends:"../missing.json"}' })).rejects.toMatchObject({
-    name: 'WorkspaceConfigError', file: 'app/.likec4rc', field: 'extends',
-  });
+  const missing = '../missing.json';
+  const configs = {
+    'app/.likec4rc': JSON.stringify({ extends: ['../first.json', missing] }),
+    'first.json': '{}',
+  };
+  const expected = { name: 'WorkspaceConfigError', file: 'app/.likec4rc', field: 'extends' };
+  await expect(load(configs)).rejects.toMatchObject({ ...expected, message: expect.stringContaining(missing) });
+  await expect(LikeC4Workspace.fromFiles({ rootName: 'app', files: {}, configs })).rejects.toMatchObject(expected);
   await expect(load({
     'app/.likec4rc': '{extends:"../first.json"}',
     'first.json': '{extends:"second.json"}',
@@ -173,6 +196,16 @@ it('W08 locates include paths that name files and allows absent directories', as
   expect(fromDisk.select('app').files).toEqual(['app/model.c4']);
   expect(fromMemory.projects).toEqual(fromDisk.projects);
   expect(fromDisk.select('default').files).toEqual(['shared.c4']);
+  for (const path of ['../shared.c4/child', '../node_modules/fragment.json']) {
+    const root = fixture({
+      ...files,
+      [file]: JSON.stringify({ include: { paths: ['../absent', path] } }),
+      'node_modules/fragment.json': '{}',
+    });
+    await expect(LikeC4Workspace.fromDirectory(root)).rejects.toMatchObject({
+      name: 'WorkspaceConfigError', file, field: 'include.paths[1]',
+    });
+  }
 });
 
 it.each(['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'])('W09 rejects executable .%s configs without opening them', async (extension) => {
@@ -194,8 +227,9 @@ it.each(['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'])('W09 rejects executable .%s co
 it('W09 refuses non-data extends targets without reading their contents', async () => {
   const direct = fixture({
     '.likec4rc': '{extends:"node_modules/likec4.config.js"}',
-    'node_modules/likec4.config.js': '{}',
+    'node_modules/fragment.json': '{styles:{defaults:{color:"red"}}}',
   });
+  fs.symlinkSync('fragment.json', join(direct, 'node_modules/likec4.config.js'));
   const indirect = fixture({
     '.likec4rc': '{extends:"fragment.json"}',
     'node_modules/likec4.config.ts': '{}',
@@ -214,7 +248,7 @@ it('W09 refuses non-data extends targets without reading their contents', async 
       files: { 'likec4.config.js': '{}' },
       configs: { '.likec4rc': '{extends:"likec4.config.js"}' },
     })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file: '.likec4rc', field: 'extends' });
-    for (const path of [join(direct, 'node_modules/likec4.config.js'),
+    for (const path of [join(direct, 'node_modules/likec4.config.js'), join(direct, 'node_modules/fragment.json'),
       join(indirect, 'fragment.json'), join(indirect, 'node_modules/likec4.config.ts'), join(directory, 'data')]) {
       expect(observed.paths()).not.toContain(path);
     }
@@ -240,15 +274,33 @@ it('W09 bounds lexical and symlink input, include and inheritance paths', async 
   const lexicalInclude = fixture({
     '.likec4rc': JSON.stringify({ include: { paths: [`../${basename(outside)}`] } }),
   });
+  const parentInclude = fixture({ '.likec4rc': '{include:{paths:[".."]}}' });
+  const roundTrip = fixture({
+    '.likec4rc': '{extends:"linked.json"}',
+    'styles/base.json': '{styles:{defaults:{color:"blue"}}}',
+  });
+  fs.symlinkSync(`../${basename(outside)}/../${basename(roundTrip)}/styles/base.json`, join(roundTrip, 'linked.json'));
   const observed = observeContentReads();
   try {
     const bounded = await LikeC4Workspace.fromDirectory(allowed);
     expect(bounded.select().id).toBe('good');
     expect(bounded.sources).toHaveProperty(['app.c4'], source);
     expect(observed.paths()).toEqual(expect.arrayContaining([join(allowed, '.likec4rc'), join(allowed, 'app.c4')]));
+    for (const path of ['../outside.c4', join(sep, 'absolute.c4'), '..', '.', `model.c4${sep}`]) {
+      await expect(LikeC4Workspace.fromFiles({
+        rootName: 'app', files: { [path]: source },
+      })).rejects.toMatchObject({ name: 'WorkspacePathError', path });
+    }
+    const alias = './app.c4';
     await expect(LikeC4Workspace.fromFiles({
-      rootName: 'app', files: { '../outside.c4': source },
-    })).rejects.toBeInstanceOf(WorkspacePathError);
+      rootName: 'app', files: { 'app.c4': source, [alias]: source },
+    })).rejects.toMatchObject({ name: 'WorkspacePathError', path: alias });
+    for (const path of ['../base.json', join(sep, 'workspace', 'base.json')]) {
+      await expect(LikeC4Workspace.fromFiles({
+        rootName: 'app', files: { 'app.c4': source },
+        configs: { '.likec4rc': JSON.stringify({ extends: path }), 'base.json': '{}' },
+      })).rejects.toMatchObject({ name: 'WorkspaceConfigError', file: '.likec4rc', field: 'extends' });
+    }
     await expect(LikeC4Workspace.fromDirectory(sourceLink)).rejects.toMatchObject({
       name: 'WorkspacePathError', path: 'escaped.c4',
     });
@@ -260,11 +312,17 @@ it('W09 bounds lexical and symlink input, include and inheritance paths', async 
         name: 'WorkspaceConfigError', field: 'extends',
       });
     }
-    await expect(LikeC4Workspace.fromDirectory(lexicalInclude)).rejects.toMatchObject({
-      name: 'WorkspaceConfigError', field: 'include.paths[0]',
+    await expect(LikeC4Workspace.fromDirectory(roundTrip)).rejects.toMatchObject({
+      name: 'WorkspaceConfigError', file: '.likec4rc', field: 'extends',
     });
+    for (const root of [lexicalInclude, parentInclude]) {
+      await expect(LikeC4Workspace.fromDirectory(root)).rejects.toMatchObject({
+        name: 'WorkspaceConfigError', file: '.likec4rc', field: 'include.paths[0]',
+      });
+    }
     for (const path of [escapedSource, escapedConfig, join(sourceLink, 'escaped.c4'),
-      join(ancestorLink, 'escaped.json'), join(includeLink, 'escaped/outside.c4')]) {
+      join(ancestorLink, 'escaped.json'), join(includeLink, 'escaped/outside.c4'),
+      join(roundTrip, 'styles/base.json'), join(roundTrip, 'linked.json')]) {
       expect(observed.paths()).not.toContain(path);
     }
   } finally {
@@ -274,11 +332,42 @@ it('W09 bounds lexical and symlink input, include and inheritance paths', async 
   expect(fs.readFileSync(escapedConfig, 'utf8')).toBe('{styles:{defaults:{color:"red"}}}');
 });
 
+it('W09 resolves local inheritance through absolute and repeated directory aliases', async () => {
+  const root = fixture({
+    'app.c4': source,
+    'styles/base.json': '{styles:{defaults:{color:"red"}}}',
+    'styles/padding.json': '{styles:{defaults:{padding:"xl"}}}',
+    'styles/size.json': '{styles:{defaults:{size:"lg"}}}',
+  });
+  const mount = join(fixture({}), 'mounted');
+  fs.symlinkSync(root, mount, 'dir');
+  fs.symlinkSync('styles', join(root, 'style-alias'), 'dir');
+  const absolute = `${dirname(root)}${sep}.${sep}${sep}${basename(root)}${sep}styles${sep}base.json`;
+  fs.symlinkSync(absolute, join(root, 'palette.json'));
+  fs.symlinkSync('style-alias/../style-alias/padding.json', join(root, 'padding.json'));
+  fs.writeFileSync(join(root, '.likec4rc'), JSON.stringify({
+    name: 'app',
+    extends: ['palette.json', 'padding.json', relative(mount, join(root, 'styles/size.json'))],
+  }));
+  const workspace = await LikeC4Workspace.fromDirectory(mount);
+  expect(workspace.select('app')).toMatchObject({
+    files: ['app.c4'], config: { styles: { defaults: { color: 'red', padding: 'xl', size: 'lg' } } },
+  });
+});
+
 it('W09 rejects physical aliases and directory cycles before opening DSL', async () => {
   const aliased = fixture({ 'a.c4': source });
   fs.symlinkSync('a.c4', join(aliased, 'z.c4'));
   const cycle = fixture({ 'a.c4': source });
   fs.symlinkSync('.', join(cycle, 'cycle'), 'dir');
+  const symlinkCycles = [fixture({}), fixture({})];
+  for (const [root, targets] of [
+    [symlinkCycles[0], ['z.c4', 'a.c4']],
+    [symlinkCycles[1], [join(symlinkCycles[1], 'z.c4'), join(symlinkCycles[1], 'a.c4')]],
+  ] as const) {
+    fs.symlinkSync(targets[0], join(root, 'a.c4'));
+    fs.symlinkSync(targets[1], join(root, 'z.c4'));
+  }
   const observed = observeContentReads();
   try {
     await expect(LikeC4Workspace.fromDirectory(aliased)).rejects.toMatchObject({
@@ -287,6 +376,11 @@ it('W09 rejects physical aliases and directory cycles before opening DSL', async
     await expect(LikeC4Workspace.fromDirectory(cycle)).rejects.toMatchObject({
       name: 'WorkspacePathError', path: 'cycle',
     });
+    for (const root of symlinkCycles) {
+      const load = LikeC4Workspace.fromDirectory(root);
+      await expect(load).rejects.toBeInstanceOf(WorkspacePathError);
+      await expect(load).rejects.toMatchObject({ path: 'a.c4' });
+    }
     for (const path of [join(aliased, 'a.c4'), join(aliased, 'z.c4'), join(cycle, 'a.c4')]) {
       expect(observed.paths()).not.toContain(path);
     }
