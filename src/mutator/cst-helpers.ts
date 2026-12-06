@@ -3,8 +3,10 @@
  * metadata-ops.  These are intentionally low-level and AST-agnostic — they
  * operate on offsets, raw text, and minimal AST shapes.
  */
+import { ValueConverter } from 'langium';
 import { commentRanges } from '../parser/grammar.js';
-import { lineEndingOf, sourceCopies, sourcePayloadStart, type TextEdit } from './text-edit.js';
+import { toSingleLine } from '../query/likec4-text.js';
+import { applyEdits, lineEndingOf, sourceCopies, sourcePayloadStart, withLineEnding, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { escapeString, formatLinkUrl, formatTag } from './codegen.js';
 
@@ -334,6 +336,7 @@ export interface BodyOwnerNode {
       $cstNode?: { offset: number; end: number };
       key?: string;
       name?: string;
+      title?: unknown;
       value?: unknown;
       props?: Array<unknown>;
     }>;
@@ -385,56 +388,160 @@ export function buildInsertBodySnippet(
  * Used by both element-ops and relationship-ops (the LinkProperty AST shape is
  * the same for both element and relation bodies).
  */
-export function buildReplaceLinksEdit(
+export function planBodyLinkReplacement(
   node: BodyOwnerNode,
   fullText: string,
   indent: string,
   links: Array<{ url: string; label?: string }>,
   inserts: BodyInsertions,
-): TextEdit[] {
-  const linkText = (lnk: { url: string; label?: string }) => {
-    const escaped = lnk.label ? ` '${escapeString(lnk.label)}'` : '';
-    return `link ${formatLinkUrl(lnk.url)}${escaped}`;
-  };
-
-  // Collect existing LinkProperty CST nodes in document order.
-  const existing: Array<{ offset: number; end: number }> = [];
-  for (const prop of node.body?.props ?? []) {
-    if (prop.$type === 'LinkProperty' && prop.$cstNode) {
-      existing.push({ offset: prop.$cstNode.offset, end: prop.$cstNode.end });
-    }
-  }
-
+): (neighbors: readonly TextEdit[]) => TextEdit[] {
+  const { existing, written } = planLinkReplacement(node.body?.props ?? [], links);
   if (existing.length === 0) {
-    if (links.length === 0) return [];
+    if (written.length === 0) return neighbors => [...neighbors];
     const insert = buildInsertBodySnippet(
       node,
       indent,
-      (ii) => links.map((lnk) => `${ii}${linkText(lnk)}\n`).join(''),
+      (ii) => written.map((link) => ii + link + '\n').join(''),
       inserts,
     );
-    return insert ? [insert] : [];
+    return neighbors => insert ? [...neighbors, insert] : [...neighbors];
   }
+  return neighbors => editLinkSpans(fullText, existing, neighbors, written, inserts.innerIndent);
+}
 
+interface LinkProperty {
+  $type?: string;
+  $cstNode?: CstNodeLike;
+  title?: unknown;
+  value?: unknown;
+}
+
+interface LinkOccurrence {
+  offset: number;
+  end: number;
+  url: string;
+  label: string;
+  colon: boolean;
+  terminator: boolean;
+}
+
+/** Match authored links before formatting the replacement in the caller's order. */
+export function planLinkReplacement(props: readonly LinkProperty[], links: readonly { url: string; label?: string }[]) {
+  const existing: LinkOccurrence[] = [];
+  for (const { $type, $cstNode, value, title } of props) {
+    if ($type !== 'LinkProperty' || !$cstNode || typeof value !== 'string') continue;
+    const tokens = collectLeaves($cstNode);
+    existing.push({
+      offset: $cstNode.offset,
+      end: $cstNode.end,
+      url: value,
+      label: typeof title === 'string' ? toSingleLine(title) : '',
+      colon: tokens.some(token => token.text === ':'),
+      terminator: tokens.some(token => token.text === ';'),
+    });
+  }
   existing.sort((a, b) => a.offset - b.offset);
-  const removals = existing.map((link) => buildRemovalEdit(fullText, link.offset, link.end));
-  const edits: TextEdit[] = removals.map(({ offset, end, newText }) => ({ offset, end, newText }));
+  const input = links.map(({ url, label }) => {
+    const literal = label ? "'" + escapeString(label) + "'" : '';
+    return { url: formatLinkUrl(url), literal, label: literal ? toSingleLine(ValueConverter.convertString(literal)) : '' };
+  });
+  const remaining = new Set(existing);
+  const matches = input.map(({ url, label }) => {
+    const exact = [...remaining].find(link => link.url === url && link.label === label);
+    if (exact) remaining.delete(exact);
+    return exact;
+  });
+  const unmatched = new Map<string, number[]>();
+  for (const [index, link] of input.entries()) {
+    if (matches[index]) continue;
+    const group = unmatched.get(link.url) ?? [];
+    group.push(index);
+    unmatched.set(link.url, group);
+  }
+  for (const [url, indices] of unmatched) {
+    if (indices.length !== 1) continue;
+    const candidates = [...remaining].filter(link => link.url === url);
+    if (candidates.length === 1) matches[indices[0]!] = candidates[0];
+  }
+  const written = input.map(({ url, literal }, index) => {
+    const match = matches[index];
+    const separator = match?.colon ? 'link: ' : 'link ';
+    if (literal) return separator + url + ' ' + literal + (match?.terminator ? ';' : '');
+    return separator + url + (match?.terminator ? ' ;' : '');
+  });
+  return { existing, written };
+}
 
-  if (links.length > 0) {
-    const first = existing[0];
-    const removal = removals[0];
-    if (removal.wholeLines) {
-      // The first link sat on its own line: put the new links on their own
-      // lines in its place, with the same indentation.
-      const lineIndent = /^[ \t]*/.exec(fullText.substring(removal.offset, first.offset))?.[0] ?? '';
-      edits[0] = {
-        offset: removal.offset,
-        end: removal.end,
-        newText: links.map((lnk) => `${lineIndent}${linkText(lnk)}\n`).join(''),
-      };
+/** Remove contiguous links together so they cannot both consume a shared separator. */
+export function editLinkSpans(
+  fullText: string,
+  existing: readonly Pick<LinkOccurrence, 'offset' | 'end'>[],
+  neighbors: readonly TextEdit[],
+  replacement: readonly string[] = [],
+  innerIndent = '',
+): TextEdit[] {
+  const spans: Array<{ offset: number; end: number }> = [];
+  for (const link of existing) {
+    const previous = spans.at(-1);
+    if (previous && /^[ \t]*$/.test(fullText.slice(previous.end, link.offset))) previous.end = link.end;
+    else spans.push({ offset: link.offset, end: link.end });
+  }
+  const edits = [...neighbors];
+  for (const [index, { offset, end }] of spans.entries()) {
+    const written = index === 0 ? replacement : [];
+    const lineStart = Math.max(sourcePayloadStart(fullText), fullText.lastIndexOf('\n', offset - 1) + 1);
+    const indentation = /^[ \t]*/.exec(fullText.slice(lineStart, offset))![0];
+    const commentLead = /^[ \t]*(?=\/\/)/.exec(fullText.slice(end));
+    if (commentLead) {
+      const comment = end + commentLead[0].length;
+      const trimmedPrefix = fullText.slice(lineStart, offset).replace(/[ \t]+$/, '');
+      const before = lineStart + trimmedPrefix.length;
+      const eol = lineEndingOf(fullText);
+      // Leave the original comment and its line terminator in the source.
+      // If a neighboring edit consumes the same spacing, retain its source
+      // copies in the combined replacement of the line prefix.
+      const prior = edits.filter(edit => edit.offset < offset && edit.end > lineStart && edit.end <= offset);
+      const ownLine = trimmedPrefix === '';
+      if (prior.length > 0 && !ownLine) {
+        let start = Math.min(before, ...prior.map(edit => edit.offset));
+        if (/^[ \t]*$/.test(fullText.slice(lineStart, start))) start = Math.min(lineStart, start);
+        const local = withLineEnding(prior, eol);
+        const prefix = applyEdits(fullText.slice(start, offset), local.map(edit => ({
+          ...edit, offset: edit.offset - start, end: edit.end - start,
+        }))).replace(/[ \t]+$/, '');
+        const linePrefix = fullText.slice(lineStart, Math.max(start, lineStart)) + prefix;
+        const hasCode = /\S/.test(linePrefix.slice(linePrefix.lastIndexOf('\n') + 1));
+        const copies = sourceCopies(fullText, start, offset, local)
+          .flatMap(copy => {
+            const length = Math.min(copy.end - copy.offset, prefix.length - copy.at);
+            return length > 0 ? [{ ...copy, end: copy.offset + length }] : [];
+          });
+        for (const edit of prior) edits.splice(edits.indexOf(edit), 1);
+        edits.push({
+          offset: start, end: comment, copies, preserveLineEndings: true,
+          newText: prefix + (hasCode ? eol : '') + written.map(link => (hasCode ? innerIndent : indentation) + link + eol).join('') + indentation,
+        });
+      } else {
+        const lines = written.map(link => (ownLine ? indentation : innerIndent) + link + eol).join('');
+        edits.push({ offset: before, end: comment, newText: (ownLine ? '' : eol) + lines + indentation });
+      }
+      continue;
+    }
+    const removal = buildRemovalEdit(fullText, offset, end);
+    if (written.length === 0) {
+      // Other property removals on this line may already own the spacing.
+      let start = removal.offset;
+      let stop = removal.end;
+      for (const edit of edits) {
+        if (edit.offset < offset && edit.end <= offset) start = Math.max(start, edit.end);
+        if (edit.offset >= end && edit.end > end) stop = Math.min(stop, edit.offset);
+      }
+      edits.push({ ...removal, offset: start, end: stop });
+    }
+    else if (removal.wholeLines) {
+      edits.push({ ...removal, newText: written.map(link => indentation + link + '\n').join('') });
     } else {
-      // The first link shared a line with other code: replace it in place.
-      edits[0] = { offset: first.offset, end: first.end, newText: links.map(linkText).join(' ') };
+      edits.push({ offset, end, newText: written.join(' ') });
     }
   }
   return edits;

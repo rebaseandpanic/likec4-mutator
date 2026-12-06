@@ -36,6 +36,24 @@ import {
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
 
+it('reorders only the selected deployment node links and retains its trailing comment', async () => {
+  const head = "specification { deploymentNode vm { link: https://default.example 'Default'; } }\ndeployment {\n";
+  const tail = '  other = vm\n}\n';
+  const source = head + "  prod = vm {\n    link: https://first.example 'A' // keep\n    link https://second.example 'B';\n  }\n" + tail;
+  const mutator = LikeC4Mutator.fromFiles({ 'nodes.c4': source });
+  mutator.updateDeploymentNode('prod', {
+    links: [{ url: 'https://second.example', label: 'B' }, { url: 'https://first.example', label: 'A' }],
+  });
+  const edited = mutator.serialize();
+  expect(edited['nodes.c4']).toBe(head + "  prod = vm {\n    link https://second.example 'B';\n    link: https://first.example 'A'\n    // keep\n  }\n" + tail);
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.getters.prod?.links.map(({ url, title }) => [url, title]))
+    .toEqual([['https://second.example', 'B'], ['https://first.example', 'A']]);
+  expect(native.deployments.getters.other?.links.map(({ url, title }) => [url, title]))
+    .toEqual([['https://default.example', 'Default']]);
+});
+
 /** Every `.c4` file of a fixture workspace, keyed by its path relative to the workspace. */
 function readWorkspace(name: string): Record<string, string> {
   const root = join(FIXTURES, name);

@@ -38,6 +38,29 @@ import {
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
 
+it('retains instance link separators and leaves the target fallback untouched', async () => {
+  const url = 'https://same.example';
+  const head = "specification { element service deploymentNode vm }\n"
+    + "model { api = service { link: https://same.example 'Inherited'; } }\n"
+    + "deployment {\n  prod = vm {\n    replica = instanceOf api {\n";
+  const tail = '    }\n  }\n}\n';
+  const mutator = LikeC4Mutator.fromFiles({
+    'model.c4': head + "      link https://same.example 'Own'; // keep\n" + tail,
+  });
+  mutator.updateDeploymentInstance('prod.replica', { links: [{ url, label: 'New' }] });
+  expect(mutator.serialize()['model.c4']).toBe(head + "      link https://same.example 'New';\n      // keep\n" + tail);
+  expect(mutator.getDeploymentInstance('prod.replica')?.links).toEqual([{ url, label: 'New' }]);
+  let actual = await buildLikeC4Model(mutator.serialize());
+  expect(actual.errors).toEqual([]);
+  expect(actual.deployments.getters['prod.replica']?.links.map(({ url, title }) => [url, title])).toEqual([[url, 'New']]);
+  mutator.updateDeploymentInstance('prod.replica', { links: [] });
+  expect(mutator.serialize()['model.c4']).toBe(head + '      // keep\n' + tail);
+  expect(mutator.getDeploymentInstance('prod.replica')?.links).toEqual([{ url, label: 'Inherited' }]);
+  actual = await buildLikeC4Model(mutator.serialize());
+  expect(actual.errors).toEqual([]);
+  expect(actual.deployments.getters['prod.replica']?.links.map(({ url, title }) => [url, title])).toEqual([[url, 'Inherited']]);
+});
+
 /** Every `.c4` file of a fixture workspace, keyed by its path relative to the workspace. */
 function readWorkspace(name: string): Record<string, string> {
   const root = join(FIXTURES, name);

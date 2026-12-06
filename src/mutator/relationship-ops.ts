@@ -34,7 +34,7 @@ import { buildMergeStyleEdits } from './style-ops.js';
 import {
   buildRemovalEdit,
   buildInsertBodySnippet,
-  buildReplaceLinksEdit,
+  planBodyLinkReplacement,
   buildReplaceTagsInPlaceEdit,
   collectLeaves,
   removalEditsForRanges,
@@ -262,9 +262,8 @@ export function relationPatchEdits(
     const e = buildRelationReplaceTagsEdit(rel, fullText, patch.tags ?? [], inserts);
     if (e) edits.push(e);
   }
-  if (patch.links !== undefined) {
-    edits.push(...buildReplaceLinksEdit(rel as BodyOwnerNode, fullText, indent, patch.links, inserts));
-  }
+  const links = patch.links === undefined ? undefined
+    : planBodyLinkReplacement(rel as BodyOwnerNode, fullText, indent, patch.links, inserts);
   if (patch.metadata !== undefined && Object.keys(patch.metadata).length > 0) {
     edits.push(
       ...buildReplaceMetadataEditOnNode(rel as BodyOwnerNode, fullText, indent, patch.metadata, inserts),
@@ -274,7 +273,7 @@ export function relationPatchEdits(
     edits.push(...buildReplaceRelationStyleEdits(rel, fullText, indent, patch.style, inserts));
   }
 
-  return inserts.apply(edits);
+  return inserts.apply(links?.(edits) ?? edits);
 }
 
 // ---------------------------------------------------------------------------

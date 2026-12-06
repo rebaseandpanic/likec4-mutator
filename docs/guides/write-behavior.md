@@ -6,6 +6,20 @@
 
 Text the library writes into a file uses that file's line ending — the one of its first line break (`\r\n` or `\n`; `\n` when the file has none).  Text kept from the file is never changed, so a file that already mixes line endings stays mixed.
 
+## Replacing links
+
+Link replacements keep the parsed colon and semicolon of a match in the same
+declaration. Exact URL and effective label matches are paired in source order.
+An absent or empty label is equivalent for matching, and a label is compared
+as it will read after writing. For an unmatched URL, separators carry over only
+when exactly one old and one new link use that URL. URL case, encoding and
+punctuation are significant. A trailing semicolon in a parsed URI is part of
+the URL. A retained semicolon on an unlabeled link is separated by a space.
+
+A trailing line comment becomes a standalone comment with its original
+indentation and line ending. When replacement links occupy that slot, they
+are written before the comment in the requested order.
+
 ## Placement and file choice
 
 The library writes only the files it was given. A `file` option must equal a loaded file name exactly; no file is created, and a `file` that is not loaded is rejected on `file`. LikeC4's document order, used below, orders files by path, naturally and segment by segment (`a/x.c4` before `a.c4`, `ext9.c4` before `ext10.c4`). It is not the order the files were loaded in.

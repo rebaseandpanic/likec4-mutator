@@ -35,7 +35,7 @@ import {
   buildInsertBodySnippet,
   buildRemovalEdit,
   firstVisibleLeaf,
-  buildReplaceLinksEdit as buildReplaceLinksEditShared,
+  planBodyLinkReplacement,
   buildReplaceTagsInPlaceEdit,
   collectLeaves,
   removalEditsForRanges,
@@ -336,11 +336,8 @@ export function updateDeclarationEdits(
     if (tagEdit) edits.push(tagEdit);
   }
 
-  // Handle links — replace ALL existing link lines, or insert if none exist.
-  // Semantics: updateElement with links = "replace links entirely".
-  if (patch.links !== undefined) {
-    edits.push(...buildReplaceLinksEdit(node, fullText, patch.links, inserts));
-  }
+  const links = patch.links === undefined ? undefined
+    : planBodyLinkReplacement(node, fullText, indent, patch.links, inserts);
 
   // Handle style — MERGE per-field (v0.4.0 BREAKING change): each provided
   // field overwrites the corresponding existing value; absent fields are
@@ -360,7 +357,7 @@ export function updateDeclarationEdits(
 
   addMetadata();
 
-  return inserts.apply(edits);
+  return inserts.apply(links?.(edits) ?? edits);
 }
 
 /** Collect decorations for a declaration receiving its first body. */
@@ -467,18 +464,17 @@ export function clearExtendContributionsEdits(
   const edits: TextEdit[] = [];
   if (!node.body?.$cstNode) return edits;
   // Clearing never inserts; the collector only satisfies the helpers.
-  const inserts = BodyInsertions.forBody(node, fullText, getNodeIndent(node, fullText));
+  const indent = getNodeIndent(node, fullText);
+  const inserts = BodyInsertions.forBody(node, fullText, indent);
   if (clear.tags) {
     const tagEdit = buildReplaceTagsEdit(node, fullText, [], inserts);
     if (tagEdit) edits.push(tagEdit);
   }
-  if (clear.links) {
-    edits.push(...buildReplaceLinksEdit(node, fullText, [], inserts));
-  }
   if (clear.metadataKeys.length > 0) {
     edits.push(...buildStripMetadataKeysEdits(node, fullText, new Set(clear.metadataKeys)));
   }
-  return inserts.apply(edits);
+  const links = clear.links ? planBodyLinkReplacement(node, fullText, indent, [], inserts) : undefined;
+  return inserts.apply(links?.(edits) ?? edits);
 }
 
 // ---------------------------------------------------------------------------
@@ -592,21 +588,6 @@ function buildBodyIconEdits(node: DeclarationNode, fullText: string, icon: strin
   return buildMergeStyleEdits(fullText, { $cstNode: body.$cstNode, props: icons }, [['icon', icon]], '');
 }
 
-
-/**
- * Element-scoped wrapper around the shared {@link buildReplaceLinksEditShared}
- * helper.  Computes the parent indent automatically from the element's CST
- * position.
- */
-function buildReplaceLinksEdit(
-  node: DeclarationNode,
-  fullText: string,
-  links: Array<{ url: string; label?: string }>,
-  inserts: BodyInsertions,
-): TextEdit[] {
-  const indent = getNodeIndent(node, fullText);
-  return buildReplaceLinksEditShared(node, fullText, indent, links, inserts);
-}
 
 /**
  * Build the edits that merge per-field updates into the element's

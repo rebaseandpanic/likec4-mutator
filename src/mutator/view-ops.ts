@@ -11,7 +11,7 @@ import type { ViewRulePatch } from './rule-specs.js';
 import { buildMergeStyleEdits } from './style-ops.js';
 import { blockInsertEdit, type BlockPlacement } from './block-placement.js';
 import { BodyInsertions } from './body-layout.js';
-import { buildRemovalEdit, buildReplaceLinksEdit, buildReplaceTagsInPlaceEdit, removalEditsForRanges, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
+import { buildRemovalEdit, planBodyLinkReplacement, buildReplaceTagsInPlaceEdit, removalEditsForRanges, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import { declarationText, indented } from './rename-ops.js';
 import { readViewOrder } from '../query/view-query.js';
@@ -227,9 +227,8 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
     }
   }
 
-  if (patch.links !== undefined) {
-    edits.push(...buildReplaceLinksEdit(view.node as unknown as BodyOwnerNode, fullText, indent, patch.links, inserts));
-  }
+  const links = patch.links === undefined ? undefined
+    : planBodyLinkReplacement(view.node as unknown as BodyOwnerNode, fullText, indent, patch.links, inserts);
 
   // `order`, `routing`, `variant` (D181): LikeC4 reads the first occurrence; it is replaced, later ones removed (D198).
   for (const key of OWN_PROPERTIES) {
@@ -258,7 +257,7 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
     }
   }
 
-  return inserts.apply(edits);
+  return inserts.apply(links?.(edits) ?? edits);
 }
 
 /**

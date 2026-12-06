@@ -1,6 +1,27 @@
 import { describe, it, expect } from 'vitest';
 import { LikeC4Mutator, RelationshipAmbiguityError } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { buildLikeC4Model } from '../helpers/likec4-model.js';
+
+it('reorders the selected relationship links and preserves its trailing comment', async () => {
+  const source = "specification { element service }\nmodel {\n  a = service\n  b = service\n  c = service\n"
+    + "  a -> b {\n    link: https://first.example 'A' // keep\n    link https://second.example 'B';\n  }\n"
+    + "  a -> c { link: https://control.example 'Unchanged'; }\n}\n";
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
+  mutator.updateRelationship({ source: 'a', target: 'b' }, {
+    links: [{ url: 'https://second.example', label: 'B' }, { url: 'https://first.example', label: 'A' }],
+  });
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toBe("specification { element service }\nmodel {\n  a = service\n  b = service\n  c = service\n"
+    + "  a -> b {\n    link https://second.example 'B';\n    link: https://first.example 'A'\n    // keep\n  }\n"
+    + "  a -> c { link: https://control.example 'Unchanged'; }\n}\n");
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.relations.map(({ target, links }) => [target.model, links?.map(({ url, title }) => [url, title])])).toEqual([
+    ['b', [['https://second.example', 'B'], ['https://first.example', 'A']]],
+    ['c', [['https://control.example', 'Unchanged']]],
+  ]);
+});
 
 const baseSource = `specification {
   element service

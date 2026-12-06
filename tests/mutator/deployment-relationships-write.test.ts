@@ -35,6 +35,26 @@ import {
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
 
+it('keeps deployment relationship links with the selected endpoints', async () => {
+  const head = 'specification { deploymentNode vm }\ndeployment {\n  vm alpha\n  vm beta\n  vm gamma\n';
+  const control = "  alpha -> gamma { link: https://control.example 'Control'; }\n}\n";
+  const mutator = LikeC4Mutator.fromFiles({
+    'nodes.c4': head + "  alpha -> beta {\n    link: https://selected.example 'Old'; // keep\n  }\n" + control,
+  });
+  mutator.updateDeploymentRelationship({ source: { id: 'alpha' }, target: { id: 'beta' } }, {
+    links: [{ url: 'https://selected.example' }],
+  });
+  const edited = mutator.serialize();
+  expect(edited['nodes.c4']).toBe(head + '  alpha -> beta {\n    link: https://selected.example ;\n    // keep\n  }\n' + control);
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.relations.map(({ target, links }) =>
+    [target.deployment, links?.map(({ url, title }) => [url, title])])).toEqual([
+    ['beta', [['https://selected.example', undefined]]],
+    ['gamma', [['https://control.example', 'Control']]],
+  ]);
+});
+
 it('Deployment relation body text and effective selector', { timeout: 120_000 }, async () => {
   const m = LikeC4Mutator.fromFiles({
     'd.c4': `specification { deploymentNode host relationship calls { title 'Kind title' } }

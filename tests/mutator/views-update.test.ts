@@ -47,6 +47,27 @@ model {
 /** `MODEL` with `views` as its views block. */
 const files = (views: string): Record<string, string> => ({ 'm.c4': `${MODEL}views {\n${views}}\n` });
 
+it.each([
+  { header: 'view selected', tail: '    include a, b\n' },
+  { header: 'deployment view selected', tail: '    include prod.replica\n' },
+  { header: 'dynamic view selected', tail: '    a -> b\n' },
+])('preserves separators and comment placement on $header', async ({ header, tail }) => {
+  const head = 'specification { element service deploymentNode vm }\n'
+    + 'model { a = service b = service a -> b }\n'
+    + 'deployment { prod = vm { replica = instanceOf a } }\nviews {\n  ' + header + ' {\n';
+  const end = tail + '  }\n}\n';
+  const mutator = LikeC4Mutator.fromFiles({
+    'model.c4': head + "    link: https://selected.example 'Old'; // keep\n" + end,
+  });
+  const update = { url: 'https://selected.example', label: 'New' };
+  mutator.updateView('selected', { links: [update] });
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toBe(head + "    link: https://selected.example 'New';\n    // keep\n" + end);
+  expect(mutator.getView('selected')?.links).toEqual([update]);
+  const parsed = (await parsedViews(edited)).find(({ view }) => view.id === 'selected');
+  expect(parsed?.view.links?.map(({ url, title }) => [url, title])).toEqual([['https://selected.example', 'New']]);
+});
+
 // ---------------------------------------------------------------------------
 // Row 57: strings and placement
 // ---------------------------------------------------------------------------
