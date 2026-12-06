@@ -283,7 +283,17 @@ it('I03 scopes an import address to the live file revision and selected project'
   const other = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: otherConfigs })).bind('other');
   const foreign = other.listImports()[0]!.items[1]!.address;
   const restored = app.serialize();
-  const { revision: _revision, ...portable } = app.listImports()[0]!.items[1]!.address;
+  const current = app.listImports()[0]!.items[1]!.address;
+  const { revision, ...portable } = current;
+  const fresh = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: restored, configs })).bind('app');
+  const freshRevision = fresh.listImports()[0]!.items[1]!.address.revision;
+  expect(freshRevision?.issuer).not.toBe(revision?.issuer);
+  expect(freshRevision?.version).not.toBe(revision?.version);
+  expect(fresh.removeImport({ address: current })).toEqual({ changedFiles: [a] });
+  expect(fresh.listImports()[0]!.items.map(({ name }) => name)).toEqual(['peer']);
+  expect(fresh.serialize()[b]).toBe(restored[b]);
+  expect(app.serialize()).toEqual(restored);
+
   const foreignRevision = foreign.revision!;
   for (const invalid of [
     foreign,
@@ -318,4 +328,19 @@ it('I03 scopes an import address to the live file revision and selected project'
   expect(pending.listImports()).toMatchObject([{ project: retained!.project, file: a, items: [{ name: 'remote' }] }]);
   const links = await linkedCatalogueReferences(pending.serialize(), { configuredProjects });
   expect(links.find(ref => ref.file === b && ref.text === 'ghost')?.target).toBeNull();
+});
+
+it('I03 fingerprints changes to individual UTF-16 code units', async () => {
+  const snapshot = (comment: string) => ({ ...base, [a]: `// ${comment}\nimport { peer, remote } from 'provider'\n${base[a]}` });
+  const first = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: snapshot('\uD800'), configs })).bind('app');
+  const changed = snapshot('\uD801');
+  const next = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: changed, configs })).bind('app');
+  const prior = first.listImports()[0]!.items[1]!.address;
+  const current = next.listImports()[0]!.items[1]!.address;
+  expect([current.offset, current.end]).toEqual([prior.offset, prior.end]);
+  expect(current.fingerprint).not.toBe(prior.fingerprint);
+  expect(() => next.removeImport({ address: prior })).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'address' }));
+  expect(next.serialize()).toEqual(changed);
+  expect(next.removeImport({ address: current })).toEqual({ changedFiles: [a] });
+  expect(next.listImports()[0]!.items.map(({ name }) => name)).toEqual(['peer']);
 });
