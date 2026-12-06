@@ -6,6 +6,29 @@ Each cell shows baseline → release status, disposition, and its source or fixt
 
 The public [DSL coverage matrix](../../likec4-coverage.md) describes the product at this release. [Known coverage limits](../../../README.md#known-coverage-limits) gives the public description of pending behavior and deliberate source boundaries.
 
+## Reconciliation
+
+The audit has 324 unique keys, with 302 grammar rows and 22 outside the grammar. Comparing the baseline index and this ledger by key produced zero missing, extra or duplicate keys. Four rows have status changes. The kind-first element row, logical body summary row, deployment header form row and source encoding row record those changes explicitly.
+
+## Release decisions
+
+| Question | Alternatives | Decision and reason |
+| --- | --- | --- |
+| Scope of 0.17.0 | Expand every partial operation now, or deliver the source fidelity work with bounded follow-ups | Deliver the bounded release. Independent identity, reference and placement policies need their own contracts. |
+| Creation spelling | Infer from the neighborhood, change the default, or accept an explicit option | Keep the prior default and allow `kind-first`. The SDK, generator and CLI can produce predictable source while preserving placement and identity. |
+| Empty summaries | Omit them during rendering, or write the authored empty value | Write `summary ''` for both explicit plain empty forms. It suppresses inheritance. An omitted value continues to inherit. |
+| File signature | Reject, strip, or preserve it | Accept one leading BOM and preserve it in the full snapshot. Source ranges, diagnostics and fingerprints use the same coordinate frame. |
+| Link spelling | Match by index, pool extension links, or match within the edited declaration | Match exact URL and effective label in source order, then a unique remaining same-URL pair. This preserves authored tokens without moving separators between declarations. |
+| Grammar authority | Accept snippets from newer documentation, or verify pinned behavior | Use LikeC4 1.60.0 and keep complete successful controls beside each rejected form. |
+| Workspace boundaries | Load executable and renderer-owned artifacts, or scope writes to authored sources | Load configuration as data and edit authored DSL. This preserves safety and keeps the source workflow independent of executable inputs, assets and generated layouts. |
+| Follow-up grouping | Group by row, or group by operation and compatibility policy | Group repeated views of one behavior and keep logical and deployment relationship identity edits separate. Their endpoint models and extension rules differ. |
+
+## Reading partial ratings
+
+Shared rules aggregate the supported receivers listed in their row. For instance, a `with` override is a whole-rule edit, a style field has a holder-specific patch and a chain segment property edit still addresses a statement for movement and removal. These behaviors are supported in the named receiver. A separate operation is tracked where an authored item is independently addressable in the DSL and the current operation cannot target it.
+
+Native invalid input and deliberate source boundaries remain explicit in the applicable rows. Standard preflight restrictions include unique declaration selection, writable source ownership, reference stability and valid positional or flow structure. A syntax form absent from the pinned grammar and a generated artifact outside the source workflow have their own boundary evidence.
+
 ## Document root
 
 | Stable row key | Read | Add | Update | Remove | Observable contract and limits |
@@ -521,190 +544,286 @@ Each task is under `lc4m-15` with a `discovered-from` edge to `lc4m-15.32`. The 
 
 **Address and edit top-level source block occurrences.** Existing writes create a first block on demand, and item mutations leave ordinary emptied blocks in source. Import and icon wrappers have their own last-item cleanup. Offer explicit occurrence selection and add or remove a block while checking contained declarations, dependent references and comment ownership.
 
+[Matrix section](../../likec4-coverage.md#document-root) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.37
 
 **Rename custom colors and handle removal of referenced colors.** The palette API replaces a color's literal and refuses removal with protected uses. Uses can refer to the custom id in tag and style slots. Design a palette rename and an explicit reference strategy for removal, including custom names sharing the vocabulary of theme tokens.
+
+[Matrix section](../../likec4-coverage.md#specification) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.36
 
 **Remove an entire element or deployment kind style block.** Kind patches clear individual style fields using null, but retain the first block when it becomes empty. Add explicit removal of an authored block with a defined policy for duplicate blocks and comments.
 
+[Matrix section](../../likec4-coverage.md#specification) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.38
 
 **Change the kind of an existing logical element.** Element property updates retain the declaration's kind. Kind declarations themselves support rename and removal under reference protection. Define a kind reassignment that checks affected kind predicates, selected references, defaults and syntax under the current scope.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.40
 
 **Change the kind of an existing deployment node.** A node can be created in either form, and its property patch retains its kind. Computed deployment defaults come from the declared kind. Support node kind reassignment with validation of deployment kind predicates, inherited fields, and affected consumers.
 
+[Matrix section](../../likec4-coverage.md#deployment) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.39
 
 **Change the spelling of an existing logical element or deployment node.** Creation can select the spelling. Property updates preserve the existing declaration header. Design an explicit transformation that retains the identity, positional literals, comments and bindings of the declaration.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.41
 
 **Add or move a logical child into a selected element extension block.** Existing child adds and moves choose the owner's declaration body. Existing children in extend bodies can be read and individually edited. Offer file and occurrence selection for the extend destination, with the same duplicate-name and scope stability checks.
 
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.42
 
 **Add a relationship to a selected logical extension body.** Logical relationship add selects a model block or the source element's own body. Hand-authored relations inside extensions are resolved and editable. Write into the selected extension occurrence with the correct implicit source and relative target resolution.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.43
 
 **Address and edit a single logical extension occurrence.** Element and relationship extension add methods create or merge a contribution. Current declaration updates clear all matched contributions. Deleting the target cleans up matched blocks. Define occurrence addresses and independent update/removal of an element or relation extend block, including shared matches, owned children and read-only sources.
 
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.48
 
 **Place deployment declarations in a selected node extension body.** Node and instance adds write into a node's own declaration. addDeploymentExtend writes contribution properties; readers already see declarations inside it. Allow nodes, instances and related nested relationships to be added to an editable selected extension, with a compatible id and reference policy.
+
+[Matrix section](../../likec4-coverage.md#deployment) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.46
 
 **Patch contributions on a selected deployment extension.** addDeploymentExtend can create a block, removeDeploymentExtend selects one occurrence, and updateDeploymentNode clears patched keys across the node's blocks. Patch the chosen occurrence independently while retaining the rest of the node's direct and extended contributions.
 
+[Matrix section](../../likec4-coverage.md#deployment) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.47
 
 **Author and amend positional logical declaration text slots.** Creation emits a plain title in the header and body values for summary and technology. Updates can retain positional slots and move a value to the body when necessary. Give callers explicit source placement and positional-slot removal with coherent handling of earlier slots and retained later values.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.45
 
 **Clear optional model element and deployment node or instance string fields.** Declaration property patches accept TextInput and can write an empty value. The declaration patch has no explicit unset for these fields. Clear existing positional and body assignments while distinguishing fallback inheritance from a deliberately empty field.
 
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.44
 
 **Author relationship positional description, technology and line tags.** Model relation addition uses body slots for description, technology and tags. Existing line properties are readable and some are preserved in place. Offer explicit relationship source placement for positional fields and header tags with the pinned grammar's ordering rules.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.49
 
 **Unset optional relationship text on logical and deployment relationships.** Relation patches accept TextInput, preserving the effective slot. An empty assignment is distinct from removal. Deployment positional suffixes have separate native semantics. Remove each optional own assignment while preserving the relationship identity, authored neighbors and the effective fallback.
 
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.50
 
 **Change logical relationship endpoints, kind or direction.** Relationship selectors identify one declaration. updateRelationship patches properties. Its endpoint spellings move with referenced elements. Extension matching depends on endpoint, connector and title. Implement an atomic logical identity change with shared-extension and reference impact checks.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.82
 
 **Change deployment relationship endpoints, kind or direction.** Deployment relationship properties can be patched after the narrow selector resolves. Its endpoint model includes deployment ids and descendant elements through instances. Define an atomic deployment-specific identity change with current deployment scopes and relationship semantics.
 
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.51
 
 **Write a deployment relationship with a dot-kind connector.** Reads report the kind in authored dot form. The deployment writer emits only plain and bracket connectors. Expose the valid dot form for deployment relationship creation, retaining the grammar's direction restriction.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.52
 
 **Create nested deployment relationships in a declaration body.** Deployment relationship adds use a deployment block at top level. The reader indexes nested and implicit-source relations authored in node, instance and extension bodies. Add a node or instance declaration placement with validated implicit source, relative spelling and writable scope.
 
+[Matrix section](../../likec4-coverage.md#deployment) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.55
 
 **Address indistinguishable deployment relationships.** For equal endpoints, kind and title, deployment patch/removal raises ambiguity. Unlike the logical selector it accepts no position. Add a scoped occurrence selector and prove that a patch or removal selects the intended relation without rebinding others.
+
+[Matrix section](../../likec4-coverage.md#deployment) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.53
 
 **Rename or move a deployment node with reference rewriting.** The node API supports add, patch and remove. Its id is derived from the hierarchy. Deployment predicates and extend targets link under deployment scope rules. Design deployment node rename or relocation with stable selectors and rewrites for descendants, extends, relationships and deployment view uses.
 
+[Matrix section](../../likec4-coverage.md#deployment) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.54
 
 **Rename, move or rebind a deployment instance.** Instance declaration patches leave its name, parent and instanceOf target intact. A name omitted on creation is inferred from the written target. Give an addressed identity edit a policy for inherited names and values, relative targets, descendant endpoint uses and surviving deployment references.
+
+[Matrix section](../../likec4-coverage.md#deployment) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
 
 ### lc4m-15.56
 
 **Clear logical and deployment declaration style fields without removing the declaration.** Declaration style patches merge authored fields. Kind and view style patches already clear fields, and a logical body icon has a dedicated clear path. Support removal of an explicit style field with correct kind/element fallback and deliberate behavior for duplicates and emptied blocks.
 
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)
+
 ### lc4m-15.57
 
 **Rename a named view and rewrite its linked references.** Named views can be read, patched and removed; navigation and extends link by name. The current writer does not rename the view. Define an atomic identifier change for all three view types with reference rewriting and an explicit treatment of protected references.
+
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
 
 ### lc4m-15.58
 
 **Address and author unnamed logical views.** An unnamed authored view can be listed with id null. The write surface requires a unique id. Add source occurrence addressing for anonymous views and explicit unnamed creation, respecting native generated identity and reference limits.
 
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
+
 ### lc4m-15.60
 
 **Convert an existing view between supported view types.** Current patches retain the type. Each type has a different rule grammar and computed model. Design a conversion with explicit migration or refusal for incompatible rules, targets and dynamic flow content.
+
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
 
 ### lc4m-15.61
 
 **Retarget a logical view's of or extends clause.** Creation validates either target or parent. Normal view update patches fields while preserving both identity clauses. Cascading a target removal protects views that would need to be deleted or orphaned. Replace or clear the addressed clause atomically and validate relative rule resolution, extends cycles and dependent views.
 
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
+
 ### lc4m-15.62
 
 **Move a view declaration to another editable file.** updateView changes the folder by moving the declaration within its file; addView selects an editable file. Add a cross-file move that preserves declaration type and checks provider/import visibility and local rule bindings.
+
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
 
 ### lc4m-15.59
 
 **Set view tags, links and dynamic variant on creation.** The view update path supports these values, while callers must add the view then patch it. The creation API accepts existing initial properties such as title and includes. Offer equivalent validated initial fields on supported view types with atomic SDK and CLI creation.
 
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
+
 ### lc4m-15.64
 
 **Preserve grammar-valid multiline titles on view rule groups.** The DSL group has a String title. Structured rule authoring and patching require a single-line title. Define multiline group title authoring and editing without changing indentation or the surrounding nested rule tree.
+
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
 
 ### lc4m-15.63
 
 **Read and change dynamic navigation on logical relationship declarations.** RelationNavigateToProperty is in RelationProperty. Logical relationship navigation is protected for view removal, but is not returned by the relationship query or set by its patch. Predicate and step surfaces expose it. Expose the declared dynamic view reference in logical relationship reads and support setting and clearing it under existing rename, removal and extension policies.
 
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
+
 ### lc4m-15.65
 
 **Address one include or exclude expression item.** Rule queries expose ordered items and resolved references. Rule writes take the entire expression list as authored DSL. Add a typed, ordered item edit that preserves unrelated siblings and keeps the appropriate view, global and dynamic rule restrictions.
+
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
 
 ### lc4m-15.66
 
 **Edit the condition tree of an addressed predicate item.** Current reads expose where structure and typed leaves. Replacement takes a complete DSL rule line. Provide edits of conditions and individual leaves that preserve grouping, operators and unrelated source tokens.
 
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
+
 ### lc4m-15.68
 
 **Patch custom properties of one predicate item.** Logical predicate overrides are read and validated as part of complete rule text. Dynamic step bodies also have structured fields. Deployment views cannot use predicate with bodies. Patch or clear properties of the selected predicate item without regenerating unrelated items, while retaining rule-context validation.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
 
 ### lc4m-15.67
 
 **Edit one target in a style or rank rule.** Rule readers expose every structured target. Writers replace the complete targets DSL list; cascade already handles individual references under removal policy. Address target items directly, preserving neighbor text and maintaining scope and minimum-target checks.
 
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
+
 ### lc4m-15.69
 
 **Provide structured updates for autoLayout spacing and routing.** Read reports spacing and routing separately, but writes supply a complete autoLayout string. Amend or clear spacing/routing on an addressed rule with the existing validation and last-rule precedence.
+
+[Matrix section](../../likec4-coverage.md#views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
 
 ### lc4m-15.70
 
 **Author and edit chain segments as independent dynamic steps.** Current StepSeries queries preserve segments; segment patches edit properties while moves and removals select the chain. New step objects create individual Step statements only. Author a chain and add or remove a selected segment, preserving endpoint continuity and statement-level reference validation.
 
+[Matrix section](../../likec4-coverage.md#dynamic-views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
+
 ### lc4m-15.71
 
 **Reorder addressed dynamic alternatives or try parts.** Flow parts have insertion, title patching and removal. Step transfer can move whole statements and supported recovered branches. Structured handler order remains fixed. Define which independent part moves are valid with branch and handler roles and validate effective activation before publishing.
+
+[Matrix section](../../likec4-coverage.md#dynamic-views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
 
 ### lc4m-15.72
 
 **Append a root to an existing bare import list.** Reads and removal preserve either spelling, but append only extends a braced declaration. A bare import remains separate. Allow an explicit occurrence append to a bare list without canonicalizing other imports or bypassing membership checks.
 
+[Matrix section](../../likec4-coverage.md#imports-and-likec4lib) · [README · Imports and library icons](../../../README.md#imports-and-library-icons)
+
 ### lc4m-15.73
 
 **Change the provider or root of an existing import occurrence.** addImport checks provider and root. removeImport blocks a live binding and can address an exact occurrence. Support a transactional occurrence replacement with a policy for surviving bindings, shadowing and references to descendants.
+
+[Matrix section](../../likec4-coverage.md#imports-and-likec4lib) · [README · Imports and library icons](../../../README.md#imports-and-library-icons)
 
 ### lc4m-15.74
 
 **Rename a local library icon and rewrite its eligible uses.** The local library icon API adds and removes addressed definitions and protects bindings. The body and style writers validate visible icon names. Rename one custom declaration with cross-project visibility and source-spelling checks. Keep built-in names protected.
 
+[Matrix section](../../likec4-coverage.md#imports-and-likec4lib) · [README · Imports and library icons](../../../README.md#imports-and-library-icons)
+
 ### lc4m-15.75
 
 **Report native include fileThreshold warnings.** Workspace membership honors include paths and discovery depth; authored fileThreshold is retained as configuration data. Expose the threshold warning at the same scope and discovery stage as the pinned workspace behavior.
+
+[Matrix section](../../likec4-coverage.md#outside-the-grammar) · [README · Source and workspace handling](../../../README.md#source-and-workspace-handling)
 
 ### lc4m-15.77
 
 **Expose an explicit read surface for computed implicit views.** Project validation can compute implicit views and the generated index. Existing view reads and writes address only declarations with a source location. Design a read-only computed view surface with stable provenance and no writable source address.
 
+[Matrix section](../../likec4-coverage.md#outside-the-grammar) · [README · Source and workspace handling](../../../README.md#source-and-workspace-handling)
+
 ### lc4m-15.76
 
 **Report or resolve native computation for imported descendants through instances.** A supported reference can link to an imported descendant through a local deployment instance. Native model computation can nevertheless fail for that project's views. Reproduce with pinned services and distinguish language diagnostics from computation unavailability. Coordinate any native model fix upstream.
+
+[Matrix section](../../likec4-coverage.md#deployment) · [README · Source and workspace handling](../../../README.md#source-and-workspace-handling)
 
 ### lc4m-15.78
 
 **Report indexed URL errors consistently across editable link fields.** Some write paths report links[i].url, while other SDK and CLI paths reject malformed URLs without an indexed field. Failures already preserve source. Unify field paths for standalone, SDK and batch receivers in direct declarations, defaults, extensions and view links with precedence for late batch errors.
 
+[Matrix section](../../likec4-coverage.md#specification) · [README · Source and workspace handling](../../../README.md#source-and-workspace-handling)
+
 ### lc4m-15.81
 
 **Preserve comments and separators around regenerated source constructs.** Value edits keep parsed tokens, and matched link replacement preserves supported separators and trailing comments. A replacement that regenerates another construct uses canonical formatting. Specify comment ownership and carry written separators or indentation across regenerated edits when the corresponding source construct survives.
+
+[Matrix section](../../likec4-coverage.md#text-form-and-preservation) · [README · Source and workspace handling](../../../README.md#source-and-workspace-handling)
 
 ### lc4m-15.80
 
 **Create a dynamic view with its initial authored flow.** addView creates the view declaration and structured flow APIs add steps and blocks afterwards. Offer atomic initial dynamic steps with the same placement, effective-flow and validation policies as the existing writers.
 
+[Matrix section](../../likec4-coverage.md#dynamic-views) · [README · Views, rules and flows](../../../README.md#views-rules-and-flows)
+
 ### lc4m-15.79
 
 **Edit a selected repeated metadata block or occurrence.** Effective metadata follows the first block and normalizes or groups repeated values. Current patches address effective keys, retaining inheritance and validation rules. Offer explicit source occurrence edits that can preserve or choose literal grouping while predicting the effective value.
+
+[Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)

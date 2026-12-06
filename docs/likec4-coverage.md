@@ -1,6 +1,6 @@
 # LikeC4 1.60.0 DSL coverage
 
-What likec4-mutator 0.16.1 can do with each construct of the LikeC4 DSL. Every parser rule of the grammar shipped in `@likec4/language-server` 1.60.0 has a main row; its alternatives, keywords, properties, value forms and the AST types its actions create have sub-rows (`` `Rule` › ... ``) where they can be read or written independently. Constructs outside the grammar (file names, project configuration, references, text form) are rated in [Outside the grammar](#outside-the-grammar). The rows follow the installed 1.60.0 grammar; the documentation at likec4.dev may show syntax this version does not parse, listed in [Documented but not in LikeC4 1.60.0](#documented-but-not-in-likec4-1600).
+What likec4-mutator 0.17.0 can do with each construct of the LikeC4 DSL. Every parser rule of the grammar shipped in `@likec4/language-server` 1.60.0 has a main row; its alternatives, keywords, properties, value forms and the AST types its actions create have sub-rows (`` `Rule` › ... ``) where they can be read or written independently. Constructs outside the grammar (file names, project configuration, references, text form) are rated in [Outside the grammar](#outside-the-grammar). The rows follow the installed 1.60.0 grammar; the documentation at likec4.dev may show syntax this version does not parse, listed in [Documented but not in LikeC4 1.60.0](#documented-but-not-in-likec4-1600).
 
 - **Read** — the construct is reported by the structured query API (`getElement`, `listElements`, `getRelationships`, `getSpecification`, `WorkspaceIndex`, and for the deployment model `getDeploymentNodeKind`, `getDeploymentNode`, `listDeploymentNodes`, `getDeploymentInstance`, `listDeploymentInstances`, `listDeploymentRelationships`, and for views `listViews`, `getView`). The raw text from `getElementSource` does not count. For a reference: the library resolves it.
 - **Add / Update / Remove** — a library operation writes, changes or deletes the construct. Removing a whole element or relationship is not counted as removing each of its properties. For a reference: Add — written by an operation; Update — rewritten when its target is renamed or moved; Remove — cleaned up when its target is removed.
@@ -46,11 +46,11 @@ The check does not judge whether a status is true of the library's code, in any 
 3. Mark the reviewed rules: `npx tsx scripts/grammar-rules.ts --update-fingerprints docs/likec4-coverage.md RuleA RuleB ...`. Only the named rules are refreshed; naming a rule whose fingerprint is already current is an error, and nothing is written when any name is wrong. New main rows get their fingerprint the same way after they are written.
 4. Run `--check` again; it must pass.
 
-## Planned order of work
+## Coverage limits
 
-Import and custom library icon declarations have item-level add and remove operations. See [Imports and likec4lib](#imports-and-likec4lib).
+The rows below describe exact operation limits. The README summarizes pending operations for [declarations](../README.md#declarations-and-relationships), [views](../README.md#views-rules-and-flows), [imports and icons](../README.md#imports-and-library-icons), and [source and workspace handling](../README.md#source-and-workspace-handling).
 
-Remaining gaps include preservation of separators on regenerated links and source editing for manual layout snapshots. See [Outside the grammar](#outside-the-grammar).
+The editor operates on authored DSL and JSON5 project configuration data. Executable configuration and renderer-owned manual layouts remain outside the source workflow. See [Outside the grammar](#outside-the-grammar).
 
 ## Document root
 

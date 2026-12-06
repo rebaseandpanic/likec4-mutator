@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-07
+
 ### Added
 
 - Offer kind-first creation of logical elements and deployment nodes in the SDK, standalone CLI and batch. The default spelling is name-first. (lc4m-15.32.5.2.3.1)
@@ -18,6 +20,8 @@
 
 ### Documentation
 
+- Verify the three pinned parser boundaries with complete positive controls. (lc4m-15.32.5.2.5.1)
+- Reconcile the coverage matrix with the authored source, workspace, view and model contracts. Document remaining operations and generated-artifact boundaries. (lc4m-15.32.5.2.5.2, lc4m-15.32.5.2.5.3, lc4m-15.32.5.2.5.4, lc4m-15.32.5.2.5.5)
 - Document when a deployment view's descendant selector `.**` yields an empty view in LikeC4 1.60.0. (lc4m-50)
 
 ## [0.16.1] - 2026-12-06

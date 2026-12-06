@@ -76,6 +76,40 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
+## What's new in 0.17.0
+
+- Select `declarationForm: 'kind-first'` or `--declaration-form kind-first` when creating a logical element or deployment node. The default still writes `name = kind`.
+- Pass a plain empty summary to suppress inheritance when creating an element, deployment node or deployment instance. Omitting the summary keeps inheritance.
+- Edit and validate files with one leading UTF-8 BOM. The SDK and CLI preserve the signature in complete files, and exact declaration slices preserve the written line endings.
+- Replacing a link collection carries parsed separators on matched links and keeps former trailing comments at their corresponding source slots. [Changelog](CHANGELOG.md#0170---2026-12-06) · [Replacing links](docs/guides/write-behavior.md#replacing-links)
+
+## Known coverage limits
+
+The [coverage matrix](docs/likec4-coverage.md) lists support by DSL operation for the pinned LikeC4 1.60.0 grammar.
+
+### Declarations and relationships
+
+- Top-level blocks are created as needed by item operations. Explicit block occurrence creation and removal, palette rename or removal of a referenced color, and clearing entire kind style blocks remain pending. [Document root](docs/likec4-coverage.md#document-root) · [Specification](docs/likec4-coverage.md#specification)
+- Logical elements can be renamed and moved. Changing logical or deployment kinds, converting existing declaration spelling, and choosing an extension body as a child or relationship destination require dedicated operations. Patching or removing a single logical extension and independently patching deployment extension contributions also require explicit occurrence handling. [Model](docs/likec4-coverage.md#model) · [Deployment](docs/likec4-coverage.md#deployment)
+- Declaration and relationship property edits preserve the existing source form where the operation supports it. Explicit positional placement, relationship header tags on creation, clearing optional text or declaration style fields, editing repeated metadata by occurrence and setting logical relationship navigation remain pending. [Model](docs/likec4-coverage.md#model) · [Shared properties](docs/likec4-coverage.md#shared-fragments-and-values)
+- Relationship property patches keep the existing endpoints, kind and direction. Deployment adds use top-level placement and plain or bracket connectors. Nested placement, deployment dot connectors and a positional selector for ambiguous deployment relationships remain pending. Deployment node or instance relocation and instance target changes need reference-safe identity operations. [Deployment](docs/likec4-coverage.md#deployment)
+
+### Views, rules and flows
+
+- View mutations address unique authored names and support a folder move within the source file. Anonymous view writes, renaming, cross-file moves, type conversion and changing `of` or `extends` require separate operations. Initial tags, links, variants and dynamic flow content currently use a subsequent write. [Views](docs/likec4-coverage.md#views)
+- Rules accept complete predicate items and target lists as DSL. Independent predicate item, condition, override and style or rank target edits remain pending, along with structured auto-layout spacing and routing and multiline group title writes. [Views](docs/likec4-coverage.md#views)
+- Dynamic chains are read as ordered segments and the SDK can patch an existing segment. Chain authoring and independent edits of segments or flow-part ordering remain pending. [Dynamic views](docs/likec4-coverage.md#dynamic-views)
+
+### Imports and library icons
+
+- Import writes add or remove individual roots and can append to an existing braced list. Appending to a selected bare list and atomically changing an import's root or provider remain pending. Custom library icon writes add or remove declarations. Renaming a declaration with its bound uses needs a separate operation. [Imports and library icons](docs/likec4-coverage.md#imports-and-likec4lib)
+
+### Source and workspace handling
+
+- Workspace validation uses the pinned language services. Configured include thresholds are retained as data, and implicit or generated views can appear in validation. Threshold warnings and a separate query for computed views remain pending. A deployment reference through an imported instance descendant can link successfully even when native view computation fails. [Outside the grammar](docs/likec4-coverage.md#outside-the-grammar)
+- Malformed link URLs are rejected. Indexed URL error paths depend on the write operation. Matched replacement links and in-place property edits preserve supported separators. Other regenerated constructs can use canonical whitespace or separators. [Text form and preservation](docs/likec4-coverage.md#text-form-and-preservation)
+- Executable configs are rejected so a source read or edit cannot run project code. Generator options, asset paths and manual layout snapshots remain data owned by their respective tools. Manual layouts are outside source validation and publication so DSL edits stay independent of generated renderer files. [Workspace boundaries](#workspace-boundaries)
+
 ## Upgrading to 0.16.0
 
 Directory CLI reads now use LikeC4 project defaults even without a config. Update consumers for qualified imported identities, project-qualified diagnostics and separate authored and effective fields. Source-only SDK inputs retain their flat behavior. [Migration guide](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#migrating-to-0160)
