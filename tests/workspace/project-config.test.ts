@@ -120,7 +120,7 @@ it('W07 merges inherited styles in LikeC4 order and keeps root settings', async 
 });
 
 it.each([
-  { body: '{ nonsense', field: undefined },
+  { body: '{ nonsense', field: undefined, cause: SyntaxError },
   { body: 'null', field: undefined },
   { body: '[]', field: undefined },
   { body: '{ landingPage: 42 }', field: undefined },
@@ -132,11 +132,12 @@ it.each([
   { body: '{ name: "a#b" }', field: 'name' },
   { body: '{ name: "" }', field: 'name' },
   { body: '{ name: 42 }', field: 'name' },
-])('W08 reports located JSON5 and schema failures for $body', async ({ body, field }) => {
+])('W08 reports located JSON5 and schema failures for $body', async ({ body, field, cause }) => {
   const file = 'app/.likec4rc';
   const load = LikeC4Workspace.fromDirectory(fixture({ [file]: body }));
   await expect(load).rejects.toBeInstanceOf(WorkspaceConfigError);
   await expect(load).rejects.toMatchObject({ file, field });
+  if (cause) await expect(load).rejects.toHaveProperty('cause', expect.any(cause));
 });
 
 it('W08 reports competing roots, missing ancestors and inheritance cycles', async () => {
@@ -303,6 +304,7 @@ it('W09 bounds lexical and symlink input, include and inheritance paths', async 
     }
     await expect(LikeC4Workspace.fromDirectory(sourceLink)).rejects.toMatchObject({
       name: 'WorkspacePathError', path: 'escaped.c4',
+      message: expect.stringContaining('resolves outside the workspace'),
     });
     await expect(LikeC4Workspace.fromDirectory(includeLink)).rejects.toMatchObject({
       name: 'WorkspaceConfigError', file: 'app/.likec4rc', field: 'include.paths[0]',
@@ -310,6 +312,7 @@ it('W09 bounds lexical and symlink input, include and inheritance paths', async 
     for (const root of [ancestorLink, lexicalConfig]) {
       await expect(LikeC4Workspace.fromDirectory(root)).rejects.toMatchObject({
         name: 'WorkspaceConfigError', field: 'extends',
+        cause: expect.any(WorkspacePathError),
       });
     }
     await expect(LikeC4Workspace.fromDirectory(roundTrip)).rejects.toMatchObject({
@@ -375,6 +378,7 @@ it('W09 rejects physical aliases and directory cycles before opening DSL', async
     });
     await expect(LikeC4Workspace.fromDirectory(cycle)).rejects.toMatchObject({
       name: 'WorkspacePathError', path: 'cycle',
+      message: expect.stringContaining('directory symlink cycle'),
     });
     for (const root of symlinkCycles) {
       const load = LikeC4Workspace.fromDirectory(root);
