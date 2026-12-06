@@ -262,6 +262,12 @@ mutator.updateElement('app', { tags: ['internal'], metadata: { owner: 'platform'
 - The update is atomic in memory: when any file's edit fails, all files are restored. Writing files to disk (e.g. the CLI's `--output` / `--in-place`) happens file by file and is not atomic.
 - `removeElement` deletes every `extend` block of the element's subtree; `addElement` and `generateElement` write only the new declaration — `extend` blocks that already target the new FQN start contributing once it exists.
 
+When a link replacement clears links contributed by an `extend` block, that
+block keeps its former trailing comments and their original line endings.
+Only links in the direct declaration can donate separators to new links.
+If a contributing extension is in a read-only or shared file, the complete
+write fails and leaves every file untouched.
+
 ### Creating blocks
 
 `addElementExtend(fqn, { file, tags?, links?, metadata? })` and `addRelationshipExtend(selector, { file, tags?, links?, metadata?, shared? })` contribute to an element or a model relationship through an `extend` block of the loaded `file` (required). Both return `{ changedFiles, merged }`.

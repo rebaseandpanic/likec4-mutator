@@ -50,7 +50,7 @@ getters treat that value as absent.
 - `title`, `summary`, `description` and `technology` accept `TextInput`. A new plain title goes inline. A Markdown title and the remaining properties go into the body. Edits preserve existing body placement.
 - `tags` and `links` replace; `metadata` merges, `null` deletes a key; `style` merges per field. `style.icon` is written into the body-level `icon` when the node has one (it overrides `style { icon ... }`), else into the style block.
 - The kind's defaults keep applying, as LikeC4 reads them: `tags: []` clears the node's own tags and those of its `extend` blocks, but the kind's tags stay; `links: []` clears own and `extend` links, and the kind's links apply again. A `title` equal to the node's name reads as the kind's title when the kind has one; an empty `title` (`''`) reads as `''`.
-- Patched tags, links and metadata keys are removed from every `extend <node>` block whose path is exactly `id`, in every file, so that the patched value is the effective one. Blocks of other nodes, descendants included, are not touched.
+- Patched tags, links and metadata keys are removed from every `extend <node>` block whose path is exactly `id`, in every file, so that the patched value is the effective one. Blocks of other nodes, descendants included, are not touched. An extension's former trailing link comments keep their slots and line endings. New links inherit separators only from the direct declaration. If any required extension edit is in a read-only file, the write fails before changing the declaration or another extension.
 - The kind is not changed. A node declared in an `extend` block is addressed by its id like any other.
 
 ```typescript

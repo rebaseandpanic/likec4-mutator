@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, sep, win32 } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
+import { LikeC4Workspace } from '../../src/index.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const selectorSeparator = vi.hoisted(() => ({ value: undefined as string | undefined }));
@@ -95,6 +96,67 @@ async function invoke(args: string[]) {
   const code = await program.run(args);
   return { code, stdout, stderr };
 }
+
+it('rejects link replacement into a read-only extension and rolls back a successful batch prefix', async () => {
+  const main = 'app/model.c4';
+  const extension = 'shared/links.c4';
+  const content = {
+    [main]: "specification { element service }\nmodel {\n  api = service 'Original'\n}\n",
+    [extension]: "model {\r\n  extend api { link: https://moved.example 'Old'; // keep LF\n"
+      + "    metadata { owner 'ops' }\r\n  }\r\n}\r\n",
+  };
+  const editable = { ...content, 'likec4.config.json': '{"name":"app"}' };
+  const readonly = { ...content, 'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}' };
+  const links = [{ url: 'https://moved.example', label: 'New' }];
+  const first = { op: 'updateElement', fqn: 'api', title: 'First change' };
+  const second = { op: 'updateElement', fqn: 'api', links };
+  const args = ['update-element', '--project', 'app', '--fqn', 'api', '--links', JSON.stringify(links)];
+
+  const control = sandbox(editable);
+  const accepted = await invoke([...args, '--dir', control.input]);
+  expect([accepted.code, accepted.stderr]).toEqual([0, '']);
+  const published = filesAt(control.input);
+  expect(published).toEqual({
+    ...editable,
+    [main]: "specification { element service }\nmodel {\n  api = service 'Original' {\n    link https://moved.example 'New'\n  }\n}\n",
+    [extension]: "model {\r\n  extend api {\r\n  // keep LF\n    metadata { owner 'ops' }\r\n  }\r\n}\r\n",
+  });
+  await expectValidLikeC4(sources(published));
+
+  const rejected = sandbox(readonly);
+  const sdk = (await LikeC4Workspace.fromDirectory(rejected.input)).bind('app');
+  expect(() => sdk.updateElement('api', { links })).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
+  expect(sdk.serialize()).toEqual(content);
+  const before = snapshot(rejected.input);
+  const standalone = await invoke([...args, '--dir', rejected.input, '--output', rejected.out]);
+  expect([standalone.code, standalone.stdout]).toEqual([1, '']);
+  expect(snapshot(rejected.input)).toEqual(before);
+  expect(existsSync(rejected.out)).toBe(false);
+
+  const prefix = sandbox(readonly);
+  const apply = (box: Sandbox, output: string[]) => invoke([
+    'apply', '--project', 'app', '--dir', box.input, '--mutations', box.batch, ...output,
+  ]);
+  writeFileSync(prefix.batch, JSON.stringify({ mutations: [first] }));
+  const partial = await apply(prefix, ['--in-place']);
+  expect([partial.code, partial.stderr]).toEqual([0, '']);
+  expect(filesAt(prefix.input)).toEqual({
+    ...readonly, [main]: "specification { element service }\nmodel {\n  api = service 'First change'\n}\n",
+  });
+
+  const oldOutput = join(rejected.root, 'old-output');
+  writeTree(oldOutput, { [main]: 'Existing overlay\n' });
+  const initialOutput = snapshot(oldOutput);
+  writeFileSync(rejected.batch, JSON.stringify({ mutations: [first, second] }));
+  for (const output of [['--in-place'], ['--output', rejected.out], ['--output', oldOutput]]) {
+    const batch = await apply(rejected, output);
+    expect([batch.code, batch.stdout]).toEqual([1, '']);
+    expect(batch.stderr).toContain('mutations[1].file:');
+    expect(snapshot(rejected.input)).toEqual(before);
+    expect(snapshot(oldOutput)).toEqual(initialOutput);
+    expect(existsSync(rejected.out)).toBe(false);
+  }
+});
 
 async function mutate(kind: WritePath, box: Sandbox, mutation: object, args: string[]) {
   const directory = ['--dir', box.input, '--project', 'app'];

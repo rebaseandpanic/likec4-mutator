@@ -34,6 +34,36 @@ import {
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
 
+it('clears node extension links without moving their separators or rebinding the extension', async () => {
+  const head = "specification { deploymentNode vm }\ndeployment {\n  alpha = vm {\n";
+  const tail = '  }\n  beta = vm { worker = vm }\n}\n';
+  const base = head + '    worker = vm\n' + tail;
+  const extHead = 'deployment {\r\n  extend alpha.worker {';
+  const extTail = "    metadata { owner 'ops' }\r\n  }\r\n}\r\n";
+  const mutator = LikeC4Mutator.fromFiles({
+    'main.c4': base,
+    'extend.c4': extHead + " link: https://moved.example 'Old'; // keep LF\n" + extTail,
+  });
+  const checkBinding = () => {
+    expect(mutator.getDeploymentNode('alpha.worker')?.extendedBy).toMatchObject([{ file: 'extend.c4', metadata: { owner: 'ops' } }]);
+    expect(mutator.getDeploymentNode('beta.worker')?.extendedBy ?? []).toEqual([]);
+  };
+  checkBinding();
+  const url = 'https://moved.example';
+  expect(mutator.updateDeploymentNode('alpha.worker', { links: [{ url, label: 'New' }] }).changedFiles.sort())
+    .toEqual(['extend.c4', 'main.c4']);
+  const edited = mutator.serialize();
+  expect(edited).toEqual({
+    'main.c4': head + "    worker = vm {\n      link https://moved.example 'New'\n    }\n" + tail,
+    'extend.c4': extHead + '\r\n  // keep LF\n' + extTail,
+  });
+  checkBinding();
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.getters['alpha.worker']?.links.map(({ url, title }) => [url, title])).toEqual([[url, 'New']]);
+  expect(native.deployments.getters['beta.worker']?.links).toEqual([]);
+});
+
 /** Every `.c4` file of a fixture workspace, keyed by its path relative to the workspace. */
 function readWorkspace(name: string): Record<string, string> {
   const root = join(FIXTURES, name);

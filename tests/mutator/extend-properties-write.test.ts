@@ -1,7 +1,46 @@
 import { describe, it, expect, vi } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { C4Parser } from '../../src/parser/parser.js';
-import { expectAgreesWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { LikeC4Workspace } from '../../src/index.js';
+import { buildLikeC4Model, expectAgreesWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
+
+it('clears extension links without borrowing separators and keeps the original scoped owner', async () => {
+  const main = 'app/model.c4';
+  const ext = 'app/extend.c4';
+  const head = "specification { element system element service { link https://fallback.example 'Default' } }\nmodel {\n  app = system {\n";
+  const tail = '  }\n  other = system { worker = service }\n}\n';
+  const base = head + '    worker = service\n' + tail;
+  const extension = "model {\r\n  extend app.worker { link: https://moved.example 'Old'; // keep LF\n"
+    + "    metadata { owner 'ops' }\r\n  }\r\n}\r\n";
+  const retained = "model {\r\n  extend app.worker {\r\n  // keep LF\n    metadata { owner 'ops' }\r\n  }\r\n}\r\n";
+  const mutator = (await LikeC4Workspace.fromFiles({
+    rootName: 'workspace',
+    files: { [main]: base, [ext]: extension },
+    configs: { 'app/likec4.config.json': '{"name":"app"}' },
+  })).bind('app');
+  const binding = () => {
+    expect(mutator.getElement('app.worker')?.extendedBy).toMatchObject([{ file: ext, metadata: { owner: 'ops' } }]);
+    expect(mutator.getElement('other.worker')?.extendedBy).toEqual([]);
+  };
+  binding();
+  const url = 'https://moved.example';
+  expect(mutator.updateElement('app.worker', { links: [{ url, label: 'New' }] }).changedFiles.sort()).toEqual([ext, main]);
+  expect(mutator.serialize()).toEqual({
+    [main]: head + "    worker = service {\n      link https://moved.example 'New'\n    }\n" + tail,
+    [ext]: retained,
+  });
+  binding();
+  let native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.elements['app.worker']?.links?.map(({ url, title }) => [url, title])).toEqual([[url, 'New']]);
+  mutator.updateElement('app.worker', { links: [] });
+  expect(mutator.serialize()[ext]).toBe(retained);
+  binding();
+  native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.elements['app.worker']?.links?.map(({ url, title }) => [url, title]))
+    .toEqual([['https://fallback.example', 'Default']]);
+});
 
 /**
  * `updateElement` applies the documented semantics — `tags` / `links`

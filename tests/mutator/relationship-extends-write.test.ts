@@ -4,6 +4,32 @@ import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import { buildLikeC4Model, expectRelationshipsAgreeWithLikeC4 } from '../helpers/likec4-model.js';
 
+it('clears relationship extension links and preserves the old LF comment and endpoints', async () => {
+  const head = "specification { element service }\nmodel {\n  x = service\n  y = service\n";
+  const base = head + "  x -> y 'reads'\n}\n";
+  const extHead = "model {\r\n  extend x -> y 'reads' {";
+  const extTail = "    metadata { owner 'ops' }\r\n  }\r\n}\r\n";
+  const mutator = LikeC4Mutator.fromFiles({
+    'main.c4': base,
+    'extend.c4': extHead + " link: https://moved.example 'Old'; // keep LF\n" + extTail,
+  });
+  const url = 'https://moved.example';
+  const endpoints = { source: 'x', target: 'y' };
+  expect(mutator.updateRelationship(endpoints, { links: [{ url, label: 'New' }] }).changedFiles.sort()).toEqual(['extend.c4', 'main.c4']);
+  const edited = mutator.serialize();
+  expect(edited).toEqual({
+    'main.c4': head + "  x -> y 'reads' {\n    link https://moved.example 'New'\n  }\n}\n",
+    'extend.c4': extHead + '\r\n  // keep LF\n' + extTail,
+  });
+  expect(mutator.getRelationships({ sourceFqn: 'x', targetFqn: 'y' })).toMatchObject([{
+    sourceFqn: 'x', targetFqn: 'y', extendedBy: [{ file: 'extend.c4', metadata: { owner: 'ops' } }],
+  }]);
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.relations[0]).toMatchObject({ source: { model: 'x' }, target: { model: 'y' } });
+  expect(native.relations[0]?.links?.map(({ url, title }) => [url, title])).toEqual([[url, 'New']]);
+});
+
 /**
  * `updateRelationship` applies `tags` / `links` REPLACE and `metadata` MERGE
  * with `null` deletion to the relationship's effective values, which include
