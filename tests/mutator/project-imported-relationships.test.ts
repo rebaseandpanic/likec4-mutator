@@ -215,4 +215,33 @@ model {
     title: multiline, tags: ['observed'], extendedBy: [{ file: extension }],
   }]);
   await valid();
+
+  const recovered = 'app/unbound.c4';
+  const unboundFiles = {
+    ...files,
+    [recovered]: "model { shell = service { work = service }\n  client -> work.localTarget 'Unbound'\n}\n",
+  };
+  const unbound = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: unboundFiles, configs })).bind('app');
+  const unboundSelector = { source: 'client', target: 'work.localTarget', matchTitle: 'Unbound' };
+  expect(() => unbound.addRelationshipExtend(unboundSelector, { file: plain, tags: ['observed'] }))
+    .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'target' }));
+  expect(unbound.serialize()).toEqual(unboundFiles);
+
+  const duplicate = 'app/duplicate.c4';
+  const duplicateFiles = { ...files, [duplicate]: 'model { client = service }\n' };
+  const ambiguous = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: duplicateFiles, configs })).bind('app');
+  expect(ambiguous.addRelationshipExtend(request, { file: main, tags: ['observed'] }))
+    .toEqual({ changedFiles: [main], merged: false });
+  expect(ambiguous.getRelationships({ sourceFqn: 'client', targetFqn: remote })).toMatchObject([{
+    title: 'Request', extendedBy: [{ file: main, tags: ['observed'] }],
+  }]);
+  const duplicateScope = configuredProjects.map(project => project.root === 'app'
+    ? { ...project, members: [...project.members, duplicate] }
+    : project);
+  const duplicateLinks = await linkedCatalogueReferences(ambiguous.serialize(), {
+    configuredProjects: duplicateScope,
+    declarationLocations: true,
+  });
+  expect(duplicateLinks.find(ref => ref.file === main && ref.role === 'extend-relationship-endpoint' && ref.text === 'client'))
+    .toMatchObject({ target: { model: 'client' }, declaration: { file: main, offset: files[main].indexOf('client = service') } });
 });
