@@ -84,7 +84,7 @@ describe('addElement rejects a name that changes existing references', () => {
     expect(error.detail).toContain("link to 'app.api' instead");
   });
 
-  it.each([
+  it.each<{ name: string; files: Record<string, string>; parent: string; reference: string }>([
     {
       // `app.api` links to the unique descendant `app.inner.api`; a second
       // `api` below `app` (`app.more.api`) makes it ambiguous.
