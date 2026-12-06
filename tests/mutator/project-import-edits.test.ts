@@ -112,6 +112,18 @@ it.each([
     after: "import { peer, spare, remote } from 'provider';\n",
     names: ['peer', 'spare', 'remote'],
   },
+  {
+    name: 'a list with the provider clause on the next line',
+    before: "import {\n  peer, spare\n}\nfrom 'provider'\n",
+    after: "import {\n  peer, spare,\n  remote\n}\nfrom 'provider'\n",
+    names: ['peer', 'spare', 'remote'],
+  },
+  {
+    name: 'a list with a comment immediately before the closing brace',
+    before: "import {\n  peer\n  /* keep */ } from 'provider'\n",
+    after: "import {\n  peer,\n  /* keep */ remote } from 'provider'\n",
+    names: ['peer', 'remote'],
+  },
 ])('W1 appends an import to $name', async ({ before, after, names }) => {
   const providerModel = base[provider].replace('peer = service', 'peer = service\n  spare = service');
   const files = { ...base, [a]: before + base[a], [provider]: providerModel };
@@ -136,6 +148,22 @@ it('I01 appends an explicit bare import after an unterminated source line', asyn
   expect(app.listImports()).toMatchObject([
     { form: 'list', items: [{ name: 'peer' }] },
     { form: 'single', items: [{ name: 'remote', target: { fqn: '@provider.remote' } }] },
+  ]);
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
+});
+
+it.each([
+  { from: 'provider', name: 'peer', clause: 'peer', form: 'single' },
+  { from: 'default', name: 'helper', clause: '{ helper }', form: 'list' },
+])('I01 opens a separate list after $form from $from', async ({ from, name, clause, form }) => {
+  const original = `import ${clause} from '${from}'\n${base[a]}`;
+  const files = { ...base, [a]: original };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(app.addImport({ project: 'provider', name: 'remote', file: a, form: 'list' })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual({ ...files, [a]: `${original}import { remote } from 'provider'\n` });
+  expect(app.listImports()).toMatchObject([
+    { project: from, form, items: [{ name, target: { fqn: `@${from}.${name}` } }] },
+    { project: 'provider', form: 'list', items: [{ name: 'remote', target: { fqn: '@provider.remote' } }] },
   ]);
   await expectValidLikeC4(app.serialize(), { configuredProjects });
 });
