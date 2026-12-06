@@ -7,15 +7,17 @@ it('I07 deploys imported elements and addresses a logical descendant through an 
   const plain = 'app/plain.c4';
   const provider = 'provider/model.c4';
   const files = {
-    [main]: `import { remote, different } from 'provider'
+    [main]: `import { remote, different, final } from 'provider'
 specification {
   element service
   deploymentNode zone
 }
-model { local = service }
+model { local = service leaf = service l = service }
 deployment {
   zone prod { instanceOf local }
   zone origin
+  zone same { instanceOf leaf }
+  zone character { instanceOf l }
   origin -> prod.local 'Stable deployment id'
 }
 `,
@@ -27,6 +29,7 @@ deployment {
 model {
   remote = service 'Remote system' { leaf = service }
   different = service { leaf = service }
+  final = service
 }
 deployment { zone foreign }\n`,
   };
@@ -41,6 +44,13 @@ deployment { zone foreign }\n`,
   const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
   const valid = () => expectValidLikeC4(app.serialize(), { configuredProjects });
   const imported = '@provider.remote';
+  expect(app.updateDeploymentInstance('same.leaf', { element: '@provider.remote.leaf' })).toEqual({ changedFiles: [main] });
+  expect(app.getDeploymentInstance('same.leaf')).toMatchObject({ element: '@provider.remote.leaf' });
+  expect(app.serialize()[main]).toContain('zone same { instanceOf remote.leaf }');
+  expect(app.updateDeploymentInstance('character.l', { element: '@provider.final' })).toEqual({ changedFiles: [main] });
+  expect(app.getDeploymentInstance('character.l')).toMatchObject({ element: '@provider.final' });
+  expect(app.serialize()[main]).toContain('zone character { l = instanceOf final }');
+  await valid();
   expect(app.addDeploymentInstance('prod', { name: 'newCopy', element: imported })).toBe('prod.newCopy');
   await valid();
   expect(app.getDeploymentInstance('prod.newCopy')).toMatchObject({ file: main, element: imported, title: 'Remote system' });
@@ -49,6 +59,9 @@ deployment { zone foreign }\n`,
   expect(app.serialize()[main]).toContain("local = instanceOf remote 'Retargeted'");
   expect(app.getDeploymentInstance('prod.local')).toMatchObject({ element: imported, title: 'Retargeted' });
   expect(app.listDeploymentRelationships({ target: 'prod.local' }).map(({ target }) => target)).toEqual([{ id: 'prod.local' }]);
+  const unchanged = app.serialize();
+  expect(app.updateDeploymentInstance('prod.local', { element: imported })).toEqual({ changedFiles: [] });
+  expect(app.serialize()).toEqual(unchanged);
 
   const from = { id: 'origin' };
   const to = { id: 'prod.local', element: '@provider.remote.leaf' };
@@ -88,6 +101,7 @@ deployment { zone foreign }\n`,
     ['target.element', () => app.addDeploymentRelationship(from, { id: to.id, element: '@provider.different.leaf' }, { file: main })],
     ['element', () => app.addDeploymentInstance('plain', { element: imported })],
     ['element', () => app.updateDeploymentInstance('plain.copy', { element: imported })],
+    ['element', () => app.updateDeploymentInstance('prod.local', { element: 'not a reference' })],
     ['node', () => app.addDeploymentInstance('foreign', { element: imported })],
     ['file', () => app.addDeploymentRelationship(from, to, { file: provider })],
   ];
