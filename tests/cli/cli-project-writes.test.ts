@@ -326,6 +326,31 @@ it.each(paths.flatMap(kind => ['in-place', 'overlay'].map(mode => ({ kind, mode 
   },
 );
 
+it.each(paths)('C07 %s preserves a source that is also an inherited configuration file', async kind => {
+  const inherited = 'app/inherited.json';
+  const files = {
+    ...overlayFiles,
+    'app/likec4.config.json': '{name:"app",extends:"inherited.json",include:{paths:["../shared"]},exclude:["**/excluded.c4"]}',
+    [last]: '',
+  };
+  const add = { op: 'addElement', kind: 'service', id: 'extra', file: last };
+  const args = ['add-element', '--kind', 'service', '--id', 'extra', '--file', last];
+
+  const independent = sandbox({ ...files, [inherited]: '' });
+  const accepted = await mutate(kind, independent, add, args);
+  expect([accepted.code, accepted.stderr]).toEqual([0, '']);
+  expect(filesAt(independent.input)[last]).toContain('extra = service');
+
+  const shared = sandbox(files);
+  const target = join(shared.input, last);
+  symlinkSync(target, join(shared.input, inherited), 'file');
+  expect(statSync(target).nlink).toBe(1);
+  const before = snapshot(shared.input);
+  const denied = await mutate(kind, shared, add, args);
+  expect([denied.code, denied.stdout]).toEqual([1, '']);
+  expect(snapshot(shared.input)).toEqual(before);
+});
+
 const nestedPath = 'app/nested/model.c4';
 const nestedProject = { root: 'app', config: { name: 'app' }, members: [nestedPath] };
 const nestedModel = `specification { element service }
