@@ -493,8 +493,17 @@ describe('nested StepSeries writes and validation', SLOW, () => {
     expect(before.edgeEndpoints).toEqual([['user', 'app.api']]);
     const m = LikeC4Mutator.fromFiles(input);
     const address = { path: [1, 0, 0], text: 'unknown -> app.db' };
-    expectRejected(m, () => m.updateViewStep('flow', address, { source: 'user' }), 'patch');
-    expect(m.serialize()).toEqual(input);
+    expect(m.updateViewStep('flow', address, { target: 'app.api' })).toEqual({ changedFiles: ['m.c4'] });
+    const updated = nested('    user -> app.api\n    try { unknown -> app.api }\n    catch { app.db -> user { color nocolor } }\n');
+    expect(m.serialize()).toEqual(updated);
+    const unknownOffset = updated['m.c4']!.indexOf('unknown');
+    const after = await observeDynamicFlow(updated, 'flow');
+    expect(after.diagnostics).toContainEqual(expect.objectContaining({
+      file: 'm.c4', severity: 1, offset: unknownOffset, end: unknownOffset + 'unknown'.length,
+    }));
+    expect(after.computed).toEqual(before.computed);
+    expectRejected(m, () => m.updateViewStep('flow', { ...address, text: 'unknown -> app.api' }, { source: 'user' }), 'patch');
+    expect(m.serialize()).toEqual(updated);
     expect((await observeDynamicFlow(m.serialize(), 'flow')).computed).toEqual(before.computed);
   });
 });
