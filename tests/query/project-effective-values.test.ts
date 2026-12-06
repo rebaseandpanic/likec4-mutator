@@ -3,7 +3,7 @@ import type { LikeC4StyleDefaults } from '@likec4/core/styles';
 import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
 import { URI } from 'langium';
 import { expect, it } from 'vitest';
-import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { C4Parser, C4Query, InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { plainText } from '../helpers/likec4-model.js';
 
 type Sources = Record<string, string>;
@@ -105,6 +105,22 @@ views {
   expect(app.getElement('a')?.fromSpecification?.style).toMatchObject({ color: 'red', shape: 'browser' });
   expect(app.getElement('b')?.ownStyle).toBeUndefined();
   expect(app.project?.config.styles?.defaults).toMatchObject({ color: 'green', shape: 'cylinder', size: 'lg' });
+
+  const minimalQuery = new C4Query(new C4Parser().parse(files['app/model.c4']).ast, undefined, {
+    color: 'green',
+    shape: 'cylinder',
+    size: 'lg',
+    relationship: { color: 'blue', line: 'solid', arrow: 'vee' },
+    group: { opacity: 21, border: 'dashed' },
+    view: { routing: 'ortho' },
+  });
+  const minimalStyle = minimalQuery.getElement('c')?.style;
+  expect(minimalStyle).toMatchObject({ color: 'green', shape: 'cylinder', size: 'lg' });
+  expect(minimalStyle?.opacity).toBeUndefined();
+  // Consumers using exactOptionalPropertyTypes can treat a present style property as a string.
+  for (const property of ['border', 'padding', 'textSize', 'iconPosition']) {
+    expect(minimalStyle).not.toHaveProperty(property);
+  }
 
   const relations = app.getRelationships();
   for (const [title, expectedTail] of [
@@ -225,6 +241,13 @@ model {
   expect(alpha.getElement('empty')?.fromSpecification?.technology).toBe('Kind runtime');
   expect(ws.bind('disabled').getElement('techService')?.technology).toBeUndefined();
   expect(ws.bind('disabled').getElement('empty')?.technology).toBe('');
+
+  const standalone = new C4Query(new C4Parser().parse(shared).ast, undefined, undefined, {
+    inferTechnologyFromIcon: true,
+    imageAliases: { '@media': '' },
+  });
+  expect(standalone.getElement('unknownIcon')).toMatchObject({ bodyIcon: 'tech:fixture-not-declared', technology: 'Postgresql' });
+  expect(standalone.getElement('aliased')).toMatchObject({ bodyIcon: '@media/logo.svg', technology: 'Postgresql' });
 });
 
 it('E03 uses source inference and selected presentation for named and implicit imports', async () => {
