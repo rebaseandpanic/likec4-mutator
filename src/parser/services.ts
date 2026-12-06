@@ -1,15 +1,27 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
+import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts, type LikeC4Services } from '@likec4/language-server/module';
+import { DefaultLexer, type Lexer, type Module, type TokenizeOptions } from 'langium';
 
-type LikeC4Services = ReturnType<typeof createLanguageServices>;
+type LanguageServices = ReturnType<typeof createLanguageServices>;
 
-let _services: LikeC4Services | null = null;
-
-export function createIsolatedServices(): LikeC4Services {
-  return createLanguageServices({ ...NoFileSystem, ...NoLikeC4ManualLayouts });
+class SourceLexer extends DefaultLexer {
+  override tokenize(text: string, options?: TokenizeOptions) {
+    // Keep token coordinates in the original UTF-16 source stored by the parser.
+    return super.tokenize(text.startsWith('\uFEFF') ? ' ' + text.slice(1) : text, options);
+  }
 }
 
-export function getServices(): LikeC4Services {
+const sourceModule: Module<LikeC4Services, { parser: { Lexer: Lexer } }> = {
+  parser: { Lexer: services => new SourceLexer(services) },
+};
+
+let _services: LanguageServices | null = null;
+
+export function createIsolatedServices(): LanguageServices {
+  return createLanguageServices({ ...NoFileSystem, ...NoLikeC4ManualLayouts }, sourceModule);
+}
+
+export function getServices(): LanguageServices {
   if (!_services) {
     _services = createIsolatedServices();
   }

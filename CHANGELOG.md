@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Accept a leading UTF-8 BOM in LikeC4 source parsing and preserve original text and positions. (lc4m-15.32.5.2.2.1)
+
 ### Documentation
 
 - Document when a deployment view's descendant selector `.**` yields an empty view in LikeC4 1.60.0. (lc4m-50)

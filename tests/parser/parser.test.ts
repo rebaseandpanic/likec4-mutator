@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { C4Parser } from '../../src/parser/parser.js';
+import { GrammarUtils } from 'langium';
+import { C4Parser, LikeC4Mutator } from '../../src/index.js';
 
 const parser = new C4Parser();
 
@@ -87,6 +88,40 @@ views {
   it('should return errors for invalid syntax', () => {
     const doc = parser.parse(`specification { invalid syntax here`);
     expect(doc.errors.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    { source: 'specification {\n  element service\n}', firstOffset: 0, secondOffset: 18, form: 'unsigned' },
+    { source: '\uFEFFspecification {\n  element service\n}', firstOffset: 1, secondOffset: 19, form: 'signed' },
+  ])('keeps original source text and syntax coordinates ($form)', ({ source, firstOffset, secondOffset }) => {
+    const doc = parser.parse(source);
+    expect(doc.errors).toEqual([]);
+    expect(doc.fullText).toBe(source);
+    const block = doc.ast.specifications[0];
+    expect(GrammarUtils.findNodeForKeyword(block.$cstNode, 'specification')).toMatchObject({
+      offset: firstOffset, range: { start: { line: 0, character: firstOffset } },
+    });
+    expect(GrammarUtils.findNodeForKeyword(block.elements[0].$cstNode, 'element')).toMatchObject({
+      offset: secondOffset, range: { start: { line: 1, character: 2 } },
+    });
+    expect(LikeC4Mutator.fromFiles({ 'model.c4': source }).validate()).toEqual([]);
+  });
+
+  it.each([
+    { source: '\uFEFF\uFEFFspecification {}', offset: 1, line: 1, column: 2, form: 'second signature' },
+    { source: '\uFEFF\x60specification {}', offset: 1, line: 1, column: 2, form: 'first-line invalid character' },
+    { source: '\uFEFFspecification {\n  \uFEFFelement service\n}', offset: 19, line: 2, column: 3, form: 'later U+FEFF' },
+  ])('reports the original syntax position ($form)', ({ source, offset, line, column }) => {
+    expect(parser.parse(source).errors).toEqual([
+      expect.objectContaining({ offset, line, column, length: 1 }),
+    ]);
+  });
+
+  it('preserves U+FEFF inside a quoted literal', () => {
+    const source = "\uFEFFspecification { element service }\nmodel { api = service 'A\uFEFFPI' }";
+    const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
+    expect(mutator.validate()).toEqual([]);
+    expect(mutator.getElement('api')?.title).toBe('A\uFEFFPI');
   });
 
   it('should parse comments without errors', () => {
