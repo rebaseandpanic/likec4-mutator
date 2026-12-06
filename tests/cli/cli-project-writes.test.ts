@@ -206,7 +206,7 @@ it.each(paths.flatMap(kind => ['same root', 'root alias', 'no output', 'nested c
   },
 );
 
-const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; applyOnly?: true }> = [
+const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; files?: Files; applyOnly?: true }> = [
   { name: 'configured descendant', prepare: box => join(box.input, 'new-copy') },
   { name: 'configured ancestor', prepare: box => box.root },
   { name: 'configured same root', prepare: box => box.input },
@@ -225,6 +225,26 @@ const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; applyO
     name: 'target hardlinked to the batch file', applyOnly: true,
     prepare: box => {
       linkSync(box.batch, join(box.out, last));
+      return box.out;
+    },
+  },
+  {
+    name: 'target is the batch file', applyOnly: true,
+    prepare: box => {
+      box.batch = join(box.out, last);
+      writeFileSync(box.batch, JSON.stringify({ mutations: [edit] }));
+      return box.out;
+    },
+  },
+  {
+    name: 'two new targets behind aliased directories',
+    files: { ...overlayFiles, 'app/y-pair/last.c4': 'model { duplicateTarget = service }\n' },
+    prepare: box => {
+      const firstDirectory = dirname(join(box.out, middle));
+      const secondDirectory = dirname(join(box.out, last));
+      mkdirSync(firstDirectory, { recursive: true });
+      rmdirSync(secondDirectory);
+      symlinkSync(firstDirectory, secondDirectory, 'junction');
       return box.out;
     },
   },
@@ -254,10 +274,10 @@ const conflicts: Array<{ name: string; prepare: (box: Sandbox) => string; applyO
   },
 ];
 
-it.each(conflicts.flatMap(({ name, prepare, applyOnly }) =>
-  (applyOnly ? ['apply'] as const : paths).map(kind => ({ name, kind, prepare }))))(
-  'C07 $kind rejects $name before any publication', async ({ kind, prepare, name }) => {
-    const box = sandbox(overlayFiles);
+it.each(conflicts.flatMap(({ name, prepare, files, applyOnly }) =>
+  (applyOnly ? ['apply'] as const : paths).map(kind => ({ name, kind, prepare, files }))))(
+  'C07 $kind rejects $name before any publication', async ({ kind, prepare, name, files }) => {
+    const box = sandbox(files ?? overlayFiles);
     if (name !== 'configured aliased descendant') {
       writeTree(box.out, { 'keep.txt': 'keep output' });
       mkdirSync(dirname(join(box.out, last)), { recursive: true });
