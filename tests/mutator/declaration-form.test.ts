@@ -144,7 +144,8 @@ it.each(convertedTargets)('F01 converts both directions for a $nesting $receiver
   expect(mutator.serialize()['form.c4']).toBe(nameFirst);
 
   for (const source of [original, kindFirst, nameFirst]) {
-    const native = await buildLikeC4Model({ 'form.c4': source });
+    // The SDK assertions above cover the signature. LikeC4 reads the source payload.
+    const native = await buildLikeC4Model({ 'form.c4': source.slice(1) });
     expect(native.errors).toEqual([]);
     const receiver = logical ? native.elements[id] : native.deployments.elements[id];
     expect(receiver?.title).toBe('T');
