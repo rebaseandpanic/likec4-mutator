@@ -1,6 +1,6 @@
 import type { LikeC4StyleDefaults } from '@likec4/core/styles';
 import { buildFqnIndex, type FqnEntry } from './fqn.js';
-import { WorkspaceIndex, resolveRelations, type ResolvedRelation } from './workspace-index.js';
+import { extendOccurrences, WorkspaceIndex, resolveRelations, type ResolvedRelation } from './workspace-index.js';
 import { mergeRelationContributions, relationIdentity } from './relation-extends.js';
 import type { ElementInfo, ExtendContribution, RelationshipInfo, SpecificationInfo } from './types.js';
 import { applyKindDefaults, mergeContributions, readContribution, readDeclared } from './extend-merge.js';
@@ -51,7 +51,7 @@ export class C4Query {
    *                    the `extend` blocks of other files into element
    *                    properties.  Defaults to an index of `ast` alone: then
    *                    only the `extend` blocks of `ast` are merged and
-   *                    `ElementInfo.extendedBy[].file` is absent.
+   *                    `ElementInfo.extendedBy` has no file or address.
    */
   constructor(
     ast: LikeC4DocumentAst,
@@ -200,8 +200,8 @@ export class C4Query {
       applyKindDefaults(readContribution(node.body), kind?.contribution),
       blocks.map((b) => readContribution(b.node.body)),
     );
-    const extendedBy = blocks.map((b): ExtendContribution => ({
-      ...(b.file !== undefined && { file: b.file }),
+    const extendedBy = extendOccurrences(blocks).map(({ block: b, address }): ExtendContribution => ({
+      ...(address && { file: address.file, address }),
       sourceRange: toSourceRange(b.node.$cstNode),
       ...readDeclared(b.node.body),
     }));
@@ -303,8 +303,8 @@ function toRelationshipInfo(resolved: ResolvedRelation, workspace: WorkspaceInde
     applyKindDefaults(readContribution(decorationSource), kindSpec?.contribution),
     blocks.map((b) => readContribution(b.node.body)),
   );
-  const extendedBy = blocks.map((b): ExtendContribution => ({
-    ...(b.file !== undefined && { file: b.file }),
+  const extendedBy = extendOccurrences(blocks).map(({ block: b, address }): ExtendContribution => ({
+    ...(address && { file: address.file, address }),
     sourceRange: toSourceRange(b.node.$cstNode),
     ...readDeclared(b.node.body),
     bidirectional: b.node.isBidirectional === true,

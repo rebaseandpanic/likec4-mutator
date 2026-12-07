@@ -238,7 +238,7 @@ app.tags;        // ['internal', 'critical']
 app.links;       // [{ url: 'https://runbooks.example.com/app', label: 'Runbook' }]
 app.metadata;    // { owner: ['team-a', 'ops'] }
 app.declared;    // { tags: ['internal'], metadata: { owner: 'team-a' } } — the declaration body only
-app.extendedBy;  // [{ file: 'ext/ops.c4', sourceRange: {...}, tags: ['critical'], links: [...], metadata: { owner: 'ops' } }]
+app.extendedBy;  // [{ file: 'ext/ops.c4', address: { file: 'ext/ops.c4', occurrence: 1 }, sourceRange: {...}, tags: ['critical'], links: [...], metadata: { owner: 'ops' } }]
 ```
 
 Merge rules (LikeC4 1.60.0):
@@ -251,7 +251,8 @@ Merge rules (LikeC4 1.60.0):
 - Values are normalized as LikeC4 does: metadata values are dedented and trimmed and empty ones dropped (`k '  x  '` reads as `'x'`, `k ''` not at all); a link label is dedented, trimmed and joined into one line, an empty label is dropped. `declared` and `extendedBy` keep strings as written.
 - `getElementSource` and `sourceRange` still refer to the declaration; each `extendedBy` entry carries the range of its block. Blocks that only declare nested elements, or nothing, are listed too.
 - File names must denote distinct paths: `fromFiles({ 'a.c4': ..., './a.c4': ... })` throws.
-- A standalone `new C4Query(ast)` merges only the `extend` blocks of that document and reports them without `file`; pass a `WorkspaceIndex` built from `{ file, ast }` documents for the whole project.
+- In the SDK and CLI JSON, a named block exposes `address: { file, occurrence }`. The file is the loaded source key. The 1-based occurrence counts blocks of this element in source order across the file's model blocks. Re-read after additions or removals that can shift an occurrence.
+- A standalone `new C4Query(ast)` merges the document's own `extend` blocks and reports their decorations and ranges. Pass a `WorkspaceIndex` built from `{ file, ast }` documents to also obtain files and write addresses.
 - A workspace with syntax errors is read best effort: what the parser recovers is merged.
 - Relationships have `extend a -> b { ... }` blocks with their own matching and merge rules — see [Relationships](#relationship-extensions).
 
@@ -327,7 +328,9 @@ model {
 
 Every relationship `getRelationships()` reports carries its direction: `bidirectional` is `true` for `a <-> b` and `a -[kind]<-> b`, `false` for `->`, `-[kind]->` and `.kind` — LikeC4's `isBidirectional`, the field deployment relationships report too. Each `extendedBy` entry of a relationship carries the direction of its block (`extend a <-> b` → `bidirectional: true`); entries of element and deployment node blocks have no such field.
 
-`getRelationships()` reports effective `tags`, `links` and `metadata`, `declared` and `extendedBy`, as for elements. LikeC4 1.60.0 decides which relationships a block applies to, and merges, as follows:
+`getRelationships()` reports effective `tags`, `links` and `metadata`, `declared` and `extendedBy`, as for elements. A relationship block's address counts occurrences of its matching identity within the loaded file. Use the ordinary relationship selector separately to identify the relationship itself.
+
+LikeC4 1.60.0 decides which relationships a block applies to, and merges, as follows:
 
 - A block applies to every relationship with the same source and target (resolved to FQNs), kind, title and direction. No kind matches only relationships without a kind (`-[calls]->` and `.calls` are the same kind); a kind no specification declares counts as no kind, as LikeC4 resolves it (`kind` in `getRelationships()` still reports it as written). Titles are compared dedented and trimmed; the title may be written after the target or as a `title` body property, and a relationship without a title is compared with the `title` of its kind's specification when that declares one. A bidirectional block (`extend b <-> a`) matches `a <-> b`; a directed block never matches a bidirectional relationship.
 - The defaults of the relationship's kind come first (see [Specification defaults](specification.md#specification-defaults)), then the relationship's own values — its tags are those written on the relation line (`a -> b 'x' #t`) or else those of its body — then every matching block in the order used for elements. `updateRelationship` replaces tags where the relationship has them: on the relation line when it has any there (body tags in the same relationship, which LikeC4 reports as an error, are removed so they cannot take over), otherwise in the body.

@@ -33,7 +33,7 @@ import type {
   ExtendContribution,
   KindDefaults,
 } from './types.js';
-import type { WorkspaceIndex } from './workspace-index.js';
+import { extendOccurrences, type WorkspaceIndex } from './workspace-index.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 
 /** Own strings of a node or instance declaration, read as LikeC4 `parseBaseProps` reads them. */
@@ -311,8 +311,8 @@ export class DeploymentQuery {
     );
     const tags = unique([...(effective.tags ?? []), ...(kind?.contribution.tags ?? [])]);
 
-    const extendedBy = blocks.map((b): ExtendContribution => ({
-      ...(b.file !== undefined && { file: b.file }),
+    const extendedBy = extendOccurrences(blocks).map(({ block: b, address }): ExtendContribution => ({
+      ...(address && { file: address.file, address }),
       sourceRange: toSourceRange(cstOf(b.node)),
       ...readDeclared(b.node.body),
     }));

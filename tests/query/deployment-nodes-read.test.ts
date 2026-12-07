@@ -12,6 +12,11 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import { DeploymentIndex } from '../../src/query/deployment-index.js';
+import { DeploymentQuery } from '../../src/query/deployment-query.js';
+import { DeploymentResolver } from '../../src/query/deployment-resolver.js';
+import { WorkspaceIndex } from '../../src/query/workspace-index.js';
 import { buildLikeC4Model, expectDeploymentNodesAgreeWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
@@ -263,9 +268,13 @@ model {
     expect(eu).toMatchObject({ name: 'eu', kind: 'zone', parentId: 'prod', file: 'a.c4', declared: {} });
     expect(eu.sourceRange.offset).toBe(offsetOf(A, 'eu = zone'));
     expect(eu.extendedBy).toEqual([
-      { file: 'a/c.c4', sourceRange: expect.objectContaining({ offset: offsetOf(C, 'extend prod.eu') }) },
+      {
+        file: 'a/c.c4', address: { file: 'a/c.c4', occurrence: 1 },
+        sourceRange: expect.objectContaining({ offset: offsetOf(C, 'extend prod.eu') }),
+      },
       {
         file: 'b.c4',
+        address: { file: 'b.c4', occurrence: 1 },
         sourceRange: expect.objectContaining({ offset: offsetOf(B, 'extend prod.eu') }),
         tags: ['ext'],
         metadata: { tier: 'gold' },
@@ -470,12 +479,43 @@ deployment {
     const inner = node(LikeC4Mutator.fromFiles(files), 'prod.vm1.inner');
     expect(inner.tags).toEqual(deployments.getters['prod.vm1.inner']!.tags);
     expect(inner.extendedBy).toEqual([
-      { file: 'm.c4', sourceRange: expect.objectContaining({ offset: offsetOf(files['m.c4'], 'extend prod.vm1.inner') }), tags: ['t'] },
+      {
+        file: 'm.c4', address: { file: 'm.c4', occurrence: 1 },
+        sourceRange: expect.objectContaining({ offset: offsetOf(files['m.c4'], 'extend prod.vm1.inner') }), tags: ['t'],
+      },
     ]);
   });
 });
 
 describe('read edge cases', () => {
+  it('numbers node extensions across deployment blocks for each node and file', () => {
+    const home = 'specification {\n  deploymentNode zone\n  tag a\n  tag b\n  tag c\n}\n'
+      + 'deployment {\n  zone prod {\n    zone eu\n    zone us\n  }\n}\n';
+    const first = 'deployment {\n  extend prod.eu { #a }\n  extend prod.us { #c }\n}\n'
+      + 'deployment {\n  extend prod.eu { #b }\n}\n';
+    const second = 'deployment {\n  extend prod.eu { #c }\n}\n';
+    const mutator = LikeC4Mutator.fromFiles({ 'home.c4': home, 'one.c4': first, 'two.c4': second });
+    expect(node(mutator, 'prod.eu').extendedBy.map(({ address, sourceRange, tags }) => [address, sourceRange.line, tags])).toEqual([
+      [{ file: 'one.c4', occurrence: 1 }, 1, ['a']],
+      [{ file: 'one.c4', occurrence: 2 }, 5, ['b']],
+      [{ file: 'two.c4', occurrence: 1 }, 1, ['c']],
+    ]);
+
+    const parsed = new C4Parser().parse(home + second);
+    const workspace = new WorkspaceIndex([parsed.ast]);
+    const index = new DeploymentIndex([parsed.ast]);
+    const query = new DeploymentQuery(index, workspace, new DeploymentResolver(index, workspace), {
+      info: () => null,
+      node: () => undefined,
+    });
+    const [extension] = query.getNode('prod.eu')!.extendedBy;
+    expect(extension).toMatchObject({
+      sourceRange: { offset: offsetOf(parsed.fullText, 'extend prod.eu') },
+      tags: ['c'],
+    });
+    expect(extension).not.toHaveProperty('address');
+  });
+
   const SPEC = `specification {
   deploymentNode zone
   deploymentNode vm

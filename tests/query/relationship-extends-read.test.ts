@@ -147,6 +147,27 @@ function workspace(line: string, exts: string[], elements = '  x = service\n  y 
 }
 
 describe('which relationships an extend block applies to', () => {
+  it('numbers relationship extensions by resolved identity within each file', () => {
+    const home = SPEC + "model {\n  x = service\n  y = service\n  x -[calls]-> y 'send'\n  x -[calls]<-> y 'sync'\n}\n";
+    const first = "model {\n  extend x -[calls]-> y 'send' { #a }\n  extend y -[calls]<-> x 'sync' { #d }\n"
+      + "  extend y -[calls]-> x 'send' { #a }\n}\nmodel {\n  extend x .calls y 'send' { #b }\n  extend x -[calls]<-> y 'sync' { #b }\n}\n";
+    const second = "model {\n  extend x -[calls]-> y 'send' { #c }\n  extend y -[calls]<-> x 'sync' { #a }\n}\n";
+    const [directed, bidirectional] = LikeC4Mutator.fromFiles({ 'home.c4': home, 'one.c4': first, 'two.c4': second })
+      .getRelationships();
+    const provenance = ({ extendedBy }: RelationshipInfo) =>
+      extendedBy.map(({ address, sourceRange, tags }) => [address, sourceRange.line, tags]);
+    expect(provenance(directed)).toEqual([
+      [{ file: 'one.c4', occurrence: 1 }, 1, ['a']],
+      [{ file: 'one.c4', occurrence: 2 }, 6, ['b']],
+      [{ file: 'two.c4', occurrence: 1 }, 1, ['c']],
+    ]);
+    expect(provenance(bidirectional)).toEqual([
+      [{ file: 'one.c4', occurrence: 1 }, 2, ['d']],
+      [{ file: 'one.c4', occurrence: 2 }, 7, ['b']],
+      [{ file: 'two.c4', occurrence: 1 }, 2, ['a']],
+    ]);
+  });
+
   it.each<[string, string, string[], string[] | undefined]>([
     ['untitled, unkinded', 'x -> y', ['extend x -> y { #a }', "extend x -> y 'T' { #b }"], ['a']],
     ['title', "x -> y 'T'", ['extend x -> y { #a }', "extend x -> y 'T' { #b }"], ['b']],
@@ -213,6 +234,11 @@ describe('C4Query without a workspace', () => {
     expect(r.tags).toEqual(['a', 'b']);
     expect(r.extendedBy).toHaveLength(1);
     expect(r.extendedBy[0].file).toBeUndefined();
+    expect(r.extendedBy[0]).not.toHaveProperty('address');
+    expect(r.extendedBy[0]).toMatchObject({
+      tags: ['b'],
+      sourceRange: { offset: doc.fullText.indexOf('extend x -> y') },
+    });
   });
 });
 

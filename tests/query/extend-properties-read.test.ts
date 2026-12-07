@@ -129,7 +129,9 @@ describe('effective tags / links / metadata merged from extend blocks', () => {
     });
     const el = m.getElement('app')!;
     expect(el.extendedBy).toHaveLength(2);
-    expect(el.extendedBy[0]).toEqual({ file: 'ext.c4', sourceRange: expect.any(Object) });
+    expect(el.extendedBy[0]).toEqual({
+      file: 'ext.c4', address: { file: 'ext.c4', occurrence: 1 }, sourceRange: expect.any(Object),
+    });
     expect(el.tags).toEqual(['a', 'b']);
   });
 
@@ -141,6 +143,19 @@ describe('effective tags / links / metadata merged from extend blocks', () => {
 });
 
 describe('order of contributions', () => {
+  it('numbers logical extensions across model blocks for each identity and file', () => {
+    const home = SPEC + 'model {\n  app = system\n  other = system\n}\n';
+    const first = 'model {\n  extend app { #a }\n  extend other { #d }\n}\nmodel {\n  extend app { #b }\n}\n';
+    const second = 'model {\n  extend app { #c }\n}\n';
+    const mutator = LikeC4Mutator.fromFiles({ 'home.c4': home, 'one.c4': first, 'two.c4': second });
+    const extensions = mutator.getElement('app')!.extendedBy;
+    expect(extensions.map(({ address, sourceRange, tags }) => [address, sourceRange.line, tags])).toEqual([
+      [{ file: 'one.c4', occurrence: 1 }, 1, ['a']],
+      [{ file: 'one.c4', occurrence: 2 }, 5, ['b']],
+      [{ file: 'two.c4', occurrence: 1 }, 1, ['c']],
+    ]);
+  });
+
   it('takes the body first even when an extend file sorts before the declaration file', () => {
     // fromFiles order deliberately differs from the sorted order.
     const m = LikeC4Mutator.fromFiles({
@@ -377,6 +392,11 @@ describe('C4Query without a workspace', () => {
     expect(el.tags).toEqual(['a', 'b']);
     expect(el.extendedBy).toHaveLength(1);
     expect(el.extendedBy[0].file).toBeUndefined();
+    expect(el.extendedBy[0]).not.toHaveProperty('address');
+    expect(el.extendedBy[0]).toMatchObject({
+      tags: ['b'],
+      sourceRange: { offset: doc.fullText.indexOf('extend app') },
+    });
   });
 });
 

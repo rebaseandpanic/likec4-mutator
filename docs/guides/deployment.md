@@ -111,7 +111,7 @@ vm1.technology;  // 'Ubuntu'
 vm1.tags;        // ['infra', 'eu']
 vm1.metadata;    // { region: 'eu-west' }
 vm1.style;       // { color: 'secondary' }
-vm1.extendedBy;  // [{ file: 'regions.c4', sourceRange: {...}, tags: ['eu'], metadata: { region: 'eu-west' } }]
+vm1.extendedBy;  // [{ file: 'regions.c4', address: { file: 'regions.c4', occurrence: 1 }, sourceRange: {...}, tags: ['eu'], metadata: { region: 'eu-west' } }]
 vm1.instances;   // ['prod.vm1.api']
 vm1.parentId;    // 'prod'
 
@@ -131,6 +131,7 @@ The effective values are LikeC4's (`DeploymentNodeInfo`):
 | `style` | own fields override the kind's fields, with missing fields filled from the selected project's defaults on bound reads |
 
 - `extendedBy` lists every `extend <node>` block whose written path is exactly the node's id — `extend prod.vm1` extends `prod.vm1`, never another node named `vm1` — including blocks that only add children. `children` (nodes) and `instances` include those declared in `extend` bodies.
+- In the SDK and CLI JSON, `address.file` is the loaded source key and `address.occurrence` counts extensions of this node in source order, starting at 1 in each file. Use it with the node's ID. Re-read after additions or removals that shift the count. Anonymous input retains its ranges and decorations.
 - `declared` holds the tags, links and metadata of the node's own body as written, `fromSpecification` the kind's declaration (`DeploymentNodeKindDefaults`).
 - Only what LikeC4 keeps in its model is reported. A node whose kind no specification declares is left out, and with it everything below it — child nodes and instances — and every relationship with an endpoint there; so is a node declared inside an `extend` block of a node that does not exist. An id declared twice (a LikeC4 error) is listed once per declaration; `getDeploymentNode` returns the first in document order.
 
