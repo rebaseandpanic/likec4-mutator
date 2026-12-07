@@ -39,6 +39,27 @@ const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
 
 const nodeTextDefaults = "specification { deploymentNode vm { title 'Kind title' summary 'Kind summary' description 'Kind description' technology 'Kind tech' } }\n";
 
+it('R4 rejects unsupported receiver fields on strict patches and retains legacy updates', () => {
+  const source = {
+    'nodes.c4': "specification { element service deploymentNode vm }\nmodel { app = service 'Element' }\n" +
+      "deployment { prod = vm 'Host' { unit = instanceOf app 'Instance' } }",
+  };
+  const mutator = LikeC4Mutator.fromFiles(source);
+  const badElementPatch = { file: 'nodes.c4', title: null };
+  const badNodePatch = { element: 'app', title: null };
+  const badInstancePatch = { name: 'unit', title: null };
+  expect(() => mutator.updateElement('app', badElementPatch)).toThrow(expect.objectContaining({ field: 'file' }));
+  expect(() => mutator.updateDeploymentNode('prod', badNodePatch)).toThrow(expect.objectContaining({ field: 'element' }));
+  expect(() => mutator.updateDeploymentInstance('prod.unit', badInstancePatch)).toThrow(expect.objectContaining({ field: 'name' }));
+  expect(mutator.serialize()).toEqual(source);
+
+  const legacyPatch = { element: 'app', title: 'Renamed host' };
+  expect(mutator.updateDeploymentNode('prod', legacyPatch).changedFiles).toEqual(['nodes.c4']);
+  expect(mutator.getDeploymentNode('prod')?.title).toBe('Renamed host');
+  expect(mutator.updateDeploymentNode('prod', { title: null }).changedFiles).toEqual(['nodes.c4']);
+  expect(mutator.getDeploymentNode('prod')?.title).toBe('prod');
+});
+
 it.each([["'Inline'", 'Inline'], ["''", 'Named']])(
   'U04 unsets a node title and preserves summary precedence for %s during form conversion',
   async (summary, expected) => {

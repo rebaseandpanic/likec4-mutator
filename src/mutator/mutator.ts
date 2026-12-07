@@ -1187,7 +1187,10 @@ export class LikeC4Mutator {
     const strict = kind !== undefined || declarationForm !== undefined || unsetField !== undefined || placementField !== undefined;
     checkDeclarationUpdateForm(declarationForm);
     if (kind !== undefined) checkKind(kind, 'element', undefined);
-    if (strict) checkDeclarationTextInputs(props, placements);
+    if (strict) {
+      checkDeclarationPatchFields(props, 'logical element', ['kind', 'declarationForm', 'textPlacement', 'bodyIcon']);
+      checkDeclarationTextInputs(props, placements);
+    }
     checkMetadata(props.metadata, true);
     checkTags(props.tags, this.workspace);
     checkStyle(props.style, 'element', this.workspace);
@@ -4274,7 +4277,10 @@ export class LikeC4Mutator {
     }
     checkDeclarationUpdateForm(patch.declarationForm);
     const unsetField = declarationUnsetField(patch);
-    if (patch.declarationForm !== undefined || unsetField) checkDeclarationTextInputs(patch);
+    if (patch.declarationForm !== undefined || unsetField) {
+      checkDeclarationPatchFields(patch, 'deployment node', ['declarationForm']);
+      checkDeclarationTextInputs(patch);
+    }
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
@@ -4545,6 +4551,7 @@ export class LikeC4Mutator {
     }
     const unsetField = declarationUnsetField(patch);
     if (unsetField) {
+      checkDeclarationPatchFields(patch, 'deployment instance', ['element']);
       checkDeclarationTextInputs(patch);
       if (patch.element !== undefined) checkReferenceInput(patch.element, 'element');
     }
@@ -6536,6 +6543,16 @@ interface DeclarationReferenceCheck {
   enclosingExtend?: TextRange;
   field: string;
   replaced?: readonly ReferenceLocation[];
+}
+
+const DECLARATION_PATCH_FIELDS = new Set(['title', 'summary', 'description', 'technology', 'tags', 'links', 'style', 'metadata']);
+
+function checkDeclarationPatchFields(patch: object, receiver: string, receiverFields: readonly string[]): void {
+  for (const key of Reflect.ownKeys(patch)) {
+    if (typeof key !== 'string' || (!DECLARATION_PATCH_FIELDS.has(key) && !receiverFields.includes(key))) {
+      throw new InvalidWriteError(String(key), `unsupported field for a ${receiver} update`);
+    }
+  }
 }
 
 function isReplacedReference(entry: CatalogueEntry, replacements: readonly ReferenceLocation[] | undefined): boolean {
