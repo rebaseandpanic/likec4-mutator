@@ -267,11 +267,11 @@ describe('addresses, selector precedence and reasons through SDK and both CLI ro
     }
     const query = await invoke(['get-relationships', '--source-fqn', 'app', '--dir', box.input, '--json']);
     const [read] = JSON.parse(query.stdout);
-    expect(read).toMatchObject({ file: relations, sourceRange: { line: 1, column: 2 } });
+    expect(read).toMatchObject({ sourceRange: { offset: edges.indexOf('app ->'), line: 1, column: 2 } });
     separator.value = '\\';
     const selector = {
       ...read.extendedBy[1].address, file: hostFile(read.extendedBy[1].address.file),
-      position: { file: hostFile(read.file), line: read.sourceRange.line + 1, column: read.sourceRange.column + 1 },
+      position: { file: hostFile(relations), line: read.sourceRange.line + 1, column: read.sourceRange.column + 1 },
     };
     const args = [...relationshipArgs('update-relationship-extend', selector), '--tags', 'fresh'];
     const result = await write(box, route, args, { op: 'updateRelationshipExtend', ...relation, ...selector, tags: ['fresh'] });
@@ -387,18 +387,25 @@ describe('addresses, selector precedence and reasons through SDK and both CLI ro
       text: 'specification {\n  relationship calls {\n    title\n  }\n}\nmodel { app -[calls]-> other }\n' },
     { reason: 'implicit owner', target: 'other', kind: undefined, file: 'app/model/uncertain.c4', line: 4, column: 5,
       text: "model {\n  app = service\n  extend app {\n    -> other 'reads'\n  }\n}\n" },
-  ])('refuses editing a partial relationship set with uncertain $reason', async ({ file, text, target, kind, line, column }) => {
+  ])('refuses editing a partial relationship set with uncertain $reason', async ({ reason, file, text, target, kind, line, column }) => {
     const connector = kind ? ' -[' + kind + ']-> ' : ' -> ';
     const matching = "app" + connector + target + " 'reads'";
-    const chosen = authored.replace(relFirst + relSecond, '  extend ' + matching + ' { #second }\n');
+    const block = '  extend ' + matching + ' { #second }\n';
+    const chosen = authored.replace(relFirst + relSecond, block);
+    const inOwner = reason === 'implicit owner';
+    const declaration = '  ' + matching + '\n';
+    const withOwner = base.replace('  other = service\n', '  other = service\n' + declaration + block);
+    const position = inOwner
+      ? { file: main, line: withOwner.slice(0, withOwner.indexOf(declaration)).split('\n').length, column: 3 }
+      : atRelationship;
     const files = {
       ...simple,
-      [main]: kind ? base + "specification { relationship calls { title 'reads' } }\n" : base,
-      [extension]: chosen,
-      [relations]: 'model {\n  ' + matching + '\n}\n',
+      [main]: inOwner ? withOwner : kind ? base + "specification { relationship calls { title 'reads' } }\n" : base,
+      [extension]: inOwner ? authored.replace(relFirst + relSecond, '') : chosen,
+      [relations]: inOwner ? 'model {}\n' : 'model {\n' + declaration + '}\n',
       [file]: text,
     };
-    await relationshipRefusal(files, { ...selectedRelation, target, occurrence: 1, matchKind: kind, shared: true }, {
+    await relationshipRefusal(files, { ...selectedRelation, file: inOwner ? main : extension, position, target, occurrence: 1, matchKind: kind, shared: true }, {
       field: 'source', reason: 'indeterminate-extend-set', coordinates: [{ file, line, column }],
     });
   });
