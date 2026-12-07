@@ -46,6 +46,22 @@ it.each([
   expect(plainText(native.elements.fresh?.description)).toBe('Detail');
 });
 
+it.each([{ summary: 'body' }, { title: 'inline' }] as const)(
+  'P01 preserves the defaults and Markdown indentation alongside explicit placement (%j)', (textPlacement) => {
+    const snippet = generateElement({
+      name: 'fresh', kind: 'service', indent: '  ', title: 'Title', summary: '', technology: '',
+      description: { md: 'First\nSecond' }, textPlacement,
+    }, '\r\n');
+    expect(snippet).toContain("  fresh = service 'Title' {");
+    expect(snippet).toContain("    summary ''\n");
+    expect(snippet).toContain("    description '''\r\n      First\r\n      Second\r\n    '''");
+    expect(snippet).not.toContain('technology');
+    const parsed = parser.parse(`${placementSpec}model {\n${snippet}\n}`);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.ast.models[0].elements[0].props).toEqual(['Title']);
+  },
+);
+
 it.each([
   { key: 'title', head: '', expected: ['Last'], patch: { textPlacement: { title: 'inline' } } },
   { key: 'summary', head: " 'T'", expected: ['T', 'New'], patch: { summary: { txt: 'New' }, textPlacement: { summary: 'inline' } } },
@@ -91,16 +107,48 @@ it('P02 composes form changes with body placement and relocation of later author
   expect(plainText(native.elements.app?.summary)).toBe('S');
 });
 
-it('R3 preserves a trailing CRLF comment when relocating summary into a partially inline body', () => {
-  const source = placementSpec + "model {\n  app = service 'Title' 'Summary' { summary 'Older' // keep\r\n  }\n}\n";
+it.each([
+  { eol: '\n', commentEol: '\r\n', summary: 'Summary' },
+  { eol: '\r\n', commentEol: '\n', summary: 'Summary\ncontinued' },
+])('R3 keeps the original comment and literal line endings during relocation (%j)', ({ eol, commentEol, summary }) => {
+  const source = placementSpec.replaceAll('\n', eol) +
+    `model {${eol}  app = service 'Title' '${summary}' { summary 'Older' // keep${commentEol}  }${eol}}${eol}`;
   const mutator = LikeC4Mutator.fromFiles({ 'm.c4': source });
   expect(mutator.updateElement('app', { textPlacement: { summary: 'body' } }).changedFiles).toEqual(['m.c4']);
   const written = mutator.serialize()['m.c4']!;
-  expect(written).toContain("    summary 'Older' // keep\r\n    summary 'Summary'\n  }");
+  expect(written).toContain(`    summary 'Older' // keep${commentEol}    summary '${summary}'${eol}  }`);
   const parsed = parser.parse(written);
   expect(parsed.errors).toEqual([]);
   expect(parsed.ast.models[0].elements[0].props).toEqual(['Title']);
-  expect(mutator.getElement('app')?.summary).toBe('Summary');
+  expect(mutator.getElement('app')?.summary).toBe(summary);
+});
+
+it.each([
+  { body: "{\r\n    description 'Retained' child = service\r\n  }", earlier: "    description 'Retained'\r\n" },
+  { body: '{ child = service\r\n  }', earlier: '' },
+])('P02 relocates both later slots before a same-line child in a CRLF document ($body)', ({ body, earlier }) => {
+  const summary = 'Short\ncontinued';
+  const source = placementSpec.replaceAll('\n', '\r\n') +
+    `model {\r\n  app = service 'Title' '${summary}' 'TS' ${body}\r\n}\r\n` +
+    'views { view scoped of app.child { include * } }\r\n';
+  const mutator = LikeC4Mutator.fromFiles({ 'm.c4': source });
+  expect(mutator.getElement('app')?.summary).toBe(summary);
+  expect(mutator.updateElement('app', { title: null }).changedFiles).toEqual(['m.c4']);
+  const written = mutator.serialize()['m.c4']!;
+  expect(written).toContain(`  app = service {\r\n${earlier}    summary '${summary}'\r\n    technology 'TS'\r\n    child = service\r\n  }`);
+  expect(written).toContain('views { view scoped of app.child { include * } }\r\n');
+  expect(parser.parse(written).errors).toEqual([]);
+  expect(mutator.getElement('app')).toMatchObject({ summary, technology: 'TS' });
+  expect(mutator.getElement('app.child')).toBeDefined();
+});
+
+it('P02 inserts an explicitly supplied body summary before a child on the opening line', () => {
+  const files = { 'm.c4': (placementSpec + 'model {\n  app = service { child = service\n  }\n}\n').replaceAll('\n', '\r\n') };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateElement('app', { summary: 'Written', textPlacement: { summary: 'body' } }).changedFiles).toEqual(['m.c4']);
+  const written = mutator.serialize()['m.c4']!;
+  expect(written).toContain("  app = service {\r\n    summary 'Written'\r\n    child = service\r\n  }");
+  expect(mutator.getElement('app')?.summary).toBe('Written');
 });
 
 it.each([
@@ -143,6 +191,7 @@ it('P03 validates absent inline positions against editable, unique authored sour
 it.each([
   { patch: { technology: 'K', textPlacement: { technology: 'inline' } }, key: 'technology' },
   { patch: { summary: { md: 'M' }, textPlacement: { summary: 'inline' } }, key: 'summary' },
+  { patch: { title: { txt: 'Two\nlines' }, textPlacement: { title: 'inline' } }, key: 'title' },
   { patch: { textPlacement: { description: 'inline' } }, key: 'description' },
   { patch: { textPlacement: { title: 'left' } }, key: 'title' },
   { patch: { summary: 'S', textPlacement: { summary: 'remove-inline' } }, key: 'summary' },
@@ -157,9 +206,57 @@ it.each([
   expect(mutator.serialize()['m.c4']).toContain("service 'T' 'Valid'");
 });
 
+it('P04 attributes invalid body text to its own field before checking the inline prefix', () => {
+  const files = { 'm.c4': placementSpec + 'model { app = service }' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(() => mutator.updateElement('app', {
+    description: { txt: 'Two\nlines' }, summary: 'Short', textPlacement: { summary: 'inline' },
+  })).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'description' }));
+  expect(mutator.serialize()).toEqual(files);
+});
+
+it.each([
+  { head: "'T' 'S' 'K'", patch: { title: null, textPlacement: { summary: 'inline' } }, field: 'summary' },
+  { head: "'T' 'S' 'K'", patch: { summary: null, textPlacement: { technology: 'inline' } }, field: 'technology' },
+  { head: "{ title 'Existing' }", patch: { title: 'Replacement', summary: 'S', textPlacement: { summary: 'inline' } }, field: 'summary' },
+  { head: "'T'", patch: { summary: 'S', technology: 'K', textPlacement: { technology: 'inline' } }, field: 'technology' },
+  { head: '', patch: { title: null, summary: 'S', textPlacement: { summary: 'inline' } }, field: 'summary' },
+  { head: '', patch: { summary: 'S', textPlacement: { summary: 'inline' } }, field: 'summary' },
+  { head: '', patch: { title: 'T', summary: 'S', textPlacement: { title: 'body', summary: 'inline' } }, field: 'summary' },
+] as const)('P04 refuses an inline gap at $field when other fields are edited', ({ head, patch, field }) => {
+  const files = { 'm.c4': `${placementSpec}model { app = service ${head} }` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(() => mutator.updateElement('app', patch)).toThrow(expect.objectContaining({
+    name: 'InvalidWriteError', field: `textPlacement.${field}`,
+  }));
+  expect(mutator.serialize()).toEqual(files);
+});
+
+it.each([
+  { head: '', patch: { title: 'T', summary: 'S', textPlacement: { summary: 'inline' } }, expected: ['T', 'S'] },
+  { head: "'T'", patch: { summary: 'S', description: { md: '**Detail**' }, textPlacement: { summary: 'inline' } }, expected: ['T', 'S'] },
+  { head: "'T' 'S' 'K'", patch: { technology: null, textPlacement: { summary: 'inline' } }, expected: ['T', 'S'] },
+  { head: "'T' 'S' 'K' { technology 'Masked' }", patch: { technology: 'Supplied', textPlacement: { technology: 'inline' } }, expected: ['T', 'S', 'Supplied'] },
+] as const)('P02 keeps a valid inline prefix with a mixed patch (%j)', ({ head, patch, expected }) => {
+  const mutator = LikeC4Mutator.fromFiles({ 'm.c4': `${placementSpec}model { app = service ${head} }` });
+  expect(mutator.updateElement('app', patch).changedFiles).toEqual(['m.c4']);
+  const source = mutator.serialize()['m.c4']!;
+  const written = parser.parse(source);
+  expect(written.errors).toEqual([]);
+  expect(written.ast.models[0].elements[0].props).toEqual(expected);
+  expect(mutator.getElement('app')?.summary).toBe('S');
+  if ('description' in patch) expect(source).toContain('**Detail**');
+  if (expected.length === 3) {
+    expect(source).toContain("technology 'Masked'");
+    expect(mutator.getElement('app')?.technology).toBe('Supplied');
+  }
+});
+
 it.each([
   { key: 'summary', opts: { summary: 'S', textPlacement: { summary: 'inline' } } },
   { key: 'summary', opts: { title: 'T', summary: { md: 'M' }, textPlacement: { summary: 'inline' } } },
+  { key: 'summary', opts: { title: 'T', textPlacement: { summary: 'body' } } },
+  { key: 'title', opts: { title: 'Title', textPlacement: { title: 'remove-inline' } } },
   { key: 'description', opts: { description: 'D', textPlacement: { description: 'inline' } } },
 ])('P04 generator and SDK reject the same invalid create placement at $key', ({ key, opts }) => {
   const options = { ...opts, name: 'fresh', kind: 'service', textPlacement: opts.textPlacement as ElementTextPlacement };
@@ -170,8 +267,98 @@ it.each([
   expect(mutator.serialize()).toEqual(source);
 });
 
+it.each([null, 'inline'] as const)('P04 rejects a non-object textPlacement (%j) at the SDK boundary', (value) => {
+  const textPlacement = value as unknown as ElementTextPlacement;
+  const options = { indent: '  ', name: 'fresh', kind: 'service', title: 'Title', textPlacement };
+  const files = { 'm.c4': placementSpec + 'model { app = service }' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const error = expect.objectContaining({ name: 'InvalidWriteError', field: 'textPlacement' });
+  expect(() => generateElement(options)).toThrow(error);
+  expect(() => mutator.addElement(null, options)).toThrow(error);
+  expect(() => mutator.updateElement('app', { title: 'Title', textPlacement })).toThrow(error);
+  expect(mutator.serialize()).toEqual(files);
+});
+
+it('P04 refuses to move an authored Markdown value into an inline slot', () => {
+  const files = { 'm.c4': placementSpec + 'model { app = service { title """Rich title""" } }' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.getElement('app')?.title).toBe('Rich title');
+  expect(() => mutator.updateElement('app', { textPlacement: { title: 'inline' } })).toThrow(expect.objectContaining({
+    name: 'InvalidWriteError', field: 'textPlacement.title',
+  }));
+  expect(mutator.serialize()).toEqual(files);
+});
+
+it('P02 fills two consecutive positions in a single update and accepts an explicit empty title', () => {
+  const files = { 'm.c4': placementSpec + 'model { app = service }' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateElement('app', { title: '', textPlacement: { title: 'inline' } }).changedFiles).toEqual(['m.c4']);
+  expect(parser.parse(mutator.serialize()['m.c4']!).ast.models[0].elements[0].props).toEqual(['']);
+  mutator.updateElement('app', { summary: 'Short', technology: 'TS', textPlacement: { summary: 'inline', technology: 'inline' } });
+  const written = parser.parse(mutator.serialize()['m.c4']!);
+  expect(written.errors).toEqual([]);
+  expect(written.ast.models[0].elements[0].props).toEqual(['', 'Short', 'TS']);
+  expect(mutator.getElement('app')).toMatchObject({ summary: 'Short', technology: 'TS' });
+});
+
+it.each(["technology 'Last'", "technology 'First' technology 'Middle' technology 'Last'"])(
+  'P02 moves the winning technology from its authored assignment (%s)', (body) => {
+    const files = { 'm.c4': placementSpec + `model { app = service 'T' 'S' { ${body} } }` };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.getElement('app')?.technology).toBe('Last');
+    expect(mutator.updateElement('app', { textPlacement: { technology: 'inline' } }).changedFiles).toEqual(['m.c4']);
+    const source = mutator.serialize()['m.c4']!;
+    expect(source).toContain(body);
+    expect(parser.parse(source).ast.models[0].elements[0].props).toEqual(['T', 'S', 'Last']);
+    expect(mutator.getElement('app')?.technology).toBe('Last');
+  },
+);
+
+it('P04 refuses inline technology that would change its authored value', () => {
+  const files = { 'm.c4': placementSpec + String.raw`model { app = service 'T' 'S' { technology 'A\nB' } }` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.getElement('app')?.technology).toBe('A\nB');
+  expect(() => mutator.updateElement('app', { textPlacement: { technology: 'inline' } })).toThrow(expect.objectContaining({
+    name: 'InvalidWriteError', field: 'textPlacement.technology',
+  }));
+  expect(mutator.serialize()).toEqual(files);
+});
+
+it.each([
+  { key: 'title', body: "title 'Same'", head: "''", patch: { title: { txt: 'Same' }, textPlacement: { title: 'body' } }, changed: true, expected: 'Same' },
+  { key: 'summary', body: String.raw`summary 'A\/B'`, head: String.raw`'T' 'A\/B'`, patch: { textPlacement: { summary: 'body' } }, changed: true, expected: 'A/B' },
+  { key: 'technology', body: 'technology """Same"""', head: "'T' 'S' 'Same'", patch: { textPlacement: { technology: 'body' } }, changed: true, expected: 'Same' },
+  { key: 'technology', body: "technology 'Masked'", head: "'T' 'S' 'Kept'", patch: { textPlacement: { technology: 'inline' } }, changed: false, expected: 'Kept' },
+  { key: 'title', body: "title 'Same'", head: '', patch: { title: { txt: 'Same' }, textPlacement: { title: 'body' } }, changed: false, expected: 'Same' },
+] as const)('P03 retains a single authored $key assignment when appropriate (%j)', ({ key, body, head, patch, changed, expected }) => {
+  const files = { 'm.c4': `${placementSpec}model { app = service ${head} { ${body} } }` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateElement('app', patch).changedFiles).toEqual(changed ? ['m.c4'] : []);
+  const source = mutator.serialize()['m.c4']!;
+  expect(source).toContain(body);
+  const written = parser.parse(source).ast.models[0].elements[0];
+  expect(written.body.props.filter((prop: { key: string }) => prop.key === key)).toHaveLength(1);
+  expect(mutator.getElement('app')?.[key]).toBe(expected);
+  if (!changed) expect(mutator.serialize()).toEqual(files);
+});
+
+it.each(['title', 'technology', 'summary'] as const)('P04 distinguishes an empty Markdown body value for %s', (key) => {
+  const files = { 'm.c4': `${placementSpec}model { app = service { ${key} """""" } }` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const patch = { textPlacement: { [key]: 'body' } } as const;
+  if (key === 'summary') {
+    expect(mutator.getElement('app')?.summary).toBe('');
+    expect(mutator.updateElement('app', patch).changedFiles).toEqual([]);
+  } else {
+    expect(() => mutator.updateElement('app', patch)).toThrow(expect.objectContaining({ field: `textPlacement.${key}` }));
+  }
+  expect(mutator.serialize()).toEqual(files);
+});
+
 it('P05 refuses opaque-slot shifts and late unproved placements at their own fields', () => {
   const samples = [
+    { source: "model { app = service 'T' 'S' 'K' 'Opaque' }", patch: { textPlacement: { title: 'body' } },
+      field: 'textPlacement.title' },
     { source: "model { app = service 'T' 'S' 'K' 'Opaque' }", patch: { textPlacement: { summary: 'remove-inline' } },
       field: 'textPlacement.summary' },
     { source: "model { app = service 'T' 'S' 'K' 'Opaque' }", patch: { summary: { md: 'Rich summary' } }, field: 'summary' },

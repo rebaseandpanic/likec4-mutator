@@ -43,6 +43,20 @@ it('P06 moves an authored slash-escaped title both ways and keeps the implicit v
   expect((await buildLikeC4Model(mutator.serialize(), { implicitViews: true })).views['__app']).toEqual(expected);
 });
 
+it('P06 formats explicit inline title and summary using their respective slash semantics', async () => {
+  const mutator = LikeC4Mutator.fromFiles({ 'm.c4': SPEC + 'model {\n}\n' });
+  const title = String.raw`Billing / Cost \/ Benefit`;
+  const summary = String.raw`Run \/ usage`;
+  expect(mutator.addElement(null, {
+    name: 'app', kind: 'service', title, summary, textPlacement: { title: 'inline', summary: 'inline' },
+  })).toBe('app');
+  expect(mutator.serialize()['m.c4']).toContain(String.raw`app = service 'Billing / Cost \/ Benefit' 'Run \\/ usage'`);
+  expect(mutator.getElement('app')).toMatchObject({ title: 'Billing / Cost / Benefit', summary });
+  const native = await buildLikeC4Model(mutator.serialize(), { implicitViews: true });
+  expect(native.errors).toEqual([]);
+  expect(native.views['__app']).toEqual({ title: 'Cost / Benefit', folder: 'Auto/Billing' });
+});
+
 describe('view titles', () => {
   it.each(['\n', '\r\n'] as const)('View title AST, display and folder (%j)', async (eol) => {
     const source = `${SPEC}model {
