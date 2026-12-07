@@ -554,6 +554,80 @@ describe('implicit name from the written reference (row 86)', () => {
   });
 });
 
+describe('adding instances to a selected authored deployment extension', () => {
+  const ext = 'app/z-extension.c4';
+  const owner = 'app/a-owner.c4';
+  const provider = 'provider/model.c4';
+  const peer = 'peer/model.c4';
+  const imports = "import remote from 'provider'\n";
+  const first = '  extend prod.eu { vm spare }\n';
+  const second = '  extend prod.eu {\n    vm existing\n  }\n';
+  const contribution = 'deployment {\n' + first + second + '}\n';
+  const files = {
+    [owner]: "import remote from 'peer'\nspecification { element service deploymentNode vm }\ndeployment { vm prod { vm eu } vm sink }\n",
+    [ext]: imports + contribution,
+    [provider]: 'specification { element service }\nmodel { remote = service { leaf = service } }\n',
+    [peer]: "specification { element service }\nmodel { remote = service { leaf = service 'Other' } }\n",
+  };
+  const projects = [
+    { root: 'app', config: { name: 'app' } },
+    { root: 'provider', config: { name: 'provider' } },
+    { root: 'peer', config: { name: 'peer' } },
+  ];
+  const configs = Object.fromEntries(projects.map(p => [p.root + '/likec4.config.json', JSON.stringify(p.config)]));
+  const select = { file: ext, occurrence: 2 };
+  const add = (m: LikeC4Mutator, name?: string) => m.addDeploymentInstance('prod.eu', { name, element: '@provider.remote.leaf', extend: select });
+  const open = async (sources: Record<string, string>) =>
+    (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: sources, configs })).bind('app');
+
+  it('uses the selected file for the imported target and the last written token for an implicit id', async () => {
+    const m = await open(files);
+    expect(add(m, 'replica')).toBe('prod.eu.replica');
+    expect(add(m)).toBe('prod.eu.leaf');
+    const after = m.serialize();
+    const inserted = '  extend prod.eu {\n    vm existing\n    replica = instanceOf remote.leaf\n    instanceOf remote.leaf\n  }\n';
+    expect(after).toEqual({ ...files, [ext]: imports + 'deployment {\n' + first + inserted + '}\n' });
+    expect(m.getDeploymentInstance('prod.eu.replica')).toMatchObject({ element: '@provider.remote.leaf', file: ext });
+    expect(m.getDeploymentInstance('prod.eu.leaf')).toMatchObject({ element: '@provider.remote.leaf', file: ext });
+    const linked = (await linkedCatalogueReferences(after, { configuredProjects: projects, declarationLocations: true }))
+      .filter(r => r.file === ext && r.role === 'instance-of');
+    const location = { file: provider, offset: files[provider].indexOf('leaf = service') };
+    expect(linked.map(r => ({ text: r.text, declaration: r.declaration }))).toEqual([
+      { text: 'remote.leaf', declaration: location }, { text: 'remote.leaf', declaration: location },
+    ]);
+    await expectValidLikeC4(after, { configuredProjects: projects });
+  });
+
+  it.each(['', "import remote from 'peer'\n"])('refuses a selected file without the correct provider import %j', async header => {
+    const m = await open({ ...files, [ext]: header + contribution });
+    expectRejected(m, 'element', () => add(m));
+  });
+
+  it.each([
+    { kind: 'node', setting: 'vm leaf', refs: '' },
+    { kind: 'instance', setting: 'leaf = instanceOf remote.leaf', refs: '' },
+    { kind: 'short path binding', setting: 'vm inner { vm leaf }', refs: '  prod.eu.leaf -> sink\n' },
+  ])('protects the implicit id from a competing $kind', async ({ setting, refs }) => {
+    const selected = imports + 'deployment {\n' + first + '  extend prod.eu {\n    ' + setting + '\n  }\n' + refs + '}\n';
+    const m = await open({ ...files, [ext]: selected });
+    expectRejected(m, 'name', () => add(m));
+  });
+
+  it('refuses a protected unrecovered last token and permits an ordinary unresolved reference to bind', async () => {
+    const referenceFile = 'app/refs.c4';
+    const damaged = await open({ ...files, [referenceFile]: "deployment { sink -> -> leaf.uncovered 'damaged' }\n" });
+    expect(damaged.validate()).not.toEqual([]);
+    expectRejected(damaged, 'name', () => add(damaged));
+    expect(damaged.getDeploymentInstance('prod.eu.leaf')).toBeNull();
+    const ordinary = 'deployment { sink -> prod.eu.leaf }\n';
+    const m = await open({ ...files, [referenceFile]: ordinary });
+    expect(m.listDeploymentRelationships().filter(r => r.target.id === 'prod.eu.leaf')).toEqual([]);
+    expect(add(m)).toBe('prod.eu.leaf');
+    expect(m.listDeploymentRelationships()).toMatchObject([{ source: { id: 'sink' }, target: { id: 'prod.eu.leaf' } }]);
+    expect(m.serialize()[referenceFile]).toBe(ordinary);
+  });
+});
+
 describe('unsafe reference input (row 88)', () => {
   const zones = readWorkspace('deployment-zones');
 
