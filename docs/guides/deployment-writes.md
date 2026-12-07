@@ -35,7 +35,7 @@ mutator.addDeploymentNode(null, { name: 'stage', kind: 'environment', file: 'dep
 //   stage = environment
 ```
 
-- **A child node** goes at the end of the body of its parent's declaration; a declaration without a body gets one. Children the parent has in `extend` blocks do not change this place. `file` is not accepted for a child node.
+- **A child node without `extend`** goes at the end of the parent's declaration body. The library creates the body if needed. Use `extend` to select a different authored body of that parent. `file` is available for root nodes.
 - **A root node** goes into a `deployment` block. With `file` (one of the loaded files; no file is created): the first `deployment` block of that file, else a new block at the end of that file. Without `file`: the first `deployment` block of the first file in LikeC4's document order that has one; else a new block at the end of the first file (in that order) with a `model` block; else of the first file.
 - **Rejected**, with nothing changed: a `name` that is not one identifier or is reserved, or whose id is already used by a node or instance of a loaded file — children declared in `extend` blocks included (`name`); a `kind` no specification declares as a deployment node kind (`kind`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); a `parentId` that is not declared, is an instance or is declared more than once (`parent`, naming the declarations); `file` on a child node, or a `file` that is not loaded (`file`).
 - **References stay as they are.** A new node can change how LikeC4 links a reference that is already written: with `prod { inner { x } y }`, `prod.x` links to `prod.inner.x`, the only `x` below `prod`, until `prod.y.x` exists. The write is rejected on `name` when a reference that resolved before — a deployment relationship endpoint, an `instanceOf` target, an `extend` target, a deployment view rule or a reference of the logical model — would then resolve to another target or not at all.
@@ -99,7 +99,7 @@ Rejected, with nothing changed (field `id`):
 
 Pass `extend: { file, occurrence? }` to place an instance inside an existing extension of its node. `instanceOf` resolves from that file. A canonical imported element must be visible there. An unnamed instance takes its name from the last segment of the reference the library writes.
 
-`addDeploymentInstance(nodeId, opts)` deploys the element `opts.element` in the node `nodeId` and returns the instance's id. The instance is written at the end of the body of the node's declaration (a declaration without a body gets one), also when the node has children in `extend` blocks: `name = instanceOf element`, or `instanceOf element` without a name. A plain title goes inline. A Markdown title, summary, description, technology, tags, links, style and metadata go into the body. An instance has no inline technology. `file` is not accepted.
+`addDeploymentInstance(nodeId, opts)` deploys the element `opts.element` in the node `nodeId` and returns the instance's id. Without `extend`, the instance goes at the end of the node's declaration body, which the library creates if needed. The library writes `name = instanceOf element` or the unnamed form `instanceOf element`. A plain title goes inline. A Markdown title, summary, description, technology, tags, links, style and metadata go into the body. An instance has no inline technology. `file` belongs inside the extension address when selecting an authored block.
 
 ```typescript
 mutator.addDeploymentInstance('prod.eu.vm2', { element: 'shop.db' });
@@ -113,9 +113,9 @@ mutator.addDeploymentInstance('prod.eu.vm1', { element: 'shop.api', name: 'api3'
 //   }
 ```
 
-- **`element`** accepts a visible written reference or an imported identity such as `@catalogue.platform.api`. The library writes an element reference that resolves from the node's own file. LikeC4 resolves each further segment among the unique descendants of the previous one.
+- **`element`** accepts a visible written reference or an imported identity such as `@catalogue.platform.api`. The reference resolves in the model scope of the file that receives the instance. That is the node's declaration file by default and the selected extension file when `extend` is supplied. LikeC4 resolves the first segment through document scope and visible project roots and imports. Each further segment resolves among the unique descendants of the previous one.
 - **Without `name`** the instance is unnamed, and LikeC4 names it after the last segment of the reference written after `instanceOf`. For example, `shop.db` and a visible `@catalogue.shop.db` both produce `db`. That id must be free. When a node or instance already has it, give a `name`.
-- **Rejected**, with nothing changed: a malformed or reserved `name`, or an id already used by a loaded node or instance, including children declared in `extend` blocks (`name`); a malformed `element` reference or identity, or one without a spelling that resolves to the intended declaration from the node's own file (`element`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); an absent, duplicate or instance-valued `nodeId` (`node`); any `file` (`file`).
+- **Rejected**, with nothing changed: a malformed or reserved `name`, or an id already used by a loaded node or instance, including children declared in `extend` blocks (`name`); a malformed `element` reference or identity, or one whose intended declaration has no visible spelling in the destination file (`element`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); an absent, duplicate or instance-valued `nodeId` (`node`); a top-level `file` option (`file`).
 - **References stay as they are**, as for [nodes](#adding-nodes): the write is rejected on `name` when a reference that resolved before would then resolve to another target or not at all. With `n1 { instanceOf app.db }` and a top-level `n2.web -> db`, `db` links to the only instance named `db`; an unnamed `instanceOf app.db` in another node would make it ambiguous, while `db2 = instanceOf app.db` is accepted. A rule of a deployment view that names an instance by its name alone is protected the same way.
 
 ## Updating instances
@@ -188,7 +188,7 @@ mutator.addDeploymentRelationship(
 );
 ```
 
-`addDeploymentRelationship(source, target, opts?)` writes a relationship at the top level of a `deployment` block, chosen like the block of a root node (see [Adding nodes](#adding-nodes)): `opts.file` when given (one of the loaded files, a block is created at its end when it has none), otherwise the first `deployment` block in LikeC4's document order. The connector is `->`, `<->` (`bidirectional: true`), `-[kind]->` or `-[kind]<->`; a plain title goes inline. A Markdown title, description, technology, tags, links, metadata and style go into the body. LikeC4 ignores a description or technology written on the relationship line.
+`addDeploymentRelationship(source, target, opts?)` writes a relationship at the top level of a `deployment` block when `extend` is omitted. It uses the same file and block rules as a root node, including creating a block in the chosen file when needed. `opts.file` and `opts.extend` are mutually exclusive. The connector is `->`, `<->` (`bidirectional: true`), `-[kind]->` or `-[kind]<->`. A plain title goes inline. A Markdown title, description, technology, tags, links, metadata and style go into the body. LikeC4 ignores a description or technology written on the relationship line. [Adding nodes](#adding-nodes)
 
 Each endpoint is `{ id, element? }`, the form `listDeploymentRelationships` reports:
 
