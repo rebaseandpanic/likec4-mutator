@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AuthoredExtendError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, RelationshipAmbiguityError } from '../../src/index.js';
+import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const BASE = "specification {\n  element service\n  deploymentNode zone\n  relationship calls\n  relationship alternate\n  tag direct\n  tag old\n  tag keep\n  tag fresh\n}\n"
   + "model {\n  app = service {\n    #direct\n    child = service\n  }\n  ext = service\n  other = service\n}\n"
@@ -361,6 +362,32 @@ describe('removing one authored element extension', () => {
     expect(mutator.removeElementExtend(removeSelector)).toEqual({ changedFiles: ['ext.c4'] });
     expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': removeSource.replace(removable, '') });
     expect(mutator.getRelationships()).toMatchObject([{ title: 'owned', tags: ['keep'] }]);
+  });
+
+  it.each([false, true])('checks newly resolved relationships against surviving extensions (match: %s)', async matching => {
+    const base = BASE.replace('    child = service\n', '    right = service { worker = service }\n');
+    const removed = 'model {\n  extend app {\n    left = service { worker = service }\n  }\n}\n';
+    const birth = "model {\n  other -> app.worker 'reads'\n}\n";
+    const surviving = "model {\n  extend other -> app.right.worker '" + (matching ? 'reads' : 'unmatched') + "' { #keep }\n}\n";
+    const files = { 'base.c4': base, 'ext.c4': removed, 'edges.c4': birth, 'survivor.c4': surviving };
+    const prospective = { ...files, 'ext.c4': 'model {\n}\n' };
+    const target = (linked: Awaited<ReturnType<typeof linkedCatalogueReferences>>) =>
+      linked.filter(r => r.file === 'edges.c4' && r.text === 'app.worker').map(r => r.target);
+    expect(target(await linkedCatalogueReferences(files))).toEqual([null]);
+    expect(target(await linkedCatalogueReferences(prospective))).toEqual([{ model: 'app.right.worker' }]);
+
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const selector = { fqn: 'app', file: 'ext.c4', occurrence: 1 };
+    if (matching) {
+      expect(reject(mutator, 'fqn', () => mutator.removeElementExtend(selector))).toMatchObject({
+        name: 'ReferencedRemovalError',
+        references: [{ file: 'edges.c4', line: 2, column: 3, role: 'relationship-endpoint', cascadable: false }],
+      });
+    } else {
+      expect(mutator.removeElementExtend(selector)).toEqual({ changedFiles: ['ext.c4'] });
+      expect(mutator.serialize()).toEqual(prospective);
+      expect(mutator.getRelationships()).toMatchObject([{ targetFqn: 'app.right.worker', extendedBy: [] }]);
+    }
   });
 
   it('refuses an affected surviving block with an unprovable recipient set', () => {

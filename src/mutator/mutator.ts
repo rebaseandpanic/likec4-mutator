@@ -2345,9 +2345,33 @@ export class LikeC4Mutator {
       }
       return { block, hadMatches: recipients.members.length > 0 };
     });
-    if (affected.length === 0) return undefined;
     const carry = carryLocations(new Map([[file, copiedFileRanges(this.document(file).fullText, edits)]]), true);
+    const unresolved = new Map<string, ReturnType<typeof positionOf>>();
+    if (owned.size > 0) {
+      for (const [source, doc] of this.documents) {
+        for (const relation of resolveRelations(doc.ast, this.workspace)) {
+          if (relation.resolved) continue;
+          const old = (relation.node as { $cstNode?: TextRange }).$cstNode;
+          const surviving = old && carry({ file: source, range: old });
+          if (surviving) unresolved.set(referenceSiteKey(surviving), positionOf({ file: source, relation }));
+        }
+      }
+    }
+    if (affected.length === 0 && unresolved.size === 0) return undefined;
     return (_snapshot, _catalogue, documents, workspace) => {
+      if (unresolved.size > 0) {
+        for (const [source, doc] of documents) {
+          for (const relation of resolveRelations(doc.ast, workspace)) {
+            if (!relation.resolved) continue;
+            const written = (relation.node as { $cstNode?: TextRange }).$cstNode;
+            const old = written && unresolved.get(referenceSiteKey({ file: source, range: written }));
+            if (!old || workspace.extendRelationBlocks(relationIdentity(relation)).length === 0) continue;
+            throw new ReferencedRemovalError('fqn', 'a previously unresolved relationship would receive a surviving extension',
+              [{ ...old, role: 'relationship-endpoint', cascadable: false }]);
+          }
+        }
+      }
+      if (affected.length === 0) return;
       const after = this.authoredRelationshipIndex(workspace, documents);
       for (const { block, hadMatches } of affected) {
         const range = block.node.$cstNode;
