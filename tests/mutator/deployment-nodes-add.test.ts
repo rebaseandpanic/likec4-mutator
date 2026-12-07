@@ -484,3 +484,69 @@ describe('strict extend paths (row 45)', () => {
     await expectValidWrite(m);
   });
 });
+
+describe('adding a node to a selected authored deployment extension', () => {
+  const root = `specification { element service deploymentNode vm }
+model { app = service }
+deployment {
+  vm prod {
+    vm eu {
+      vm local
+    }
+  }
+  vm sink
+}
+`;
+  const first = '  extend prod.eu { vm first }\n';
+  const second = '  extend prod.eu {\n    vm second\n  }\n';
+  const foreign = 'deployment { extend prod.eu { vm foreign } }\n';
+  const files = { 'root.c4': root, 'selection.c4': 'deployment {\n' + first + second + '}\n', 'foreign.c4': foreign };
+  const select = { file: 'selection.c4', occurrence: 2 };
+  const add = (m: LikeC4Mutator, name = 'host') => m.addDeploymentNode('prod.eu', { name, kind: 'vm', extend: select });
+
+  it('places the new id in the selected second body and preserves every sibling node', async () => {
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.getDeploymentNode('prod.eu')?.extendedBy.map(e => e.address)).toContainEqual(select);
+    const existing = m.listDeploymentNodes().map(n => n.id).sort();
+    expect(add(m)).toBe('prod.eu.host');
+    const after = m.serialize();
+    expect(after).toEqual({ ...files, 'selection.c4': 'deployment {\n' + first + '  extend prod.eu {\n    vm second\n    host = vm\n  }\n}\n' });
+    expect(m.listDeploymentNodes().filter(n => n.id !== 'prod.eu.host').map(n => n.id).sort()).toEqual(existing);
+    expect(m.getDeploymentNode('prod.eu.host')).toMatchObject({ parentId: 'prod.eu', file: select.file });
+    await expectValidLikeC4(after);
+  });
+
+  it.each([
+    { location: 'direct node', source: { ...files, 'root.c4': root.replace('vm local', 'vm host') } },
+    { location: 'extended node', source: { ...files, 'foreign.c4': foreign.replace('vm foreign', 'vm host') } },
+    { location: 'extended instance', source: { ...files, 'foreign.c4': foreign.replace('vm foreign', 'host = instanceOf app') } },
+  ])('refuses a new id already used by a $location', ({ source }) => {
+    const m = LikeC4Mutator.fromFiles(source);
+    expectRejected(m, 'name', 'prod.eu.host', () => add(m));
+  });
+
+  it('refuses a new node that takes an existing short reference from a unique descendant', async () => {
+    const source = { ...files, 'root.c4': root.replace('vm local', 'vm local { vm host }'),
+      'consumer.c4': 'deployment { prod.eu.host -> sink }\n' };
+    const native = await buildLikeC4Model(source);
+    expect(native.deployments.relations.map(r => r.source)).toEqual([{ deployment: 'prod.eu.local.host' }]);
+    const m = LikeC4Mutator.fromFiles(source);
+    const relationships = m.listDeploymentRelationships();
+    expectRejected(m, 'name', 'prod.eu.host', () => add(m));
+    expect(m.listDeploymentRelationships()).toEqual(relationships);
+  });
+
+  it('protects an unrecovered name in another file and allows a recovered unresolved endpoint to bind', () => {
+    const damaged = LikeC4Mutator.fromFiles({ ...files, 'consumer.c4': "deployment { sink -> -> zork.zap 'unrecovered' }\n" });
+    expect(damaged.validate()).not.toEqual([]);
+    expectRejected(damaged, 'name', 'prod.eu.zork', () => add(damaged, 'zork'));
+    expect(damaged.getDeploymentNode('prod.eu.zork')).toBeNull();
+
+    const ordinary = 'deployment { sink -> prod.eu.zork }\n';
+    const control = LikeC4Mutator.fromFiles({ ...files, 'consumer.c4': ordinary });
+    expect(control.listDeploymentRelationships().filter(r => r.target.id === 'prod.eu.zork')).toEqual([]);
+    expect(add(control, 'zork')).toBe('prod.eu.zork');
+    expect(control.listDeploymentRelationships()).toMatchObject([{ source: { id: 'sink' }, target: { id: 'prod.eu.zork' } }]);
+    expect(control.serialize()['consumer.c4']).toBe(ordinary);
+  });
+});
