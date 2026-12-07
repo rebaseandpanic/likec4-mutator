@@ -76,12 +76,12 @@ deployment {
 }
 `,
     [destination]: 'model {\n  extend app.right { first = service }\n  extend app.right {\n    second = service\n  }\n}\n',
-    [refs]: "model {\n  observer -> app.left.api.handler 'follows'; observer -> stable 'stays'\n}\ndeployment { prod.eu.replica.left.api.handler -> sink 'deployed' }\n",
+    [refs]: "model {\n  observer -> app.left.api.handler 'follows'\n  observer -> stable 'stays'\n}\ndeployment { prod.eu.replica.left.api.handler -> sink 'deployed' }\n",
   };
   const prospective = {
     [origin]: sources[origin].replace(leaf, ''),
     [destination]: 'model {\n  extend app.right { first = service }\n  extend app.right {\n    second = service\n    api = service {\n      handler = service\n    }\n  }\n}\n',
-    [refs]: "model {\n  observer -> app.right.api.handler 'follows'; observer -> stable 'stays'\n}\ndeployment { prod.eu.replica.right.api.handler -> sink 'deployed' }\n",
+    [refs]: "model {\n  observer -> app.right.api.handler 'follows'\n  observer -> stable 'stays'\n}\ndeployment { prod.eu.replica.right.api.handler -> sink 'deployed' }\n",
   };
   const target = { parent: 'app.right', extend: { file: destination, occurrence: 2 } };
   const location = (files: Record<string, string>, file: string, declaration: string) => {
@@ -116,8 +116,8 @@ deployment {
     const probes = {
       ...files,
       [refs]: files[refs]!
-        + 'deployment { prod -> sink; prod.eu -> sink; prod.eu.replica -> sink }\n'
-        + `model { observer -> app; observer -> app.${side}; observer -> app.${side}.api }\n`,
+        + 'deployment {\n  prod -> sink\n  prod.eu -> sink\n  prod.eu.replica -> sink\n}\n'
+        + `model {\n  observer -> app\n  observer -> app.${side}\n  observer -> app.${side}.api\n}\n`,
     };
     const prefixes = (await linkedCatalogueReferences(probes, options(probes, configured))).filter(r => r.file === refs);
     expect(prefixes.filter(r => ['prod', 'prod.eu', 'prod.eu.replica'].includes(r.text)).map(r => r.declaration)).toEqual([
@@ -145,7 +145,17 @@ deployment {
 
   it.each([false, true])('refuses an unprovable deployment instance on a rewritten endpoint with configured workspace %s', async configured => {
     const duplicate = 'deployment { extend prod.eu { replica = instanceOf app } }\n';
-    const files = { ...sources, [extra]: duplicate };
+    // From the authored node body the short name resolves to its own instance,
+    // even though the identical deployment id has a second declaration.
+    const deploymentStart = sources[origin].indexOf('deployment {');
+    const nestedDeployment = sources[origin].slice(deploymentStart).replace('      replica = instanceOf app\n',
+      "      replica = instanceOf app\n      replica.left.api.handler -> sink 'deployed'\n");
+    const scoped = {
+      ...sources,
+      [origin]: sources[origin].slice(0, deploymentStart),
+      [refs]: sources[refs].slice(0, sources[refs].indexOf('deployment {')) + nestedDeployment,
+    };
+    const files = { ...scoped, [extra]: duplicate };
     const counterexample = {
       ...prospective,
       [extra]: duplicate,
@@ -160,6 +170,10 @@ deployment {
     expect(await atPath(prospective, path)).toMatchObject({ target: sameTerminal, declaration: terminal });
     expect(await atPath(counterexample, path)).toMatchObject({ target: sameTerminal, declaration: terminal });
     expect(await atPath(counterexample, 'prod.eu.replica')).toMatchObject({ declaration: location(counterexample, extra, 'replica = instanceOf') });
+    expect(await atPath(files, 'replica.left.api.handler')).toMatchObject({
+      target: { deployment: 'prod.eu.replica', element: 'app.left.api.handler' },
+      declaration: location(files, origin, 'handler = service'),
+    });
     const m = await open(files, configured);
     const previous = m.listDeploymentRelationships();
     expect(previous).toMatchObject([{ source: { element: 'app.left.api.handler' } }]);
