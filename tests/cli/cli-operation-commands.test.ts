@@ -26,7 +26,7 @@ import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import { LikeC4Workspace } from '../../src/index.js';
 import type { MetadataInput, MetadataMap, ViewFlowAddress, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch, ViewStepAddress, ViewStepPatch } from '../../src/index.js';
-import type { Mutation } from '../../src/mutations-file.js';
+import { MutationsFileError, parseMutationsFile, type Mutation } from '../../src/mutations-file.js';
 import { buildLikeC4Model, computedViews, expectValidLikeC4, parsedGlobals, plainText } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 300_000 };
@@ -379,8 +379,15 @@ describe('Declaration spelling through standalone and batch creation', SLOW, () 
   });
 
   it.each([logical, deployment])('rejects invalid declaration spelling for $create.op before writing', async route => {
+    const invalid = { ...route.create, declarationForm: 'mixed' };
+    const parse = () => parseMutationsFile({ mutations: [invalid] });
+    expect(parse).toThrow(MutationsFileError);
+    expect(parse).toThrow(expect.objectContaining({
+      path: 'mutations[0].declarationForm',
+      detail: expect.stringContaining("'name-first', 'kind-first'"),
+    }));
     const standalone = await runCommand('contract', [...route.flags, '--declaration-form', 'mixed']);
-    const batch = await runApply('contract', { ...route.create, declarationForm: 'mixed' });
+    const batch = await runApply('contract', invalid);
     expect([standalone.code, standalone.stdout, batch.code, batch.stdout]).toEqual([1, '', 1, '']);
     expect(standalone.stderr).toContain('--declaration-form:');
     expect(batch.stderr).toContain('mutations[0].declarationForm:');
@@ -1381,16 +1388,31 @@ describe('row 8: each generated command writes what apply writes for the same mu
 });
 
 describe('Generated command coverage and palette operations', () => {
+  const declarationChoices = "'name-first' (default) or 'kind-first'";
   it.each([
-    ['add-tag', ['--name <text>', '--file <text>', '--color <text>']],
-    ['update-tag', ['--name <text>', '--color <text>', '--unset-color']],
-    ['add-color', ['--name <text>', '--value <text>', '--file <text>']],
-    ['update-color', ['--name <text>', '--value <text>']],
-    ['remove-color', ['--name <text>']],
-  ] as const)('lists the fields of %s in help', async (command, flags) => {
+    ['add-tag', ['--name <text>', '--file <text>', '--color <text>'], []],
+    ['update-tag', ['--name <text>', '--color <text>', '--unset-color'], []],
+    ['add-color', ['--name <text>', '--value <text>', '--file <text>'], []],
+    ['update-color', ['--name <text>', '--value <text>'], []],
+    ['remove-color', ['--name <text>'], []],
+    ['add-element', ['--id <text>', '--kind <text>', '--declaration-form <text>'], [
+      ['--declaration-form <text>', declarationChoices],
+      ['--kind <text>', 'Element kind'],
+      ['--links <json>', 'Field links of addElement'],
+    ]],
+    ['add-deployment-node', ['--name <text>', '--kind <text>', '--declaration-form <text>'], [
+      ['--declaration-form <text>', declarationChoices],
+      ['--kind <text>', 'Field kind of addDeploymentNode'],
+    ]],
+  ] as const)('lists the fields of %s in help', async (command, flags, descriptions) => {
     const result = await run([command, '--help']);
     expect([result.code, result.stderr]).toEqual([0, '']);
     for (const flag of flags) expect(result.stdout).toContain(flag);
+    const options = result.stdout.split(/\n(?=[ \t]+--)/);
+    for (const [flag, description] of descriptions) {
+      const option = options.find(text => text.trimStart().startsWith(flag));
+      expect(option?.replace(/\s+/g, ' ')).toContain(description);
+    }
     expect(result.stdout.includes('--unset-color')).toBe(command === 'update-tag');
     expect(result.stdout).not.toContain('--unset-value');
     expect(result.stdout).not.toContain('--name-text');

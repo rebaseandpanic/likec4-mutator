@@ -29,7 +29,11 @@ describe('generateElement', () => {
 
   it('rejects an invalid declaration form on the generator field', () => {
     expect(() => generateElement({ indent: '', name: 'api', kind: 'service', declarationForm: 'mixed' as DeclarationForm }))
-      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'declarationForm' }));
+      .toThrow(expect.objectContaining({
+        name: 'InvalidWriteError',
+        field: 'declarationForm',
+        detail: expect.stringContaining("'name-first' or 'kind-first'"),
+      }));
   });
 
   it('should produce a single-line declaration with title only (no body)', () => {

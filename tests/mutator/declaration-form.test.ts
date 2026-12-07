@@ -91,3 +91,20 @@ it('rejects invalid declaration forms for both SDK writes without changing the s
   expect(element('kind-first')).toBe('fresh');
   expect(deployment('kind-first')).toBe('machine');
 });
+
+it.each([
+  {
+    block: 'model',
+    update: (mutator: LikeC4Mutator) => mutator.updateElement('broken', { title: 'Updated' }),
+  },
+  {
+    block: 'deployment',
+    update: (mutator: LikeC4Mutator) => mutator.updateDeploymentNode('broken', { title: 'Updated' }),
+  },
+])('refuses the title edit on a named $block declaration with a missing kind', ({ block, update }) => {
+  const source = { 'broken.c4': `specification { element service deploymentNode vm }\n${block} {\n  broken = { }\n}\n` };
+  const mutator = LikeC4Mutator.fromFiles(source);
+  expect(mutator.validate().length).toBeGreaterThan(0);
+  expect(() => update(mutator)).toThrow(/^Edit produced parse errors/);
+  expect(mutator.serialize()).toEqual(source);
+});
