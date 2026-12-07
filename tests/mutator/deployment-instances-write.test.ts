@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { AddDeploymentInstanceOpts } from '../../src/mutator/deployment-ops.js';
-import { LikeC4Workspace, type MetadataPatch } from '../../src/index.js';
+import { LikeC4Workspace, type MetadataPatch, type TextInput } from '../../src/index.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import {
   buildLikeC4Model,
@@ -164,6 +164,87 @@ it('U08 combines retarget and unset against the final target while retaining the
     const unsafe = LikeC4Mutator.fromFiles(unresolved);
     expectRejected(unsafe, 'summary', () => unsafe.updateDeploymentInstance('prod.api', patch));
   }
+});
+
+it.each([false, true])('U08 retargets a CRLF unnamed instance with the same leaf and unset=%s', async unset => {
+  const file = 'deployment.c4';
+  const link = 'links.c4';
+  const id = 'prod.api';
+  const source = "specification { element service deploymentNode vm }\r\n" +
+    "model { old = service { api = service { summary 'Old fallback' } }\r\n" +
+    "  next = service { api = service { summary 'New fallback' } } }\r\n" +
+    "deployment { vm prod {\r\n  instanceOf old.api 'Title' 'Own summary'\r\n} }\r\n";
+  const files = { [file]: source, [link]: 'deployment { vm watcher watcher -> prod.api }\r\n' };
+  const binding = expect.objectContaining({ file: link, role: 'deployment-relationship-endpoint', text: id, target: { deployment: id } });
+  expect(await linkedCatalogueReferences(files)).toContainEqual(binding);
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(instance(mutator, id)).toMatchObject({ id, element: 'old.api', summary: 'Own summary' });
+  expect(mutator.updateDeploymentInstance(id, { element: 'next.api', ...(unset ? { summary: null } : {}) }).changedFiles).toEqual([file]);
+  const written = mutator.serialize();
+  const replacement = unset ? "instanceOf next.api 'Title'" : "instanceOf next.api 'Title' 'Own summary'";
+  expect(written).toEqual({ ...files, [file]: source.replace("instanceOf old.api 'Title' 'Own summary'", replacement) });
+  expect(instance(mutator, id)).toMatchObject({ id, element: 'next.api', summary: unset ? 'New fallback' : 'Own summary' });
+  expect(await linkedCatalogueReferences(written)).toContainEqual(binding);
+});
+
+it('U08 retains the authored short spelling when unsetting against the same canonical target', () => {
+  const file = 'deployment.c4';
+  const source = "specification { element service deploymentNode vm }\n" +
+    "model { root = service { api = service { summary 'Fallback' } } }\n" +
+    "deployment { vm prod {\n  instanceOf api 'Title' 'Own summary'\n} }\n";
+  const mutator = LikeC4Mutator.fromFiles({ [file]: source });
+  expect(instance(mutator, 'prod.api')).toMatchObject({ element: 'root.api', summary: 'Own summary' });
+  expect(mutator.updateDeploymentInstance('prod.api', { element: 'root.api', summary: null }).changedFiles).toEqual([file]);
+  expect(mutator.serialize()).toEqual({ [file]: source.replace(" 'Own summary'", '') });
+  expect(instance(mutator, 'prod.api')).toMatchObject({ element: 'root.api', summary: 'Fallback' });
+});
+
+it.each([
+  { field: 'description', patch: { description: { txt: 1 } as unknown as TextInput } },
+  { field: 'element', patch: { element: 'bad..path' } },
+])('U07 validates $field before looking up an instance on a strict patch', ({ field, patch }) => {
+  const mutator = LikeC4Mutator.fromFiles({ 'deployment.c4': instanceTextSpec + 'deployment { vm prod { instanceOf api } }\n' });
+  expectRejected(mutator, field, () => mutator.updateDeploymentInstance('missing', { summary: null, ...patch }));
+});
+
+it('U07 retains legacy instance updates with an extra key and byte-identical updates on recovered files', () => {
+  const file = 'deployment.c4';
+  const source = instanceTextSpec + "deployment { vm prod { unit = instanceOf api 'Own title' } }\n";
+  const valid = LikeC4Mutator.fromFiles({ [file]: source });
+  const legacy = { name: 'unused', title: 'Renamed' };
+  expect(valid.updateDeploymentInstance('prod.unit', legacy).changedFiles).toEqual([file]);
+  expect(instance(valid, 'prod.unit')).toMatchObject({ id: 'prod.unit', title: 'Renamed' });
+  expect(valid.serialize()).toEqual({ [file]: source.replace('Own title', 'Renamed') });
+
+  const files = { [file]: source + '}\n' };
+  const recovered = LikeC4Mutator.fromFiles(files);
+  expect(recovered.validate().length).toBeGreaterThan(0);
+  expect(instance(recovered, 'prod.unit')).toMatchObject({ id: 'prod.unit', element: 'api', title: 'Own title' });
+  expect(recovered.updateDeploymentInstance('prod.unit', {}).changedFiles).toEqual([]);
+  expect(recovered.serialize()).toEqual(files);
+});
+
+it.each([false, true])('U08 replaces a short imported target with a local target and unset=%s', async unset => {
+  const file = 'app/instances.c4';
+  const id = 'prod.api';
+  const source = "import api from 'provider'\nspecification { deploymentNode vm }\n" +
+    "deployment { vm prod {\n  instanceOf api 'Title' 'Own summary'\n} }\n";
+  const files = {
+    [file]: source,
+    'app/elements.c4': "specification { element service }\nmodel { group = service { api = service { summary 'Local fallback' } } }\n",
+    'provider/model.c4': instanceTextSpec,
+  };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': '{"name":"app"}', 'provider/likec4.config.json': '{"name":"provider"}',
+  } });
+  const app = workspace.bind('app');
+  expect(app.listImports()[0]?.items[0]?.target).toMatchObject({ fqn: '@provider.api', file: 'provider/model.c4' });
+  expect(instance(app, id)).toMatchObject({ element: '@provider.api', summary: 'Own summary' });
+  expect(app.updateDeploymentInstance(id, { element: 'group.api', ...(unset ? { summary: null } : {}) }).changedFiles).toEqual([file]);
+  expect(instance(app, id)).toMatchObject({ element: 'group.api', summary: unset ? 'Local fallback' : 'Own summary' });
+  expect(app.serialize()).toEqual({ ...files, [file]: source.replace(
+    "instanceOf api 'Title' 'Own summary'", unset ? "instanceOf group.api 'Title'" : "instanceOf group.api 'Title' 'Own summary'",
+  ) });
 });
 
 it('retains instance link separators and leaves the target fallback untouched', async () => {
@@ -1135,5 +1216,34 @@ deployment {
     }]);
     expect(instance(m, 'prod.copy').element).toBe('original');
     expect(await endpoint(m.serialize())).toMatchObject(original);
+  });
+
+  it('matches a replaced instance target by file as well as by its byte range', async () => {
+    const main = 'deployment.c4';
+    const endpoint = 'links.c4';
+    const path = 'prod.copy.leaf';
+    const oldTarget = 'originalTarget';
+    const source = SPEC + `model { ${oldTarget} = service { leaf = service } alternative = service }\n` +
+      `deployment { vm prod { copy = instanceOf ${oldTarget} } }\n`;
+    const replacement = `instanceOf ${oldTarget}`;
+    const offset = source.indexOf(replacement) + 'instanceOf '.length;
+    const prefix = 'deployment { vm origin origin -> ';
+    const relation = `${prefix}${path} }\n`;
+    const files = { [main]: source, [endpoint]: relation.padStart(relation.length + offset - prefix.length) };
+    expect(files[endpoint].indexOf(path)).toBe(offset);
+    expect(path.length).toBe(oldTarget.length);
+    const binding = { file: endpoint, role: 'deployment-relationship-endpoint', text: path,
+      target: { deployment: 'prod.copy', element: `${oldTarget}.leaf` } };
+    expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining(binding));
+    const manual = edited(files, main, replacement, 'instanceOf alternative');
+    expect(await linkedCatalogueReferences(manual)).toContainEqual(expect.objectContaining({ ...binding, target: null }));
+
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const error = expectRejected(mutator, 'element', () => mutator.updateDeploymentInstance('prod.copy', { element: 'alternative' }));
+    expect(instance(mutator, 'prod.copy').element).toBe(oldTarget);
+    expect(error.related).toEqual([{
+      project: 'default', file: endpoint, line: 1, column: offset + 1, construct: 'project-reference',
+      range: { offset, end: offset + path.length, line: 0, column: offset },
+    }]);
   });
 });

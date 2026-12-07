@@ -31,6 +31,7 @@ import {
   expectDeploymentNodesAgreeWithLikeC4,
   expectDeploymentRelationshipsAgreeWithLikeC4,
   expectValidLikeC4,
+  linkedCatalogueReferences,
   linkedReferences,
   validateLikeC4,
 } from '../helpers/likec4-model.js';
@@ -47,11 +48,16 @@ it('R4 rejects unsupported receiver fields on strict patches and retains legacy 
   const mutator = LikeC4Mutator.fromFiles(source);
   const badElementPatch = { file: 'nodes.c4', title: null };
   const badNodePatch = { element: 'app', title: null };
+  const badFormPatch: UpdateDeploymentNodePatch & { element: string } = { declarationForm: 'kind-first', element: 'app' };
   const badInstancePatch = { name: 'unit', title: null };
   expect(() => mutator.updateElement('app', badElementPatch)).toThrow(expect.objectContaining({ field: 'file' }));
   expect(() => mutator.updateDeploymentNode('prod', badNodePatch)).toThrow(expect.objectContaining({ field: 'element' }));
+  expect(() => mutator.updateDeploymentNode('prod', badFormPatch)).toThrow(expect.objectContaining({ field: 'element' }));
   expect(() => mutator.updateDeploymentInstance('prod.unit', badInstancePatch)).toThrow(expect.objectContaining({ field: 'name' }));
   expect(mutator.serialize()).toEqual(source);
+  expectRejected(mutator, 'summary', 'missing', () => mutator.updateDeploymentNode('missing', {
+    declarationForm: 'kind-first', summary: { txt: 1 } as unknown as TextInput,
+  }));
 
   const legacyPatch = { element: 'app', title: 'Renamed host' };
   expect(mutator.updateDeploymentNode('prod', legacyPatch).changedFiles).toEqual(['nodes.c4']);
@@ -135,6 +141,59 @@ it('U05 proves a node text-only write before publishing and checks no-op source 
     expect(app.updateDeploymentNode('single', { [key]: null }).changedFiles).toEqual([]);
     expect(app.serialize()).toEqual(sources);
   }
+});
+
+it('U05 converts a nested node while preserving unrelated logical and deployment links', async () => {
+  const file = 'nodes.c4';
+  const other = 'references.c4';
+  const files = {
+    [file]: nodeTextDefaults.replace('specification {', 'specification { element service') +
+      "model { root = service { prod = service 'Logical prod' } marker = service }\n" +
+      "deployment { root = vm { prod = vm 'Own prod' } other = vm }\n",
+    [other]: 'model { marker -> root.prod { navigateTo monitor } }\n' +
+      'views { dynamic view monitor { marker -> root.prod } view broken of root.prod.absent { include * }\n' +
+      '  deployment view brokenDeployment { include other.absent }\n}\n',
+  };
+  const expected = [
+    { file: other, role: 'navigate-to', text: 'monitor', target: { view: 'monitor' } },
+    { file: other, role: 'view-of', text: 'root.prod.absent', target: null },
+    { file: other, role: 'predicate-item', text: 'other.absent', target: null },
+  ];
+  const checkReferences = async (sources: Record<string, string>) => {
+    const refs = await linkedCatalogueReferences(sources);
+    for (const entry of expected) expect(refs).toContainEqual(expect.objectContaining(entry));
+  };
+  await checkReferences(files);
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateDeploymentNode('root.prod', { declarationForm: 'kind-first' }).changedFiles).toEqual([file]);
+  expect(mutator.serialize()).toEqual({ ...files, [file]: files[file].replace("prod = vm 'Own prod'", "vm prod 'Own prod'") });
+  expect(mutator.getElement('root.prod')?.title).toBe('Logical prod');
+  expect(mutator.getDeploymentNode('root.prod')?.title).toBe('Own prod');
+  await checkReferences(mutator.serialize());
+});
+
+it.each([
+  { id: 'prod.eu', text: 'prod.eu.absent', role: 'predicate-item', before: 'views { deployment view broken { include ', after: ' } }\n' },
+  { id: 'prod', text: 'prod.absent', role: 'extend-node-target', before: 'deployment { extend ', after: ' { vm spare } }\n' },
+  { id: 'prod.eu', text: 'workload.absent', role: 'predicate-item', before: 'views { deployment view broken { include ', after: ' } }\n' },
+])('U05 reports the affected deployment site $text from another file', async ({ id, text, role, before, after }) => {
+  const file = 'reference.c4';
+  const files = { 'nodes.c4': nodeTextDefaults + 'deployment { prod = vm { eu = vm { workload = vm } } other = vm { workload = vm } }\n',
+    [file]: before + text + after };
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({ file, text, role, target: null }));
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.getDeploymentNode(id)).not.toBeNull();
+  if (text === 'workload.absent') {
+    expect(mutator.getDeploymentNode('prod.eu.workload')).not.toBeNull();
+    expect(mutator.getDeploymentNode('other.workload')).not.toBeNull();
+    const short = { ...files, [file]: before + 'workload' + after };
+    expect(await linkedCatalogueReferences(short)).toContainEqual(expect.objectContaining({ file, text: 'workload', role, target: null }));
+  }
+  const error = expectRejected(mutator, 'declarationForm', id, () => mutator.updateDeploymentNode(id, { declarationForm: 'kind-first' }));
+  expect(error.related).toEqual([{
+    project: 'default', file, line: 1, column: before.length + 1, construct: 'project-reference',
+    range: { offset: before.length, end: before.length + text.length, line: 0, column: before.length },
+  }]);
 });
 
 it('reorders only the selected deployment node links and retains its trailing comment', async () => {
