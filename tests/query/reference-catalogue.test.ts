@@ -120,9 +120,13 @@ const oracle = (workspace: Workspace): Promise<LinkedCatalogueReference[]> =>
   linkedCatalogueReferences(workspace.files, { ...(workspace.projects && { projects: workspace.projects }), globalReferences: true });
 
 /** The library's catalogue of `files`, parsed standalone. */
-function catalogue(files: Record<string, string>): readonly CatalogueEntry[] {
+function standaloneCatalogue(files: Record<string, string>): ReferenceCatalogue {
   const documents = Object.entries(files).map(([file, source]) => ({ file, ast: new C4Parser().parse(source).ast }));
-  return buildReferenceCatalogue(new WorkspaceIndex(documents), new DeploymentIndex(documents), new ViewIndex(documents)).entries();
+  return buildReferenceCatalogue(new WorkspaceIndex(documents), new DeploymentIndex(documents), new ViewIndex(documents));
+}
+
+function catalogue(files: Record<string, string>): readonly CatalogueEntry[] {
+  return standaloneCatalogue(files).entries();
 }
 
 /** The compared tuple of a reference, `null` for an unresolved target. */
@@ -147,6 +151,37 @@ function referencesIn(references: LinkedCatalogueReference[], file: string, line
   expect(found.length, `${file}:${[...lines][0]}`).toBeGreaterThan(0);
   return found;
 }
+
+it('binds each physical declaration of a strict extend path containing a comment', async () => {
+  const declarations = 'specification { element service deploymentNode zone }\n' +
+    'model { a = service { x = service } }\n' +
+    'deployment { zone p { zone x } }\n';
+  const extensions = 'model { extend a./* note */x { child = service } }\n' +
+    'deployment { extend p./* note */x { zone child } }\n';
+  const files = { 'declarations.c4': declarations, 'extensions.c4': extensions };
+  await expectValidLikeC4(files);
+  const native = await linkedCatalogueReferences(files);
+  const built = standaloneCatalogue(files);
+  for (const { text, role, target, offsets } of [
+    {
+      text: 'a./* note */x', role: 'extend-element-target', target: { model: 'a.x' },
+      offsets: [declarations.indexOf('a = service'), declarations.indexOf('x = service')],
+    },
+    {
+      text: 'p./* note */x', role: 'extend-node-target', target: { deployment: 'p.x' },
+      offsets: [declarations.indexOf('zone p') + 'zone '.length, declarations.indexOf('zone x') + 'zone '.length],
+    },
+  ]) {
+    const offset = extensions.indexOf(text);
+    const site = { file: 'extensions.c4', role, text, offset, target };
+    expect(native).toContainEqual(expect.objectContaining(site));
+    const entries = built.entries().filter(entry => entry.file === site.file && entry.role === role);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ ...site, end: offset + text.length });
+    expect(built.physicalBinding(entries[0]!)?.map(({ file, range }) => [file, range.offset, range.end]))
+      .toEqual(offsets.map(start => ['declarations.c4', start, start + 1]));
+  }
+});
 
 describe('catalogue role coverage (row 2)', () => {
   it('finds every FR-001 role in LikeC4 on FX and their unresolved copies, then in the catalogue', async () => {

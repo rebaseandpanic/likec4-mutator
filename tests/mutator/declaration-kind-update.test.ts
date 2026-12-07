@@ -3,8 +3,9 @@ import { AstUtils, GrammarUtils, URI, type AstNode, type LangiumDocument, type R
 import { expect, it } from 'vitest';
 import { C4Parser, InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { DeploymentIndex } from '../../src/query/deployment-index.js';
-import { buildReferenceCatalogue } from '../../src/query/reference-catalogue.js';
-import { changedRequiredReference, takeReferenceSnapshot } from '../../src/query/reference-snapshot.js';
+import { importBindings } from '../../src/query/import-index.js';
+import { buildReferenceCatalogue, type CatalogueEntry, type ReferenceCatalogue } from '../../src/query/reference-catalogue.js';
+import { changedRequiredReference, takeReferenceSnapshot, type CarryReferenceLocation } from '../../src/query/reference-snapshot.js';
 import { ViewIndex } from '../../src/query/view-index.js';
 import { WorkspaceIndex } from '../../src/query/workspace-index.js';
 import { buildLikeC4Model, computedViews, linkedCatalogueReferences, plainText } from '../helpers/likec4-model.js';
@@ -43,6 +44,27 @@ function expectedName(files: Record<string, string>, file: string, marker: strin
   expect(base).toBeGreaterThanOrEqual(0);
   const start = base + marker.indexOf(token);
   return { file, start, end: start + token.length };
+}
+
+function physicalNames(catalogue: ReferenceCatalogue, entry: CatalogueEntry) {
+  return catalogue.physicalBinding(entry)?.map(({ file, range }) => ({ file, start: range.offset, end: range.end }));
+}
+
+function consumerCatalogue(workspace: LikeC4Workspace) {
+  const parser = new C4Parser();
+  const parsed = new Map(Object.entries(workspace.sources).map(([file, source]) => [file, parser.parse(source).ast]));
+  const documents = new Map(workspace.projects.map(project =>
+    [project.id, project.files.map(file => ({ file, ast: parsed.get(file)! }))] as const));
+  const indexes = new Map([...documents].map(([id, docs]) => [id, new WorkspaceIndex(docs)]));
+  const { id } = workspace.select('consumer');
+  const docs = documents.get(id)!;
+  const index = indexes.get(id)!;
+  const imports = workspace.bind(id).listImports();
+  for (const { file, ast } of docs) {
+    const declarations = imports.filter(item => item.file === file);
+    index.bindDocumentImports(ast, importBindings(declarations), indexes, declarations);
+  }
+  return buildReferenceCatalogue(index, new DeploymentIndex(docs), new ViewIndex(docs), id);
 }
 
 async function nativeDocuments(files: Record<string, string>) {
@@ -176,7 +198,8 @@ model { remote = service 'Own title' { leaf = service } }
   expect(after).toEqual({
     ...files, 'provider/model.c4': files['provider/model.c4']!.replace('remote = service', 'remote = storage'),
   });
-  for (const source of [files, after]) {
+  const updatedWorkspace = await open(after);
+  for (const [source, configured] of [[files, workspace], [after, updatedWorkspace]] as const) {
     const docs = await nativeDocuments(source);
     const providerName = expectedName(source, 'provider/model.c4', 'remote = ', 'remote');
     const leaf = expectedName(source, 'provider/model.c4', 'leaf = service', 'leaf');
@@ -192,8 +215,33 @@ model { remote = service 'Own title' { leaf = service } }
     expect(nativePath(docs.get('consumer/a.c4')!, a.indexOf('instanceOf remote') + 'instanceOf '.length)).toEqual([importA, providerName]);
     expect(nativePath(docs.get('shared/b.c4')!, b.indexOf('extend prod.vm') + 'extend prod.'.length)).toEqual([prod, vm]);
     expect(nativePath(docs.get('shared/b.c4')!, b.indexOf('prod.vm.replica.leaf') + 'prod.vm.replica.'.length)).toEqual([prod, vm, replica, leaf]);
+
+    const catalogue = consumerCatalogue(configured);
+    for (const { file, text, role, target, names } of [
+      {
+        file: 'consumer/a.c4', text: 'remote.leaf', role: 'relationship-endpoint',
+        target: { model: '@provider.remote.leaf' }, names: [importA, leaf],
+      },
+      {
+        file: 'shared/b.c4', text: 'remote.leaf', role: 'relationship-endpoint',
+        target: { model: '@provider.remote.leaf' }, names: [importB, leaf],
+      },
+      {
+        file: 'consumer/a.c4', text: 'remote', role: 'instance-of',
+        target: { model: '@provider.remote' }, names: [importA, providerName],
+      },
+      {
+        file: 'shared/b.c4', text: 'prod.vm.replica.leaf', role: 'deployment-relationship-endpoint',
+        target: { deployment: 'prod.vm.replica', element: '@provider.remote.leaf' }, names: [prod, vm, replica, importA, leaf],
+      },
+    ]) {
+      const sites = catalogue.entries().filter(entry => entry.file === file && entry.text === text && entry.role === role);
+      expect(sites).toHaveLength(1);
+      expect(sites[0]!.target).toEqual(target);
+      expect(physicalNames(catalogue, sites[0]!)).toEqual(names);
+    }
   }
-  const consumer = (await open(after)).bind('consumer');
+  const consumer = updatedWorkspace.bind('consumer');
   const nextDefaults = { title: 'Own title', summary: 'Second', description: 'Stored', technology: 'SQL',
     tags: ['second'], style: { color: 'green' }, links: [{ url: 'https://example.com/new', label: 'New' }] };
   expect(provider.getElement('remote')).toMatchObject({ kind: 'storage', ...nextDefaults });
@@ -355,6 +403,7 @@ it('K09 required site comparison rejects missing sites, changed physical targets
   const before = { 'spec.c4': spec, 'original.c4': 'model { app = service }', 'site.c4': 'views { view chosen of app { include * } }' };
   const moved = { 'spec.c4': spec, 'alternate.c4': before['original.c4'], 'site.c4': before['site.c4'] };
   const removed = { ...before, 'site.c4': 'views { view chosen { include * } }' };
+  const targetRemoved = { 'spec.c4': spec, 'site.c4': before['site.c4'] };
   const original = await linkedCatalogueReferences(before, { declarationLocations: true });
   const alternate = await linkedCatalogueReferences(moved, { declarationLocations: true });
   const ref = { file: 'site.c4', role: 'view-of', text: 'app', offset: before['site.c4'].indexOf('app') };
@@ -363,6 +412,15 @@ it('K09 required site comparison rejects missing sites, changed physical targets
   expect(await linkedCatalogueReferences(removed)).toEqual([]);
   const old = generation(before);
   const required = (entry: { file: string; offset: number }) => entry.file === ref.file && entry.offset === ref.offset;
+  const unresolved = generation(targetRemoved);
+  const initialSites = old.snapshot.records.filter(record => required(record.entry));
+  const unresolvedSites = unresolved.snapshot.records.filter(record => required(record.entry));
+  expect(initialSites).toHaveLength(1);
+  expect(initialSites[0]!.entry).toMatchObject({ ...ref, target: { model: 'app' } });
+  expect(unresolvedSites).toHaveLength(1);
+  expect(unresolvedSites[0]!.entry).toMatchObject(ref);
+  expect(unresolvedSites[0]!.target).toBeUndefined();
+  expect(changedRequiredReference(old, unresolved, carryUnchanged, required)).toBe(initialSites[0]);
   for (const after of [generation(moved), generation(removed)]) {
     expect(changedRequiredReference(old, after, carryUnchanged, required)?.entry).toMatchObject(ref);
   }
@@ -370,4 +428,33 @@ it('K09 required site comparison rejects missing sites, changed physical targets
   expect(changedRequiredReference(old, old, carryUnchanged, required)).toBeUndefined();
   expect(changedRequiredReference(old, generation(removed), carryUnchanged, required, entry =>
     required(entry) && entry.end === ref.offset + 'app'.length)).toBeUndefined();
+});
+
+it('K09 reports a required site when only its intermediate deployment declaration cannot be carried', async () => {
+  const file = 'model.c4';
+  const files = { [file]: spec + 'model { app = service { leaf = service } }\n' +
+    'deployment { zone prod { zone vm { replica = instanceOf app } } zone peer peer -> prod.vm.replica.leaf }\n' };
+  const text = 'prod.vm.replica.leaf';
+  const role = 'deployment-relationship-endpoint';
+  const target = { deployment: 'prod.vm.replica', element: 'app.leaf' };
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({ file, text, role, target }));
+
+  const old = generation(files);
+  const after = generation(files);
+  const required = (entry: CatalogueEntry) => entry.file === file && entry.text === text && entry.role === role;
+  const sites = old.snapshot.records.filter(record => required(record.entry));
+  expect(sites).toHaveLength(1);
+  const site = sites[0]!;
+  expect(site.entry.target).toEqual(target);
+  const vm = expectedName(files, file, 'zone vm', 'vm');
+  expect(physicalNames(old.catalogue, site.entry)).toEqual([
+    expectedName(files, file, 'zone prod', 'prod'),
+    vm,
+    expectedName(files, file, 'replica = instanceOf', 'replica'),
+    expectedName(files, file, 'leaf = service', 'leaf'),
+  ]);
+  expect(changedRequiredReference(old, after, carryUnchanged, required)).toBeUndefined();
+  const withoutVm: CarryReferenceLocation = location =>
+    location.file === vm.file && location.range.offset === vm.start && location.range.end === vm.end ? undefined : location;
+  expect(changedRequiredReference(old, after, withoutVm, required)).toBe(site);
 });
