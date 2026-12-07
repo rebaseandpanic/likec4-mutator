@@ -70,6 +70,18 @@ it.each(['title', 'summary', 'description', 'technology'] as const)(
   },
 );
 
+it.each([
+  { intent: 'unsetting', patch: { title: null } },
+  { intent: 'relocating', patch: { textPlacement: { title: 'body' } } },
+] as const)('U02 retains an equal named summary when $intent the preceding position', ({ patch }) => {
+  const files = { 'model.c4': textDefaults + "model { app = service 'Title' 'Same' { summary 'Same' } }" };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateElement('app', patch).changedFiles).toEqual(['model.c4']);
+  const written = mutator.serialize()['model.c4']!;
+  expect(written.split("summary 'Same'")).toHaveLength(2);
+  expect(mutator.getElement('app')?.summary).toBe('Same');
+});
+
 it('U01 distinguishes authored empty and absent summaries', async () => {
   const files = { 'model.c4': textDefaults + "model { app = service { summary '' } other = service }" };
   const mutator = LikeC4Mutator.fromFiles(files);
