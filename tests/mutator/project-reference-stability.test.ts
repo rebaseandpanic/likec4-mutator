@@ -91,6 +91,7 @@ deployment {
   };
   const options = (files: Record<string, string>, configured: boolean) => ({
     declarationLocations: true,
+    deploymentPathLocations: true,
     configuredProjects: configured ? [{ root: 'provider', config: config('provider'), members: Object.keys(files) }] : [],
   });
   const open = async (files: Record<string, string>, configured: boolean) =>
@@ -156,24 +157,27 @@ deployment {
       [refs]: sources[refs].slice(0, sources[refs].indexOf('deployment {')) + nestedDeployment,
     };
     const files = { ...scoped, [extra]: duplicate };
-    const counterexample = {
-      ...prospective,
-      [extra]: duplicate,
-      [origin]: prospective[origin].replace('      replica = instanceOf app\n', ''),
-      [refs]: prospective[refs] + 'deployment { prod.eu.replica -> sink }\n',
+    const predicted = {
+      ...files,
+      [origin]: files[origin].replace(leaf, ''),
+      [destination]: prospective[destination],
+      [refs]: files[refs].replace('replica.left.api.handler', 'replica.right.api.handler'),
     };
-    const atPath = async (input: Record<string, string>, text: string) =>
-      (await linkedCatalogueReferences(input, options(input, configured))).find(r => r.file === refs && r.text === text);
-    const path = 'prod.eu.replica.right.api.handler';
-    const sameTerminal = { deployment: 'prod.eu.replica', element: 'app.right.api.handler' };
-    const terminal = location(prospective, destination, 'handler = service');
-    expect(await atPath(prospective, path)).toMatchObject({ target: sameTerminal, declaration: terminal });
-    expect(await atPath(counterexample, path)).toMatchObject({ target: sameTerminal, declaration: terminal });
-    expect(await atPath(counterexample, 'prod.eu.replica')).toMatchObject({ declaration: location(counterexample, extra, 'replica = instanceOf') });
-    expect(await atPath(files, 'replica.left.api.handler')).toMatchObject({
-      target: { deployment: 'prod.eu.replica', element: 'app.left.api.handler' },
-      declaration: location(files, origin, 'handler = service'),
-    });
+    const oldSpelling = 'replica.left.api.handler';
+    for (const [input, side, apiFile] of [[files, 'left', origin], [predicted, 'right', destination]] as const) {
+      const path = 'replica.' + side + '.api.handler';
+      const linked = await linkedCatalogueReferences(input, options(input, configured));
+      const instance = location(input, refs, 'replica = instanceOf app');
+      const terminal = location(input, apiFile, 'handler = service');
+      expect(linked.find(r => r.file === refs && r.text === path)).toMatchObject({
+        ...location(input, refs, path), target: { deployment: 'prod.eu.replica', element: 'app.' + side + '.api.handler' },
+        declaration: terminal,
+        deploymentPath: [instance, location(input, origin, side + ' = service'), location(input, apiFile, 'api = service'), terminal],
+      });
+      expect(linked.filter(r => r.role === 'instance-of').map(r => [r.file, r.target])).toEqual(expect.arrayContaining([
+        [refs, { model: 'app' }], [extra, { model: 'app' }],
+      ]));
+    }
     const m = await open(files, configured);
     const previous = m.listDeploymentRelationships();
     expect(previous).toMatchObject([{ source: { element: 'app.left.api.handler' } }]);
@@ -184,7 +188,12 @@ deployment {
       [destination]: files[destination].replace('    second = service\n', '    second = service\n    independent = service\n'),
     });
     expect(independent.listDeploymentRelationships()).toEqual(previous);
-    expect(() => m.moveElement('app.left.api', target)).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'parent' }));
+    const oldOffset = files[refs].indexOf(oldSpelling);
+    const oldLine = files[refs].slice(0, oldOffset).split('\n').length;
+    expect(() => m.moveElement('app.left.api', target)).toThrow(expect.objectContaining({
+      name: 'InvalidWriteError', field: 'parent',
+      related: [expect.objectContaining({ file: refs, line: oldLine, column: 7 })],
+    }));
     expect(m.serialize()).toEqual(files);
     expect(m.listDeploymentRelationships()).toEqual(previous);
   });

@@ -1571,6 +1571,8 @@ export interface LinkedCatalogueReference {
   target: LinkedCatalogueTarget | null;
   /** Physical declaration selected for a model reference when locations are requested. */
   declaration?: { file: string; offset: number };
+  /** LikeC4's linked declarations at each written deployment endpoint segment, in order. */
+  deploymentPath?: ReadonlyArray<{ file: string; offset: number } | null>;
   /** The reference lies at an unmodelled place (see {@link unmodelledContainer}) */
   unmodelled: boolean;
 }
@@ -1664,6 +1666,7 @@ export async function linkedCatalogueReferences(
     configuredProjects?: readonly ConfiguredProjectFixture[];
     globalReferences?: boolean;
     declarationLocations?: boolean;
+    deploymentPathLocations?: boolean;
     libraryIconReferences?: boolean;
   } = {},
 ): Promise<LinkedCatalogueReference[]> {
@@ -1677,7 +1680,7 @@ export async function linkedCatalogueReferences(
 function catalogueEntries(
   services: Awaited<ReturnType<typeof buildWorkspace>>['services'],
   documents: LangiumDocument[],
-  options: { globalReferences?: boolean; declarationLocations?: boolean; libraryIconReferences?: boolean } = {},
+  options: { globalReferences?: boolean; declarationLocations?: boolean; deploymentPathLocations?: boolean; libraryIconReferences?: boolean } = {},
 ): Array<{ reference: LinkedCatalogueReference; node: AstNode }> {
   const fqnIndex = services.likec4.FqnIndex;
   const fqn = (node: AstNode): string => fqnIndex.resolve(node as Parameters<typeof fqnIndex.resolve>[0]);
@@ -1717,6 +1720,14 @@ function catalogueEntries(
           : 'opaque-flow';
       const declaration = linked?.$type === 'Imported' ? (linked as AstNode & { imported: LinkedRef }).imported.ref : linked;
       const linkedSource = declaration?.$cstNode;
+      const deploymentPath: Array<{ file: string; offset: number } | null> = [];
+      if (options.deploymentPathLocations && role === 'deployment-relationship-endpoint' && node.$type === 'FqnRef') {
+        for (let step: FqnRefNode | undefined = node as FqnRefNode; step; step = step.parent) {
+          const declaration = step.value.ref;
+          const cst = declaration?.$cstNode;
+          deploymentPath.unshift(cst && declaration ? { file: fileName(AstUtils.getDocument(declaration)), offset: cst.offset } : null);
+        }
+      }
       found.push({
         node,
         reference: {
@@ -1727,6 +1738,7 @@ function catalogueEntries(
           text: written.text,
           target,
           ...(declaration && linkedSource && { declaration: { file: fileName(AstUtils.getDocument(declaration)), offset: linkedSource.offset } }),
+          ...(deploymentPath.length > 0 && { deploymentPath }),
           unmodelled: boundary !== undefined,
         },
       });
