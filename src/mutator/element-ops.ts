@@ -313,7 +313,8 @@ export function declarationHeaderEdit(
   const kindFirst = first.offset === kind.offset;
   const name = kindFirst ? firstVisibleLeaf(cst, kind.end) : first;
   const equals = kindFirst ? undefined : firstVisibleLeaf(cst, first.end);
-  if (!name || (!kindFirst && (equals?.text !== '=' || equals.end > kind.offset))) {
+  const hasEquals = equals?.text === '=' || equals?.text === '==';
+  if (!name || (!kindFirst && (!hasEquals || equals.end > kind.offset))) {
     throw new InvalidWriteError('declarationForm', 'the current declaration header cannot be located');
   }
   if (form === (kindFirst ? 'kind-first' : 'name-first')) return kindEdit;

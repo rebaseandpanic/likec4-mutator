@@ -155,17 +155,24 @@ it.each(convertedTargets)('F01 converts both directions for a $nesting $receiver
   expect(element).toMatchObject({ kind, title: 'T', summary: 'S', description: 'Own' });
 });
 
-it('F01 converts an element when the equals and kind tokens touch', async () => {
-  const before = "specification { element service }\nmodel { app=service 'Title' }\n";
-  const kindFirst = before.replace('app=service', 'service app');
-  const nameFirst = before.replace('app=service', 'app = service');
+it.each(['=', '=='])('F01 converts touching header tokens with %s for elements and deployment nodes', async (equals) => {
+  const before = `specification { element service deploymentNode vm }\nmodel { app${equals}service 'Title' }\n` +
+    `deployment { host${equals}vm 'Host' }\n`;
+  const kindFirst = before.replace(`app${equals}service`, 'service app').replace(`host${equals}vm`, 'vm host');
+  const nameFirst = before.replace(`app${equals}service`, 'app = service').replace(`host${equals}vm`, 'host = vm');
   const mutator = LikeC4Mutator.fromFiles({ 'model.c4': before });
+  expect(mutator.validate()).toEqual([]);
+  expect(mutator.updateElement('app', { declarationForm: 'name-first' }).changedFiles).toEqual([]);
+  expect(mutator.updateDeploymentNode('host', { declarationForm: 'name-first' }).changedFiles).toEqual([]);
+  expect(mutator.serialize()).toEqual({ 'model.c4': before });
   for (const [declarationForm, source] of [['kind-first', kindFirst], ['name-first', nameFirst]] as const) {
     expect(mutator.updateElement('app', { declarationForm }).changedFiles).toEqual(['model.c4']);
+    expect(mutator.updateDeploymentNode('host', { declarationForm }).changedFiles).toEqual(['model.c4']);
     expect(mutator.serialize()).toEqual({ 'model.c4': source });
     const native = await buildLikeC4Model(mutator.serialize());
     expect(native.errors).toEqual([]);
     expect(native.elements.app).toMatchObject({ kind: 'service', title: 'Title' });
+    expect(native.deployments.elements.host).toMatchObject({ title: 'Host' });
   }
 });
 
