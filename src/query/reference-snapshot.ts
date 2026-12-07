@@ -99,6 +99,7 @@ interface RequiredReferenceOptions {
   expectedTarget?: (record: ReferenceRecord) => string;
   expectedElement?: (fqn: string) => string;
   fullDeploymentPath?: boolean;
+  retainsUnprovenBinding?: (old: ReferenceRecord, current: ReferenceRecord) => boolean;
 }
 
 /** Find the first required site whose exact surviving binding cannot be established. */
@@ -132,7 +133,10 @@ export function changedRequiredReference(
     paired.add(current);
     const initial = before.catalogue.physicalBinding(old.entry, options.fullDeploymentPath);
     const next = after.catalogue.physicalBinding(current.entry, options.fullDeploymentPath);
-    if (!initial || !next) return old;
+    if (!initial || !next) {
+      if (!initial && !next && options.retainsUnprovenBinding?.(old, current)) continue;
+      return old;
+    }
     if (options.expectedElement && old.target.key !== expected && old.entry.node.$type === 'StrictFqnElementRef') {
       // Ancestors outside the moved subtree can change which path spells its target.
       // Compare each old path component that the intended new path still names.

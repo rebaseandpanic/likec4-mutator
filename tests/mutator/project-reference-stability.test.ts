@@ -177,6 +177,13 @@ deployment {
     const m = await open(files, configured);
     const previous = m.listDeploymentRelationships();
     expect(previous).toMatchObject([{ source: { element: 'app.left.api.handler' } }]);
+    const independent = await open(files, configured);
+    expect(independent.addElement('app.right', { name: 'independent', kind: 'service', extend: target.extend })).toBe('app.right.independent');
+    expect(independent.serialize()).toEqual({
+      ...files,
+      [destination]: files[destination].replace('    second = service\n', '    second = service\n    independent = service\n'),
+    });
+    expect(independent.listDeploymentRelationships()).toEqual(previous);
     expect(() => m.moveElement('app.left.api', target)).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'parent' }));
     expect(m.serialize()).toEqual(files);
     expect(m.listDeploymentRelationships()).toEqual(previous);

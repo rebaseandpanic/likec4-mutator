@@ -7061,6 +7061,15 @@ function requireAuthoredBindings(
     {
       fullDeploymentPath: true,
       carryDeclaration: carryMovedDeclarations(carry, moved),
+      retainsUnprovenBinding: (old, current) => {
+        if (old.target?.key !== current.target?.key || old.text !== current.text ||
+            old.frames.length !== current.frames.length || old.frames.some((frame, i) => frame !== current.frames[i]) ||
+            check.sites?.has(referenceSiteKey(old.entry)) || !sameReferenceLocation(old.entry, current.entry, carry)) return false;
+        const previous = before.catalogue.deploymentEndpointEvidence(old.entry);
+        const staged = after.catalogue.deploymentEndpointEvidence(current.entry);
+        return previous !== undefined && staged?.length === previous.length && previous.every(([key, location], i) =>
+          key === staged[i]![0] && sameReferenceLocation(location, staged[i]![1], carry));
+      },
       ...(check.substitute && {
         expectedTarget: record => check.substitute!.key(record.target!.key),
         expectedElement: fqn => check.substitute!.element(fqn),

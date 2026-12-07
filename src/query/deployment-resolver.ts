@@ -245,6 +245,12 @@ export class DeploymentResolver {
     return toTarget(this.resolveRef(ref, mode));
   }
 
+  /** Physical declaration selected at an endpoint prefix in its authored deployment scope. */
+  declarationAtEndpoint(ref: RefLike): DeploymentDeclaration | undefined {
+    const linked = this.resolveRef(ref, 'deployment');
+    return linked && linked.type !== 'Element' ? this.declarationOf.get(linked.node) : undefined;
+  }
+
   /**
    * What a reference written as `text` directly in `container` — a `global`
    * block or a `views` block of a document, or the document itself — links

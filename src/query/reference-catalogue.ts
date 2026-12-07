@@ -47,7 +47,7 @@
  */
 import { GrammarUtils, type CstNode } from 'langium';
 import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js';
-import type { DeploymentAstNode, DeploymentIndex } from './deployment-index.js';
+import type { DeploymentAstNode, DeploymentDeclaration, DeploymentIndex } from './deployment-index.js';
 import { readStrictFqnRef, resolveFqnRef, splitImportedFqn } from './fqn.js';
 import { GLOBAL_NAMESPACE, type GlobalNamespace, type GlobalReferenceKind } from './globals-index.js';
 import type { SourceRange } from './types.js';
@@ -171,6 +171,7 @@ export interface CatalogueEntry {
 }
 
 type DeclarationLocation = NonNullable<CatalogueEntry['declaration']>;
+type DeploymentEvidence = ReadonlyArray<readonly [key: string, location: DeclarationLocation]>;
 
 /** The reference path without the trivia preserved in its authored range. */
 export function referencePath(entry: CatalogueEntry): string {
@@ -248,6 +249,11 @@ export class ReferenceCatalogue {
   /** Exact source tokens for a resolved reference, including deployment hops and import occurrences. */
   physicalBinding(entry: CatalogueEntry, fullDeploymentPath = false): readonly DeclarationLocation[] | undefined {
     return this.places.physicalBinding(entry, fullDeploymentPath);
+  }
+
+  /** Scope and dependency evidence for leaving an already ambiguous authored endpoint alone. */
+  deploymentEndpointEvidence(entry: CatalogueEntry): DeploymentEvidence | undefined {
+    return this.places.deploymentEndpointEvidence(entry);
   }
 
   /** Prove a deployment target and all physical declarations along its path. */
@@ -551,12 +557,56 @@ class PlaceResolver {
     return [...locations, logical];
   }
 
+  deploymentEndpointEvidence(entry: CatalogueEntry): DeploymentEvidence | undefined {
+    if (entry.role !== 'deployment-relationship-endpoint' || !entry.target || !('deployment' in entry.target)) return undefined;
+    const evidence: Array<readonly [string, DeclarationLocation]> = [];
+    const written = referencePath(entry).split('.');
+    for (let length = 1; length <= written.length; length++) {
+      const prefix = written.slice(0, length).join('.');
+      const target = this.resolveAt(entry.place, prefix);
+      if (!target || !('deployment' in target)) return undefined;
+      if (target.element !== undefined) {
+        const location = this.workspace.declarationName(target.element);
+        if (!location) return undefined;
+        evidence.push(['logical:' + target.element, location]);
+      } else {
+        const selected = this.deploymentResolver.declarationAtEndpoint(writtenAt(entry.node, prefix));
+        const location = selected && deploymentDeclarationName(selected);
+        if (!selected || selected.id !== target.deployment || !location) return undefined;
+        evidence.push(['lexical:' + selected.id, location]);
+      }
+    }
+    const path = entry.target.deployment.split('.');
+    for (let length = 1; length <= path.length; length++) {
+      const id = path.slice(0, length).join('.');
+      const candidates = this.deployments.declarations(id);
+      if (candidates.length === 0) return undefined;
+      for (const candidate of candidates) {
+        const name = deploymentDeclarationName(candidate);
+        if (!name) return undefined;
+        evidence.push([candidate.type + ':' + id, name]);
+        if (candidate.type !== 'instance') continue;
+        const reference = candidate.node['target'] as { $cstNode?: CstNode } | undefined;
+        const authored = nameLocation(candidate.file, reference?.$cstNode);
+        const element = this.deploymentResolver.instanceElement(candidate.node);
+        const declaration = element && this.workspace.declarationName(element);
+        if (!authored || !element || !declaration) return undefined;
+        evidence.push(['instance-of:' + element, authored], ['logical:' + element, declaration]);
+        if (splitImportedFqn(element)) {
+          const ast = this.deployments.documents[candidate.document]?.ast;
+          const imported = ast && this.workspace.importForIdentity(ast, element);
+          if (!imported) return undefined;
+          evidence.push(['import:' + element, { file: imported.address.file, range: imported.range }]);
+        }
+      }
+    }
+    return evidence;
+  }
+
   private deploymentName(id: string): DeclarationLocation | undefined {
     const [declaration, ...others] = this.deployments.declarations(id);
     if (!declaration || others.length > 0) return undefined;
-    const name = GrammarUtils.findNodeForProperty(declaration.node.$cstNode as CstNode | undefined, 'name');
-    const target = declaration.node['target'] as { modelElement?: { value?: { $refNode?: CstNode } } } | undefined;
-    return nameLocation(declaration.file, name ?? target?.modelElement?.value?.$refNode);
+    return deploymentDeclarationName(declaration);
   }
 
   declarationAt(place: ReferencePlace, text: string, target: CatalogueTarget): CatalogueEntry['declaration'] {
@@ -641,6 +691,12 @@ class PlaceResolver {
     }
     return resolver;
   }
+}
+
+function deploymentDeclarationName(declaration: DeploymentDeclaration): DeclarationLocation | undefined {
+  const name = GrammarUtils.findNodeForProperty(declaration.node.$cstNode as CstNode | undefined, 'name');
+  const target = declaration.node['target'] as { modelElement?: { value?: { $refNode?: CstNode } } } | undefined;
+  return nameLocation(declaration.file, name ?? target?.modelElement?.value?.$refNode);
 }
 
 function nameLocation(file: string | undefined, name: CstNode | undefined): DeclarationLocation | undefined {
