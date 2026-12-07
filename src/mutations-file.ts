@@ -19,7 +19,7 @@ import {
   type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
 } from './mutator/text-values.js';
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
-import { checkEndpointForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
+import { checkEndpointForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import { checkRelationshipExtendPlacement } from './mutator/relationship-ops.js';
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
@@ -701,6 +701,8 @@ export interface RemoveDeploymentExtendMutation {
   occurrence?: number;
 }
 
+export type UpdateDeploymentExtendMutation = { op: 'updateDeploymentExtend' } & DeploymentExtendSelector & ExtendContributionPatch;
+
 export type Mutation =
   | ({ op: 'addImport' } & AddImportOptions)
   | ({ op: 'removeImport' } & RemoveImportSelector)
@@ -742,6 +744,7 @@ export type Mutation =
   | UpdateDeploymentRelationshipMutation
   | RemoveDeploymentRelationshipMutation
   | AddDeploymentExtendMutation
+  | UpdateDeploymentExtendMutation
   | RemoveDeploymentExtendMutation
   | UpdateViewMutation
   | AddViewRuleMutation
@@ -1713,6 +1716,7 @@ export const MUTATION_FIELDS = {
   },
   removeDeploymentRelationship: { source: reqJson, target: reqJson, matchKind: str, matchTitle: str },
   addDeploymentExtend: { node: reqStr, file: reqStr, tags: tagList, links: json, metadata: json },
+  updateDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num, ...extendPatchFields },
   removeDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num },
   updateView: {
     id: reqStr,
@@ -2365,6 +2369,13 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'file', path);
       optionalPositiveInteger(m, 'occurrence', path);
       formChecks('removeDeploymentExtend', path, () => checkReferenceForm(m.node as string, 'node'));
+      return;
+    case 'updateDeploymentExtend':
+      formChecks('updateDeploymentExtend', path, () => {
+        checkReferenceForm(m.node as string, 'node');
+        checkExtendAddress(m, '');
+        checkExtendContributionPatch({ tags: m.tags, links: m.links, metadata: m.metadata });
+      });
       return;
     default:
       throw new MutationsFileError(

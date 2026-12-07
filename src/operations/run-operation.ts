@@ -547,6 +547,11 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const result = mutator.removeDeploymentExtend({ node: m.node, file: m.file, occurrence: m.occurrence });
       return done(result, [removedLine(m.op, `'extend ${m.node}' in '${m.file}'`, result.removedRelationships.length)]);
     }
+    case 'updateDeploymentExtend': {
+      const { op, tags, links, metadata, ...selector } = mutation;
+      const result = mutator.updateDeploymentExtend(selector, { tags, links, metadata });
+      return done(result, [`  ${op}: updated an extension of '${selector.node}' in '${selector.file}'`]);
+    }
     default:
       return assertNever(mutation);
   }

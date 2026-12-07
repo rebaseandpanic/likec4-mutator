@@ -255,6 +255,15 @@ Rejected, with nothing changed: no relationship matches, or several do — `sour
 
 ## Extend blocks of nodes
 
+`updateDeploymentExtend({ node, file, occurrence? }, patch)` updates one existing authored block. Use the address from the node's `extendedBy` with its ID. The extension file must be editable. Its unique node declaration can be read-only. `tags: []` and `links: []` clear that block's decorations, and a `null` metadata value removes its key from every metadata body in the same block. The block, its contents and all other contributions stay in place. The result is `{ changedFiles }`.
+
+```typescript
+mutator.updateDeploymentExtend(
+  { node: 'prod.eu', file: 'ext/eu.c4', occurrence: 2 },
+  { tags: [], links: [], metadata: { region: null } },
+);
+```
+
 `addDeploymentExtend(nodeId, { file, tags?, links?, metadata? })` adds an `extend <node>` block that contributes tags, links and metadata to a deployment node. `file` is required and must be loaded: the block goes into its first `deployment` block, or a new block at its end. The target is written as the node's id, which LikeC4 resolves as a strict path; strings and style are never written (the grammar allows none in an `extend` body). The node's reads then include the contribution and list the block in `extendedBy`.
 
 ```typescript

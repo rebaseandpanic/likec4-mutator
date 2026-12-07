@@ -243,6 +243,10 @@ Select an authored block with `file`, an optional `occurrence` and either `fqn` 
 
 Patches accept `tags`, `links` and `metadata`. Removal can be blocked by surviving references. An error identifies the mutation's field and includes available source locations. [Writing extensions](model.md#writing-extensions)
 
+### updateDeploymentExtend
+
+Select an authored deployment extension with `node`, `file` and optional `occurrence`. The patch accepts `tags`, `links` and `metadata` and edits that block's contribution. [Deployment extension writes](deployment-writes.md#extend-blocks-of-nodes)
+
 ### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
 
 `updateKind` link replacements preserve matched separators and keep comments

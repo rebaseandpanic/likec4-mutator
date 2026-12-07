@@ -137,6 +137,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `removeDeploymentRelationship` | `remove-deployment-relationship` |
 | `addDeploymentExtend` | `add-deployment-extend` |
 | `removeDeploymentExtend` | `remove-deployment-extend` |
+| `updateDeploymentExtend` | `update-deployment-extend` |
 
 The fields of each operation are described in [Batch mutations format](batch-mutations.md#batch-mutations-format); `likec4-mutator <command> --help` lists the flags of a command.
 

@@ -159,6 +159,7 @@ import {
   nodeDeclaration,
   placementContainer,
   relationEndpointInSubtree,
+  selectAuthoredDeploymentExtend,
   selectDeploymentRelationship,
   selectExtendBlock,
   viewReferencesIntoSubtree,
@@ -5110,6 +5111,18 @@ export class LikeC4Mutator {
     const snippet = (indent: string): string =>
       generateDeploymentExtend({ indent, node: nodeId, tags: opts.tags, links: opts.links, metadata: opts.metadata });
     this.applyEdit(placement.file, deploymentInsertEdit(this.document(placement.file), placement, snippet));
+  }
+
+  /** Replace supplied decorations in one authored deployment node extension. */
+  updateDeploymentExtend(selector: DeploymentExtendSelector, patch: ExtendContributionPatch): { changedFiles: string[] } {
+    checkExtendContributionPatch(patch);
+    checkExtendAddress(selector, '');
+    return this.writeAuthoredExtendPatch(this.deploymentExtendPlacement(selector.node, selector, 'node', ''), patch);
+  }
+
+  private deploymentExtendPlacement(node: string, address: ExtendAddress, ownerField: string, prefix: string) {
+    const resolver = new DeploymentResolver(this.deployments, this.workspace);
+    return selectAuthoredDeploymentExtend(this.deployments, resolver, this.documents, this.editableFiles, node, address, ownerField, prefix);
   }
 
   /**
