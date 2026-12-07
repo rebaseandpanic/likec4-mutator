@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
@@ -48,6 +48,179 @@ function assertBlockedAt(write: () => unknown, field: string, project: string, f
     })],
   });
 }
+
+describe('physical bindings when moving to an authored extension', () => {
+  const origin = 'provider/a.c4';
+  const destination = 'provider/b.c4';
+  const refs = 'provider/c.c4';
+  const extra = 'provider/d.c4';
+  const leaf = '      api = service {\n        handler = service\n      }\n';
+  const sources = {
+    [origin]: `specification { element service deploymentNode zone }
+model {
+  app = service {
+    left = service {
+${leaf}    }
+    right = service
+  }
+  observer = service
+  stable = service
+}
+deployment {
+  zone prod {
+    zone eu {
+      replica = instanceOf app
+    }
+  }
+  zone sink
+}
+`,
+    [destination]: 'model {\n  extend app.right { first = service }\n  extend app.right {\n    second = service\n  }\n}\n',
+    [refs]: "model {\n  observer -> app.left.api.handler 'follows'; observer -> stable 'stays'\n}\ndeployment { prod.eu.replica.left.api.handler -> sink 'deployed' }\n",
+  };
+  const prospective = {
+    [origin]: sources[origin].replace(leaf, ''),
+    [destination]: 'model {\n  extend app.right { first = service }\n  extend app.right {\n    second = service\n    api = service {\n      handler = service\n    }\n  }\n}\n',
+    [refs]: "model {\n  observer -> app.right.api.handler 'follows'; observer -> stable 'stays'\n}\ndeployment { prod.eu.replica.right.api.handler -> sink 'deployed' }\n",
+  };
+  const target = { parent: 'app.right', extend: { file: destination, occurrence: 2 } };
+  const location = (files: Record<string, string>, file: string, declaration: string) => {
+    const offset = files[file]!.indexOf(declaration);
+    expect(offset, declaration).toBeGreaterThanOrEqual(0);
+    return { file, offset };
+  };
+  const options = (files: Record<string, string>, configured: boolean) => ({
+    declarationLocations: true,
+    configuredProjects: configured ? [{ root: 'provider', config: config('provider'), members: Object.keys(files) }] : [],
+  });
+  const open = async (files: Record<string, string>, configured: boolean) =>
+    configured ? (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('provider') : LikeC4Mutator.fromFiles(files);
+
+  async function independentlyLink(files: Record<string, string>, side: 'left' | 'right', configured: boolean) {
+    const apiFile = side === 'left' ? origin : destination;
+    const logicalPath = `app.${side}.api.handler`;
+    const physicalPath = `prod.eu.replica.${side}.api.handler`;
+    const terminal = location(files, apiFile, 'handler = service');
+    const linked = (await linkedCatalogueReferences(files, options(files, configured))).filter(r => r.file === refs);
+    expect(linked.find(r => r.text === logicalPath)).toMatchObject({
+      ...location(files, refs, logicalPath), target: { model: logicalPath }, declaration: terminal,
+    });
+    expect(linked.find(r => r.text === 'stable')).toMatchObject({
+      ...location(files, refs, 'stable'), target: { model: 'stable' }, declaration: location(files, origin, 'stable = service'),
+    });
+    expect(linked.find(r => r.text === physicalPath)).toMatchObject({
+      ...location(files, refs, physicalPath), target: { deployment: 'prod.eu.replica', element: logicalPath }, declaration: terminal,
+    });
+
+    // Link each prefix in the same authored scope to observe the intermediate declarations.
+    const probes = {
+      ...files,
+      [refs]: files[refs]!
+        + 'deployment { prod -> sink; prod.eu -> sink; prod.eu.replica -> sink }\n'
+        + `model { observer -> app; observer -> app.${side}; observer -> app.${side}.api }\n`,
+    };
+    const prefixes = (await linkedCatalogueReferences(probes, options(probes, configured))).filter(r => r.file === refs);
+    expect(prefixes.filter(r => ['prod', 'prod.eu', 'prod.eu.replica'].includes(r.text)).map(r => r.declaration)).toEqual([
+      location(files, origin, 'zone prod'), location(files, origin, 'zone eu'), location(files, origin, 'replica = instanceOf'),
+    ]);
+    expect(prefixes.filter(r => ['app', `app.${side}`, `app.${side}.api`].includes(r.text)).map(r => r.declaration)).toEqual([
+      location(files, origin, 'app = service'), location(files, origin, `${side} = service`), location(files, apiFile, 'api = service'),
+    ]);
+  }
+
+  it.each([false, true])('preserves rewritten and shifted sites with configured workspace %s', async configured => {
+    await independentlyLink(sources, 'left', configured);
+    const m = await open(sources, configured);
+    const selection = m.getElement('app.right')!.extendedBy[1]!.address;
+    expect(selection).toEqual(target.extend);
+    const result = m.moveElement('app.left.api', { ...target, extend: selection! });
+    expect(result.fqn).toBe('app.right.api');
+    expect([...result.changedFiles].sort()).toEqual([origin, destination, refs]);
+    expect(m.serialize()).toEqual(prospective);
+    expect(m.getElement('app.right.api')?.children).toEqual(['app.right.api.handler']);
+    expect(m.getElement('app.left.api')).toBeNull();
+    await expectValidLikeC4(m.serialize(), options(prospective, configured));
+    await independentlyLink(m.serialize(), 'right', configured);
+  });
+
+  it.each([false, true])('refuses an unprovable deployment instance on a rewritten endpoint with configured workspace %s', async configured => {
+    const duplicate = 'deployment { extend prod.eu { replica = instanceOf app } }\n';
+    const files = { ...sources, [extra]: duplicate };
+    const counterexample = {
+      ...prospective,
+      [extra]: duplicate,
+      [origin]: prospective[origin].replace('      replica = instanceOf app\n', ''),
+      [refs]: prospective[refs] + 'deployment { prod.eu.replica -> sink }\n',
+    };
+    const atPath = async (input: Record<string, string>, text: string) =>
+      (await linkedCatalogueReferences(input, options(input, configured))).find(r => r.file === refs && r.text === text);
+    const path = 'prod.eu.replica.right.api.handler';
+    const sameTerminal = { deployment: 'prod.eu.replica', element: 'app.right.api.handler' };
+    const terminal = location(prospective, destination, 'handler = service');
+    expect(await atPath(prospective, path)).toMatchObject({ target: sameTerminal, declaration: terminal });
+    expect(await atPath(counterexample, path)).toMatchObject({ target: sameTerminal, declaration: terminal });
+    expect(await atPath(counterexample, 'prod.eu.replica')).toMatchObject({ declaration: location(counterexample, extra, 'replica = instanceOf') });
+    const m = await open(files, configured);
+    const previous = m.listDeploymentRelationships();
+    expect(previous).toMatchObject([{ source: { element: 'app.left.api.handler' } }]);
+    expect(() => m.moveElement('app.left.api', target)).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'parent' }));
+    expect(m.serialize()).toEqual(files);
+    expect(m.listDeploymentRelationships()).toEqual(previous);
+  });
+
+  it('refuses to carry a relationship to the equally named declaration in another file', async () => {
+    const traveler = '  traveler = service {\n    -> slot\n  }\n';
+    const files = {
+      [origin]: "specification { element service }\nmodel {\n  slot = service 'First'\n" + traveler + '}\n',
+      [destination]: "model {\n  slot = service 'Other'\n  landing = service\n  extend landing {\n  }\n}\n",
+    };
+    const after = {
+      [origin]: files[origin].replace(traveler, ''),
+      [destination]: files[destination].replace('  extend landing {\n  }', '  extend landing {\n    traveler = service {\n      -> slot\n    }\n  }'),
+    };
+    for (const [input, file] of [[files, origin], [after, destination]] as const) {
+      const linked = await linkedCatalogueReferences(input, options(input, true));
+      expect(linked.find(r => r.file === file && r.text === 'slot')).toMatchObject({
+        target: { model: 'slot' }, declaration: location(input, file, 'slot = service'),
+      });
+    }
+    const m = await open(files, true);
+    expect(() => m.moveElement('traveler', { parent: 'landing', extend: { file: destination } }))
+      .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'parent' }));
+    expect(m.serialize()).toEqual(files);
+    expect(m.getRelationships({ sourceFqn: 'traveler' })).toMatchObject([{ targetFqn: 'slot' }]);
+  });
+
+  it('protects a configured consumer that imports the moved subtree through its root', async () => {
+    const consumer = "import app from 'provider'\nmodel { client = service client -> app.left.api.handler }\n";
+    const files = { ...sources, [appFile]: consumer };
+    const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+    const provider = workspace.bind('provider');
+    expect(workspace.bind('app').getRelationships()[0]?.targetFqn).toBe('@provider.app.left.api.handler');
+    assertBlockedAt(() => provider.moveElement('app.left.api', target), 'parent', 'app', appFile, consumer, 'app.left.api.handler');
+    expect(provider.serialize()).toEqual(files);
+    expect(workspace.bind('app').getRelationships()[0]?.targetFqn).toBe('@provider.app.left.api.handler');
+  });
+
+  it('protects a moved name in unrecovered text in a distinct file', async () => {
+    const files = { ...sources, [extra]: "model { observer -> -> api.witness 'unrecovered' }\n" };
+    const m = await open(files, true);
+    expect(m.validate()).not.toEqual([]);
+    expect(() => m.moveElement('app.left.api', target)).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'fqn' }));
+    expect(m.serialize()).toEqual(files);
+  });
+
+  it.each(['icon ./api.svg', 'link ./readme.md'])('refuses to change the physical base of %s', async property => {
+    const src = 'provider/old/a.c4';
+    const files = {
+      [src]: sources[origin].replace('        handler', `        ${property}\n        handler`),
+      [destination]: sources[destination],
+    };
+    const m = await open(files, true);
+    expect(() => m.moveElement('app.left.api', target)).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'parent' }));
+    expect(m.serialize()).toEqual(files);
+  });
+});
 
 it.each([
   { operation: 'rename', field: 'newName', write: (provider: LikeC4Mutator) => provider.renameElement('remote', 'renamed') },
