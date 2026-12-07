@@ -658,6 +658,29 @@ describe('references to global definitions (row 12, lc4m-15.32.1)', () => {
     expect(entries.every((e) => e.statementClass === 'rule' && e.containers[0] === e.node), 'a rule of its own').toBe(true);
   });
 
+  it('locates the authored name for each resolved global definition kind', () => {
+    const { files } = STYLES_CATALOG;
+    const catalogue = standaloneCatalogue(files);
+    const entries = catalogue.entries().filter((entry) => entry.role === 'global-reference');
+    for (const { file, keyword, name } of [
+      { file: 'spec.c4', keyword: 'style ', name: 'faded' },
+      { file: 'spec.c4', keyword: 'styleGroup ', name: 'muted' },
+      { file: 'globals.c4', keyword: 'styleGroup ', name: 'emphasis' },
+      { file: 'spec.c4', keyword: 'predicateGroup ', name: 'coreOnly' },
+    ]) {
+      const statement = files[file]!.indexOf(keyword + name);
+      expect(statement, name).toBeGreaterThanOrEqual(0);
+      const offset = statement + keyword.length;
+      const references = entries.filter((entry) => entry.text === name);
+      expect(references.length, name).toBeGreaterThan(0);
+      for (const reference of references) {
+        expect(catalogue.physicalBinding(reference)).toEqual([
+          expect.objectContaining({ file, range: expect.objectContaining({ offset, end: offset + name.length }) }),
+        ]);
+      }
+    }
+  });
+
   it.each(ALL.map((workspace) => [workspace.name, workspace] as const))('equals the oracle one to one on %s', async (_, workspace) => {
     const expected = (await oracle(workspace)).map(tuple).sort();
     expect(expected.length).toBeGreaterThan(0);
