@@ -160,14 +160,16 @@ it.each([
 
 it('P05 refuses opaque-slot shifts and late unproved placements at their own fields', () => {
   const samples = [
-    { source: "model { app = service 'T' 'S' 'K' 'Opaque' }", patch: { textPlacement: { summary: 'remove-inline' } } },
+    { source: "model { app = service 'T' 'S' 'K' 'Opaque' }", patch: { textPlacement: { summary: 'remove-inline' } },
+      field: 'textPlacement.summary' },
+    { source: "model { app = service 'T' 'S' 'K' 'Opaque' }", patch: { summary: { md: 'Rich summary' } }, field: 'summary' },
     { source: "model { app = service 'T' } views { view v of app.missing { include * } }",
-      patch: { summary: 'S', textPlacement: { summary: 'inline' } } },
+      patch: { summary: 'S', textPlacement: { summary: 'inline' } }, field: 'textPlacement.summary' },
   ] as const;
-  for (const { source, patch } of samples) {
+  for (const { source, patch, field } of samples) {
     const files = { 'm.c4': placementSpec + source };
     const mutator = LikeC4Mutator.fromFiles(files);
-    expect(() => mutator.updateElement('app', patch)).toThrow(expect.objectContaining({ field: 'textPlacement.summary' }));
+    expect(() => mutator.updateElement('app', patch)).toThrow(expect.objectContaining({ field }));
     expect(mutator.serialize()).toEqual(files);
   }
   const mutator = LikeC4Mutator.fromFiles({ 'm.c4': placementSpec + "model { app = service 'T' 'S' 'K' 'Opaque' }" });

@@ -701,9 +701,9 @@ function buildDeclarationTextEdits(
   const properties = (key: ElementStringKey) =>
     (node.body?.props ?? []).filter(prop => prop.$type === 'ElementStringProperty' && prop.key === key);
   if (locationField) checkPlacedPrefix(inlineTokens, cut, patch, textPlacement, properties);
-  if ((unsetField || locationField) && cut >= 0 && inlineTokens.length > INLINE_TEXT_KEYS.length) {
+  if (cut >= 0 && inlineTokens.length > INLINE_TEXT_KEYS.length) {
     const key = INLINE_TEXT_KEYS[cut]!;
-    const field = textPlacement[key] ? `textPlacement.${key}` : unsetField ?? locationField!;
+    const field = textPlacement[key] ? `textPlacement.${key}` : key;
     throw new InvalidWriteError(field, 'removing this position would shift the fourth authored literal');
   }
   const edits = cut < 0 ? [] : removalEditsForRanges(source, inlineTokens.slice(cut), { keepLineComments: true });
