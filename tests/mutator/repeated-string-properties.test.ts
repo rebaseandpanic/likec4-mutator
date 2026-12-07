@@ -46,9 +46,9 @@ it.each(['title', 'summary', 'description', 'technology'] as const)(
       : key === 'summary' ? " 'Sibling title' 'inline'"
         : key === 'technology' ? " 'Sibling title' 'Sibling summary' 'inline'" : " 'Sibling title'";
     const sibling = key === 'description' ? 'summary' : 'description';
-    const before = textDefaults + `model {\n  app = service${positional} {\n` +
-      `    ${key} /* left\r\n       inside */ : // boundary\n      'first' /* before semicolon */ ;\r\n` +
-      `    ${key} 'last'\n    ${sibling} 'Kept'\n  }\n  neighbor = service\r\n}\n`;
+    const before = textDefaults.replaceAll('\n', '\r\n') + `model {\n  app = service${positional} {\n` +
+      `    ${key} /* left\n       inside */ : // boundary\n      'first' /* before semicolon */ ;\r\n` +
+      `    ${key} 'last' // keep the trailing comment\r\n    ${sibling} 'Kept'\n  }\n  neighbor = service\r\n}\n`;
     const mutator = LikeC4Mutator.fromFiles({ 'model.c4': before });
     const expected = `Kind ${key}`;
     expect(mutator.getElement('app')?.[key]).toBe(key === 'description' ? 'last' : 'inline');
@@ -57,9 +57,10 @@ it.each(['title', 'summary', 'description', 'technology'] as const)(
     expect(after).not.toContain("'first'");
     expect(after).not.toContain("'last'");
     expect(after).not.toContain("'inline'");
-    expect(after).toContain('/* left\r\n       inside */');
+    expect(after).toContain('/* left\n       inside */');
     expect(after).toContain('// boundary\n');
     expect(after).toContain('/* before semicolon */');
+    expect(after).toContain('    // keep the trailing comment\r\n');
     expect(after).toContain(`    ${sibling} 'Kept'\n  }\n  neighbor = service\r\n}\n`);
     expect(mutator.getElement('app')?.[key]).toBe(expected);
     expect(mutator.getElement('app')?.[sibling]).toBe('Kept');
