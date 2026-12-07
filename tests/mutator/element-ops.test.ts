@@ -236,8 +236,10 @@ it.each([
   { head: '', patch: { title: 'T', summary: 'S', textPlacement: { summary: 'inline' } }, expected: ['T', 'S'] },
   { head: "'T'", patch: { summary: 'S', description: { md: '**Detail**' }, textPlacement: { summary: 'inline' } }, expected: ['T', 'S'] },
   { head: "'T' 'S' 'K'", patch: { technology: null, textPlacement: { summary: 'inline' } }, expected: ['T', 'S'] },
+  { head: "'T' 'S' ''", patch: { textPlacement: { technology: 'body' } }, expected: ['T', 'S'], emptyTechnology: true },
   { head: "'T' 'S' 'K' { technology 'Masked' }", patch: { technology: 'Supplied', textPlacement: { technology: 'inline' } }, expected: ['T', 'S', 'Supplied'] },
-] as const)('P02 keeps a valid inline prefix with a mixed patch (%j)', ({ head, patch, expected }) => {
+] as const)('P02 keeps a valid inline prefix with a mixed patch (%j)', (fixture) => {
+  const { head, patch, expected } = fixture;
   const mutator = LikeC4Mutator.fromFiles({ 'm.c4': `${placementSpec}model { app = service ${head} }` });
   expect(mutator.updateElement('app', patch).changedFiles).toEqual(['m.c4']);
   const source = mutator.serialize()['m.c4']!;
@@ -246,6 +248,10 @@ it.each([
   expect(written.ast.models[0].elements[0].props).toEqual(expected);
   expect(mutator.getElement('app')?.summary).toBe('S');
   if ('description' in patch) expect(source).toContain('**Detail**');
+  if ('emptyTechnology' in fixture) {
+    expect(source).toContain("technology ''");
+    expect(mutator.getElement('app')?.technology).toBe('');
+  }
   if (expected.length === 3) {
     expect(source).toContain("technology 'Masked'");
     expect(mutator.getElement('app')?.technology).toBe('Supplied');
