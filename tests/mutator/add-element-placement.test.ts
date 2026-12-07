@@ -15,9 +15,10 @@
  * accepted write passes the accepted-write bundle.
  */
 import { describe, expect, it } from 'vitest';
+import { LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
-import { expectAcceptedWrite, expectAgreesWithLikeC4 } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, expectAcceptedWrite, expectAgreesWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 // Each accepted write is checked against several LikeC4 builds.
 const SLOW = { timeout: 60_000 };
@@ -107,5 +108,113 @@ describe('file rejections (row 28)', () => {
     expect((error as InvalidWriteError).field).toBe('file');
     expect(m.serialize()).toEqual(FILES);
     expect(m.listElements()).toEqual(elements);
+  });
+});
+
+describe('adding a child to a selected authored extension', () => {
+  const direct = '  app = system {\n    ui = service\n  }\n';
+  const first = '  extend app {\n    one = service\n  }\n';
+  const second = '  extend app {\n    two = service\n  }\n';
+  const declarations = SPEC + 'model {\n' + direct + '}\n';
+  const extensions = 'model {\n' + first + second + '}\n';
+  const written = '  extend app {\n    two = service\n    api = service\n  }\n';
+
+  function reject(m: LikeC4Mutator, field: string, write: () => unknown) {
+    const before = m.serialize();
+    const elements = m.listElements();
+    let error: unknown;
+    try {
+      write();
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect(error).toMatchObject({ field });
+    expect(m.serialize()).toEqual(before);
+    expect(m.listElements()).toEqual(elements);
+  }
+
+  it.each([
+    { owner: 'shared/base.c4', extension: 'app/ext.c4', editable: true },
+    { owner: 'app/base.c4', extension: 'shared/ext.c4', editable: false },
+  ])('checks the selected file independently of the owner in $owner', async ({ owner, extension, editable }) => {
+    const additional = 'shared/other.c4';
+    const files = { [owner]: declarations, [extension]: extensions, [additional]: 'model { extend app { spare = service } }\n' };
+    const workspace = await LikeC4Workspace.fromFiles({
+      rootName: 'workspace', files,
+      configs: { 'app/likec4.config.json': JSON.stringify({ name: 'app', include: { paths: ['../shared'] } }) },
+    });
+    const m = workspace.bind('app');
+    const extend = { file: extension, occurrence: 2 };
+    expect(m.getElement('app')?.extendedBy.map(e => e.address)).toContainEqual({ file: additional, occurrence: 1 });
+    expect(m.getElement('app')?.extendedBy.map(e => e.address)).toContainEqual(extend);
+    const add = () => m.addElement('app', { name: 'api', kind: 'service', extend });
+    if (editable) {
+      expect(add()).toBe('app.api');
+      expect(m.serialize()).toEqual({ ...files, [extension]: 'model {\n' + first + written + '}\n' });
+    } else {
+      reject(m, 'extend.file', add);
+    }
+  });
+
+  it('places the child only in the second body selected from the read address', async () => {
+    const files = { 'base.c4': declarations, 'ext.c4': extensions, 'other.c4': 'model { spare = system }\n' };
+    const m = LikeC4Mutator.fromFiles(files);
+    const extend = m.getElement('app')!.extendedBy[1]!.address!;
+    expect(extend).toEqual({ file: 'ext.c4', occurrence: 2 });
+    expect(m.addElement('app', { name: 'api', kind: 'service', extend })).toBe('app.api');
+    const after = m.serialize();
+    expect(after).toEqual({ ...files, 'ext.c4': 'model {\n' + first + written + '}\n' });
+    const slices = m.getElement('app')!.extendedBy.map(({ sourceRange }) => after['ext.c4']!.slice(sourceRange.offset, sourceRange.end));
+    expect(slices).toEqual([first.trim(), written.trim()]);
+    expect(m.getElement('app.api')).toMatchObject({ fqn: 'app.api', file: 'ext.c4' });
+    await expectValidLikeC4(after);
+  });
+
+  it.each([
+    { site: 'direct body', base: declarations.replace('ui = service', 'api = service'), blocks: extensions, field: 'name' },
+    { site: 'first extension', base: declarations, blocks: extensions.replace('one = service', 'api = service'), field: 'name' },
+    { site: 'second extension', base: declarations, blocks: extensions.replace('two = service', 'api = service'), field: 'name' },
+    { site: 'ambiguous parent', base: declarations + 'model { app = system }\n', blocks: extensions, field: 'parent' },
+    { site: 'missing parent', base: SPEC + 'model { other = system }\n', blocks: extensions, field: 'parent' },
+  ])('refuses selected placement when blocked by $site', ({ base, blocks, field }) => {
+    const m = LikeC4Mutator.fromFiles({ 'base.c4': base, 'ext.c4': blocks });
+    reject(m, field, () => m.addElement('app', { name: 'api', kind: 'service', extend: { file: 'ext.c4', occurrence: 2 } }));
+  });
+
+  it('preserves a pre-existing short reference to a unique descendant', async () => {
+    const files = {
+      'base.c4': SPEC + 'model { app = system { inner = service { y = service } } client = system }\n',
+      'ext.c4': 'model {\n  extend app {\n  }\n}\n',
+      'consumer.c4': 'model { client -> app.y }\n',
+    };
+    const before = await buildLikeC4Model(files);
+    expect(before.errors).toEqual([]);
+    expect(before.relations.map(r => r.target.model)).toEqual(['app.inner.y']);
+    const prospective = await buildLikeC4Model({ ...files, 'ext.c4': 'model {\n  extend app {\n    y = service\n  }\n}\n' });
+    expect(prospective.errors).toEqual([]);
+    expect(prospective.relations.map(r => r.target.model)).toEqual(['app.y']);
+    const m = LikeC4Mutator.fromFiles(files);
+    reject(m, 'name', () => m.addElement('app', { name: 'y', kind: 'service', extend: { file: 'ext.c4' } }));
+    expect(m.getRelationships().map(r => r.targetFqn)).toEqual(['app.inner.y']);
+  });
+
+  it('protects an unrecovered token and permits an ordinary reference to acquire the new binding', () => {
+    const files = {
+      'base.c4': declarations + 'model { client = system }\n',
+      'ext.c4': extensions,
+      'consumer.c4': "model {\n  client -> -> zork.zap 'unrecovered'\n}\n",
+    };
+    const add = (m: LikeC4Mutator) => m.addElement('app', { name: 'zork', kind: 'service', extend: { file: 'ext.c4', occurrence: 2 } });
+    const damaged = LikeC4Mutator.fromFiles(files);
+    expect(damaged.validate()).not.toEqual([]);
+    reject(damaged, 'name', () => add(damaged));
+
+    const ordinary = { ...files, 'consumer.c4': 'model { client -> app.zork }\n' };
+    const control = LikeC4Mutator.fromFiles(ordinary);
+    expect(control.getRelationships().filter(r => r.targetFqn === 'app.zork')).toEqual([]);
+    expect(add(control)).toBe('app.zork');
+    expect(control.getRelationships().map(r => r.targetFqn)).toEqual(['app.zork']);
+    expect(control.serialize()['consumer.c4']).toBe(ordinary['consumer.c4']);
   });
 });
