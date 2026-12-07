@@ -6,6 +6,71 @@ import { buildProgram } from '../../src/cli/program.js';
 import { parseMutationsFile } from '../../src/mutations-file.js';
 import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
+it('resolves ordinals after an earlier removal and publishes no prefix when a formerly valid ordinal fails', async () => {
+  const first = '  extend app { #one }\r\n';
+  const foreign = '  extend other { #three }\r\n';
+  const second = '  extend app { #two }\r\n';
+  const third = '  extend app { #three }\r\n';
+  const extensions = 'model {\r\n' + first + foreign + second + third + '}\r\n';
+  const files = {
+    'base.c4': 'specification { element service tag one tag two tag three tag fresh }\nmodel { app = service other = service }\n',
+    'ext.c4': extensions,
+    'other.c4': 'model { isolated = service }\n',
+  };
+  const selector = { fqn: 'app', file: 'ext.c4' };
+  const prefix = [
+    { op: 'removeElementExtend', ...selector, occurrence: 1 },
+    { op: 'updateElementExtend', ...selector, occurrence: 2, tags: ['fresh'] },
+  ];
+  const late = { op: 'updateElementExtend', ...selector, occurrence: 3, tags: ['one'] };
+  expect(parseMutationsFile({ mutations: [...prefix, late] }).mutations).toEqual([...prefix, late]);
+
+  const root = mkdtempSync(join(tmpdir(), 'likec4-extension-batch-'));
+  const input = join(root, 'input');
+  const changes = join(root, 'changes.json');
+  const successful = join(root, 'successful');
+  const oldOrdinal = join(root, 'old-ordinal');
+  const existing = join(root, 'existing');
+  const absent = join(root, 'absent');
+  const read = (folder: string) => Object.fromEntries(readdirSync(folder).map(file => [file, readFileSync(join(folder, file), 'utf8')]));
+  async function apply(mutations: object[], destination: readonly string[]) {
+    writeFileSync(changes, JSON.stringify({ mutations }), 'utf8');
+    let stdout = '';
+    let stderr = '';
+    const program = buildProgram({ stdout: { write: text => stdout += text }, stderr: { write: text => stderr += text } });
+    const code = await program.run(['apply', '--dir', input, '--mutations', changes, ...destination]);
+    return { code, stdout, stderr };
+  }
+  try {
+    mkdirSync(input);
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(input, file), text, 'utf8');
+    mkdirSync(existing);
+    writeFileSync(join(existing, 'sentinel.txt'), 'keep output\n', 'utf8');
+
+    const original = await apply([late], ['--output', oldOrdinal]);
+    expect([original.code, original.stderr]).toEqual([0, '']);
+    expect(read(oldOrdinal)).toEqual({ ...files, 'ext.c4': extensions.replace(third, third.replace('#three', '#one')) });
+    const accepted = await apply(prefix, ['--output', successful]);
+    expect([accepted.code, accepted.stderr]).toEqual([0, '']);
+    expect(accepted.stdout).toContain('Applied 2 mutation(s) successfully\n');
+    const expected = { ...files, 'ext.c4': 'model {\r\n' + foreign + second + third.replace('#three', '#fresh') + '}\r\n' };
+    expect(read(successful)).toEqual(expected);
+    expect(read(input)).toEqual(files);
+
+    for (const destination of [['--in-place'], ['--output', existing], ['--output', absent]]) {
+      const failed = await apply([...prefix, late], destination);
+      expect([failed.code, failed.stdout]).toEqual([1, '']);
+      expect(failed.stderr).toContain('mutations[2].occurrence: [occurrence-out-of-range]');
+      expect(read(input)).toEqual(files);
+      expect(read(successful)).toEqual(expected);
+      expect(read(existing)).toEqual({ 'sentinel.txt': 'keep output\n' });
+      expect(existsSync(absent)).toBe(false);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it('C04 refuses a late declaration-placement failure before publishing any batch file', async () => {
   const files = {
     'a.c4': 'specification { element service }\r\nmodel { first = service }\r\n',
