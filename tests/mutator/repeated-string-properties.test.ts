@@ -24,6 +24,21 @@ const textDefaults = `specification {
 }
 `;
 
+it.each([
+  { intent: 'body placement', patch: { textPlacement: { summary: 'body' } } },
+  { intent: 'unset of the preceding slot', patch: { title: null } },
+] as const)('R2 keeps the plain summary tag after $intent', async ({ patch }) => {
+  const oldProperties = "    summary 'Earlier'\n    summary '''\n      Matched\n    '''\n";
+  const files = { 'model.c4': textDefaults + "model {\n  app = service 'Title' 'Matched' {\n" + oldProperties + '  }\n}\n' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect((await buildLikeC4Model(files)).elements.app?.summary).toEqual({ txt: 'Matched' });
+  expect(mutator.updateElement('app', patch).changedFiles).toEqual(['model.c4']);
+  expect(mutator.serialize()['model.c4']).toContain(oldProperties + "    summary 'Matched'\n");
+  const native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.elements.app?.summary).toEqual({ txt: 'Matched' });
+});
+
 it.each(['title', 'summary', 'description', 'technology'] as const)(
   'U01 removes every owned %s assignment and retains the internal comments',
   async key => {

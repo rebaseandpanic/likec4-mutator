@@ -653,7 +653,8 @@ function moveInlineTextToBody(
   const raw = source.slice(token.offset, token.end);
   const expected = key === 'technology' ? toSingleLine(decoded)
     : key === 'title' ? removeIndent(unescapeKeepingSlash(raw)) : removeIndent(decoded);
-  if (keepMatchingBody && effectiveBodyText(key, body) === expected) return;
+  const plainSummary = key !== 'summary' || (body !== undefined && typeof readMarkdownOrString(body)?.text === 'string');
+  if (keepMatchingBody && plainSummary && effectiveBodyText(key, body) === expected) return;
   const prefix = inserts.innerIndent + key + ' ';
   if (key === 'technology' && expected !== removeIndent(decoded)) {
     inserts.addProperty(prefix + quoteOrdinaryText(expected) + '\n');
