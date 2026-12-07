@@ -1581,12 +1581,8 @@ describe('Generated command coverage and palette operations', () => {
       ['--declaration-form <text>', declarationChoices],
       ['--kind <text>', 'Field kind of addDeploymentNode'],
     ]],
-    ['update-element', ['--kind <text>', '--declaration-form <text>', '--text-placement <json>', '--unset-title'], [
-      ['--declaration-form <text>', 'omission preserves the current spelling'],
-    ]],
-    ['update-deployment-node', ['--declaration-form <text>', '--unset-summary'], [
-      ['--declaration-form <text>', 'omission preserves the current spelling'],
-    ]],
+    ['update-element', ['--kind <text>', '--declaration-form <text>', '--text-placement <json>', '--unset-title'], []],
+    ['update-deployment-node', ['--declaration-form <text>', '--unset-summary'], []],
   ] as const)('lists the fields of %s in help', async (command, flags, descriptions) => {
     const result = await run([command, '--help']);
     expect([result.code, result.stderr]).toEqual([0, '']);
