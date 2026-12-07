@@ -1,0 +1,354 @@
+import { describe, expect, it } from 'vitest';
+import { AuthoredExtendError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, RelationshipAmbiguityError } from '../../src/index.js';
+
+const BASE = "specification {\n  element service\n  deploymentNode zone\n  relationship calls\n  relationship alternate\n  tag direct\n  tag old\n  tag keep\n  tag fresh\n}\n"
+  + "model {\n  app = service {\n    #direct\n    child = service\n  }\n  ext = service\n  other = service\n}\n"
+  + 'deployment {\n  zone prod\n}\n';
+const first = '  extend app { #keep }\n';
+const second = "  extend app {\n    #old\n    link https://example.com/old\n    metadata { owner 'one' }\n    metadata { owner 'two' private 'hidden' }\n    // Keep this line.\n    worker = service\n  }\n";
+const authored = 'model {\n' + first + '  extend other { #direct }\n' + second + '}\n';
+const address = { fqn: 'app', file: 'ext.c4', occurrence: 2 };
+const clear = { tags: [], links: [], metadata: { owner: null } };
+
+function readApp(mutator: LikeC4Mutator) {
+  return { element: mutator.getElement('app'), relationships: mutator.getRelationships() };
+}
+
+function reject(mutator: LikeC4Mutator, field: string, write: () => unknown) {
+  const before = mutator.serialize();
+  const reads = readApp(mutator);
+  let error: unknown;
+  try {
+    write();
+  } catch (caught) {
+    error = caught;
+  }
+  expect(error).toBeInstanceOf(InvalidWriteError);
+  expect(error).toMatchObject({ field });
+  expect(mutator.serialize()).toEqual(before);
+  expect(readApp(mutator)).toEqual(reads);
+  return error as InvalidWriteError;
+}
+
+async function withReadOnlyExtension(owner: string, extension: string) {
+  const workspace = await LikeC4Workspace.fromFiles({
+    rootName: 'workspace',
+    files: { 'app/base.c4': owner, 'shared/ext.c4': extension },
+    configs: { 'app/likec4.config.json': JSON.stringify({ name: 'app', include: { paths: ['../shared'] } }) },
+  });
+  return workspace.bind('app');
+}
+
+describe('authored extension selectors', () => {
+  it('reads recovered addresses and refuses to edit their damaged source', () => {
+    const damaged = authored + 'model { invalid = }\n';
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': damaged });
+    const selected = mutator.getElement('app')!.extendedBy[1]!.address;
+    expect(selected).toEqual({ file: 'ext.c4', occurrence: 2 });
+    expect(mutator.validate()).not.toEqual([]);
+    reject(mutator, 'file', () => mutator.updateElementExtend({ fqn: 'app', ...selected! }, { tags: ['fresh'] }));
+
+    const unrelated = 'model { invalid = }\n';
+    const editable = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored, 'unrelated.c4': unrelated });
+    expect(editable.validate()).not.toEqual([]);
+    expect(editable.updateElementExtend(address, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(editable.getElement('app')!.extendedBy[1]).toMatchObject({ tags: ['fresh'] });
+    expect(editable.serialize()['unrelated.c4']).toBe(unrelated);
+  });
+
+  it('uses sole-match omission and reports both candidates when omitted with duplicates', () => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored, 'sole.c4': 'model {\n' + first + '}\n' });
+    expect(mutator.updateElementExtend({ fqn: 'app', file: 'sole.c4' }, { tags: ['fresh'] })).toEqual({ changedFiles: ['sole.c4'] });
+    const error = reject(mutator, 'occurrence', () => mutator.removeElementExtend({ fqn: 'app', file: 'ext.c4' }));
+    expect(error.related?.map(({ file, line, column }) => [file, line, column])).toEqual([['ext.c4', 2, 3], ['ext.c4', 4, 3]]);
+    expect(mutator.updateElementExtend(address, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(mutator.getElement('app')!.extendedBy.filter(entry => entry.file === 'ext.c4').map(entry => entry.tags)).toEqual([['keep'], ['fresh']]);
+  });
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 3])('rejects nonselectable occurrence %s', occurrence => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
+    reject(mutator, 'occurrence', () => mutator.removeElementExtend({ ...address, occurrence }));
+  });
+
+  it.each([
+    { fqn: 'missing', file: 'ext.c4', field: 'fqn' },
+    { fqn: 'ext', file: 'ext.c4', field: 'fqn' },
+    { fqn: 'app', file: 'absent.c4', field: 'file' },
+  ])('rejects unmatched selection $fqn in $file', ({ fqn, file, field }) => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
+    reject(mutator, field, () => mutator.removeElementExtend({ fqn, file }));
+  });
+});
+
+describe('local contribution patches', () => {
+  it('patches exactly the element occurrence and clears repeated keys while preserving authored bytes', () => {
+    const mixed = '\uFEFF' + authored.replace('model {\n', 'model {\r\n').replace('    // Keep this line.\n', '    // Keep this line.\r\n');
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': mixed });
+    const readAddress = mutator.getElement('app')!.extendedBy[1]!.address!;
+    expect(readAddress).toEqual({ file: 'ext.c4', occurrence: 2 });
+    const selector = { fqn: 'app', ...readAddress };
+    const patch = { tags: ['fresh'], links: [{ url: 'https://example.com/new' }], metadata: { owner: 'edited' } };
+    expect(mutator.updateElementExtend(selector, patch)).toEqual({ changedFiles: ['ext.c4'] });
+    const replacement = mixed.replace('#old', '#fresh').replace('https://example.com/old', 'https://example.com/new')
+      .replace("owner 'one'", "owner 'edited'").replace("owner 'two' ", '');
+    expect(mutator.serialize()).toEqual({ 'base.c4': BASE, 'ext.c4': replacement });
+    expect(mutator.getElement('app')).toMatchObject({ tags: ['direct', 'keep', 'fresh'], metadata: { owner: 'edited' } });
+
+    expect(mutator.updateElementExtend(selector, clear)).toEqual({ changedFiles: ['ext.c4'] });
+    const cleared = replacement.replace('    #fresh\n', '').replace('    link https://example.com/new\n', '').replace("metadata { owner 'edited' }", 'metadata { }');
+    expect(mutator.serialize()).toEqual({ 'base.c4': BASE, 'ext.c4': cleared });
+    const app = mutator.getElement('app')!;
+    expect(app.tags).toEqual(['direct', 'keep']);
+    expect(app.links).toBeUndefined();
+    expect(app.metadata).toBeUndefined();
+    expect(app.extendedBy[1]!.metadata).toBeUndefined();
+    expect(mutator.getElement('app.worker')?.name).toBe('worker');
+    expect(mutator.updateElementExtend(selector, clear)).toEqual({ changedFiles: [] });
+    expect(mutator.serialize()['ext.c4']).toBe(cleared);
+  });
+
+  it('refuses element patch and removal in a read-only file even for an empty metadata map', async () => {
+    const mutator = await withReadOnlyExtension(BASE, authored);
+    const selector = { ...address, file: 'shared/ext.c4' };
+    expect(mutator.getElement('app')!.extendedBy[1]!.address).toEqual({ file: selector.file, occurrence: 2 });
+    reject(mutator, 'file', () => mutator.updateElementExtend(selector, { metadata: {} }));
+    reject(mutator, 'file', () => mutator.removeElementExtend(selector));
+  });
+
+  it.each([
+    { patch: {}, field: 'tags' },
+    { patch: { style: {} }, field: 'style' },
+    { patch: { tags: ['keep', 'missing'] }, field: 'tags[1]' },
+    { patch: { links: [{ url: 'https://example.com' }, { url: 'not a url' }] }, field: 'links[1].url' },
+    { patch: { metadata: { owner: 7 } }, field: 'metadata.owner' },
+  ])('validates the patch field $field', ({ patch, field }) => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
+    reject(mutator, field, () => mutator.updateElementExtend(address, patch as Parameters<LikeC4Mutator['updateElementExtend']>[1]));
+    expect(mutator.updateElementExtend(address, { metadata: {} })).toEqual({ changedFiles: [] });
+  });
+});
+
+const rels = "model {\n  app -[calls]-> ext 'reads'\n  app .calls ext { title 'reads' }\n}\n";
+const relationFirst = "  extend app -[calls]-> ext 'reads' { #keep }\n";
+const relationSecond = "  extend app .calls ext 'reads' {\n    #old\n    link https://example.com/old\n    metadata { owner 'one' }\n    metadata { private 'hidden' owner 'two' }\n  }\n";
+const relExt = 'model {\n' + relationFirst + relationSecond + '}\n';
+const match = { source: 'app', target: 'ext', matchKind: 'calls', matchTitle: 'reads' };
+const relSelector = { ...match, file: 'ext.c4', occurrence: 2, position: { file: 'rels.c4', line: 2, column: 3 } };
+
+describe('authored relationship extensions', () => {
+  it('requires consent for both recipients and patches or removes just the addressed shared block', () => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'rels.c4': rels, 'ext.c4': relExt });
+    const candidates = reject(mutator, 'source', () => mutator.updateRelationshipExtend({ ...match, file: 'ext.c4', occurrence: 2 }, clear));
+    expect(candidates).toBeInstanceOf(RelationshipAmbiguityError);
+    expect((candidates as RelationshipAmbiguityError).candidates.map(({ file, line, column }) => [file, line, column]))
+      .toEqual([['rels.c4', 2, 3], ['rels.c4', 3, 3]]);
+    expect(mutator.getRelationships()[0]!.extendedBy[1]!.address).toEqual({ file: 'ext.c4', occurrence: 2 });
+    for (const write of [
+      () => mutator.updateRelationshipExtend(relSelector, clear),
+      () => mutator.updateRelationshipExtend(relSelector, { metadata: {} }),
+      () => mutator.removeRelationshipExtend(relSelector),
+    ]) {
+      const error = reject(mutator, 'shared', write);
+      expect(error.related?.map(({ file, line, column }) => [file, line, column])).toEqual([['rels.c4', 2, 3], ['rels.c4', 3, 3]]);
+    }
+    const consented = { ...relSelector, shared: true };
+    expect(mutator.updateRelationshipExtend(consented, { metadata: {} })).toEqual({ changedFiles: [] });
+    expect(mutator.updateRelationshipExtend(consented, clear)).toEqual({ changedFiles: ['ext.c4'] });
+    expect(mutator.serialize()['ext.c4']).toBe('model {\n' + relationFirst
+      + "  extend app .calls ext 'reads' {\n    metadata { }\n    metadata { private 'hidden' }\n  }\n}\n");
+    expect(mutator.getRelationships().map(({ tags, links, metadata }) => [tags, links, metadata]))
+      .toEqual([[['keep'], undefined, undefined], [['keep'], undefined, undefined]]);
+    expect(mutator.removeRelationshipExtend(consented)).toEqual({ changedFiles: ['ext.c4'] });
+    expect(mutator.serialize()['ext.c4']).toBe('model {\n' + relationFirst + '}\n');
+  });
+
+  it('refuses a consented relationship patch or removal in a read-only extension file', async () => {
+    const mutator = await withReadOnlyExtension(BASE + rels, relExt);
+    const pos = { file: 'app/base.c4', line: BASE.split('\n').length + 1, column: 3 };
+    const selector = { ...relSelector, position: pos, file: 'shared/ext.c4', shared: true };
+    reject(mutator, 'file', () => mutator.updateRelationshipExtend(selector, clear));
+    reject(mutator, 'file', () => mutator.removeRelationshipExtend(selector));
+  });
+
+  it.each([
+    { uncertainty: 'implicit owner', target: 'ext', file: 'uncertain.c4', line: 4,
+      text: "model {\n  app = service\n  extend app {\n    -[calls]-> ext 'reads'\n  }\n}\n" },
+    { uncertainty: 'lexical endpoint', target: 'known.api', file: 'uncertain.c4', line: 4,
+      text: "model { known = service { api = service } }\nmodel { elsewhere = service { api = service } }\nmodel {\n  app -[calls]-> api 'reads'\n}\n" },
+    { uncertainty: 'winning kind title', target: 'ext', file: 'z-spec.c4', line: 3,
+      text: "specification {\n  relationship calls {\n    title\n  }\n}\nmodel { app -[calls]-> ext }\n" },
+  ])('refuses when $uncertainty could change the recipients', ({ target, file, line, text }) => {
+    const owner = BASE.replace('  ext = service\n', "  ext = service\n  app -[calls]-> " + target + " 'reads'\n");
+    const extension = "model {\n  extend app -[calls]-> " + target + " 'reads' { #old }\n}\n";
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': owner, 'ext.c4': extension, [file]: text });
+    const selector = { ...match, target, file: 'ext.c4', shared: true };
+    for (const write of [() => mutator.updateRelationshipExtend(selector, clear), () => mutator.removeRelationshipExtend(selector)]) {
+      const error = reject(mutator, 'source', write);
+      expect(error).toBeInstanceOf(AuthoredExtendError);
+      expect(error).toMatchObject({ reason: 'indeterminate-extend-set',
+        related: expect.arrayContaining([expect.objectContaining({ file, line })]) });
+    }
+  });
+
+  it('edits a complete recipient set despite an unrelated diagnostic', () => {
+    const extension = 'model {\n' + relationFirst + '}\n';
+    const diagnostic = 'model { unrelated = }\n';
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'rels.c4': rels, 'ext.c4': extension, 'diagnostic.c4': diagnostic });
+    expect(mutator.validate()).not.toEqual([]);
+    expect(mutator.updateRelationshipExtend({ ...relSelector, occurrence: 1, shared: true }, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(mutator.getRelationships().map(({ tags }) => tags)).toEqual([['fresh'], ['fresh']]);
+    expect(mutator.serialize()['diagnostic.c4']).toBe(diagnostic);
+  });
+
+  it('keeps different kind, title, direction and imported physical targets isolated', async () => {
+    const providers = 'specification { element service }\nmodel { remote = service { leaf = service } }\n';
+    const written = "import remote from 'alpha'\nmodel {\n  extend app -[calls]-> remote.leaf 'reads' { #old }\n"
+      + "  extend app -[alternate]-> remote.leaf 'reads' { #keep }\n  extend app -[calls]-> remote.leaf 'writes' { #keep }\n"
+      + "  extend remote.leaf -[calls]<-> app 'reads' { #keep }\n}\n";
+    const betaWrites = "import remote from 'beta'\nmodel {\n  app -[calls]-> remote.leaf 'reads'\n  extend app -[calls]-> remote.leaf 'reads' { #keep }\n}\n";
+    const files = {
+      'alpha/model.c4': providers, 'beta/model.c4': providers,
+      'app/ext.c4': written, 'app/beta.c4': betaWrites,
+      'app/base.c4': "import remote from 'alpha'\n" + BASE + "model {\n  app -[calls]-> remote.leaf 'reads'\n"
+        + "  app -[alternate]-> remote.leaf 'reads'\n  app -[calls]-> remote.leaf 'writes'\n  app -[calls]<-> remote.leaf 'reads'\n}\n",
+    };
+    const configs = Object.fromEntries(['app', 'alpha', 'beta'].map(name => [name + '/likec4.config.json', JSON.stringify({ name })]));
+    const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+    const selector = { ...match, target: '@alpha.remote.leaf', matchBidirectional: false, ...app.getRelationships()
+      .find(r => r.targetFqn === '@alpha.remote.leaf' && r.kind === 'calls' && !r.bidirectional && r.title === 'reads')!.extendedBy[0]!.address! };
+    expect(selector).toMatchObject({ file: 'app/ext.c4', occurrence: 1 });
+    expect(app.updateRelationshipExtend(selector, { tags: ['fresh'] })).toEqual({ changedFiles: ['app/ext.c4'] });
+    expect(app.serialize()).toEqual({ ...files, 'app/ext.c4': written.replace('#old', '#fresh') });
+    const values = app.getRelationships().map(r => [r.targetFqn, r.title, r.kind, r.bidirectional, r.tags]);
+    expect(values).toHaveLength(5);
+    expect(values).toEqual(expect.arrayContaining([
+      ['@alpha.remote.leaf', 'reads', 'calls', false, ['fresh']],
+      ['@alpha.remote.leaf', 'reads', 'alternate', false, ['keep']],
+      ['@alpha.remote.leaf', 'writes', 'calls', false, ['keep']],
+      ['@alpha.remote.leaf', 'reads', 'calls', true, ['keep']],
+      ['@beta.remote.leaf', 'reads', 'calls', false, ['keep']],
+    ]));
+  });
+});
+
+const removable = "  extend app {\n    worker = service\n    -> ext 'owned'\n  }\n";
+const removeSource = 'model {\n' + first + '  // A separated comment.\n\n' + removable + '  extend app { #old }\n}\n';
+const removeSelector = { fqn: 'app', file: 'ext.c4', occurrence: 2 };
+
+describe('removing one authored element extension', () => {
+  it('cuts only the selected block with its child and implicit edge and shifts the survivor ordinal', () => {
+    const other = 'model {\n  extend other { #direct }\n}\n';
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': removeSource, 'foreign.c4': other });
+    expect(mutator.getElement('app.worker')?.name).toBe('worker');
+    expect(mutator.getRelationships()).toMatchObject([{ sourceFqn: 'app', targetFqn: 'ext', title: 'owned' }]);
+    expect(mutator.getElement('app')!.extendedBy[2]!.address).toEqual({ file: 'ext.c4', occurrence: 3 });
+    expect(mutator.removeElementExtend(removeSelector)).toEqual({ changedFiles: ['ext.c4'] });
+    expect(mutator.serialize()).toEqual({ 'base.c4': BASE, 'ext.c4': removeSource.replace(removable, ''), 'foreign.c4': other });
+    expect(mutator.getElement('app.worker')).toBeNull();
+    expect(mutator.getRelationships()).toEqual([]);
+    expect(mutator.getElement('app')!.extendedBy[1]).toMatchObject({
+      address: { file: 'ext.c4', occurrence: 2 }, tags: ['old'],
+    });
+  });
+
+  it.each([
+    { description: 'relationship endpoint', source: 'model {\n  other -> app.worker\n}\n', line: 2, column: 12 },
+    { description: 'extension header', source: 'model {\n  extend app.worker { #old }\n}\n', line: 2, column: 10 },
+    { description: 'view origin', source: 'views {\n  view worker of app.worker {\n    include *\n  }\n}\n', line: 2, column: 18 },
+    { description: 'dynamic step', source: 'views {\n  dynamic view flow {\n    other -> app.worker\n  }\n}\n', line: 3, column: 14 },
+  ])('rejects an external $description of a declaration owned by the block', ({ source, line, column }) => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': removeSource, 'dependent.c4': source });
+    const error = reject(mutator, 'fqn', () => mutator.removeElementExtend(removeSelector));
+    expect(error).toMatchObject({ references: [expect.objectContaining({ file: 'dependent.c4', line, column, cascadable: false })] });
+  });
+
+  it('protects a configured consumer referencing an imported child of the selected block', async () => {
+    const extension = 'provider/ext.c4';
+    const consumer = 'consumer/base.c4';
+    const workspace = await LikeC4Workspace.fromFiles({
+      rootName: 'workspace',
+      files: { 'provider/base.c4': BASE, [extension]: removeSource,
+        [consumer]: "import app from 'provider'\nspecification { element service }\nmodel {\n  client = service\n  client -> app.worker\n}\n" },
+      configs: { 'provider/likec4.config.json': '{name:"provider"}', 'consumer/likec4.config.json': '{name:"consumer"}' },
+    });
+    const mutator = workspace.bind('provider');
+    const error = reject(mutator, 'fqn', () => mutator.removeElementExtend({ ...removeSelector, file: extension }));
+    expect(error.related).toEqual(expect.arrayContaining([expect.objectContaining({ file: consumer, line: 5, column: 13 })]));
+  });
+
+  it('rejects rebinding an equal-text FQN and rejects relevant unrecovered names', () => {
+    const selected = "model {\n  extend app {\n    worker = service 'Original'\n  }\n  worker -> ext 'External'\n}\n";
+    const duplicate = "model {\n  extend app { worker = service 'Other declaration' }\n}\n";
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': selected, 'alternate.c4': duplicate });
+    expect(mutator.getRelationships()).toMatchObject([{ sourceFqn: 'app.worker', targetFqn: 'ext', title: 'External' }]);
+    reject(mutator, 'fqn', () => mutator.removeElementExtend({ fqn: 'app', file: 'ext.c4' }));
+
+    const uncertain = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': removeSource, 'incomplete.c4': 'model {}\nworker\n' });
+    expect(uncertain.validate()).not.toEqual([]);
+    reject(uncertain, 'fqn', () => uncertain.removeElementExtend(removeSelector));
+  });
+
+  it.each([false, true])('checks the last relationship match independently of endpoint survival (%s)', survivor => {
+    const matches = "model {\n  extend app -> ext 'owned' { #keep }\n  extend app -> ext 'unused' { #old }\n}\n";
+    const files = { 'base.c4': BASE, 'ext.c4': removeSource, 'matches.c4': matches,
+      'survivor.c4': survivor ? "model {\n  app -> ext 'owned'\n}\n" : 'model {}\n' };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    if (!survivor) {
+      const error = reject(mutator, 'fqn', () => mutator.removeElementExtend(removeSelector));
+      expect(error).toMatchObject({ references: [expect.objectContaining({ file: 'matches.c4', line: 2, column: 3 })] });
+      return;
+    }
+    expect(mutator.removeElementExtend(removeSelector)).toEqual({ changedFiles: ['ext.c4'] });
+    expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': removeSource.replace(removable, '') });
+    expect(mutator.getRelationships()).toMatchObject([{ title: 'owned', tags: ['keep'] }]);
+  });
+
+  it('refuses an affected surviving block with an unprovable recipient set', () => {
+    const extension = "model {\n  extend app {\n    -> known.api 'uses'\n  }\n}\n";
+    const uncertain = "model { known = service { api = service } }\nmodel { elsewhere = service { api = service } }\n"
+      + "model {\n  app -> api 'uses'\n}\n";
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': extension,
+      'matches.c4': "model {\n  extend app -> known.api 'uses' { #keep }\n}\n", 'uncertain.c4': uncertain });
+    const error = reject(mutator, 'fqn', () => mutator.removeElementExtend({ fqn: 'app', file: 'ext.c4' }));
+    expect(error).toMatchObject({ reason: 'indeterminate-extend-set',
+      related: expect.arrayContaining([expect.objectContaining({ file: 'uncertain.c4', line: 4 })]) });
+  });
+});
+
+describe('SDK extension placement input', () => {
+  const extend = { file: 'ext.c4', occurrence: 2 };
+  const options = { name: 'added', kind: 'service', extend };
+  const endpoints = [{ id: 'prod' }, { id: 'other' }] as const;
+  const placements: Array<{ title: string; field: string; run: (mutator: LikeC4Mutator) => unknown }> = [
+    { title: 'logical add without parent', field: 'parent', run: m => m.addElement(null, options) },
+    { title: 'logical add with file', field: 'file', run: m => m.addElement('app', { ...options, file: 'base.c4' }) },
+    { title: 'logical move with file', field: 'file', run: m => m.moveElement('app.child', { parent: 'app', extend, file: 'base.c4' }) },
+    { title: 'logical relationship with file', field: 'file', run: m => m.addRelationship('app', 'ext', undefined, { extend, file: 'base.c4' }) },
+    { title: 'logical relationship with top placement', field: 'placement', run: m => m.addRelationship('app', 'ext', undefined, { extend, placement: 'top' }) },
+    { title: 'deployment root with extend', field: 'parent', run: m => m.addDeploymentNode(null, { ...options, kind: 'zone' }) },
+    { title: 'deployment child with file', field: 'file', run: m => m.addDeploymentNode('prod', { ...options, kind: 'zone', file: 'base.c4' }) },
+    { title: 'deployment instance with file', field: 'file', run: m => m.addDeploymentInstance('prod', {
+      extend, element: 'app', file: 'base.c4',
+    } as unknown as Parameters<LikeC4Mutator['addDeploymentInstance']>[1]) },
+    { title: 'deployment relationship with file', field: 'file', run: m => m.addDeploymentRelationship(...endpoints, {
+      extend: { ...extend, node: 'prod' }, file: 'base.c4',
+    }) },
+    { title: 'deployment relationship without owner', field: 'extend.node', run: m => m.addDeploymentRelationship(...endpoints, {
+      extend,
+    } as unknown as Parameters<LikeC4Mutator['addDeploymentRelationship']>[2]) },
+  ];
+  it.each(placements)('refuses $title on $field', ({ field, run }) => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
+    reject(mutator, field, () => run(mutator));
+  });
+
+  it('requires a parent when moving into an extension and retains ordinary top-level moves', () => {
+    const files = { 'base.c4': BASE, 'ext.c4': authored };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    reject(mutator, 'parent', () => mutator.moveElement('app.child', { parent: null, extend }));
+    const ordinary = LikeC4Mutator.fromFiles(files);
+    expect(ordinary.moveElement('app.child', { parent: null })).toEqual({ fqn: 'child', changedFiles: ['base.c4'] });
+    expect(ordinary.getElement('app.child')).toBeNull();
+    expect(ordinary.getElement('child')?.fqn).toBe('child');
+  });
+});
