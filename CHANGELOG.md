@@ -6,6 +6,7 @@
 
 - Read and select authored LikeC4 extensions by source file and occurrence. Edits that move or add declarations preserve physical reference bindings. (lc4m-57.2.2.1, lc4m-57.2.2.2, lc4m-57.2.2.3)
 - Add or move logical children into one selected parent extension through the SDK, CLI or batch. (lc4m-15.41, lc4m-57.2.2.4)
+- Add implicit-source relationships in a selected element extension with scope-aware targets and consent for existing matching contributions. (lc4m-15.42, lc4m-57.2.2.5)
 
 ## [0.18.0] - 2026-12-07
 

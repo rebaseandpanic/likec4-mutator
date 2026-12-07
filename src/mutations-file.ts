@@ -20,6 +20,7 @@ import {
 } from './mutator/text-values.js';
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
 import { checkEndpointForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
+import { checkRelationshipExtendPlacement } from './mutator/relationship-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
 import type { DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
@@ -78,6 +79,7 @@ export interface AddRelationshipMutation {
   op: 'addRelationship';
   source: string;
   target: string;
+  extend?: ExtendAddress;
   label?: TextInput;
   description?: TextInput;
   technology?: TextInput;
@@ -1558,6 +1560,7 @@ export const MUTATION_FIELDS = {
   addRelationship: {
     source: reqStr,
     target: reqStr,
+    extend: json,
     label: text,
     description: text,
     technology: text,
@@ -1947,8 +1950,11 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalString(m, 'file', path);
       optionalBoolean(m, 'shared', path);
       formChecks('addRelationship', path, () => {
-        checkReferenceForm(m.source as string, 'source');
-        checkReferenceForm(m.target as string, 'target');
+        if (m.extend !== undefined) checkRelationshipExtendPlacement(m.extend, m.source, m.target, m.placement, m.file);
+        else {
+          checkReferenceForm(m.source as string, 'source');
+          checkReferenceForm(m.target as string, 'target');
+        }
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
       });

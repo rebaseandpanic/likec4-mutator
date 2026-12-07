@@ -11,7 +11,7 @@ import { removeIndent, toSingleLine } from '../query/likec4-text.js';
 import { relationKind } from '../query/relation-node.js';
 import { lineEndingOf, type TextEdit } from './text-edit.js';
 import type { TextInput } from './text-values.js';
-import { InvalidWriteError } from './write-checks.js';
+import { checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
 import { getNodeIndent } from './indent.js';
 import {
   generateRelationship,
@@ -46,6 +46,26 @@ import {
   collectMetadataUpserts,
 } from './metadata-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
+import type { ExtendAddress } from '../query/types.js';
+import { checkExtendAddress } from './extend-ops.js';
+
+/** The decoder and SDK accept the same implicit-source extension placement. */
+export function checkRelationshipExtendPlacement(
+  extend: unknown, source: unknown, target: unknown, placement: unknown, file: unknown,
+): asserts extend is ExtendAddress {
+  checkExtendAddress(extend);
+  for (const key of Object.keys(extend)) {
+    if (key !== 'file' && key !== 'occurrence') {
+      throw new InvalidWriteError('extend.' + key, 'unknown extension selector field');
+    }
+  }
+  checkReferenceForm(source as string, 'source');
+  checkReferenceInput(target as string, 'target');
+  if (placement !== undefined && placement !== 'nested') {
+    throw new InvalidWriteError('placement', 'an extension placement requires a nested relationship');
+  }
+  if (file !== undefined) throw new InvalidWriteError('file', 'file conflicts with the extension placement');
+}
 
 /**
  * Build a TextEdit that inserts a new relationship at model level, on its

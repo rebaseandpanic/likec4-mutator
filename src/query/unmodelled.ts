@@ -231,19 +231,40 @@ function chainSegments(node: AstLike, property: string): NameSegment[] {
   return segments.reverse();
 }
 
+function tokenCoverage(parsed: ParsedDocument) {
+  const tokens = getServices().likec4.parser.Lexer.tokenize(parsed.fullText).tokens;
+  const leaves = parsed.cst ? [...CstUtils.streamCst(parsed.cst as CstNode)].filter((node) => !('content' in node)) : [];
+  const inError = (offset: number): boolean => parsed.errors.some((e) => e.offset <= offset && offset < e.offset + Math.max(e.length, 1));
+  return tokens.map(token => ({
+    token,
+    leaf: leaves.find(entry => entry.offset <= token.startOffset && token.startOffset < entry.end),
+    inError: inError(token.startOffset),
+  }));
+}
+
+/** Lexical evidence in a recovered source. Quoted strings and comments never supply identifiers or connectors. */
+export function recoveryTokens(parsed: ParsedDocument) {
+  return tokenCoverage(parsed).map(({ token, leaf, inError }) => ({
+    text: token.image,
+    offset: token.startOffset,
+    end: token.startOffset + token.image.length,
+    line: token.startLine ?? lineOf(parsed.fullText, token.startOffset),
+    column: token.startColumn ?? 1,
+    unrecovered: !leaf || inError,
+    scope: leaf?.astNode as AstLike | undefined,
+  }));
+}
+
 /**
  * The dotted names of the unrecovered text of a file with parse errors:
  * runs of identifier tokens joined by `.` tokens among the tokens no CST
  * leaf covers or that lie in a parser error's range.
  */
 function unrecoveredNames(file: string, parsed: ParsedDocument, views: ViewIndex): UnmodelledName[] {
-  const tokens = getServices().likec4.parser.Lexer.tokenize(parsed.fullText).tokens;
-  const leaves = parsed.cst ? [...CstUtils.streamCst(parsed.cst as CstNode)].filter((node) => !('content' in node)) : [];
-  const inError = (offset: number): boolean => parsed.errors.some((e) => e.offset <= offset && offset < e.offset + Math.max(e.length, 1));
-  const unrecovered = tokens.map(({ startOffset }) => {
-    const leaf = leaves.find((entry) => entry.offset <= startOffset && startOffset < entry.end);
+  const covered = tokenCoverage(parsed);
+  const unrecovered = covered.map(({ token: { startOffset }, leaf, inError }) => {
     if (!leaf) return true;
-    if (!inError(startOffset)) return false;
+    if (!inError) return false;
     for (let node: ViewAstNode | undefined = leaf.astNode as unknown as ViewAstNode; node; node = node.$container) {
       const occurrence = views.stepReference(node);
       if (occurrence && occurrence.range.offset <= startOffset && startOffset < occurrence.range.end) return false;
@@ -260,7 +281,7 @@ function unrecoveredNames(file: string, parsed: ParsedDocument, views: ViewIndex
     segments = [];
     expectName = true;
   };
-  tokens.forEach((token, i) => {
+  covered.forEach(({ token }, i) => {
     if (!unrecovered[i]) return flush();
     if (expectName && IDENTIFIER.test(token.image)) {
       if (segments.length === 0) line = token.startLine ?? lineOf(parsed.fullText, token.startOffset);

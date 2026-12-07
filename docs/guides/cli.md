@@ -333,6 +333,8 @@ likec4-mutator add-element --dir ./c4 \
 
 ## add-relationship
 
+`--extend '{"file":"ext/ops.c4","occurrence":2}'` selects an extension body of the local `--source` element. The relationship is implicit-source and accepts omitted `--placement` or `--placement nested`. Resolve `--target` from that body, including canonical imported identities such as `@catalog.remote.api`. Use `--shared` if you intend to inherit the existing matching extensions. [Relationship placement](model.md#relationship-forms-and-placement)
+
 Add a relationship between two elements; `--source` and `--target` are required, and every other field of [addRelationship](batch-mutations.md#addrelationship) (kind, direction, placement, file, style, ...) has its flag.
 
 ```bash

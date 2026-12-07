@@ -115,6 +115,17 @@ Values are checked before writing (see [Rejected writes](write-behavior.md#rejec
 
 ### Relationship forms and placement
 
+`addRelationship(source, target, label, { extend: { file, occurrence? } })` writes an implicit-source relationship inside an existing extension of the local element identified by `source`. Omit `placement` or pass `'nested'`. Use `extend.file` for this placement. A top-level `file` is exclusive with `extend`.
+
+The target resolves from the selected extension body. An ordinary target uses that body's lexical scope. A canonical `@provider.element.child` requires a visible import of that exact declaration in the selected file. The write verifies the authored source and target before publishing. If existing relationship extensions would contribute to the new relationship, the error on `shared` lists those blocks. Use `shared: true` to accept the contributions. If the match set cannot be established, the write fails on `source` with the available authored locations.
+
+```typescript
+mutator.addRelationship('app', 'other.api', 'Reads', {
+  extend: { file: 'ext/ops.c4', occurrence: 2 },
+  kind: 'calls',
+});
+```
+
 `addRelationship(source, target, label?, opts)` also takes the kind, the direction and the place of the new relationship:
 
 ```typescript

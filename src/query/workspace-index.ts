@@ -137,6 +137,17 @@ export interface ExtendRelationBlockRef {
   targetFqn: string;
 }
 
+/** One authored relationship header, including unresolved parts dropped by effective reads. */
+export interface AuthoredRelationshipHeader {
+  node: ExtendRelationNode | AstNodeLike;
+  extension: boolean;
+  sourceText: string;
+  targetText: string;
+  source?: ScopedElement;
+  target?: ScopedElement;
+  implicit: boolean;
+}
+
 /** Number one identity's extensions in their existing source order within each file. */
 export function extendOccurrences<Block extends { file?: string }>(
   blocks: readonly Block[],
@@ -353,6 +364,11 @@ export class WorkspaceIndex {
     return specificationInfo([source], specificationWinners(source), false);
   }
 
+  /** Position of a named file in the specification merge order. */
+  documentOrder(file: string): number {
+    return this.ordered.findIndex(document => document.file === file);
+  }
+
   /**
    * The `extend X { ... }` blocks whose X is exactly `fqn`, in the order
    * LikeC4 merges their tags, links and metadata: by document (see the
@@ -435,7 +451,7 @@ export class WorkspaceIndex {
    * `identity` with its kind as LikeC4 resolves the reference
    * (`kind.ref?.name`): undefined when no specification declares it.
    */
-  private resolvedKindIdentity(identity: RelationIdentity): RelationIdentity {
+  resolvedKindIdentity(identity: RelationIdentity): RelationIdentity {
     if (identity.kind === undefined || this.relationshipKind(identity.kind)) return identity;
     const { kind: _unresolved, ...rest } = identity;
     return rest;
@@ -747,6 +763,39 @@ export class DocumentReferenceResolver {
   /** Resolve authored syntax or find an imported identity's spelling inside a model container. */
   resolveInputInModel(reference: string, container: object): { fqn: string; spelling: string } | undefined {
     return resolveReferenceInput(reference, spelling => this.resolveInModel(spelling, container));
+  }
+
+  /** Every recovered relationship and extension header, with each endpoint resolved independently. */
+  authoredRelationships(): AuthoredRelationshipHeader[] {
+    const result: AuthoredRelationshipHeader[] = [];
+    const visit = (items: readonly unknown[], owner?: ScopedElement, ownerText = ''): void => {
+      for (const raw of items) {
+        const node = raw as AstNodeLike;
+        if (node.$type === 'Relation' || node.$type === 'ExtendRelation') {
+          const extension = node.$type === 'ExtendRelation';
+          const implicit = !extension && node.source === undefined;
+          const sourceText = implicit ? ownerText : resolveFqnRef(node.source);
+          const targetText = resolveFqnRef(node.target);
+          result.push({
+            node,
+            extension,
+            implicit,
+            sourceText,
+            targetText,
+            source: implicit ? owner : sourceText ? this.resolveInModelBinding(sourceText, node) : undefined,
+            target: targetText ? this.resolveInModelBinding(targetText, node) : undefined,
+          });
+        } else if (node.body?.elements && node.$type === 'Element') {
+          const fqn = declaredFqn(node);
+          visit(node.body.elements, fqn ? { fqn, node } : undefined, fqn ?? node.name);
+        } else if (node.body?.elements && node.$type === 'ExtendElement') {
+          const fqn = readStrictFqnRef(node.element);
+          visit(node.body.elements, fqn ? { fqn } : undefined, fqn ?? '');
+        }
+      }
+    };
+    for (const model of this.models as AstNodeLike[]) visit(model.elements ?? []);
+    return result;
   }
 
   /**

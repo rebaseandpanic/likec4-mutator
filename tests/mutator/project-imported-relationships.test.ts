@@ -2,6 +2,48 @@ import { expect, it } from 'vitest';
 import { LikeC4Workspace } from '../../src/index.js';
 import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
+it('binds an implicit relationship through the selected extension file import', async () => {
+  const owner = 'app/owner.c4';
+  const selected = 'app/selected.c4';
+  const invisible = 'app/invisible.c4';
+  const wrong = 'app/wrong.c4';
+  const alpha = 'alpha/model.c4';
+  const beta = 'beta/model.c4';
+  const block = 'model {\n  extend client {\n  }\n}\n';
+  const files = {
+    [owner]: "import remote from 'beta'\nspecification { element service }\nmodel { client = service }\n",
+    [selected]: "import remote from 'alpha'\n" + block,
+    [wrong]: "import remote from 'beta'\n" + block,
+    [invisible]: block,
+    [alpha]: 'specification { element service }\nmodel { remote = service { leaf = service } }\n',
+    [beta]: "specification { element service }\nmodel { remote = service 'Beta' { leaf = service } }\n",
+  };
+  const configs = {
+    'app/likec4.config.json': '{name:"app"}',
+    'alpha/likec4.config.json': '{name:"alpha"}',
+    'beta/likec4.config.json': '{name:"beta"}',
+  };
+  const configuredProjects = [
+    { root: 'app', config: { name: 'app' }, members: [owner, selected, invisible, wrong] },
+    { root: 'alpha', config: { name: 'alpha' }, members: [alpha] },
+    { root: 'beta', config: { name: 'beta' }, members: [beta] },
+  ];
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const target = '@alpha.remote.leaf';
+  const before = app.serialize();
+  for (const file of [wrong, invisible]) {
+    expect(() => app.addRelationship('client', target, 'Selected request', { extend: { file } }))
+      .toThrow(expect.objectContaining({ field: 'target' }));
+    expect(app.serialize()).toEqual(before);
+  }
+  app.addRelationship('client', target, 'Selected request', { extend: { file: selected }, placement: 'nested' });
+  const after = app.serialize();
+  expect(after).toEqual({ ...before, [selected]: "import remote from 'alpha'\nmodel {\n  extend client {\n    -> remote.leaf 'Selected request'\n  }\n}\n" });
+  expect(app.getRelationships({ sourceFqn: 'client', targetFqn: target })).toMatchObject([{ title: 'Selected request' }]);
+  const linked = await linkedCatalogueReferences(after, { configuredProjects, declarationLocations: true });
+  expect(linked.find(ref => ref.file === selected && ref.text === 'remote.leaf')).toMatchObject({ declaration: { file: alpha } });
+});
+
 it('I05 round-trips a canonical endpoint without selecting the other provider', async () => {
   const a = 'app/a.c4';
   const b = 'app/b.c4';

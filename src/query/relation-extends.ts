@@ -10,8 +10,13 @@ import type { MetadataMap, MetadataScalar } from '../mutator/metadata-ops.js';
  * endpoints of a bidirectional relationship are compared in either order.
  */
 import type { Decorations, LinkValue } from './extend-merge.js';
+import type { ParsedDocument, ParseError } from '../parser/types.js';
+import type { RelatedConstruct } from '../mutator/write-checks.js';
+import { splitImportedFqn } from './fqn.js';
 import { markdownAsString, readMarkdownOrString, removeIndent } from './likec4-text.js';
 import { relationKind, type RelationNodeLike } from './relation-node.js';
+import { recoveryTokens } from './unmodelled.js';
+import type { AuthoredRelationshipHeader, WorkspaceIndex } from './workspace-index.js';
 
 /** Source range of an AST node, as Langium's CST node exposes it. */
 interface CstRange {
@@ -121,6 +126,264 @@ export function relationIdentity(relation: { sourceFqn: string; targetFqn: strin
     title: relationTitle(node),
     isBidirectional: node.isBidirectional === true,
   };
+}
+
+interface MatchNode extends RelationNodeLike, RelationTitleSource {
+  $cstNode?: CstRange;
+  isBidirectional?: boolean;
+  body?: { $cstNode?: CstRange; props?: unknown[] };
+}
+
+type EvidenceToken = ReturnType<typeof recoveryTokens>[number];
+type ResolvedEndpoint = NonNullable<AuthoredRelationshipHeader['source']>;
+
+export interface AuthoredRelationshipMember extends Omit<AuthoredRelationshipHeader, 'node'> {
+  file: string;
+  node: MatchNode;
+}
+
+export type AuthoredRelationshipMatches =
+  | { complete: true; members: readonly AuthoredRelationshipMember[] }
+  | { complete: false; related: readonly RelatedConstruct[] };
+
+/** Keep all authored sites while comparing the same inputs as the effective read index. */
+export class AuthoredRelationshipIndex {
+  private readonly headers: AuthoredRelationshipMember[];
+  private readonly damage = new Map<string, EvidenceToken[]>();
+  private readonly diagnostics = new Map<string, readonly ParseError[]>();
+
+  constructor(
+    private readonly workspace: WorkspaceIndex,
+    documents: ReadonlyMap<string, ParsedDocument>,
+    resolverFor: (document: ParsedDocument) => { authoredRelationships(): AuthoredRelationshipHeader[] },
+  ) {
+    this.headers = [...documents].flatMap(([file, document]) => {
+      if (document.errors.length > 0) {
+        this.damage.set(file, recoveryTokens(document));
+        this.diagnostics.set(file, document.errors);
+      }
+      return resolverFor(document).authoredRelationships().map(header => ({ ...header, file, node: header.node as MatchNode }));
+    });
+  }
+
+  /** Match contributing blocks, optionally considering only blocks in the write's selected file. */
+  extensions(file: string, node: object, selectedFile?: string): AuthoredRelationshipMatches {
+    return this.matches(file, node, true, selectedFile);
+  }
+
+  /** Match every authored receiver of this extension in the loaded project. */
+  recipients(file: string, node: object): AuthoredRelationshipMatches {
+    return this.matches(file, node, false);
+  }
+
+  private matches(file: string, node: object, extensions: boolean, selectedFile?: string): AuthoredRelationshipMatches {
+    const requested = this.headers.find(member => member.file === file && member.node === node && member.extension !== extensions);
+    if (!requested) return { complete: false, related: [] };
+    const identity = this.identity(requested);
+    if (identity.related.length > 0) return { complete: false, related: identity.related };
+    const want = identity.value;
+    const members: AuthoredRelationshipMember[] = [];
+    const related: RelatedConstruct[] = [];
+    for (const candidate of this.headers) {
+      if (candidate.extension !== extensions || (selectedFile !== undefined && candidate.file !== selectedFile)) continue;
+      const found = this.identity(candidate);
+      if (!couldMatch(candidate, found, want)) continue;
+      if (found.related.length > 0) related.push(...found.related);
+      else if (relationFingerprint(found.value) === relationFingerprint(want)) members.push(candidate);
+    }
+    for (const [source, tokens] of this.damage) {
+      if (selectedFile !== undefined && source !== selectedFile) continue;
+      for (const token of unrecoveredRelationshipConnectors(tokens, extensions, want)) {
+        related.push(syntaxLocation(source, token));
+      }
+    }
+    return related.length > 0 ? { complete: false, related } : { complete: true, members };
+  }
+
+  private identity(member: AuthoredRelationshipMember) {
+    const { node, file, extension } = member;
+    const tokens = this.damage.get(file) ?? [];
+    const cst = node.$cstNode;
+    const headerEnd = node.body?.$cstNode?.offset ?? cst?.end ?? 0;
+    const headerDamage = cst && tokens.find(token => token.unrecovered && token.offset >= cst.offset && token.offset < headerEnd);
+    const headerDiagnostic = cst && this.diagnostics.get(file)?.find(error =>
+      error.offset >= cst.offset && error.offset < headerEnd && error.line > 0 && error.column > 0);
+    const kind = relationKind(node);
+    const title = extension ? removeIndent(node.title ?? '') : relationTitle(node);
+    const titleDamage = !extension && damagedTitle(tokens, headerEnd, cst?.end ?? 0);
+    const kindDamage = kind === undefined ? undefined : this.kindDamage(kind, false);
+    const defaultDamage = kind === undefined || extension || title !== '' ? undefined : this.kindDamage(kind, true);
+    const sourceDamage = this.endpointDamage(member.source, member.sourceText, file);
+    const targetDamage = this.endpointDamage(member.target, member.targetText, file);
+    const source = !!member.source && !!this.workspace.declarationName(member.source.fqn) && !sourceDamage;
+    const target = !!member.target && !!this.workspace.declarationName(member.target.fqn) && !targetDamage;
+    const raw = {
+      sourceFqn: member.source?.fqn ?? member.sourceText,
+      targetFqn: member.target?.fqn ?? member.targetText,
+      kind,
+      title,
+      isBidirectional: node.isBidirectional === true,
+    };
+    const value = extension ? this.workspace.resolvedKindIdentity(raw) : this.workspace.effectiveIdentity(raw);
+    const related: RelatedConstruct[] = [];
+    if ((!source && !sourceDamage) || (!target && !targetDamage) || !cst) related.push(authoredRelationshipLocation(member));
+    if (sourceDamage) related.push(sourceDamage);
+    if (targetDamage) related.push(targetDamage);
+    if (headerDamage) related.push(syntaxLocation(file, headerDamage));
+    if (headerDiagnostic) related.push(syntaxLocation(file, headerDiagnostic));
+    if (titleDamage) related.push(syntaxLocation(file, titleDamage));
+    if (kindDamage) related.push(kindDamage);
+    if (defaultDamage) related.push(defaultDamage);
+    return {
+      value,
+      source,
+      target,
+      direction: !headerDamage && !headerDiagnostic,
+      kind: !headerDamage && !headerDiagnostic && !kindDamage,
+      title: !headerDamage && !headerDiagnostic && !titleDamage && !defaultDamage && (extension || title !== '' || !kindDamage),
+      related,
+    };
+  }
+
+  private endpointDamage(binding: ResolvedEndpoint | undefined, text: string, file: string): RelatedConstruct | undefined {
+    // An unrecovered declaration in the lexical document can shadow the recovered binding.
+    const names = new Set([...text.split('.'), ...(binding?.fqn.split('.') ?? [])]);
+    for (const [candidateFile, tokens] of this.damage) {
+      const token = tokens.find((token, index) => token.unrecovered && names.has(token.text) &&
+        !scopeHas(token, NON_MODEL_SCOPES) &&
+        (tokens[index + 1]?.text === '=' || tokens[index + 1]?.text === '==' ||
+          tokens[index - 1]?.text === 'extend' ||
+          (candidateFile === file && this.workspace.elementKind(tokens[index - 1]?.text ?? '') !== undefined)));
+      if (token) return syntaxLocation(candidateFile, token);
+    }
+    return undefined;
+  }
+
+  private kindDamage(kind: string, needsTitle: boolean): RelatedConstruct | undefined {
+    const winner = this.workspace.relationshipKind(kind)?.defaults;
+    for (const [file, tokens] of this.damage) {
+      if (winner?.file === file && needsTitle) {
+        const { offset, end } = winner.sourceRange;
+        const title = damagedTitle(tokens, offset, end);
+        if (title) return syntaxLocation(file, title);
+      }
+      for (let index = 0; index + 1 < tokens.length; index++) {
+        const keyword = tokens[index]!;
+        const name = tokens[index + 1]!;
+        if (keyword.text !== 'relationship' || name.text !== kind || (!keyword.unrecovered && !name.unrecovered)) continue;
+        if (scopeHas(keyword, ['Model', ...NON_SPECIFICATION_SCOPES])) continue;
+        if (winner && !needsTitle && !(winner.file === file && winner.sourceRange.offset === keyword.offset)) continue;
+        if (winner?.file === file && keyword.offset > winner.sourceRange.offset) continue;
+        if (winner?.file !== undefined && this.workspace.documentOrder(file) < this.workspace.documentOrder(winner.file)) continue;
+        return syntaxLocation(file, keyword);
+      }
+    }
+    return undefined;
+  }
+}
+
+interface PartialRelationshipIdentity {
+  value: RelationIdentity;
+  source: boolean;
+  target: boolean;
+  direction: boolean;
+  kind: boolean;
+  title: boolean;
+}
+
+function couldMatch(candidate: AuthoredRelationshipMember, examined: PartialRelationshipIdentity, want: RelationIdentity): boolean {
+  const have = examined.value;
+  if ((examined.direction && have.isBidirectional !== want.isBidirectional) ||
+    (examined.kind && (have.kind ?? 'default') !== (want.kind ?? 'default')) ||
+    (examined.title && have.title !== want.title)) return false;
+  const source = (fqn: string) => examined.source ? have.sourceFqn === fqn : endpointCouldName(candidate.sourceText, fqn);
+  const target = (fqn: string) => examined.target ? have.targetFqn === fqn : endpointCouldName(candidate.targetText, fqn);
+  return (source(want.sourceFqn) && target(want.targetFqn)) ||
+    (want.isBidirectional && source(want.targetFqn) && target(want.sourceFqn));
+}
+
+function endpointCouldName(text: string, fqn: string): boolean {
+  const written = text.split('.');
+  const linked = (splitImportedFqn(fqn)?.localFqn ?? fqn).split('.');
+  const terminal = written.pop();
+  if (terminal === undefined || terminal === '') return true;
+  if (written.length === 0 && (terminal === 'this' || terminal === 'it')) return true;
+  if (terminal !== linked.pop()) return false;
+  // A qualification can skip levels, but each written segment must still
+  // name a preceding ancestor of the same declaration.
+  for (const segment of written.reverse()) {
+    if (segment === 'this' || segment === 'it') return linked.length > 0;
+    const index = linked.lastIndexOf(segment);
+    if (index === -1) return false;
+    linked.length = index;
+  }
+  return true;
+}
+
+function damagedTitle(tokens: readonly EvidenceToken[], from: number, to: number): EvidenceToken | undefined {
+  return tokens.find((token, index) => {
+    if (token.offset < from || token.offset >= to || token.text !== 'title') return false;
+    const value = tokens[index + 1];
+    return token.unrecovered || !value || value.offset >= to || value.unrecovered || !/^['"]/.test(value.text);
+  });
+}
+
+function syntaxLocation(file: string, token: { line: number; column: number }): RelatedConstruct {
+  return { file, line: token.line, column: token.column, construct: 'syntax-diagnostic' };
+}
+
+export function authoredRelationshipLocation(member: AuthoredRelationshipMember): RelatedConstruct {
+  const start = member.node.$cstNode?.range?.start;
+  return {
+    file: member.file, line: (start?.line ?? 0) + 1, column: (start?.character ?? 0) + 1,
+    construct: member.extension ? 'extend-block' : 'relationship',
+  };
+}
+
+function scopeHas(token: EvidenceToken, types: readonly string[]): boolean {
+  for (let scope = token.scope; scope; scope = scope.$container) {
+    if (types.includes(scope.$type ?? '')) return true;
+  }
+  return false;
+}
+
+const REFERENCE_WORD = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+const CONNECTOR_ENDS = new Set(['->', '<->', ']->', ']<->']);
+const NON_MODEL_SCOPES = ['ModelDeployments', 'ModelViews', 'ModelSpecification', 'Specification', 'Globals', 'ImportsFromPoject'];
+const NON_SPECIFICATION_SCOPES = ['ModelDeployments', 'ModelViews', 'Globals', 'ImportsFromPoject'];
+
+function unrecoveredRelationshipConnectors(
+  tokens: readonly EvidenceToken[], extensions: boolean, want: RelationIdentity,
+): EvidenceToken[] {
+  const found: EvidenceToken[] = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const operator = tokens[index]!;
+    const dot = operator.text === '.' && want.kind !== undefined &&
+      tokens[index + 1]?.text === want.kind && REFERENCE_WORD.test(tokens[index + 2]?.text ?? '');
+    if ((!dot && !CONNECTOR_ENDS.has(operator.text)) || !operator.unrecovered ||
+        scopeHas(operator, ['Relation', 'ExtendRelation', ...NON_MODEL_SCOPES])) continue;
+    if (operator.text.endsWith('<->') !== want.isBidirectional) continue;
+    let left = index - 1;
+    let kind = dot ? tokens[index + 1]!.text : undefined;
+    if (operator.text.startsWith(']') || tokens[left]?.text === ']') {
+      if (tokens[left]?.text === ']') left--;
+      kind = tokens[left]?.text;
+      left -= 2; // kind and opening bracket connector
+    }
+    if (kind !== undefined && kind !== want.kind) continue;
+    const source = REFERENCE_WORD.test(tokens[left]?.text ?? '') ? tokens[left]!.text : '';
+    if (source) {
+      left--;
+      while (tokens[left]?.text === '.' && REFERENCE_WORD.test(tokens[left - 1]?.text ?? '')) left -= 2;
+    }
+    if ((tokens[left]?.text === 'extend') !== extensions) continue;
+    let right = index + (dot ? 2 : 1);
+    while (tokens[right + 1]?.text === '.' && REFERENCE_WORD.test(tokens[right + 2]?.text ?? '')) right += 2;
+    const target = REFERENCE_WORD.test(tokens[right]?.text ?? '') ? tokens[right]!.text : '';
+    if ((endpointCouldName(source, want.sourceFqn) && endpointCouldName(target, want.targetFqn)) ||
+      (want.isBidirectional && endpointCouldName(source, want.targetFqn) && endpointCouldName(target, want.sourceFqn))) found.push(operator);
+  }
+  return found;
 }
 
 /**

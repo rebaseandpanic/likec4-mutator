@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { AuthoredExtendError, InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { buildLikeC4Model, expectAcceptedWrite, expectRelationshipsAgreeWithLikeC4 } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 120_000 };
@@ -42,6 +42,10 @@ views {
 `;
 const FILES: Files = { 'spec.c4': SPEC, 'model.c4': MODEL };
 
+const SELECTED_RELATION_BODY = "model {\n  extend app {\n    #t\n  }\n}\nmodel {\n  west = sys { worker = sys }\n"
+  + "  shadow = sys\n  extend app {\n    shadow = sys\n  }\n}\n";
+const EXTEND = { file: 'selected.c4', occurrence: 2 };
+
 /** Every read the mutator offers, for BI. */
 function reads(mutator: LikeC4Mutator): string {
   return JSON.stringify([mutator.listElements(), mutator.getRelationships(), mutator.listViews()]);
@@ -63,6 +67,97 @@ function expectRejected(mutator: LikeC4Mutator, write: () => unknown, field: str
   expect(reads(mutator)).toBe(before);
   return error as InvalidWriteError;
 }
+
+describe('implicit relationships authored in an extension', SLOW, () => {
+  it.each(['worker', 'west.worker'])('uses the selected model scope for %s', async target => {
+    const files = { ...FILES, 'selected.c4': SELECTED_RELATION_BODY };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    mutator.addRelationship('app', target, 'coordinates', { extend: EXTEND, kind: 'calls', bidirectional: true });
+    const after = mutator.serialize();
+    expect(after['model.c4']).toBe(MODEL);
+    expect(after['selected.c4']).toBe(SELECTED_RELATION_BODY.replace(
+      '  extend app {\n    shadow = sys\n  }',
+      "  extend app {\n    shadow = sys\n    -[calls]<-> " + target + " 'coordinates'\n  }",
+    ));
+    expect(mutator.getRelationships()).toMatchObject([
+      { sourceFqn: 'app', targetFqn: 'west.worker', kind: 'calls', bidirectional: true, title: 'coordinates' },
+    ]);
+    await expectRelationshipsAgreeWithLikeC4(after, mutator.getRelationships());
+  });
+
+  it.each([
+    { title: 'body-local shadow', target: 'shadow', opts: {}, field: 'target' },
+    { title: 'self target', target: 'this', opts: {}, field: 'target' },
+    { title: 'undeclared kind', target: 'ext', opts: { kind: 'unknown' }, field: 'kind' },
+    { title: 'dot connector with two directions', target: 'ext', opts: { kind: 'calls', kindForm: 'dot', bidirectional: true }, field: 'kindForm' },
+  ] as const)('refuses $title before publishing', ({ target, opts, field }) => {
+    const mutator = LikeC4Mutator.fromFiles({ ...FILES, 'selected.c4': SELECTED_RELATION_BODY });
+    expectRejected(mutator, () => mutator.addRelationship('app', target, 'coordinates', { extend: EXTEND, ...opts }), field);
+  });
+
+  it.each([
+    { title: 'empty contribution set', matching: false, consent: false },
+    { title: 'known contributions without consent', matching: true, consent: false },
+    { title: 'known contributions with consent', matching: true, consent: true },
+  ])('uses the effective kind title for $title', ({ matching, consent }) => {
+    const spec = "specification {\n  element sys\n  relationship calls { title 'From kind' }\n"
+      + "  relationship alternate\n  tag t\n  tag u\n}\n";
+    const nearMisses = "  extend app -[alternate]-> ext 'From kind' { #u }\n"
+      + "  extend app -[calls]<-> ext 'From kind' { #u }\n"
+      + "  extend app -[calls]-> other 'From kind' { #u }\n"
+      + "  extend app -[calls]-> ext 'Other title' { #u }\n";
+    const matchingBlock = matching ? "  extend app -[calls]-> ext 'From kind' { #t }\n" : '';
+    const files = {
+      ...FILES,
+      'spec.c4': spec,
+      'selected.c4': SELECTED_RELATION_BODY,
+      'contrib.c4': 'model {\n' + matchingBlock + nearMisses + '}\n',
+    };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const insert = () => mutator.addRelationship('app', 'ext', undefined, { extend: EXTEND, kind: 'calls', shared: consent });
+    if (matching && !consent) {
+      const error = expectRejected(mutator, insert, 'shared');
+      expect(error.related).toEqual([{ file: 'contrib.c4', line: 2, column: 3, construct: 'extend-block' }]);
+      return;
+    }
+    insert();
+    expect(mutator.serialize()['selected.c4']).toContain('    -[calls]-> ext\n');
+    expect(mutator.serialize()['contrib.c4']).toBe(files['contrib.c4']);
+    const relationships = mutator.getRelationships();
+    expect(relationships).toHaveLength(1);
+    expect(relationships[0]!.extendedBy.map(({ file, tags }) => [file, tags])).toEqual(matching ? [['contrib.c4', ['t']]] : []);
+  });
+
+  it.each([
+    { title: 'lexical endpoint', source: 'model { known = sys { api = sys } }\nmodel { elsewhere = sys { api = sys } }\n'
+        + "model {\n  extend app -> api 'uses' { #u }\n}\n", file: 'uncertain.c4',
+      related: { file: 'uncertain.c4', line: 4, column: 3 }, label: 'uses', kind: undefined, target: 'known.api' },
+    { title: 'winning kind title', source: 'specification {\n  relationship calls {\n    title\n  }\n}\n', file: 'z-spec.c4',
+      related: { file: 'z-spec.c4', line: 3, column: 5 }, label: undefined, kind: 'calls', target: 'ext' },
+    { title: 'implicit owner', source: 'model {\n  app = sys\n}\n', file: 'uncertain.c4',
+      related: { file: 'selected.c4', line: 2, column: 3 }, label: 'uses', kind: undefined, target: 'ext' },
+  ])('requires a proven contribution set despite consent when $title is uncertain', ({ source, file, related, label, kind, target }) => {
+    const matching = kind ? 'extend app -[calls]-> ext { #t }' : 'extend app -> ' + target + " 'uses' { #t }";
+    const mutator = LikeC4Mutator.fromFiles({
+      ...FILES, 'selected.c4': SELECTED_RELATION_BODY, 'contrib.c4': 'model {\n  ' + matching + '\n}\n', [file]: source,
+    });
+    const error = expectRejected(mutator, () => mutator.addRelationship('app', target, label, { extend: EXTEND, shared: true, kind }), 'source');
+    expect(error).toBeInstanceOf(AuthoredExtendError);
+    expect(error).toMatchObject({ reason: 'indeterminate-extend-set', related: expect.arrayContaining([expect.objectContaining(related)]) });
+  });
+
+  it('accepts a proven contribution set with an unrelated diagnostic', () => {
+    const damaged = 'model {\n  unrelated =\n}\n';
+    const matching = "model {\n  extend app -> ext 'uses' { #t }\n}\n";
+    const mutator = LikeC4Mutator.fromFiles({
+      ...FILES, 'selected.c4': SELECTED_RELATION_BODY, 'contrib.c4': matching, 'damaged.c4': damaged,
+    });
+    expect(mutator.validate()).not.toEqual([]);
+    mutator.addRelationship('app', 'ext', 'uses', { extend: EXTEND, shared: true });
+    expect(mutator.getRelationships()).toMatchObject([{ title: 'uses', extendedBy: [{ file: 'contrib.c4', tags: ['t'] }] }]);
+    expect(mutator.serialize()['damaged.c4']).toBe(damaged);
+  });
+});
 
 /** The values every spelling of row 146 carries. */
 const VALUES: Opts = {

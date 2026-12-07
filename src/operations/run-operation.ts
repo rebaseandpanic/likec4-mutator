@@ -100,6 +100,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(
         mutator.addRelationship(m.source, m.target, m.label, {
+          extend: m.extend,
           description: m.description,
           technology: m.technology,
           tags: m.tags,

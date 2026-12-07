@@ -72,7 +72,7 @@ import {
   writtenSegments,
   type PairingStage,
 } from './rename-ops.js';
-import { relationFingerprint, relationIdentity, relationTitle, type RelationIdentity } from '../query/relation-extends.js';
+import { AuthoredRelationshipIndex, authoredRelationshipLocation, relationFingerprint, relationIdentity, relationTitle, type RelationIdentity } from '../query/relation-extends.js';
 import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
   DeploymentEndpoint,
@@ -174,6 +174,7 @@ import {
 } from './deployment-ops.js';
 import {
   addRelationshipEdit,
+  checkRelationshipExtendPlacement,
   removeRelationNodeEdit,
   selectedRelationshipPatchEdits,
   buildExtendRelationTitleEdit,
@@ -305,6 +306,7 @@ import {
   type AddElementExtendOpts,
   type AddRelationshipExtendOpts,
   type ExtendContributions,
+  type SelectedAuthoredExtend,
 } from './extend-ops.js';
 import { BodyInsertions } from './body-layout.js';
 import { getNodeIndent } from './indent.js';
@@ -313,6 +315,7 @@ import { normalizedMetadataValue, type MetadataMap, type MetadataSourceMap } fro
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 import { planCascade, planNavigateToCascade, type CascadePlan } from './cascade-ops.js';
 import {
+  AuthoredExtendError,
   InvalidWriteError,
   ReferencedRemovalError,
   type RelatedConstruct,
@@ -2437,14 +2440,20 @@ export class LikeC4Mutator {
       placement?: 'top' | 'nested';
       /** The loaded file of a `top` relationship (FR-021 default when absent) */
       file?: string;
+      /** Put an implicit-source relationship in this authored extension of its source element. */
+      extend?: ExtendAddress;
       /** Accept that an existing `extend a -> b` block of the same identity applies to the new relationship (D83) */
       shared?: boolean;
     },
   ): void {
-    checkReferenceInput(source, 'source');
-    checkReferenceInput(target, 'target');
+    const address = opts?.extend;
+    if (address !== undefined) checkRelationshipExtendPlacement(address, source, target, opts?.placement, opts?.file);
+    else {
+      checkReferenceInput(source, 'source');
+      checkReferenceInput(target, 'target');
+    }
     checkMetadata(opts?.metadata);
-    const placementKind = opts?.placement ?? 'top';
+    const placementKind = opts?.placement ?? (address === undefined ? 'top' : 'nested');
     if (placementKind !== 'top' && placementKind !== 'nested') {
       throw new InvalidWriteError('placement', `${JSON.stringify(placementKind)} is not 'top' or 'nested'`);
     }
@@ -2463,6 +2472,12 @@ export class LikeC4Mutator {
     }
     checkTags(opts?.tags, this.workspace);
     checkStyle(opts?.style, 'relationship', this.workspace);
+    const { placement: _placement, file: _file, shared: _shared, extend: _extend, ...written } = opts ?? {};
+    if (address !== undefined) {
+      const selected = selectAuthoredElementExtend(this.workspace, this.documents, this.editableFiles, source, address, 'source', 'extend');
+      this.addImplicitRelationshipInExtend(source, target, label, written, selected, opts?.shared === true);
+      return;
+    }
     // `file`, else the default file (FR-021, D62): its first `model` block, else a new one.
     const placement = placementKind === 'top'
       ? chooseBlockPlacement('model', this.editableDocuments(), opts?.file)
@@ -2495,7 +2510,6 @@ export class LikeC4Mutator {
           : `'${source}' (${sourceFqn}) and '${target}' (${targetFqn}) are parent and child: LikeC4 rejects such a relationship`,
       );
     }
-    const { placement: _placement, file: _file, shared: _shared, ...written } = opts ?? {};
     if (placementKind === 'top') {
       if (!opts?.shared) this.rejectExtendedIdentity(sourceFqn, targetFqn, this.newRelationTitle(doc, label), opts?.kind, opts?.bidirectional === true);
       refusedOn('file', () => this.applyEdit(filename, addRelationshipEdit(doc, sourceRef.spelling, targetRef.spelling, label, written, placement)));
@@ -2515,6 +2529,62 @@ export class LikeC4Mutator {
     const [edit] = inserts.apply([]);
     if (!edit) throw new Error('Internal error: no edit for the nested relationship');
     refusedOn('source', () => this.applyEdit(sourceFile, edit));
+  }
+
+  private addImplicitRelationshipInExtend(
+    source: string,
+    target: string,
+    label: TextInput | undefined,
+    written: Omit<Parameters<typeof generateRelationship>[0], 'indent' | 'source' | 'target' | 'label'>,
+    selected: SelectedAuthoredExtend<ReturnType<WorkspaceIndex['extendBlocks']>[number]>,
+    shared: boolean,
+  ): void {
+    const { doc, inserts, address, block } = selected;
+    const { file, occurrence } = address;
+    const resolver = new DocumentReferenceResolver(doc.ast, this.workspace);
+    const input = resolver.resolveInputInModel(target, block.node);
+    const binding = input && resolver.resolveInModelBinding(input.spelling, block.node);
+    const initialTarget = binding && this.workspace.declarationName(binding.fqn, binding.node);
+    if (!input || !binding || !initialTarget || !this.workspace.declarationName(binding.fqn)) {
+      throw new InvalidWriteError('target', 'the target has no unique visible declaration in the selected extension');
+    }
+    if (isSameHierarchy(source, binding.fqn)) {
+      throw new InvalidWriteError('target', 'the target must be outside the source element and its ancestor or descendant path');
+    }
+    const initialSource = this.workspace.declarationName(source)!;
+    const eol = lineEndingOf(doc.fullText);
+    inserts.append(generateRelationship({ indent: inserts.innerIndent, source: '', target: input.spelling, label, ...written }, eol) + '\n');
+    const edits = inserts.apply([]);
+    const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]), true);
+    this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'source', (_snapshot, _catalogue, documents, workspace) => {
+      const extension = extendOccurrences(workspace.extendBlocks(source)).find(candidate =>
+        candidate.address?.file === file && candidate.address.occurrence === occurrence);
+      const node = extension?.block.node.body?.elements?.at(-1);
+      const stagedDoc = documents.get(file)!;
+      const relation = resolveRelations(stagedDoc.ast, workspace).find(rel => rel.node === node);
+      const owner = workspace.declarationName(source);
+      if (!relation || relation.linkedSource !== undefined || relation.sourceFqn !== source ||
+          !sameReferenceLocation(initialSource, owner, carry)) {
+        throw new InvalidWriteError('source', 'the staged statement does not have the selected authored source');
+      }
+      const target = workspace.declarationName(relation.targetFqn, relation.linkedTargetNode);
+      if (!relation.resolved || relation.targetFqn !== binding.fqn || !sameReferenceLocation(initialTarget, target, carry)) {
+        throw new InvalidWriteError('target', 'the staged statement would bind a different target');
+      }
+      const proof = this.authoredRelationshipIndex(workspace, documents).extensions(file, node!);
+      if (!proof.complete) {
+        throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of contributing extensions cannot be established', proof.related);
+      }
+      if (!shared && proof.members.length > 0) {
+        const related = proof.members.map(authoredRelationshipLocation);
+        throw new InvalidWriteError('shared', 'the new relationship inherits the extensions at ' +
+          related.map(at => at.file + ':' + at.line + ':' + at.column).join(', ') + '; pass shared: true to accept them', related);
+      }
+    });
+  }
+
+  private authoredRelationshipIndex(workspace = this.workspace, documents: ReadonlyMap<string, ParsedDocument> = this.documents) {
+    return new AuthoredRelationshipIndex(workspace, documents, doc => new DocumentReferenceResolver(doc.ast, workspace));
   }
 
   private newRelationTitle(doc: ParsedDocument, label: TextInput | undefined): string {
@@ -5298,9 +5368,9 @@ export class LikeC4Mutator {
     else if (verify || strict || authored) {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
-      verify?.(next.snapshot, next.catalogue, documents);
+      verify?.(next.snapshot, next.catalogue, documents, next.workspace);
       if (strict || authored) {
-        const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue() };
+        const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace };
         if (strict) this.rejectUnprovenDeclarationReferences(before, next, carry, strict, 'default');
         if (authored) requireAuthoredBindings(before, next, carry, field, 'default', authored, moved);
       }
@@ -5339,10 +5409,10 @@ export class LikeC4Mutator {
       const current = new Map(project.files.map(file => [file, this.documents.get(file) ?? this.providerDocuments.get(file)!]));
       const prospective = new Map(project.files.map(file => [file, documents.get(file) ?? this.providerDocuments.get(file)!]));
       const before = selected
-        ? { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue() }
+        ? { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace }
         : planGeneration(current, this.projectIndexes!.get(project.id), project.id);
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
-      if (selected) verify?.(after.snapshot, after.catalogue, documents);
+      if (selected) verify?.(after.snapshot, after.catalogue, documents, after.workspace);
       if (strict) this.rejectUnprovenDeclarationReferences(before, after, carry, strict, project.id);
       if (authored) {
         requireAuthoredBindings(before, after, carry, field, project.id, selected ? authored : { ...authored, substitute: undefined }, moved);
@@ -6202,7 +6272,7 @@ export class LikeC4Mutator {
       };
       const verifyStaged = authored ? authored.verify : this.boundProject ? verify : undefined;
       const changedFiles = refusedOn(write.field, () => this.applyEditGroups(composed, write.field, movedDeclarations, verifyStaged, undefined, authoredCheck));
-      if (!this.boundProject && !authored) verify(this.referenceSnapshot(), this.referenceCatalogue(), this.documents);
+      if (!this.boundProject && !authored) verify(this.referenceSnapshot(), this.referenceCatalogue(), this.documents, this.workspace);
       return changedFiles;
     } catch (err) {
       this.restore(state);
@@ -6639,7 +6709,9 @@ interface MovedDeclarations {
   names: ReadonlyMap<number, { original: TextRange; current: ReferenceLocation }>;
 }
 
-type VerifyReferenceGeneration = (snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue, documents: ReadonlyMap<string, ParsedDocument>) => void;
+type VerifyReferenceGeneration = (
+  snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue, documents: ReadonlyMap<string, ParsedDocument>, workspace: WorkspaceIndex,
+) => void;
 
 interface ElementMovePlan extends TextRange {
   file: string;
@@ -6837,11 +6909,11 @@ function planGeneration(
   documents: ReadonlyMap<string, ParsedDocument>,
   workspace: WorkspaceIndex = new WorkspaceIndex([...documents].map(([file, doc]) => ({ file, ast: doc.ast }))),
   project?: string,
-): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot } {
+): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot; workspace: WorkspaceIndex } {
   const docs = [...documents].map(([file, doc]) => ({ file, ast: doc.ast }));
   const deployments = new DeploymentIndex(docs);
   const catalogue = buildReferenceCatalogue(workspace, deployments, new ViewIndex(docs), project);
-  return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments) };
+  return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments), workspace };
 }
 
 /** Throw on `type` when it is not a kind type (`element`, `relationship`, `deploymentNode`). */
