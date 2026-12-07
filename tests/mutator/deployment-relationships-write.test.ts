@@ -407,7 +407,8 @@ deployment {
   });
 
   it('refuses a path with two physical declarations of the reported instance id', () => {
-    const files = { ...base, 'dup.c4': 'deployment { extend prod.eu { worker = instanceOf app } }\n' };
+    const files = { ...base, 'base.c4': declared.replace('  vm worker\n', ''),
+      'dup.c4': 'deployment { extend prod.eu { worker = instanceOf app } }\n' };
     const m = LikeC4Mutator.fromFiles(files);
     expectRejected(m, 'target.id', () => m.addDeploymentRelationship(sender, worker, opts));
   });
