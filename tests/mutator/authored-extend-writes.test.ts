@@ -187,12 +187,17 @@ describe('authored relationship extensions', () => {
     const files = inOwner ? { 'base.c4': ownerWithExtension, [file]: text } : { 'base.c4': owner, 'ext.c4': extension, [file]: text };
     const mutator = LikeC4Mutator.fromFiles(files);
     const position = { file: 'base.c4', line: owner.slice(0, owner.indexOf(declaration)).split('\n').length, column: 3 };
-    const selector = { ...match, target, file: inOwner ? 'base.c4' : 'ext.c4', position, shared: true };
+    const selector = { ...match, target, file: inOwner ? 'base.c4' : 'ext.c4', position, occurrence: 1, shared: true };
     for (const write of [() => mutator.updateRelationshipExtend(selector, clear), () => mutator.removeRelationshipExtend(selector)]) {
       const error = reject(mutator, 'source', write);
       expect(error).toBeInstanceOf(AuthoredExtendError);
       expect(error).toMatchObject({ reason: 'indeterminate-extend-set',
         related: expect.arrayContaining([expect.objectContaining({ file, line })]) });
+    }
+    if (inOwner) {
+      const certain = LikeC4Mutator.fromFiles({ 'base.c4': ownerWithExtension });
+      expect(certain.updateRelationshipExtend(selector, { tags: ['fresh'] })).toEqual({ changedFiles: ['base.c4'] });
+      expect(certain.serialize()['base.c4']).toBe(ownerWithExtension.replace(block, block.replace('#old', '#fresh')));
     }
   });
 

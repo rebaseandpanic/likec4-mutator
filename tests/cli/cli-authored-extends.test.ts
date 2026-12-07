@@ -283,15 +283,12 @@ describe('addresses, selector precedence and reasons through SDK and both CLI ro
   it.each([
     { title: 'line shape first', file: extension, position: { ...atRelationship, line: 0 }, occurrence: 3, damaged: true, field: 'position.line' },
     { title: 'column shape first', file: extension, position: { ...atRelationship, column: 0 }, occurrence: 3, damaged: true, field: 'position.column' },
-    { title: 'damaged selected file before identity', file: extension, position: { ...atRelationship, line: 4 }, occurrence: 3, damaged: true, field: 'file',
-      reason: 'unusable-extend-file' },
     { title: 'stale position before ordinal', file: extension, position: { ...atRelationship, line: 4 }, occurrence: 3, damaged: false, field: 'position' },
     { title: 'ordinal with corrected position', file: extension, position: atRelationship, occurrence: 3, damaged: false, field: 'occurrence',
       reason: 'occurrence-out-of-range' },
     { title: 'unknown selected file', file: 'missing.c4', position: atRelationship, occurrence: 2, damaged: false, field: 'file' },
   ])('rejects $title', async ({ file, position, occurrence, damaged, field, reason }) => {
-    const uncertain = 'model { app = service }\n';
-    const files = damaged ? { ...simple, [extension]: authored + 'model { damaged = }\n', 'uncertain.c4': uncertain } : simple;
+    const files = damaged ? { ...simple, [extension]: authored + 'model { damaged = }\n' } : simple;
     const selector = { ...relation, file, position, occurrence };
     const m = LikeC4Mutator.fromFiles(files);
     const update = () => m.updateRelationshipExtend(selector, { tags: ['fresh'] });
@@ -301,6 +298,37 @@ describe('addresses, selector precedence and reasons through SDK and both CLI ro
     for (const route of routes) {
       const output = await refusal(route, files, args, { op: 'updateRelationshipExtend', ...selector, tags: ['fresh'] }, field);
       if (reason) expect(output).toContain('[' + reason + ']');
+    }
+  });
+
+  it.each([false, true])('checks selected-file damage before an independent incomplete recipient set (damaged: %s)', async damaged => {
+    const witnessFile = 'app/model/uncertain.c4';
+    const written = authored.replaceAll("app -> other 'reads'", "app -> known.leaf 'reads'");
+    const invalid = 'model { damaged = }';
+    const files = {
+      ...simple,
+      [extension]: written + (damaged ? invalid + '\n' : ''),
+      [relations]: edges.replace('other', 'known.leaf'),
+      [witnessFile]: "model { known = service { leaf = service } rival = service { leaf = service } }\nmodel {\n  app -> leaf 'reads'\n}\n",
+    };
+    const witness = damaged
+      ? { file: extension, line: written.split('\n').length, column: invalid.indexOf('}') + 1, construct: 'syntax-diagnostic' }
+      : { file: witnessFile, line: 3, column: 3, construct: 'relationship' };
+    const field = damaged ? 'file' : 'source';
+    const reason = damaged ? 'unusable-extend-file' : 'indeterminate-extend-set';
+    const selector = { ...selectedRelation, target: 'known.leaf', occurrence: 1, shared: true };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.getRelationships({ targetFqn: 'known.leaf' })).toMatchObject([{ sourceRange: { line: 1, column: 2 } }]);
+    expect(() => m.updateRelationshipExtend(selector, { tags: ['fresh'] })).toThrow(expect.objectContaining({
+      name: 'AuthoredExtendError', field, reason, related: expect.arrayContaining([witness]),
+    }));
+    expect(m.serialize()).toEqual(files);
+    const args = [...relationshipArgs('update-relationship-extend', selector), '--tags', 'fresh'];
+    args[args.indexOf('--target') + 1] = selector.target;
+    for (const route of routes) {
+      const output = await refusal(route, files, args, { op: 'updateRelationshipExtend', ...selector, tags: ['fresh'] }, field);
+      expect(output).toContain('[' + reason + ']');
+      expect(output).toContain([witness.file, witness.line, witness.column].join(':'));
     }
   });
 
