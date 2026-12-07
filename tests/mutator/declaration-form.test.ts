@@ -304,7 +304,16 @@ it('F03 validates forms and selector uniqueness before byte-identical no-ops', (
   expect(recovered.validate().length).toBeGreaterThan(0);
   expect(() => recovered.updateElement('system', { declarationForm: 'kind-first' })).toThrow(expect.objectContaining({ field: 'declarationForm' }));
   expect(() => recovered.updateDeploymentNode('prod', { declarationForm: 'kind-first' })).toThrow(expect.objectContaining({ field: 'declarationForm' }));
-  expect(recovered.serialize()).toEqual(erroneous);
+  expect(recovered.getElement('system')?.kind).toBe('service');
+  expect(recovered.getDeploymentNode('prod')?.title).toBe('prod');
+  for (const write of [
+    () => recovered.updateElement('system', { kind: 'service', declarationForm: 'kind-first' }),
+    () => recovered.updateElement('system', { declarationForm: 'name-first', title: 'Changed' }),
+    () => recovered.updateDeploymentNode('prod', { declarationForm: 'name-first', title: 'Changed' }),
+  ]) {
+    expect(write).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'declarationForm' }));
+    expect(recovered.serialize()).toEqual(erroneous);
+  }
 });
 
 it('F03 rejects read-only declarations and an instance form without publishing another edit', async () => {
