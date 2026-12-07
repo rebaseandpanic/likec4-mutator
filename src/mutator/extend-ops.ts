@@ -245,7 +245,7 @@ export function patchAuthoredExtend<Block extends ExtendCandidate>(
       kept[kept.length - 1] = { offset: previous.offset, end: Math.max(previous.end, edit.end), newText: previous.newText || edit.newText };
     } else kept.push(edit);
   }
-  const links = patch.links === undefined ? undefined : planBodyLinkReplacement(node, fullText, indent, patch.links, inserts);
+  const links = patch.links === undefined ? undefined : planBodyLinkReplacement(node, fullText, indent, patch.links, inserts, true);
   return inserts.apply(links?.(kept) ?? kept);
 }
 

@@ -394,6 +394,7 @@ export function planBodyLinkReplacement(
   indent: string,
   links: Array<{ url: string; label?: string }>,
   inserts: BodyInsertions,
+  preserveLinkLineEnding = false,
 ): (neighbors: readonly TextEdit[]) => TextEdit[] {
   const { existing, written } = planLinkReplacement(node.body?.props ?? [], links);
   if (existing.length === 0) {
@@ -406,7 +407,7 @@ export function planBodyLinkReplacement(
     );
     return neighbors => insert ? [...neighbors, insert] : [...neighbors];
   }
-  return neighbors => editLinkSpans(fullText, existing, neighbors, inserts.contentStart, written, inserts.innerIndent);
+  return neighbors => editLinkSpans(fullText, existing, neighbors, inserts.contentStart, written, inserts.innerIndent, preserveLinkLineEnding);
 }
 
 interface LinkProperty {
@@ -486,6 +487,7 @@ export function editLinkSpans(
   contentStart: number,
   replacement: readonly WrittenLink[] = [],
   innerIndent = '',
+  preserveLinkLineEnding = false,
 ): TextEdit[] {
   const spans: Array<{ offset: number; end: number }> = [];
   for (const link of existing) {
@@ -498,12 +500,15 @@ export function editLinkSpans(
     const written = index === 0 ? replacement : [];
     const lineStart = Math.max(sourcePayloadStart(fullText), fullText.lastIndexOf('\n', offset - 1) + 1);
     const indentation = /^[ \t]*/.exec(fullText.slice(lineStart, offset))![0];
+    const nextLine = fullText.indexOf('\n', end);
+    const eol = preserveLinkLineEnding && nextLine !== -1
+      ? fullText[nextLine - 1] === '\r' ? '\r\n' : '\n'
+      : lineEndingOf(fullText);
     const commentLead = /^[ \t]*(?=\/\/)/.exec(fullText.slice(end));
     if (commentLead) {
       const comment = end + commentLead[0].length;
       const trimmedPrefix = fullText.slice(lineStart, offset).replace(/[ \t]+$/, '');
       const before = lineStart + trimmedPrefix.length;
-      const eol = lineEndingOf(fullText);
       // Leave the original comment and its line terminator in the source.
       // Retain source copies when folding a neighboring body edit. An inline
       // edit to the declaration header stays outside the body replacement.
@@ -533,7 +538,8 @@ export function editLinkSpans(
       } else {
         const lines = written.map(({ text }) => (ownLine ? indentation : innerIndent) + text + eol).join('');
         edits.push({
-          offset: before, end: comment, newText: (ownLine ? '' : eol) + lines + indentation, preserveStandaloneLineComments: true,
+          offset: before, end: comment, newText: (ownLine ? '' : eol) + lines + indentation,
+          preserveLineEndings: preserveLinkLineEnding, preserveStandaloneLineComments: true,
         });
       }
       continue;
@@ -551,7 +557,8 @@ export function editLinkSpans(
     }
     else if (removal.wholeLines) {
       edits.push({
-        ...removal, newText: written.map(({ text }) => indentation + text + '\n').join(''), preserveStandaloneLineComments: true,
+        ...removal, newText: written.map(({ text }) => indentation + text + eol).join(''),
+        preserveLineEndings: preserveLinkLineEnding, preserveStandaloneLineComments: true,
       });
     } else {
       // The URI lexer would absorb a neighboring token after a bare URL.
