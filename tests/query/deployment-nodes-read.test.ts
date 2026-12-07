@@ -508,7 +508,7 @@ describe('read edge cases', () => {
       info: () => null,
       node: () => undefined,
     });
-    const [extension] = query.getNode('prod.eu')!.extendedBy;
+    const [extension] = query.node('prod.eu')!.extendedBy;
     expect(extension).toMatchObject({
       sourceRange: { offset: offsetOf(parsed.fullText, 'extend prod.eu') },
       tags: ['c'],
