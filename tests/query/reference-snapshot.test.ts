@@ -21,6 +21,7 @@ import {
   compareReferenceSnapshots,
   pairReferenceSnapshots,
   takeReferenceSnapshot,
+  type CarryReferenceLocation,
   type ReferenceRecord,
   type ReferenceSnapshot,
 } from '../../src/query/reference-snapshot.js';
@@ -56,10 +57,14 @@ function parse(files: Record<string, string>): Documents {
   });
 }
 
-function snapshot(documents: Documents, removed?: ReadonlySet<object>): ReferenceSnapshot {
+function generation(documents: Documents, removed?: ReadonlySet<object>) {
   const deployments = new DeploymentIndex(documents);
   const catalogue = buildReferenceCatalogue(new WorkspaceIndex(documents), deployments, new ViewIndex(documents));
-  return takeReferenceSnapshot(catalogue, deployments, removed);
+  return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments, removed) };
+}
+
+function snapshot(documents: Documents, removed?: ReadonlySet<object>): ReferenceSnapshot {
+  return generation(documents, removed).snapshot;
 }
 
 /** The records of one role and text, in source order; at least one must exist. */
@@ -231,14 +236,9 @@ deployment {
     { duplicate: 'intermediate node', after: 'vm p { vm zone { vm leaf } vm zone }' },
   ])('refuses a physical deployment binding with a duplicate $duplicate', ({ after }) => {
     const site = 'deployment { extend p.zone.leaf {} }';
-    const generation = (declarations: string) => {
-      const documents = parse({ 'nodes.c4': `${SPEC}deployment { ${declarations} }`, 'site.c4': site });
-      const deployments = new DeploymentIndex(documents);
-      const catalogue = buildReferenceCatalogue(new WorkspaceIndex(documents), deployments, new ViewIndex(documents));
-      return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments) };
-    };
-    const original = generation('vm p { vm zone { vm leaf } }');
-    const changed = generation(after);
+    const documents = (nodes: string) => parse({ 'nodes.c4': `${SPEC}deployment { ${nodes} }`, 'site.c4': site });
+    const original = generation(documents('vm p { vm zone { vm leaf } }'));
+    const changed = generation(documents(after));
     const [oldSite] = recordsOf(original.snapshot, 'deployment extend target', 'p.zone.leaf');
     const [newSite] = recordsOf(changed.snapshot, 'deployment extend target', 'p.zone.leaf');
     expect(oldSite!.target?.key).toBe('deployment:p.zone.leaf');
@@ -333,6 +333,34 @@ describe('change detection and internal errors (row 31)', () => {
     expect(changes[0]).toMatchObject({ file: 'm.c4', role: 'instanceOf target', text: 'app.x' });
     expect(changes[0]!.before.key).toBe(keyOf({ model: 'app.inner.x' }));
     expect(changes[0]!.after?.key).toBe(keyOf({ model: 'app.x' }));
+  });
+
+  it('refuses a required site whose logical key changes even when the same name token was carried', async () => {
+    const site = 'deployment { vm p { instanceOf app.x } }';
+    const moved = MODEL.replace('      x = service\n', '').replace('    y = service\n', '    x = service\n    y = service\n');
+    const beforeFiles = { 'nodes.c4': MODEL, 'site.c4': site };
+    const afterFiles = { 'nodes.c4': moved, 'site.c4': site };
+    const target = async (files: Record<string, string>) =>
+      (await linkedReferences(files)).find((record) => record.role === 'instanceOf')?.target;
+    expect(await target(beforeFiles)).toEqual({ model: 'app.inner.x' });
+    expect(await target(afterFiles)).toEqual({ model: 'app.x' });
+
+    const before = generation(parse(beforeFiles));
+    const after = generation(parse(afterFiles));
+    const [oldSite] = recordsOf(before.snapshot, 'instanceOf target', 'app.x');
+    const [newSite] = recordsOf(after.snapshot, 'instanceOf target', 'app.x');
+    const oldOffset = MODEL.indexOf('x = service');
+    const newOffset = moved.indexOf('x = service');
+    expect(before.catalogue.physicalBinding(oldSite!.entry)).toEqual([
+      expect.objectContaining({ file: 'nodes.c4', range: expect.objectContaining({ offset: oldOffset, end: oldOffset + 1 }) }),
+    ]);
+    expect(after.catalogue.physicalBinding(newSite!.entry)).toEqual([
+      expect.objectContaining({ file: 'nodes.c4', range: expect.objectContaining({ offset: newOffset, end: newOffset + 1 }) }),
+    ]);
+    const carry: CarryReferenceLocation = (location) => location.file === 'nodes.c4' && location.range.offset === oldOffset
+      ? { ...location, range: { ...location.range, offset: newOffset, end: newOffset + 1 } }
+      : location;
+    expect(changedRequiredReference(before, after, carry, (entry) => entry === oldSite!.entry)).toBe(oldSite);
   });
 
   it('reports a path through an instance whose element a new element re-targets', async () => {
