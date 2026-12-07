@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
-import { buildLikeC4Model, linkedViewReferences } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, expectValidLikeC4, linkedViewReferences } from '../helpers/likec4-model.js';
 
 const sourceWith = (links: string[]) => 'specification { element service }\nmodel {\n  app = service {\n'
   + links.map(link => '    ' + link + '\n').join('') + '  }\n}\n';
@@ -169,6 +169,7 @@ it.each([
   const source = start + header('Old label') + " technology 'Old' navigateTo overview   link: https://first.example 'A' // keep LF\n"
     + "      link https://second.example 'B';\r\n      description 'Old description'\r\n" + end;
   const options = { rootName: 'workspace', configs: { 'app/likec4.config.json': '{"name":"app"}' } };
+  await expectValidLikeC4({ [file]: source });
   const mutator = (await LikeC4Workspace.fromFiles({ ...options, files: { [file]: source } })).bind('app');
   const endpoints = { source: 'app.source', target: 'app.peer' };
   const observe = () => mutator.getRelationships({ sourceFqn: 'app.source' }).map(({ targetFqn }) => targetFqn);

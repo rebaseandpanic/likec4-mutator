@@ -183,6 +183,11 @@ export class BodyInsertions {
     return this.block.indent + '  ';
   }
 
+  /** First offset inside an existing block, immediately after its opening brace. */
+  get contentStart(): number {
+    return this.block.open + 1;
+  }
+
   private get eol(): LineEnding {
     return this.lineEnding ?? '\n';
   }
@@ -309,8 +314,8 @@ export class BodyInsertions {
    */
   private rewriteBlock(edits: readonly TextEdit[]): TextEdit[] {
     const { fullText } = this;
-    const { open, close, indent } = this.block;
-    const from = open + 1;
+    const { close, indent } = this.block;
+    const from = this.contentStart;
     const inside: TextEdit[] = [];
     const outside: TextEdit[] = [];
     for (const edit of edits) {

@@ -288,5 +288,5 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
     }
   }
   edits.push(...removalEditsForRanges(fullText, removed, { keepLineComments: true }));
-  return inserts.apply(links ? editLinkSpans(fullText, links.existing, edits) : edits);
+  return inserts.apply(links ? editLinkSpans(fullText, links.existing, edits, inserts.contentStart) : edits);
 }

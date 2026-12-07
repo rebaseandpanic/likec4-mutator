@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { BodyInsertions } from '../../src/mutator/body-layout.js';
 import { editLinkSpans, planLinkReplacement } from '../../src/mutator/cst-helpers.js';
 import { applyEdits, sourceCopies, type TextEdit } from '../../src/mutator/text-edit.js';
 import { C4Parser } from '../../src/parser/parser.js';
@@ -13,7 +14,8 @@ function replaceRelationLink(source: string, neighbors: TextEdit[]): TextEdit[] 
   const body = ast.models[0].elements.find((node: { $type: string }) => node.$type === 'Relation').body;
   const { existing, written } = planLinkReplacement(body.props, [{ url: 'https://same.example', label: 'New' }]);
   expect(existing).toHaveLength(1);
-  return editLinkSpans(source, existing, neighbors, written, '    ');
+  const inserts = BodyInsertions.forBlock(body.$cstNode, source, '  ');
+  return editLinkSpans(source, existing, neighbors, inserts.contentStart, written, inserts.innerIndent);
 }
 
 describe('composing a link replacement with neighboring property edits', () => {

@@ -406,7 +406,7 @@ export function planBodyLinkReplacement(
     );
     return neighbors => insert ? [...neighbors, insert] : [...neighbors];
   }
-  return neighbors => editLinkSpans(fullText, existing, neighbors, written, inserts.innerIndent);
+  return neighbors => editLinkSpans(fullText, existing, neighbors, inserts.contentStart, written, inserts.innerIndent);
 }
 
 interface LinkProperty {
@@ -483,6 +483,7 @@ export function editLinkSpans(
   fullText: string,
   existing: readonly Pick<LinkOccurrence, 'offset' | 'end'>[],
   neighbors: readonly TextEdit[],
+  contentStart: number,
   replacement: readonly WrittenLink[] = [],
   innerIndent = '',
 ): TextEdit[] {
@@ -504,13 +505,15 @@ export function editLinkSpans(
       const before = lineStart + trimmedPrefix.length;
       const eol = lineEndingOf(fullText);
       // Leave the original comment and its line terminator in the source.
-      // If a neighboring edit consumes the same spacing, retain its source
-      // copies in the combined replacement of the line prefix.
-      const prior = edits.filter(edit => edit.offset < offset && edit.end > lineStart && edit.end <= offset);
+      // Retain source copies when folding a neighboring body edit. An inline
+      // edit to the declaration header stays outside the body replacement.
+      const prior = edits.filter(edit =>
+        edit.offset >= contentStart && edit.offset < offset && edit.end > lineStart && edit.end <= offset,
+      );
       const ownLine = trimmedPrefix === '';
       if (prior.length > 0 && !ownLine) {
         let start = Math.min(before, ...prior.map(edit => edit.offset));
-        if (/^[ \t]*$/.test(fullText.slice(lineStart, start))) start = Math.min(lineStart, start);
+        if (/^[ \t]*$/.test(fullText.slice(lineStart, start))) start = Math.max(contentStart, Math.min(lineStart, start));
         const local = withLineEnding(prior, eol);
         const prefix = applyEdits(fullText.slice(start, offset), local.map(edit => ({
           ...edit, offset: edit.offset - start, end: edit.end - start,
