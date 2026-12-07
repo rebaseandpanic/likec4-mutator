@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
-import { buildLikeC4Model, expectAcceptedWrite, expectAgreesWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, expectAcceptedWrite, expectAgreesWithLikeC4, expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 // Each accepted write is checked against several LikeC4 builds.
 const SLOW = { timeout: 60_000 };
@@ -167,7 +167,7 @@ describe('adding a child to a selected authored extension', () => {
     expect(after).toEqual({ ...files, 'ext.c4': 'model {\n' + first + written + '}\n' });
     const slices = m.getElement('app')!.extendedBy.map(({ sourceRange }) => after['ext.c4']!.slice(sourceRange.offset, sourceRange.end));
     expect(slices).toEqual([first.trim(), written.trim()]);
-    expect(m.getElement('app.api')).toMatchObject({ fqn: 'app.api', file: 'ext.c4' });
+    expect(m.getElement('app.api')).toMatchObject({ fqn: 'app.api', sourceRange: { offset: after['ext.c4']!.indexOf('api = service') } });
     await expectValidLikeC4(after);
   });
 
@@ -199,7 +199,7 @@ describe('adding a child to a selected authored extension', () => {
     expect(m.getRelationships().map(r => r.targetFqn)).toEqual(['app.inner.y']);
   });
 
-  it('protects an unrecovered token and permits an ordinary reference to acquire the new binding', () => {
+  it('protects an unrecovered token and permits an ordinary reference to acquire the new binding', async () => {
     const files = {
       'base.c4': declarations + 'model { client = system }\n',
       'ext.c4': extensions,
@@ -212,9 +212,9 @@ describe('adding a child to a selected authored extension', () => {
 
     const ordinary = { ...files, 'consumer.c4': 'model { client -> app.zork }\n' };
     const control = LikeC4Mutator.fromFiles(ordinary);
-    expect(control.getRelationships().filter(r => r.targetFqn === 'app.zork')).toEqual([]);
+    expect(await linkedCatalogueReferences(ordinary)).toContainEqual(expect.objectContaining({ text: 'app.zork', target: null }));
     expect(add(control)).toBe('app.zork');
-    expect(control.getRelationships().map(r => r.targetFqn)).toEqual(['app.zork']);
+    expect(await linkedCatalogueReferences(control.serialize())).toContainEqual(expect.objectContaining({ text: 'app.zork', target: { model: 'app.zork' } }));
     expect(control.serialize()['consumer.c4']).toBe(ordinary['consumer.c4']);
   });
 });
