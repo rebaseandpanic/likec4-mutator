@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import { computedViews, expectValidLikeC4, linkedViewReferences, parsedViews } from '../helpers/likec4-model.js';
 import { expectValidViewWrite, expectViewWriteOnInvalidInput } from '../helpers/view-writes.js';
 
@@ -54,7 +55,7 @@ it.each([
 ])('preserves separators and comment placement on $header', async ({ header, tail }) => {
   const head = 'specification { element service deploymentNode vm }\n'
     + 'model { a = service b = service a -> b }\n'
-    + 'deployment { prod = vm { replica = instanceOf a } }\nviews {\n  ' + header + ' {\n';
+    + 'deployment { prod = vm { replica = instanceOf a } }\nviews {\n  ' + header + ' {\n    routing ortho\n';
   const end = tail + '  }\n}\n';
   const mutator = LikeC4Mutator.fromFiles({
     'model.c4': head + "    link: https://selected.example 'Old'; // keep\n" + end,
@@ -65,7 +66,24 @@ it.each([
   expect(edited['model.c4']).toBe(head + "    link: https://selected.example 'New';\n    // keep\n" + end);
   expect(mutator.getView('selected')?.links).toEqual([update]);
   const parsed = (await parsedViews(edited)).find(({ view }) => view.id === 'selected');
+  expect(parsed?.view).toMatchObject({ routing: 'ortho' });
   expect(parsed?.view.links?.map(({ url, title }) => [url, title])).toEqual([['https://selected.example', 'New']]);
+});
+
+it('keeps the comment indentation when clearing a view description beside a replaced link', async () => {
+  const head = '  view v {\r\n';
+  const tail = '    include *\r\n  }\r\n';
+  const crlfFiles = (body: string) => ({ 'm.c4': MODEL.replaceAll('\n', '\r\n') + 'views {\r\n' + head + body + tail + '}\r\n' });
+  const before = crlfFiles("    description 'Old'   link: https://same.example 'Old' // keep LF\n");
+  await expectValidLikeC4(before);
+  const mutator = LikeC4Mutator.fromFiles(before);
+  expect(mutator.updateView('v', {
+    description: null, links: [{ url: 'https://same.example', label: 'New' }],
+  })).toEqual({ changedFiles: ['m.c4'] });
+  expect(mutator.serialize()).toEqual(crlfFiles("    link: https://same.example 'New'\r\n    // keep LF\n"));
+  const parsed = (await parsedViews(mutator.serialize())).find(({ view }) => view.id === 'v')!.view;
+  expect(parsed.description ?? undefined).toBeUndefined();
+  expect(parsed.links).toEqual([{ url: 'https://same.example', title: 'New' }]);
 });
 
 // ---------------------------------------------------------------------------
@@ -148,8 +166,10 @@ describe('tags and links REPLACE (row 58)', SLOW, () => {
   const BEFORE = files("  view v {\n    #next\n    link https://example.com/old 'Old'\n    include *\n  }\n");
 
   it('replaces the tags and the links', async () => {
-    await expectValidLikeC4(BEFORE);
-    const m = LikeC4Mutator.fromFiles(BEFORE);
+    const before = files("  view v {\n    #\n    next\n    link https://example.com/old 'Old'\n    include *\n  }\n");
+    await expectValidLikeC4(before);
+    expect((await parsedViews(before)).find(({ view }) => view.id === 'v')?.view.tags).toEqual(['next']);
+    const m = LikeC4Mutator.fromFiles(before);
     m.updateView('v', {
       tags: ['beta', 'next'],
       links: [{ url: 'https://example.com/a', label: 'A' }, { url: '/docs/b.md' }],
@@ -160,13 +180,14 @@ describe('tags and links REPLACE (row 58)', SLOW, () => {
     );
     // Tags in LikeC4's parse order, links with URL and title.
     const parsed = (await parsedViews(after)).find((e) => e.view.id === 'v')!.view as { tags?: string[] | null; links?: Array<{ url: string; title?: string }> | null };
+    expect(parsed.tags).toEqual(['beta', 'next']);
     expect(m.getView('v')!.tags).toEqual(parsed.tags);
     expect(m.getView('v')!.links).toEqual([{ url: 'https://example.com/a', label: 'A' }, { url: '/docs/b.md' }]);
     expect(parsed.links!.map((l) => [l.url, l.title])).toEqual([
       ['https://example.com/a', 'A'],
       ['/docs/b.md', undefined],
     ]);
-    await expectValidViewWrite(m, BEFORE);
+    await expectValidViewWrite(m, before);
   });
 
   it('removes tags and links given []', async () => {
@@ -291,6 +312,22 @@ describe('updateView addresses one named view (row 61)', () => {
 
 describe('writes next to errors (row 62)', SLOW, () => {
   const BROKEN = "views {\n  view broken {\n    include *\n  }\n}\nmodel {\n  x = system 'unclosed\n}\n";
+
+  it('leaves an incomplete recovered link unchanged when clearing links', () => {
+    const before = files('  view v {\n    include *\n    link:\n  }\n');
+    const source = before['m.c4']!;
+    const { ast, errors } = new C4Parser().parse(source);
+    expect(errors).toEqual([expect.objectContaining({ offset: source.indexOf('  }\n', source.indexOf('link:')) + 2 })]);
+    const view = ast.views[0].views[0];
+    expect(view).toMatchObject({ name: 'v', body: { $cstNode: { text: '{\n    include *\n    link:\n  }' } } });
+    const link = view.body.props.find((prop: { $type: string }) => prop.$type === 'LinkProperty');
+    expect(link?.$cstNode?.text).toBe('link:');
+    expect(link.value).toBeUndefined();
+
+    const mutator = LikeC4Mutator.fromFiles(before);
+    expect(mutator.updateView('v', { links: [] })).toEqual({ changedFiles: [] });
+    expect(mutator.serialize()).toEqual(before);
+  });
 
   it('updates tags and links of a view in a clean file while another file has a syntax error', async () => {
     const before = { ...files('  view v {\n    include *\n  }\n'), 'z.c4': BROKEN };

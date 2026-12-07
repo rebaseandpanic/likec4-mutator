@@ -263,6 +263,33 @@ describe('order, routing and variant (row 28)', () => {
     await expectValidViewWrite(mutator, FILES);
   });
 
+  it('inserts a property before a compact view rule adjacent to the opening brace', async () => {
+    const before = withViews('  view v {include *}\n');
+    const mutator = LikeC4Mutator.fromFiles(before);
+    expect(mutator.updateView('v', { order: 2 })).toEqual({ changedFiles: ['m.c4'] });
+    const edited = mutator.serialize();
+    expect(edited).toEqual(withViews('  view v {\n    order 2\n    include *\n  }\n'));
+    expect((await lc4View(edited, 'v')).order).toBe(2);
+    await expectValidViewWrite(mutator, before);
+  });
+
+  it('keeps an LF comment at the first rule anchor when replacing the rule with a view property', async () => {
+    const body = "  view v { link https://same.example 'Old' autoLayout TopBottom // anchor note\n    include *\r\n  }\r\n";
+    const before = { 'm.c4': HEAD.replaceAll('\n', '\r\n') + 'views {\r\n' + body + '}\r\n' };
+    await expectValidLikeC4(before);
+    const mutator = LikeC4Mutator.fromFiles(before);
+    expect(mutator.updateView('v', {
+      description: 'New', autoLayout: null, links: [{ url: 'https://same.example', label: 'New' }],
+    })).toEqual({ changedFiles: ['m.c4'] });
+    const edited = mutator.serialize();
+    expect(edited['m.c4']).toMatch(/    description 'New'\r\n[ \t]*\/\/ anchor note\n    include \*\r\n/);
+    expect(mutator.getView('v')?.rules.map(({ kind }) => kind)).toEqual(['include']);
+    expect(await lc4View(edited, 'v')).toMatchObject({
+      description: { txt: 'New' }, links: [{ url: 'https://same.example', title: 'New' }],
+    });
+    await expectValidViewWrite(mutator, before);
+  });
+
   it('replaces them in place', async () => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
     mutator.updateView('w', { order: 7, routing: 'ortho' });

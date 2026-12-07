@@ -1,5 +1,56 @@
 import { describe, it, expect } from 'vitest';
-import { applyEdits, type TextEdit } from '../../src/mutator/text-edit.js';
+import { editLinkSpans, planLinkReplacement } from '../../src/mutator/cst-helpers.js';
+import { applyEdits, sourceCopies, type TextEdit } from '../../src/mutator/text-edit.js';
+import { C4Parser } from '../../src/parser/parser.js';
+import { carryReferenceRange } from '../../src/query/reference-snapshot.js';
+
+const relationHead = 'specification { element service }\nmodel {\n  a = service\n  b = service\n  a -> b {\n';
+const relationTail = '  }\n}\nviews { dynamic view overview { a -> b } }\n';
+
+function replaceRelationLink(source: string, neighbors: TextEdit[]): TextEdit[] {
+  const { ast, errors } = new C4Parser().parse(source);
+  expect(errors).toEqual([]);
+  const body = ast.models[0].elements.find((node: { $type: string }) => node.$type === 'Relation').body;
+  const { existing, written } = planLinkReplacement(body.props, [{ url: 'https://same.example', label: 'New' }]);
+  expect(existing).toHaveLength(1);
+  return editLinkSpans(source, existing, neighbors, written, '    ');
+}
+
+describe('composing a link replacement with neighboring property edits', () => {
+  it('translates the unchanged view reference and drops the edited literal and trimmed spaces', () => {
+    const source = relationHead
+      + "    technology 'Old' navigateTo overview description 'Short'   link: https://same.example 'Old' // keep\n"
+      + relationTail;
+    const range = (token: string) => {
+      const offset = source.indexOf(token, relationHead.length);
+      return { offset, end: offset + token.length };
+    };
+    const edits = replaceRelationLink(source, [
+      { ...range("'Old'"), newText: "'New value'" },
+      { ...range("'Short'"), newText: "'Longer description'" },
+    ]);
+    const edited = applyEdits(source, edits);
+    expect(edited).toBe(relationHead
+      + "    technology 'New value' navigateTo overview description 'Longer description'\n"
+      + "    link: https://same.example 'New'\n    // keep\n" + relationTail);
+    const copies = sourceCopies(source, 0, source.length, edits);
+    const offset = edited.indexOf('overview');
+    expect(carryReferenceRange(range('overview'), copies)).toEqual({ offset, end: offset + 'overview'.length });
+    expect(carryReferenceRange(range("'Short'"), copies)).toBeUndefined();
+    const blanks = source.indexOf('   link:');
+    expect(carryReferenceRange({ offset: blanks, end: blanks + 3 }, copies)).toBeUndefined();
+  });
+
+  it('starts the replacement directly after a property edit that already ends in LF', () => {
+    const source = relationHead + "    technology 'Old' description 'Short'   link: https://same.example 'Old' // keep\n" + relationTail;
+    const edits = replaceRelationLink(source, [{
+      offset: relationHead.length, end: source.indexOf('link:'), newText: "    technology 'New'\n",
+    }]);
+    const edited = applyEdits(source, edits);
+    expect(edited).toBe(relationHead + "    technology 'New'\n    link: https://same.example 'New'\n    // keep\n" + relationTail);
+    expect(new C4Parser().parse(edited).errors).toEqual([]);
+  });
+});
 
 describe('applyEdits', () => {
   it('should apply a single insertion', () => {

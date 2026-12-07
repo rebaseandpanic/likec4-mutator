@@ -214,11 +214,15 @@ describe('LikeC4Mutator.updateElement', () => {
   });
 
   it('should update element with links', () => {
-    const m = makeMutator();
-    m.updateElement('app.api', { links: [{ url: 'https://api.example.com', label: 'Docs' }] });
-
-    const src = m.serialize()['model.c4'];
-    expect(src).toContain("link https://api.example.com 'Docs'");
+    const before = "specification { element service }\nmodel {\n  api = service {\n    technology 'Keep'\n  }\n}\n";
+    const m = LikeC4Mutator.fromFiles({ 'model.c4': before });
+    const links = [{ url: 'https://api.example.com', label: 'Docs' }, { url: 'https://status.example.com' }];
+    expect(m.updateElement('api', { links })).toEqual({ changedFiles: ['model.c4'] });
+    expect(m.serialize()['model.c4']).toBe(before.replace(
+      "    technology 'Keep'\n",
+      "    technology 'Keep'\n    link https://api.example.com 'Docs'\n    link https://status.example.com\n",
+    ));
+    expect(m.getElement('api')?.links).toEqual(links);
     expect(m.validate()).toHaveLength(0);
   });
 
