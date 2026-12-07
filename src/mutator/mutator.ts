@@ -72,7 +72,7 @@ import {
   writtenSegments,
   type PairingStage,
 } from './rename-ops.js';
-import { AuthoredRelationshipIndex, authoredRelationshipLocation, relationFingerprint, relationIdentity, relationTitle, type RelationIdentity } from '../query/relation-extends.js';
+import { AuthoredRelationshipIndex, authoredRelationshipLocation, relationFingerprint, relationIdentity, relationTitle, type AuthoredRelationshipMember, type RelationIdentity } from '../query/relation-extends.js';
 import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
   DeploymentEndpoint,
@@ -2286,16 +2286,7 @@ export class LikeC4Mutator {
     if (!found.complete) {
       throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of contributing extensions cannot be established', found.related);
     }
-    const identity = relationIdentity(relationship.relation);
-    const effective = relationship.relation.resolved
-      ? this.workspace.extendRelationBlocks(identity).filter(block => block.file === selector.file)
-      : [];
-    if (effective.length !== found.members.length || effective.some((block, i) => block.node !== found.members[i]?.node)) {
-      const sites = new Map([...effective, ...found.members].map(block => [block.node, block]));
-      throw new AuthoredExtendError('source', 'indeterminate-extend-set',
-        'the effective extension addresses do not agree with the proven physical blocks',
-        authoredExtendLocations([...sites.values()]));
-    }
+    assertEffectiveRelationshipExtensions(this.workspace, relationship.relation, found.members, selector.file);
     if (found.members.length === 0) {
       throw new AuthoredExtendError('source', 'no-applicable-extend', 'no authored extension applies to the selected relationship in ' + JSON.stringify(selector.file),
         [{ ...positionOf(relationship), construct: 'relationship' }]);
@@ -2305,7 +2296,7 @@ export class LikeC4Mutator {
     if (!recipients.complete) {
       throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of relationships receiving this extension cannot be established', recipients.related);
     }
-    const key = relationFingerprint(this.workspace.effectiveIdentity(identity));
+    const key = relationFingerprint(this.workspace.effectiveIdentity(relationIdentity(relationship.relation)));
     const effectiveRecipients: RelatedConstruct[] = [
       { ...positionOf(relationship), construct: 'relationship' },
       ...this.relationshipsAtIdentity(key, relationship.relation.node),
@@ -2754,6 +2745,7 @@ export class LikeC4Mutator {
       if (!proof.complete) {
         throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of contributing extensions cannot be established', proof.related);
       }
+      assertEffectiveRelationshipExtensions(workspace, relation, proof.members);
       if (!shared && proof.members.length > 0) {
         const related = proof.members.map(authoredRelationshipLocation);
         throw new InvalidWriteError('shared', 'the new relationship inherits the extensions at ' +
@@ -7041,6 +7033,19 @@ interface AuthoredReferenceCheck {
 
 function referenceSiteKey({ file, range }: ReferenceLocation): string {
   return JSON.stringify([file, range.offset, range.end]);
+}
+
+/** Reads and selected writes use the same effective extensions and source order. */
+function assertEffectiveRelationshipExtensions(
+  workspace: WorkspaceIndex, relation: ResolvedRelation, proven: readonly AuthoredRelationshipMember[], file?: string,
+): void {
+  const effective = relation.resolved
+    ? workspace.extendRelationBlocks(relationIdentity(relation)).filter(block => file === undefined || block.file === file)
+    : [];
+  if (effective.length === proven.length && effective.every((block, i) => block.node === proven[i]?.node)) return;
+  const sites = new Map([...effective, ...proven].map(block => [block.node, block]));
+  throw new AuthoredExtendError('source', 'indeterminate-extend-set',
+    'the effective extension addresses do not agree with the proven physical blocks', authoredExtendLocations([...sites.values()]));
 }
 
 function sameDeploymentBindings(
