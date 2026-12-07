@@ -177,11 +177,17 @@ describe('authored relationship extensions', () => {
       text: "model { known = service { api = service } }\nmodel { elsewhere = service { api = service } }\nmodel {\n  app -[calls]-> api 'reads'\n}\n" },
     { uncertainty: 'winning kind title', target: 'ext', file: 'z-spec.c4', line: 3,
       text: "specification {\n  relationship calls {\n    title\n  }\n}\nmodel { app -[calls]-> ext }\n" },
-  ])('refuses when $uncertainty could change the recipients', ({ target, file, line, text }) => {
-    const owner = BASE.replace('  ext = service\n', "  ext = service\n  app -[calls]-> " + target + " 'reads'\n");
-    const extension = "model {\n  extend app -[calls]-> " + target + " 'reads' { #old }\n}\n";
-    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': owner, 'ext.c4': extension, [file]: text });
-    const selector = { ...match, target, file: 'ext.c4', shared: true };
+  ])('refuses when $uncertainty could change the recipients', ({ uncertainty, target, file, line, text }) => {
+    const declaration = "  app -[calls]-> " + target + " 'reads'\n";
+    const owner = BASE.replace('  ext = service\n', '  ext = service\n' + declaration);
+    const block = "  extend app -[calls]-> " + target + " 'reads' { #old }\n";
+    const extension = 'model {\n' + block + '}\n';
+    const inOwner = uncertainty === 'implicit owner';
+    const ownerWithExtension = owner.replace(declaration, declaration + block);
+    const files = inOwner ? { 'base.c4': ownerWithExtension, [file]: text } : { 'base.c4': owner, 'ext.c4': extension, [file]: text };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const position = { file: 'base.c4', line: owner.slice(0, owner.indexOf(declaration)).split('\n').length, column: 3 };
+    const selector = { ...match, target, file: inOwner ? 'base.c4' : 'ext.c4', position, shared: true };
     for (const write of [() => mutator.updateRelationshipExtend(selector, clear), () => mutator.removeRelationshipExtend(selector)]) {
       const error = reject(mutator, 'source', write);
       expect(error).toBeInstanceOf(AuthoredExtendError);
