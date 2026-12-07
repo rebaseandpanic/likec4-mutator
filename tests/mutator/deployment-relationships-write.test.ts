@@ -30,6 +30,7 @@ import {
   expectDeploymentNodesAgreeWithLikeC4,
   expectDeploymentRelationshipsAgreeWithLikeC4,
   expectValidLikeC4,
+  linkedCatalogueReferences,
   validateLikeC4,
 } from '../helpers/likec4-model.js';
 
@@ -358,6 +359,71 @@ describe('endpoints of an addition (row 65)', () => {
     ]) {
       expect(await validateLikeC4(written(line)), line).not.toEqual([]);
     }
+  });
+});
+
+describe('adding explicit relationships to a selected deployment extension', () => {
+  const declared = `specification { element service deploymentNode vm }
+model { app = service { leaf = service other = service } }
+deployment {
+  vm prod {
+    vm eu
+  }
+  vm sender
+  vm worker
+  vm sink
+  vm remote1 { vm ambiguous }
+  vm remote2 { vm ambiguous }
+}
+`;
+  const first = '  extend prod.eu { vm spare }\n';
+  const local = '  extend prod.eu {\n    vm sender\n    worker = instanceOf app\n  }\n';
+  const extension = 'deployment {\n' + first + local + '}\n';
+  const base = { 'base.c4': declared, 'ext.c4': extension };
+  const opts = { extend: { node: 'prod.eu', file: 'ext.c4', occurrence: 2 }, title: 'Selected' };
+  const sender = { id: 'sender' };
+  const worker = { id: 'worker', element: 'app.leaf' };
+
+  it.each([
+    { which: 'local instance descendant', target: worker, text: 'worker.leaf', read: { id: 'prod.eu.worker', element: 'app.leaf' }, file: 'base.c4', declaration: 'leaf = service' },
+    { which: 'visible root node', target: { id: 'sink' }, text: 'sink', read: { id: 'sink' }, file: 'base.c4', declaration: 'vm sink' },
+  ])('resolves body-local names when writing a relationship to a $which', async ({ target, text, read, file, declaration }) => {
+    const m = LikeC4Mutator.fromFiles(base);
+    m.addDeploymentRelationship(sender, target, opts);
+    const after = m.serialize();
+    const expected = local.replace('  }\n', "    sender -> " + text + " 'Selected'\n  }\n");
+    expect(after).toEqual({ ...base, 'ext.c4': 'deployment {\n' + first + expected + '}\n' });
+    expect(m.listDeploymentRelationships()).toMatchObject([{ title: 'Selected', source: { id: 'prod.eu.sender' }, target: read }]);
+    const linked = (await linkedCatalogueReferences(after, { declarationLocations: true }))
+      .filter(r => r.file === 'ext.c4' && r.role === 'deployment-relationship-endpoint');
+    expect(linked).toMatchObject([
+      { text: 'sender', declaration: { file: 'ext.c4', offset: after['ext.c4']!.indexOf('vm sender') } },
+      { text, declaration: { file, offset: after[file]!.indexOf(declaration) } },
+    ]);
+    const instance = m.getDeploymentInstance('prod.eu.worker')!;
+    expect(instance).toMatchObject({ file: 'ext.c4', element: 'app' });
+    expect(after['ext.c4']!.slice(instance.sourceRange.offset, instance.sourceRange.end)).toBe('worker = instanceOf app');
+    await expectValidLikeC4(after);
+  });
+
+  it('refuses a path with two physical declarations of the reported instance id', () => {
+    const files = { ...base, 'dup.c4': 'deployment { extend prod.eu { worker = instanceOf app } }\n' };
+    const m = LikeC4Mutator.fromFiles(files);
+    expectRejected(m, 'target.id', () => m.addDeploymentRelationship(sender, worker, opts));
+  });
+
+  it.each([
+    { reason: 'invisible source', source: { id: 'hidden' }, target: worker, field: 'source.id' },
+    { reason: 'invisible target', source: sender, target: { id: 'hidden' }, field: 'target.id' },
+    { reason: 'ambiguous source', source: { id: 'ambiguous' }, target: worker, field: 'source.id' },
+    { reason: 'ambiguous target', source: sender, target: { id: 'ambiguous' }, field: 'target.id' },
+    { reason: 'source descendant outside instance', source: { id: 'worker', element: 'other.leaf' }, target: sender, field: 'source.element' },
+    { reason: 'target descendant outside instance', source: sender, target: { id: 'worker', element: 'other.leaf' }, field: 'target.element' },
+    { reason: 'two elements of one instance', source: { id: 'worker', element: 'app.other' }, target: worker, field: 'target' },
+    { reason: 'ancestor and descendant deployment ids', source: { id: 'prod.eu' }, target: worker, field: 'target' },
+  ])('refuses $reason without editing either body', ({ source, target, field }) => {
+    const m = LikeC4Mutator.fromFiles(base);
+    expectRejected(m, field, () => m.addDeploymentRelationship(source, target, opts));
   });
 });
 
