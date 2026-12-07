@@ -1,6 +1,6 @@
 # LikeC4 1.60.0 coverage audit
 
-This ledger covers the release source at `4eff13c5cfba09059bb0abb30a42754680fff4f7` and the pinned grammar tests in `3a2f824`, with the computed G02 oracle in `9a2ec6e047ec903975eef4814b78b780a2f6c224`. Baseline keys and ratings are from `9f824e9e67c8e1c7a4b633643bea14e1f7e992dd`.
+This ledger covers the release source and pinned grammar controls at `a4f40d9cd4bac62f82c4bccbd2a790c47c8ed079`. Baseline keys and ratings are from `9f824e9e67c8e1c7a4b633643bea14e1f7e992dd`.
 
 Each cell shows baseline → release status, disposition, and its source or fixture group. A supported or fixed cell can also carry a linked exception for an operation or placement outside its working subset. The last column describes each cell at the public operation boundary. Inapplicable cells are scored on the receiving or child construct. The end of this file gives the reviewed source entry points, matching fixtures and follow-up contracts.
 
@@ -512,7 +512,7 @@ Index and resolution paths classify references by their scopes. The mutation tra
 
 ### LINK
 
-Link replacement captures parsed separators, formats with validated URLs and matches against the same declaration. Direct and kind writers retain their placement; extension cleanup and source-copy tracking preserve comments and rollback. [src/mutator/cst-helpers.ts · `planLinkReplacement`](../../../src/mutator/cst-helpers.ts) · [src/mutator/cst-helpers.ts · `editLinkSpans`](../../../src/mutator/cst-helpers.ts) · [src/mutator/specification-ops.ts · `updateKindEdits`](../../../src/mutator/specification-ops.ts) · [tests/mutator/link-replacement.test.ts](../../../tests/mutator/link-replacement.test.ts) · [tests/mutator/specification-write.test.ts](../../../tests/mutator/specification-write.test.ts) · [tests/mutator/extend-properties-write.test.ts](../../../tests/mutator/extend-properties-write.test.ts) · [tests/cli/cli-link-replacement.test.ts](../../../tests/cli/cli-link-replacement.test.ts)
+Link replacement captures parsed separators, formats with validated URLs and matches against the same declaration. Direct and kind writers retain their placement. A simultaneous relationship label edit stays outside its body rewrite even when the label and old link share a physical line. Extension cleanup and source-copy tracking preserve comments and rollback. [src/mutator/cst-helpers.ts · `planLinkReplacement`](../../../src/mutator/cst-helpers.ts) · [src/mutator/cst-helpers.ts · `editLinkSpans`](../../../src/mutator/cst-helpers.ts) · [src/mutator/specification-ops.ts · `updateKindEdits`](../../../src/mutator/specification-ops.ts) · [tests/mutator/link-replacement.test.ts](../../../tests/mutator/link-replacement.test.ts) · [tests/mutator/specification-write.test.ts](../../../tests/mutator/specification-write.test.ts) · [tests/mutator/extend-properties-write.test.ts](../../../tests/mutator/extend-properties-write.test.ts) · [tests/cli/cli-link-replacement.test.ts](../../../tests/cli/cli-link-replacement.test.ts)
 
 ### STYLE
 
