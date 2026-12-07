@@ -91,6 +91,18 @@ it('P02 composes form changes with body placement and relocation of later author
   expect(plainText(native.elements.app?.summary)).toBe('S');
 });
 
+it('R3 preserves a trailing CRLF comment when relocating summary into a partially inline body', () => {
+  const source = placementSpec + "model {\n  app = service 'Title' 'Summary' { summary 'Older' // keep\r\n  }\n}\n";
+  const mutator = LikeC4Mutator.fromFiles({ 'm.c4': source });
+  expect(mutator.updateElement('app', { textPlacement: { summary: 'body' } }).changedFiles).toEqual(['m.c4']);
+  const written = mutator.serialize()['m.c4']!;
+  expect(written).toContain("    summary 'Older' // keep\r\n    summary 'Summary'\n  }");
+  const parsed = parser.parse(written);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.ast.models[0].elements[0].props).toEqual(['Title']);
+  expect(mutator.getElement('app')?.summary).toBe('Summary');
+});
+
 it.each([
   { patch: { textPlacement: { summary: 'remove-inline' } }, expected: 'Named', named: ['First', 'Named'] },
   { patch: { textPlacement: { summary: 'body' } }, expected: 'Inline', named: ['First', 'Named', 'Inline'] },

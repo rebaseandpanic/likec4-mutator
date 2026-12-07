@@ -365,21 +365,23 @@ export class BodyInsertions {
       let trailing = rendered.trimEnd().length;
       if (trailing <= leading) return;
       let indentation = this.innerIndent;
+      const lineComments = keepLineComments || trailing < rendered.length
+        ? commentRanges(rendered).filter(({ offset }) => rendered.startsWith('//', offset))
+        : [];
       if (keepLineComments) {
-        const comments = commentRanges(rendered).filter(({ offset }) => {
+        const standalone = lineComments.find(({ offset }) => {
           const line = lineStart(rendered, offset);
-          return (line !== 0 || start !== from)
-            && rendered.startsWith('//', offset) && /^[ \t]*$/.test(rendered.slice(line, offset));
+          return (line !== 0 || start !== from) && /^[ \t]*$/.test(rendered.slice(line, offset));
         });
-        if (comments[0]?.offset === leading) {
+        if (standalone?.offset === leading) {
           leading = lineStart(rendered, leading);
           indentation = '';
         }
-        const last = comments.at(-1);
-        if (last && last.end >= trailing) {
-          const ending = /^(?:\r\n|[\r\n])/.exec(rendered.slice(last.end));
-          trailing = last.end + (ending?.[0].length ?? 0);
-        }
+      }
+      const last = lineComments.at(-1);
+      if (last && last.end >= trailing) {
+        const ending = /^(?:\r\n|[\r\n])/.exec(rendered.slice(last.end));
+        trailing = last.end + (ending?.[0].length ?? 0);
       }
       newText += indentation;
       for (const copy of sourceCopies(fullText, start, stop, own)) {
