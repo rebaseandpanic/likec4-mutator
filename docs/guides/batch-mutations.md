@@ -247,6 +247,10 @@ Patches accept `tags`, `links` and `metadata`. Removal can be blocked by survivi
 
 Select an authored deployment extension with `node`, `file` and optional `occurrence`. The patch accepts `tags`, `links` and `metadata` and edits that block's contribution. [Deployment extension writes](deployment-writes.md#extend-blocks-of-nodes)
 
+### Placement in a deployment extension
+
+`addDeploymentNode` with `parent` and `addDeploymentInstance` with `node` accept `"extend": { "file": "ext/eu.c4", "occurrence": 2 }`. For `addDeploymentRelationship` place the owner in `extend.node` and supply the existing explicit endpoint objects. A top-level `file` is exclusive with `extend`. [Deployment writes](deployment-writes.md)
+
 ### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
 
 `updateKind` link replacements preserve matched separators and keep comments

@@ -58,6 +58,8 @@ export interface AddDeploymentNodeOpts {
    * which is written in its parent's declaration.
    */
   file?: string;
+  /** Put the child in an authored extension of its parent. */
+  extend?: ExtendAddress;
 }
 
 /** Options of `LikeC4Mutator.addDeploymentInstance`. */
@@ -94,6 +96,8 @@ export interface AddDeploymentInstanceOpts {
    * value is rejected on `file`.
    */
   file?: never;
+  /** Put the instance in an authored extension of its node. */
+  extend?: ExtendAddress;
 }
 
 /** Options of `LikeC4Mutator.addDeploymentRelationship`. */
@@ -121,6 +125,23 @@ export interface AddDeploymentRelationshipOpts {
    * {@link chooseDeploymentPlacement})
    */
   file?: string;
+  /** Put the relationship in an authored extension of this node. */
+  extend?: DeploymentExtendSelector;
+}
+
+/** Shared shape and owner checks for an opt-in deployment placement. */
+export function checkDeploymentExtendPlacement(
+  address: unknown, owner: unknown, file: unknown, ownerField: 'parent' | 'node' | 'extend.node',
+): asserts address is ExtendAddress {
+  checkExtendAddress(address);
+  for (const key of Object.keys(address)) {
+    if (key !== 'file' && key !== 'occurrence' && !(key === 'node' && ownerField === 'extend.node')) {
+      throw new InvalidWriteError('extend.' + key, 'unknown extension selector field');
+    }
+  }
+  if (typeof owner !== 'string' || owner === '') throw new InvalidWriteError(ownerField, 'an extension placement requires its owner node');
+  checkReferenceForm(owner, ownerField);
+  if (file !== undefined) throw new InvalidWriteError('file', 'file conflicts with the extension placement');
 }
 
 /**
@@ -326,6 +347,7 @@ export function endpointText(
   container: DeploymentAstNode,
   field: string,
   where: string,
+  unique = false,
 ): { text: string; target: DeploymentTarget } {
   const { id, element } = endpoint;
   const resolved = resolver.resolveText(id, container);
@@ -342,6 +364,9 @@ export function endpointText(
       `'${id}' steps into element '${resolved.element}' of instance '${resolved.deployment}'; ` +
         `give the instance in id and the element FQN in element`,
     );
+  }
+  if (unique && index.declarations(resolved.deployment).length !== 1) {
+    throw new InvalidWriteError(field + '.id', 'the deployment endpoint does not identify a unique declaration');
   }
   if (element === undefined) return { text: id, target: { deployment: resolved.deployment } };
 

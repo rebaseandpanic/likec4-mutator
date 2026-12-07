@@ -8,6 +8,8 @@ The examples below run on one workspace. `deployment.c4` declares the environmen
 
 ## Adding nodes
 
+For a child node, pass `extend: { file, occurrence? }` with its parent ID. The address selects an existing extension of that parent. The child uses the same deployment ID namespace as children in the parent's other bodies. A root node uses the ordinary file placement.
+
 `addDeploymentNode(parentId, opts)` adds a node under the node `parentId`, or a root node when `parentId` is `null`, and returns its id. Omit `declarationForm` or use `'name-first'` for `name = kind`. Pass `'kind-first'` to write `kind name` with the same id. A plain title is inline and a Markdown title goes in the body. Summary, description, technology, tags, links, style and metadata go into the body. A node has no inline technology.
 
 ```typescript
@@ -95,6 +97,8 @@ Rejected, with nothing changed (field `id`):
 
 ## Adding instances
 
+Pass `extend: { file, occurrence? }` to place an instance inside an existing extension of its node. `instanceOf` resolves from that file. A canonical imported element must be visible there. An unnamed instance takes its name from the last segment of the reference the library writes.
+
 `addDeploymentInstance(nodeId, opts)` deploys the element `opts.element` in the node `nodeId` and returns the instance's id. The instance is written at the end of the body of the node's declaration (a declaration without a body gets one), also when the node has children in `extend` blocks: `name = instanceOf element`, or `instanceOf element` without a name. A plain title goes inline. A Markdown title, summary, description, technology, tags, links, style and metadata go into the body. An instance has no inline technology. `file` is not accepted.
 
 ```typescript
@@ -173,6 +177,16 @@ Rejected, with nothing changed (field `id`):
 - the removal would change what a surviving reference links to. With `outer { n = instanceOf app.db  prod { a { n = ... }  b { n = ... }  c { -> n } } }`, `-> n` links to `outer.n` while `n` is ambiguous below `prod`; removing `outer.prod.b.n` would make it link to `outer.prod.a.n`. A removal that only makes an ambiguous reference resolve — one that did not resolve before — is accepted.
 
 ## Adding deployment relationships
+
+Pass `extend: { node, file, occurrence? }` to write the relationship inside that node's extension. Both endpoint references are explicit and resolve in the selected body, which can see local declarations. An endpoint can step into a logical descendant of an instance. The write verifies the full physical paths, including the instance and descendant, and rejects equal or ancestor-related deployment IDs on `target`.
+
+```typescript
+mutator.addDeploymentRelationship(
+  { id: 'api' },
+  { id: 'db', element: 'app.db.replica' },
+  { extend: { node: 'prod.eu', file: 'ext/eu.c4', occurrence: 2 } },
+);
+```
 
 `addDeploymentRelationship(source, target, opts?)` writes a relationship at the top level of a `deployment` block, chosen like the block of a root node (see [Adding nodes](#adding-nodes)): `opts.file` when given (one of the loaded files, a block is created at its end when it has none), otherwise the first `deployment` block in LikeC4's document order. The connector is `->`, `<->` (`bidirectional: true`), `-[kind]->` or `-[kind]<->`; a plain title goes inline. A Markdown title, description, technology, tags, links, metadata and style go into the body. LikeC4 ignores a description or technology written on the relationship line.
 

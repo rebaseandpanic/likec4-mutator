@@ -8,7 +8,7 @@
  */
 import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
-import { DeploymentIndex, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
+import { DeploymentIndex, type DeploymentAstNode, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
 import { GLOBAL_AST_TYPES, GLOBAL_NAMESPACE, GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
 import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepBlockPart, type ViewStepParent, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
@@ -145,6 +145,7 @@ import {
 } from './codegen.js';
 import {
   checkEndpointForm,
+  checkDeploymentExtendPlacement,
   checkSelectorForm,
   chooseDeploymentPlacement,
   declarationBodyInsertEdit,
@@ -4437,6 +4438,7 @@ export class LikeC4Mutator {
    */
   addDeploymentNode(parentId: string | null, opts: AddDeploymentNodeOpts): string {
     checkElementName(opts.name);
+    if (opts.extend !== undefined) checkDeploymentExtendPlacement(opts.extend, parentId, opts.file, 'parent');
     checkKind(opts.kind, 'deploymentNode', this.workspace);
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'element', this.workspace);
@@ -4447,7 +4449,8 @@ export class LikeC4Mutator {
         `a child node is written in the declaration of its parent '${parentId}'; file is accepted for a root node only`,
       );
     }
-    const parent = parentId === null ? undefined : nodeDeclaration(this.deployments, parentId, 'parent');
+    const selected = opts.extend === undefined ? undefined : this.deploymentExtendPlacement(parentId!, opts.extend, 'parent', 'extend');
+    const parent = parentId === null || selected ? undefined : nodeDeclaration(this.deployments, parentId, 'parent');
     const id = parentId === null ? opts.name : `${parentId}.${opts.name}`;
     if (this.deployments.has(id)) {
       // LikeC4 reports a duplicate for two nodes or instances of one id
@@ -4456,9 +4459,17 @@ export class LikeC4Mutator {
     }
     this.rejectCapturedName(opts.name, 'element', 'name', `a deployment node named '${opts.name}'`);
 
-    const { file: _file, ...props } = opts;
+    const { file: _file, extend: _extend, ...props } = opts;
     const snippet = (file: string) => (indent: string): string =>
       generateDeploymentNode({ indent, ...props }, lineEndingOf(this.document(file).fullText));
+    if (selected) {
+      const { address: { file }, inserts } = selected;
+      inserts.append(snippet(file)(inserts.innerIndent) + '\n');
+      this.applyAuthoredExtendEdits(new Map([[file, inserts.apply([])]]), 'name', (_snapshot, _catalogue, documents) => {
+        this.stagedDeploymentChild(documents, selected, id, 'node');
+      });
+      return id;
+    }
     let filename: string;
     let edit: TextEdit;
     if (parent) {
@@ -4687,6 +4698,7 @@ export class LikeC4Mutator {
   addDeploymentInstance(nodeId: string, opts: AddDeploymentInstanceOpts): string {
     if (opts.name !== undefined) checkElementName(opts.name);
     checkReferenceInput(opts.element, 'element');
+    if (opts.extend !== undefined) checkDeploymentExtendPlacement(opts.extend, nodeId, opts.file, 'node');
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'element', this.workspace);
     checkMetadata(opts.metadata);
@@ -4696,11 +4708,13 @@ export class LikeC4Mutator {
         `an instance is written in the declaration of its node '${nodeId}'; file is not accepted`,
       );
     }
-    const node = nodeDeclaration(this.deployments, nodeId, 'node');
-    if (node.file === undefined) throw new Error(`Internal error: declaration of '${nodeId}' has no file name`);
-    this.requireEditable(node.file, 'node');
+    const selected = opts.extend === undefined ? undefined : this.deploymentExtendPlacement(nodeId, opts.extend, 'node', 'extend');
+    const node = selected ? undefined : nodeDeclaration(this.deployments, nodeId, 'node');
+    const file = selected?.address.file ?? node?.file;
+    if (file === undefined) throw new Error(`Internal error: declaration of '${nodeId}' has no file name`);
+    if (!selected) this.requireEditable(file, 'node');
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    const element = resolver.resolveElementInput(opts.element, node.node);
+    const element = resolver.resolveElementInput(opts.element, selected?.block.node ?? node!.node);
     if (element === undefined) {
       throw new InvalidWriteError(
         'element',
@@ -4724,18 +4738,38 @@ export class LikeC4Mutator {
     }
     this.rejectCapturedName(name, 'element', 'name', `an instance named '${name}'`);
 
-    const { file: _file, ...props } = opts;
-    const doc = this.document(node.file);
-    const edit = declarationBodyInsertEdit(doc, node.node, (indent) =>
-      generateDeployedInstance({ indent, ...props, element: element.spelling }, lineEndingOf(doc.fullText)),
-    );
+    const { file: _file, extend: _extend, ...props } = opts;
+    const doc = this.document(file);
+    const snippet = (indent: string) =>
+      generateDeployedInstance({ indent, ...props, element: element.spelling }, lineEndingOf(doc.fullText));
+    if (selected) {
+      const beforeTarget = this.workspace.declarationName(element.fqn);
+      const imported = this.workspace.importForIdentity(doc.ast, element.fqn);
+      if (!beforeTarget || (splitImportedFqn(element.fqn) && !imported)) {
+        throw new InvalidWriteError('element', 'the selected instance target has no unique visible declaration');
+      }
+      const imports = imported ? [{ file: imported.address.file, range: imported.range }] : [];
+      selected.inserts.append(snippet(selected.inserts.innerIndent) + '\n');
+      const edits = selected.inserts.apply([]);
+      const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]), true);
+      this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'name', (_next, catalogue, documents) => {
+        const instance = this.stagedDeploymentChild(documents, selected, id, 'instance');
+        const written = catalogue.entries().find(entry => entry.role === 'instance-of' && entry.node.$container?.$container === instance.node);
+        const actual = written && catalogue.physicalBinding(written, true);
+        if (catalogue.instanceElement(id) !== element.fqn || !sameDeploymentBindings([...imports, beforeTarget], actual, carry)) {
+          throw new InvalidWriteError('element', 'the written instance would bind a different declaration');
+        }
+      });
+      return id;
+    }
+    const edit = declarationBodyInsertEdit(doc, node!.node, snippet);
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      this.applyEditGroups(new Map([[node.file, [edit]]]), 'name', undefined, (_next, catalogue) => {
+      this.applyEditGroups(new Map([[file, [edit]]]), 'name', undefined, (_next, catalogue) => {
         if (catalogue.instanceElement(id) !== element.fqn) throw new InvalidWriteError('element', 'the written instance does not resolve to its requested element');
       });
-      this.rejectChangedReferences(before, new Map([[node.file, insertedRanges(doc.fullText, [edit])]]), id);
+      this.rejectChangedReferences(before, new Map([[file, insertedRanges(doc.fullText, [edit])]]), id);
     } catch (err) {
       this.restore(snapshot);
       throw err;
@@ -4937,17 +4971,20 @@ export class LikeC4Mutator {
   ): void {
     checkEndpointForm(source, 'source');
     checkEndpointForm(target, 'target');
+    if (opts.extend !== undefined) checkDeploymentExtendPlacement(opts.extend, opts.extend?.node, opts.file, 'extend.node');
     if (opts.kind !== undefined) checkKind(opts.kind, 'relationship', this.workspace);
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'relationship', this.workspace);
     checkMetadata(opts.metadata);
-    const placement = chooseDeploymentPlacement(this.editableDocuments(), opts.file);
-    const doc = this.document(placement.file);
-    const container = placementContainer(doc, placement);
-    const where = `the deployment block in '${placement.file}'`;
+    const selected = opts.extend === undefined ? undefined : this.deploymentExtendPlacement(opts.extend.node, opts.extend, 'extend.node', 'extend');
+    const placement = selected ? undefined : chooseDeploymentPlacement(this.editableDocuments(), opts.file);
+    const file = selected?.address.file ?? placement!.file;
+    const doc = this.document(file);
+    const container = selected ? selected.block.node.body as DeploymentAstNode : placementContainer(doc, placement!);
+    const where = selected ? `the selected extension in '${file}'` : `the deployment block in '${file}'`;
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    const from = endpointText(this.deployments, resolver, source, container, 'source', where);
-    const to = endpointText(this.deployments, resolver, target, container, 'target', where);
+    const from = endpointText(this.deployments, resolver, source, container, 'source', where, selected !== undefined);
+    const to = endpointText(this.deployments, resolver, target, container, 'target', where, selected !== undefined);
     // LikeC4 checks the deployment parts only (language-server
     // `deploymentRelationChecks`: `isSameHierarchy` of the deployment ids).
     if (isSameHierarchy(from.target.deployment, to.target.deployment)) {
@@ -4961,10 +4998,14 @@ export class LikeC4Mutator {
       );
     }
 
-    const { file: _file, ...props } = opts;
+    const { file: _file, extend: _extend, ...props } = opts;
     const snippet = (indent: string): string =>
       generateDeploymentRelationship({ indent, ...props, source: from.text, target: to.text }, lineEndingOf(doc.fullText));
-    this.applyEdit(placement.file, deploymentInsertEdit(doc, placement, snippet));
+    if (!selected) {
+      this.applyEdit(file, deploymentInsertEdit(doc, placement!, snippet));
+      return;
+    }
+    this.addExplicitDeploymentRelationshipInExtend(selected, from.target, to.target, snippet);
   }
 
   /**
@@ -5123,6 +5164,70 @@ export class LikeC4Mutator {
   private deploymentExtendPlacement(node: string, address: ExtendAddress, ownerField: string, prefix: string) {
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
     return selectAuthoredDeploymentExtend(this.deployments, resolver, this.documents, this.editableFiles, node, address, ownerField, prefix);
+  }
+
+  private stagedDeploymentExtend(
+    documents: ReadonlyMap<string, ParsedDocument>, selected: SelectedAuthoredExtend<DeploymentExtendRef>,
+  ) {
+    const index = new DeploymentIndex([...documents].map(([file, doc]) => ({ file, ast: doc.ast })));
+    const { file, occurrence } = selected.address;
+    const block = extendOccurrences(index.extendBlocks(selected.block.target)).find(candidate =>
+      candidate.address?.file === file && candidate.address.occurrence === occurrence)?.block;
+    return { index, block };
+  }
+
+  private stagedDeploymentChild(
+    documents: ReadonlyMap<string, ParsedDocument>, selected: SelectedAuthoredExtend<DeploymentExtendRef>,
+    id: string, type: 'node' | 'instance',
+  ) {
+    const { index, block } = this.stagedDeploymentExtend(documents, selected);
+    const declarations = index.declarations(id);
+    const [declared] = declarations;
+    const frame = declared?.frames.at(-1);
+    if (!block || declarations.length !== 1 || declared?.type !== type ||
+        declared.file !== selected.address.file || frame?.type !== 'extend' || frame.node !== block.node) {
+      throw new InvalidWriteError('name', 'the staged declaration could not be identified in the selected deployment extension');
+    }
+    return declared;
+  }
+
+  private addExplicitDeploymentRelationshipInExtend(
+    selected: SelectedAuthoredExtend<DeploymentExtendRef>, source: { deployment: string; element?: string },
+    target: { deployment: string; element?: string }, snippet: (indent: string) => string,
+  ): void {
+    const { doc, address: { file }, inserts } = selected;
+    const catalogue = this.referenceCatalogue();
+    const expected = (['source', 'target'] as const).map(field => {
+      const endpoint = field === 'source' ? source : target;
+      if (!catalogue.deploymentTargetBinding({ deployment: endpoint.deployment })) {
+        throw new InvalidWriteError(field + '.id', 'the endpoint deployment path has no unique physical declaration');
+      }
+      const binding = catalogue.deploymentTargetBinding(endpoint);
+      if (!binding) throw new InvalidWriteError(field + '.element', 'the endpoint element has no unique physical declaration');
+      return { field, endpoint, binding };
+    });
+    inserts.append(snippet(inserts.innerIndent) + '\n');
+    const edits = inserts.apply([]);
+    const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]), true);
+    this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'source', (_snapshot, after, documents) => {
+      const { block } = this.stagedDeploymentExtend(documents, selected);
+      const relation = block?.node.body?.elements?.at(-1) as DeploymentAstNode | undefined;
+      if (relation?.$type !== 'DeploymentRelation') {
+        throw new InvalidWriteError('source', 'the relationship could not be located in the selected deployment extension');
+      }
+      for (const { field, endpoint, binding } of expected) {
+        const written = after.entries().find(entry => entry.node === relation[field] && entry.role === 'deployment-relationship-endpoint');
+        const target = written?.target;
+        if (!written || !target || !('deployment' in target) || target.deployment !== endpoint.deployment) {
+          throw new InvalidWriteError(field + '.id', 'the staged endpoint resolves to a different deployment declaration');
+        }
+        const actual = after.physicalBinding(written, true);
+        if (target.element !== endpoint.element || !sameDeploymentBindings(binding, actual, carry)) {
+          const part = endpoint.element === undefined ? '.id' : '.element';
+          throw new InvalidWriteError(field + part, 'the staged endpoint does not retain its physical binding');
+        }
+      }
+    });
   }
 
   /**
@@ -6889,6 +6994,12 @@ interface AuthoredReferenceCheck {
 
 function referenceSiteKey({ file, range }: ReferenceLocation): string {
   return JSON.stringify([file, range.offset, range.end]);
+}
+
+function sameDeploymentBindings(
+  before: readonly ReferenceLocation[], after: readonly ReferenceLocation[] | undefined, carry: CarryReferenceLocation,
+): boolean {
+  return after?.length === before.length && before.every((location, index) => sameReferenceLocation(location, after[index], carry));
 }
 
 function requireAuthoredBindings(

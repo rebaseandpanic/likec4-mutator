@@ -250,6 +250,11 @@ export class ReferenceCatalogue {
     return this.places.physicalBinding(entry, fullDeploymentPath);
   }
 
+  /** Prove a deployment target and all physical declarations along its path. */
+  deploymentTargetBinding(target: { deployment: string; element?: string }): readonly DeclarationLocation[] | undefined {
+    return this.places.deploymentTargetBinding(target);
+  }
+
   /** The element the instance `id` deploys; undefined when `id` is not an instance or its `instanceOf` does not resolve. */
   instanceElement(id: string): string | undefined {
     return this.places.instanceElement(id);
@@ -492,25 +497,15 @@ class PlaceResolver {
       return locations;
     }
     if ('deployment' in target) {
-      if (fullDeploymentPath) {
-        // Prove the full bound path, including parents implicit in a short spelling.
-        const segments = target.deployment.split('.');
-        for (let length = 1; length <= segments.length; length++) {
-          const location = this.deploymentName(segments.slice(0, length).join('.'));
+      if (fullDeploymentPath) return this.deploymentTargetBinding(target);
+      const segments = path.split('.');
+      for (let length = 1; length < segments.length; length++) {
+        const hop = this.resolveAt(place, segments.slice(0, length).join('.'));
+        if (!hop || !('deployment' in hop)) return undefined;
+        if (hop.element === undefined) {
+          const location = this.deploymentName(hop.deployment);
           if (!location) return undefined;
           locations.push(location);
-        }
-        if (target.element === undefined) return locations;
-      } else {
-        const segments = path.split('.');
-        for (let length = 1; length < segments.length; length++) {
-          const hop = this.resolveAt(place, segments.slice(0, length).join('.'));
-          if (!hop || !('deployment' in hop)) return undefined;
-          if (hop.element === undefined) {
-            const location = this.deploymentName(hop.deployment);
-            if (!location) return undefined;
-            locations.push(location);
-          }
         }
       }
     }
@@ -533,6 +528,27 @@ class PlaceResolver {
       terminal = entry.declaration ?? this.declarationAt(place, path, target);
     }
     return terminal && [...locations, terminal];
+  }
+
+  deploymentTargetBinding({ deployment, element }: { deployment: string; element?: string }): readonly DeclarationLocation[] | undefined {
+    const locations: DeclarationLocation[] = [];
+    const segments = deployment.split('.');
+    for (let length = 1; length <= segments.length; length++) {
+      const location = this.deploymentName(segments.slice(0, length).join('.'));
+      if (!location) return undefined;
+      locations.push(location);
+    }
+    if (element === undefined) return locations;
+    const logical = this.workspace.declarationName(element);
+    if (!logical) return undefined;
+    if (splitImportedFqn(element)) {
+      const [instance] = this.deployments.declarations(deployment);
+      const ast = instance && this.deployments.documents[instance.document]?.ast;
+      const imported = ast && this.workspace.importForIdentity(ast, element);
+      if (!imported) return undefined;
+      locations.push({ file: imported.address.file, range: imported.range });
+    }
+    return [...locations, logical];
   }
 
   private deploymentName(id: string): DeclarationLocation | undefined {

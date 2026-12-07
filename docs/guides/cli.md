@@ -180,6 +180,8 @@ Error: --match-bidirectional: expected true or false, got "yes"
 
 For a single-block extension write, supply `--file` and either the element `--fqn` or the ordinary relationship selector flags. Include `--occurrence` when several applicable blocks share that file. Relationship `--position` continues to locate the relationship declaration, while `--file` and `--occurrence` locate the extension. Use `--shared` for an extension that applies to several relationships. [Writing extensions](model.md#writing-extensions)
 
+For deployment placement, use `--extend '{"file":"ext/eu.c4","occurrence":2}'` with the owner argument of `add-deployment-node` or `add-deployment-instance`. For `add-deployment-relationship` include the owner inside the flag as `"node": "prod.eu"`. The top-level `--file` is exclusive with this placement. [Deployment writes](deployment-writes.md)
+
 Text output of a command is every line `apply` prints for its operation (cascade lines and emptied-`par` lines included), without `apply`'s summary line; when `apply` prints none, one line `<operation>: done`. The five older commands keep their own lines (`Created element 'app.api'`, ...); `remove-element --cascade` lists the removed constructs after them, in the form `apply` uses.
 
 ```bash

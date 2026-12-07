@@ -19,7 +19,7 @@ import {
   type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
 } from './mutator/text-values.js';
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
-import { checkEndpointForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
+import { checkDeploymentExtendPlacement, checkEndpointForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import { checkRelationshipExtendPlacement } from './mutator/relationship-ops.js';
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
@@ -43,6 +43,7 @@ import {
   checkKind,
   checkMetadata,
   checkReferenceForm,
+  checkReferenceInput,
   checkStyle,
   checkTags,
   checkViewId,
@@ -579,6 +580,7 @@ export interface AddDeploymentNodeMutation {
   style?: ElementStyle;
   metadata?: MetadataInput;
   file?: string;
+  extend?: ExtendAddress;
 }
 
 export interface UpdateDeploymentNodeMutation {
@@ -607,6 +609,7 @@ export interface AddDeploymentInstanceMutation {
   op: 'addDeploymentInstance';
   node: string;
   element: string;
+  extend?: ExtendAddress;
   name?: string;
   title?: TextInput;
   summary?: TextInput;
@@ -642,6 +645,7 @@ export interface AddDeploymentRelationshipMutation {
   op: 'addDeploymentRelationship';
   source: DeploymentEndpoint;
   target: DeploymentEndpoint;
+  extend?: DeploymentExtendSelector;
   kind?: string;
   bidirectional?: boolean;
   title?: TextInput;
@@ -1636,6 +1640,7 @@ export const MUTATION_FIELDS = {
   },
   addDeploymentNode: {
     parent: str,
+    extend: json,
     name: reqStr,
     kind: reqStr,
     declarationForm: str,
@@ -1665,6 +1670,7 @@ export const MUTATION_FIELDS = {
   addDeploymentInstance: {
     node: reqStr,
     element: reqStr,
+    extend: json,
     name: str,
     title: text,
     summary: text,
@@ -1690,6 +1696,7 @@ export const MUTATION_FIELDS = {
   addDeploymentRelationship: {
     source: reqJson,
     target: reqJson,
+    extend: json,
     kind: str,
     bidirectional: presence,
     title: text,
@@ -2255,6 +2262,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStyle(m, path, 'element');
       optionalMetadata(m, path, false);
       formChecks('addDeploymentNode', path, () => {
+        if (m.extend !== undefined) checkDeploymentExtendPlacement(m.extend, m.parent, m.file, 'parent');
         checkElementName(m.name as string);
         checkKind(m.kind as string, 'deploymentNode', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
@@ -2295,7 +2303,10 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalMetadata(m, path, false);
       formChecks('addDeploymentInstance', path, () => {
         if (m.name !== undefined) checkElementName(m.name as string);
-        checkReferenceForm(m.element as string, 'element');
+        if (m.extend !== undefined) {
+          checkDeploymentExtendPlacement(m.extend, m.node, m.file, 'node');
+          checkReferenceInput(m.element as string, 'element');
+        } else checkReferenceForm(m.element as string, 'element');
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
       });
@@ -2311,6 +2322,10 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStyle(m, path, 'relationship');
       optionalMetadata(m, path, false);
       formChecks('addDeploymentRelationship', path, () => {
+        if (m.extend !== undefined) {
+          const owner = isObject(m.extend) ? m.extend.node : undefined;
+          checkDeploymentExtendPlacement(m.extend, owner, m.file, 'extend.node');
+        }
         checkEndpointForm(m.source as DeploymentEndpoint, 'source');
         checkEndpointForm(m.target as DeploymentEndpoint, 'target');
         if (m.kind !== undefined) checkKind(m.kind as string, 'relationship', undefined);

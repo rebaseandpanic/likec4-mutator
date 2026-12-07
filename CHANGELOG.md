@@ -9,6 +9,7 @@
 - Add implicit-source relationships in a selected element extension with scope-aware targets and consent for existing matching contributions. (lc4m-15.42, lc4m-57.2.2.5)
 - Patch or remove one authored logical extension. Removal preserves surviving references and relationship extension matches. (lc4m-15.43, lc4m-57.2.2.6)
 - Patch one authored deployment extension while preserving its contents and the node's other contributions. (lc4m-15.46, lc4m-57.2.2.7)
+- Place deployment nodes, instances and explicit relationships in a selected authored deployment extension. (lc4m-15.48, lc4m-57.2.2.8)
 
 ## [0.18.0] - 2026-12-07
 
