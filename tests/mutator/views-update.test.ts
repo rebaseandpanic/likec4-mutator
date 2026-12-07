@@ -314,12 +314,13 @@ describe('writes next to errors (row 62)', SLOW, () => {
   const BROKEN = "views {\n  view broken {\n    include *\n  }\n}\nmodel {\n  x = system 'unclosed\n}\n";
 
   it('leaves an incomplete recovered link unchanged when clearing links', () => {
-    const before = files('  view v {\n    include *\n    link:\n  }\n');
+    const body = '{\n    link:\n  }';
+    const before = files(`  view v ${body}\n`);
     const source = before['m.c4']!;
     const { ast, errors } = new C4Parser().parse(source);
-    expect(errors).toEqual([expect.objectContaining({ offset: source.indexOf('  }\n', source.indexOf('link:')) + 2 })]);
+    expect(errors).toEqual([expect.objectContaining({ offset: source.indexOf(body) + body.length - 1 })]);
     const view = ast.views[0].views[0];
-    expect(view).toMatchObject({ name: 'v', body: { $cstNode: { text: '{\n    include *\n    link:\n  }' } } });
+    expect(view).toMatchObject({ name: 'v', body: { $cstNode: { text: body } } });
     const link = view.body.props.find((prop: { $type: string }) => prop.$type === 'LinkProperty');
     expect(link?.$cstNode?.text).toBe('link:');
     expect(link.value).toBeUndefined();
