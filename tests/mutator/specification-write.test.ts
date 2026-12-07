@@ -101,6 +101,120 @@ it.each([
   expect(mutator.serialize()['model.c4']).toBe(head + middle + tail);
 });
 
+it.each([
+  {
+    layout: 'on the field’s own line',
+    before: "    technology 'Old' // keep LF\n",
+    patch: { technology: null },
+    appended: '',
+    links: [],
+  },
+  {
+    layout: 'shared with the old link',
+    before: `    technology 'Old' ${oldKindLink} // keep LF\n`,
+    patch: { technology: null, links: [{ url: 'https://kind.example', label: 'New' }] },
+    appended: "    link: https://kind.example 'New';\r\n",
+    links: [{ url: 'https://kind.example', title: 'New' }],
+  },
+])('keeps the original LF comment when removing a kind field $layout', SLOW, async ({ before, patch, appended, links }) => {
+  const head = 'specification {\r\n  element edited {\r\n';
+  const following = "    description 'Following'\r\n";
+  const tail = '  }\r\n}\r\nmodel { consumer = edited }';
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': head + before + following + tail });
+  expect(mutator.updateKind('element', 'edited', patch)).toEqual({ changedFiles: ['model.c4'] });
+
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toBe(head + '    // keep LF\n' + following + appended + tail);
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.elements.consumer).toMatchObject({ description: { txt: 'Following' } });
+  expect(native.elements.consumer?.technology ?? undefined).toBeUndefined();
+  expect(native.elements.consumer?.links?.map(({ url, title }) => ({ url, title })) ?? []).toEqual(links);
+});
+
+it.each([
+  { order: 'description before link', body: "description 'Old'   link https://kind.example 'Old'" },
+  { order: 'link before description', body: "link https://kind.example 'Old'   description 'Old'" },
+])('clears both defaults in a compact kind with $order', SLOW, async ({ body }) => {
+  const head = 'specification { element edited {';
+  const tail = '} }\nmodel { consumer = edited }\n';
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': head + ' ' + body + tail });
+  expect(mutator.updateKind('element', 'edited', { description: null, links: [] }))
+    .toEqual({ changedFiles: ['model.c4'] });
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toBe(head + '  ' + tail);
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.elements.consumer).toBeDefined();
+  expect(native.elements.consumer?.description ?? undefined).toBeUndefined();
+  expect(native.elements.consumer?.links ?? []).toEqual([]);
+});
+
+it('keeps a multiline kind style when removing technology beside a link with an LF comment', SLOW, async () => {
+  const head = 'specification {\r\n  element edited {\r\n    style {\r\n      color red\r\n';
+  const tail = '  }\r\n}\r\nmodel { consumer = edited }';
+  const before = { 'model.c4': head + `}technology 'Old'   ${oldKindLink} // keep LF\n` + tail };
+  await expectValidLikeC4(before);
+  const mutator = LikeC4Mutator.fromFiles(before);
+  expect(mutator.updateKind('element', 'edited', {
+    technology: null, links: [{ url: 'https://kind.example', label: 'New' }],
+  })).toEqual({ changedFiles: ['model.c4'] });
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toBe(head + "}\r\n// keep LF\n    link: https://kind.example 'New';\r\n" + tail);
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.elements.consumer?.style?.color).toBe('red');
+  expect(native.elements.consumer?.technology ?? undefined).toBeUndefined();
+  expect(native.elements.consumer?.links?.map(({ url, title }) => ({ url, title })))
+    .toEqual([{ url: 'https://kind.example', title: 'New' }]);
+});
+
+it.each([
+  {
+    layout: 'an unmodified property and no comment',
+    before: ` description 'Following'   ${oldKindLink} }\r\n`,
+    kept: "    description 'Following'\r\n",
+    technology: undefined,
+    description: { txt: 'Following' },
+  },
+  {
+    layout: 'a trailing LF comment followed by another property',
+    before: ` technology 'Old' ${oldKindLink} // keep LF\n    description 'Following'\r\n  }\r\n`,
+    kept: "    technology 'New'\r\n  // keep LF\n    description 'Following'\r\n",
+    technology: 'New',
+    description: { txt: 'Following' },
+  },
+  {
+    layout: 'a final standalone LF comment without trailing spaces',
+    before: ` technology 'Old' ${oldKindLink}\r\n    // keep LF\n  }\r\n`,
+    kept: "    technology 'New'\r\n    // keep LF\n",
+    technology: 'New',
+    description: undefined,
+  },
+  {
+    layout: 'a final comment on the opening line',
+    before: ` technology 'Old' ${oldKindLink} // keep LF\n  }\r\n`,
+    kept: "    technology 'New'\r\n  // keep LF\n",
+    technology: 'New',
+    description: undefined,
+  },
+])('replaces links in a compact kind with $layout', SLOW, async ({ before, kept, technology, description }) => {
+  const head = 'specification {\r\n  element edited {';
+  const tail = '}\r\nmodel { consumer = edited }\r\n';
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': head + before + tail });
+  expect(mutator.updateKind('element', 'edited', { technology, links: [{ url: 'https://kind.example', label: 'New' }] }))
+    .toEqual({ changedFiles: ['model.c4'] });
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toBe(head + '\r\n' + kept + "    link: https://kind.example 'New';\r\n  }\r\n" + tail);
+
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.elements.consumer?.links?.map(({ url, title }) => ({ url, title })))
+    .toEqual([{ url: 'https://kind.example', title: 'New' }]);
+  expect(native.elements.consumer?.technology ?? undefined).toBe(technology);
+  expect(native.elements.consumer?.description ?? undefined).toEqual(description);
+});
+
 it('Custom palette declaration lifecycle', SLOW, async () => {
   const files = {
     'a.c4': 'specification {\n  element service\n  color neighbour #112233\n}\n',
