@@ -16,7 +16,7 @@ import {
 import { commentRanges } from '../parser/grammar.js';
 import { lineEndingOf, sourceCopies, type SourceCopy, type TextEdit } from './text-edit.js';
 import {
-  ELEMENT_INLINE_TEXT_KEYS, elementPlacementField, inlineElementValue, readTextInput,
+  ELEMENT_INLINE_TEXT_KEYS, checkNonemptyInlineSummary, elementPlacementField, inlineElementValue, readTextInput,
   type ElementInlineTextKey, type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
 } from './text-values.js';
 import { getNodeIndent } from './indent.js';
@@ -169,8 +169,9 @@ export function checkDeclarationTextInputs(patch: DeclarationPropertyPatch, plac
       throw new InvalidWriteError(field, 'conflicting text value and placement');
     }
     if (value !== undefined && value !== null) {
-      readTextInput(value, placement === 'inline' ? field : key);
+      const supplied = readTextInput(value, placement === 'inline' ? field : key);
       if (placement === 'inline' && usesMarkdown(value)) throw new InvalidWriteError(field, 'inline placement requires ordinary text');
+      if (placement === 'inline' && key === 'summary') checkNonemptyInlineSummary(supplied.value);
     }
   }
 }

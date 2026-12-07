@@ -14,6 +14,17 @@ deployment {
 }
 `;
 
+it.each(['', { txt: '' }] as const)('R5 validates a supplied empty inline summary %j before looking up the target', summary => {
+  const files = { 'm.c4': source };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const textPlacement = { summary: 'inline' } as const;
+  expect(() => mutator.updateElement('missing', { summary, textPlacement }))
+    .toThrow(expect.objectContaining({ field: 'textPlacement.summary' }));
+  expect(() => mutator.updateElement('missing', { textPlacement }))
+    .toThrow(expect.objectContaining({ field: 'fqn' }));
+  expect(mutator.serialize()).toEqual(files);
+});
+
 it.each(['', { txt: '' }] as const)('P07 refuses explicitly empty inline summary %j while body preserves it', async summary => {
   const files = { 'm.c4': source };
   const opts = { name: 'fresh', kind: 'service', title: 'T', summary, textPlacement: { summary: 'inline' } } as const;

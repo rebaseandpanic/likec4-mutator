@@ -414,6 +414,24 @@ describe('Declaration spelling through standalone and batch creation', SLOW, () 
 });
 
 describe('Declaration updates through standalone and batch commands', SLOW, () => {
+  it.each([
+    { summary: '', flags: ['--summary', ''] },
+    { summary: { txt: '' }, flags: ['--summary-text', '{"txt":""}'] },
+  ])('R5 attributes an empty inline summary to placement before resolving a missing target', async ({ summary, flags }) => {
+    const mutation = { op: 'updateElement', fqn: 'missing', summary, textPlacement: { summary: 'inline' } };
+    expect(() => parseMutationsFile({ mutations: [mutation] }))
+      .toThrow(expect.objectContaining({ path: 'mutations[0].textPlacement.summary' }));
+    const [standalone, batch] = await Promise.all([
+      runCommand('declarationUpdates', ['update-element', '--fqn', 'missing', ...flags, '--text-placement', '{"summary":"inline"}']),
+      runApply('declarationUpdates', mutation),
+    ]);
+    expect([standalone.code, standalone.stdout, batch.code, batch.stdout]).toEqual([1, '', 1, '']);
+    expect(standalone.stderr).toContain('--text-placement.summary:');
+    expect(batch.stderr).toContain('mutations[0].textPlacement.summary:');
+    expect(standalone.files).toEqual(modelFiles('declarationUpdates'));
+    expect(batch.files).toEqual(modelFiles('declarationUpdates'));
+  });
+
   const operations: Array<{
     mutation: Mutation; args: string[]; output: string; authored: string[]; removed: string[]; result: unknown;
   }> = [

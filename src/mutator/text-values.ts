@@ -39,6 +39,12 @@ export function elementPlacementField(placements: UpdateElementTextPlacement): s
   return last && `textPlacement.${last}`;
 }
 
+export function checkNonemptyInlineSummary(value: string): void {
+  if (value === '') {
+    throw new InvalidWriteError('textPlacement.summary', 'an empty inline summary cannot suppress the fallback');
+  }
+}
+
 /** Verify that an authored literal occupies the requested positional slot. */
 export function inlineElementValue(key: ElementInlineTextKey, literal: string): string {
   const field = `textPlacement.${key}`;
@@ -53,9 +59,7 @@ export function inlineElementValue(key: ElementInlineTextKey, literal: string): 
   if (result.lexerErrors.length || result.parserErrors.length || result.value.props?.length !== position + 1 || decoded === undefined) {
     throw new InvalidWriteError(field, 'the literal cannot be represented in this inline position');
   }
-  if (key === 'summary' && decoded === '') {
-    throw new InvalidWriteError(field, 'an empty inline summary cannot suppress the fallback');
-  }
+  if (key === 'summary') checkNonemptyInlineSummary(decoded);
   return decoded;
 }
 
