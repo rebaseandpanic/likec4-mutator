@@ -21,6 +21,8 @@ import {
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
 import { checkEndpointForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import { checkRelationshipExtendPlacement } from './mutator/relationship-ops.js';
+import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
+import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
 import type { DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
@@ -430,6 +432,11 @@ export interface AddRelationshipExtendMutation {
   shared?: boolean;
 }
 
+export type UpdateElementExtendMutation = { op: 'updateElementExtend' } & ElementExtendSelector & ExtendContributionPatch;
+export type RemoveElementExtendMutation = { op: 'removeElementExtend' } & ElementExtendSelector;
+export type UpdateRelationshipExtendMutation = { op: 'updateRelationshipExtend' } & RelationshipExtendSelector & ExtendContributionPatch;
+export type RemoveRelationshipExtendMutation = { op: 'removeRelationshipExtend' } & RelationshipExtendSelector;
+
 /** A kind type of the specification writes (lc4m-15.30 US-6). */
 export type KindTypeName = 'element' | 'relationship' | 'deploymentNode';
 
@@ -710,6 +717,10 @@ export type Mutation =
   | AddKindMutation
   | AddElementExtendMutation
   | AddRelationshipExtendMutation
+  | UpdateElementExtendMutation
+  | RemoveElementExtendMutation
+  | UpdateRelationshipExtendMutation
+  | RemoveRelationshipExtendMutation
   | UpdateKindMutation
   | AddTagMutation
   | UpdateTagMutation
@@ -1458,6 +1469,12 @@ const tagList = { kind: 'tags' } as const;
 const json = { kind: 'json' } as const;
 const reqJson = { kind: 'json', required: true } as const;
 
+const relationshipExtendFields = {
+  source: reqStr, target: reqStr, matchKind: str, matchTitle: str, matchBidirectional: valueBool,
+  position: json, file: reqStr, occurrence: num, shared: presence,
+};
+const extendPatchFields = { tags: tagList, links: json, metadata: json };
+
 /**
  * The fields of each operation, `op` aside, in the order `apply` lists them,
  * with their value kinds — the single source of the fields of `apply` and of
@@ -1557,6 +1574,10 @@ export const MUTATION_FIELDS = {
     metadata: json,
     shared: presence,
   },
+  updateElementExtend: { fqn: reqStr, file: reqStr, occurrence: num, ...extendPatchFields },
+  removeElementExtend: { fqn: reqStr, file: reqStr, occurrence: num },
+  updateRelationshipExtend: { ...relationshipExtendFields, ...extendPatchFields },
+  removeRelationshipExtend: relationshipExtendFields,
   addRelationship: {
     source: reqStr,
     target: reqStr,
@@ -1959,6 +1980,22 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
       });
       return;
+    case 'updateElementExtend':
+    case 'removeElementExtend':
+    case 'updateRelationshipExtend':
+    case 'removeRelationshipExtend': {
+      const op = m.op;
+      formChecks(op, path, () => {
+        if (op === 'updateElementExtend' || op === 'removeElementExtend') {
+          checkReferenceForm(m.fqn as string, 'fqn');
+          checkExtendAddress(m, '');
+        } else checkRelationshipExtendSelector(m);
+        if (op === 'updateElementExtend' || op === 'updateRelationshipExtend') {
+          checkExtendContributionPatch({ tags: m.tags, links: m.links, metadata: m.metadata });
+        }
+      });
+      return;
+    }
     case 'removeRelationship':
       requireString(m, 'source', path);
       requireString(m, 'target', path);

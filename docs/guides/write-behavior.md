@@ -50,6 +50,8 @@ in a multi-file edit is ineligible, the entire edit is rejected before publishin
 
 ## Reference policy
 
+Removing one authored element extension requires the remaining sources to keep their physical bindings. A reference outside that block, such as an endpoint, view or another extension naming one of its children, can block removal. The library also checks surviving relationship extensions whose receivers could change. A block with a remaining match can stay. A last match that would disappear or a relevant match set that cannot be established blocks publication.
+
 `removeElement`, `removeDeploymentNode`, `removeDeploymentInstance` and `removeView` share one policy for the references into what they remove: a subtree of elements, of deployment nodes or one instance, or a view. What the removed construct owns goes with it in both modes. Every other reference rejects the removal by default; with `cascade: true` it is removed where the table allows it.
 
 | Reference into the removed construct | Default | `cascade: true` |

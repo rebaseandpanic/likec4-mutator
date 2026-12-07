@@ -176,6 +176,33 @@ export class AuthoredRelationshipIndex {
     return this.matches(file, node, false);
   }
 
+  extensionAt(file: string, range: { offset: number; end: number }): AuthoredRelationshipMember | undefined {
+    const found = this.headers.filter(member => member.extension && member.file === file &&
+      member.node.$cstNode?.offset === range.offset && member.node.$cstNode.end === range.end);
+    return found.length === 1 ? found[0] : undefined;
+  }
+
+  extensionsAffectedByRemoval(file: string, range: { offset: number; end: number }, owned: ReadonlySet<string>): AuthoredRelationshipMember[] {
+    const inside = (member: AuthoredRelationshipMember): boolean => {
+      const cst = member.node.$cstNode;
+      return member.file === file && cst !== undefined && cst.offset >= range.offset && cst.end <= range.end;
+    };
+    const removed = this.headers.filter(member => !member.extension && inside(member))
+      .map(member => ({ member, identity: this.identity(member) }));
+    const touches = (binding: ResolvedEndpoint | undefined, text: string): boolean =>
+      binding ? owned.has(binding.fqn) : [...owned].some(fqn => endpointCouldName(text, fqn));
+    return this.headers.filter(block => {
+      if (!block.extension || inside(block)) return false;
+      if (touches(block.source, block.sourceText) || touches(block.target, block.targetText)) return true;
+      const identity = this.identity(block);
+      return removed.some(candidate => {
+        if (identity.related.length === 0) return couldMatch(candidate.member, candidate.identity, identity.value);
+        if (candidate.identity.related.length === 0) return couldMatch(block, identity, candidate.identity.value);
+        return couldOverlap(identity, candidate.identity);
+      });
+    });
+  }
+
   private matches(file: string, node: object, extensions: boolean, selectedFile?: string): AuthoredRelationshipMatches {
     const requested = this.headers.find(member => member.file === file && member.node === node && member.extension !== extensions);
     if (!requested) return { complete: false, related: [] };
@@ -300,6 +327,18 @@ function couldMatch(candidate: AuthoredRelationshipMember, examined: PartialRela
   const target = (fqn: string) => examined.target ? have.targetFqn === fqn : endpointCouldName(candidate.targetText, fqn);
   return (source(want.sourceFqn) && target(want.targetFqn)) ||
     (want.isBidirectional && source(want.targetFqn) && target(want.sourceFqn));
+}
+
+function couldOverlap(a: PartialRelationshipIdentity, b: PartialRelationshipIdentity): boolean {
+  if ((a.direction && b.direction && a.value.isBidirectional !== b.value.isBidirectional) ||
+      (a.kind && b.kind && (a.value.kind ?? 'default') !== (b.value.kind ?? 'default')) ||
+      (a.title && b.title && a.value.title !== b.value.title)) return false;
+  const forward = (!a.source || !b.source || a.value.sourceFqn === b.value.sourceFqn) &&
+    (!a.target || !b.target || a.value.targetFqn === b.value.targetFqn);
+  const reversed = (!a.direction || a.value.isBidirectional) && (!b.direction || b.value.isBidirectional) &&
+    (!a.source || !b.target || a.value.sourceFqn === b.value.targetFqn) &&
+    (!a.target || !b.source || a.value.targetFqn === b.value.sourceFqn);
+  return forward || reversed;
 }
 
 function endpointCouldName(text: string, fqn: string): boolean {

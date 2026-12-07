@@ -269,6 +269,23 @@ Merge rules (LikeC4 1.60.0):
 
 ### Writing extensions
 
+Use the existing element FQN with an address from `extendedBy` to patch or remove one authored element block. For a relationship block, supply the ordinary relationship selector alongside the block's file and occurrence.
+
+```typescript
+mutator.updateElementExtend({ fqn: 'app', file: 'ext/ops.c4', occurrence: 2 }, {
+  tags: [],
+  metadata: { owner: null },
+});
+mutator.removeRelationshipExtend({
+  source: 'app.api', target: 'app.db', matchTitle: 'reads',
+  file: 'ext/ops.c4', occurrence: 1, shared: true,
+});
+```
+
+`updateElementExtend` and `updateRelationshipExtend` accept `tags`, `links` and `metadata`. Omitted fields keep their authored values. Empty tag or link lists clear that block's values. A metadata key set to `null` is removed from every metadata body in the block. An empty metadata map leaves the content as written after selection checks. A shared relationship block also requires `shared: true` for a no-op update.
+
+`removeElementExtend` and `removeRelationshipExtend` cut the selected block. An element block's children and relationships go with it. Surviving dependents and surviving relationship extensions that would lose their last receiver block the cut. The result for all four operations is `{ changedFiles }`. [Removal and references](write-behavior.md#reference-policy)
+
 `updateElement` keeps its documented semantics for the effective values:
 
 | Patch | Declaration body | Every `extend X { ... }` of exactly this element, in every file |

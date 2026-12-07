@@ -87,6 +87,10 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `removeTag` | `remove-tag` |
 | `addElementExtend` | `add-element-extend` |
 | `addRelationshipExtend` | `add-relationship-extend` |
+| `updateElementExtend` | `update-element-extend` |
+| `removeElementExtend` | `remove-element-extend` |
+| `updateRelationshipExtend` | `update-relationship-extend` |
+| `removeRelationshipExtend` | `remove-relationship-extend` |
 | `addRelationship` | `add-relationship` |
 | `updateRelationship` | `update-relationship` |
 | `removeRelationship` | `remove-relationship` |
@@ -172,6 +176,8 @@ Error: --match-bidirectional: expected true or false, got "yes"
 ```
 
 ### Output
+
+For a single-block extension write, supply `--file` and either the element `--fqn` or the ordinary relationship selector flags. Include `--occurrence` when several applicable blocks share that file. Relationship `--position` continues to locate the relationship declaration, while `--file` and `--occurrence` locate the extension. Use `--shared` for an extension that applies to several relationships. [Writing extensions](model.md#writing-extensions)
 
 Text output of a command is every line `apply` prints for its operation (cascade lines and emptied-`par` lines included), without `apply`'s summary line; when `apply` prints none, one line `<operation>: done`. The five older commands keep their own lines (`Created element 'app.api'`, ...); `remove-element --cascade` lists the removed constructs after them, in the form `apply` uses.
 

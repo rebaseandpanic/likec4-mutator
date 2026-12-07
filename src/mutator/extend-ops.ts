@@ -14,13 +14,13 @@ import type { AuthoredExtendAddress, ExtendAddress } from '../query/types.js';
 import { extendOccurrences, type ExtendBlockRef, type WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
 import { checkBraceBalance } from './brace-balance.js';
-import type { BodyOwnerNode } from './cst-helpers.js';
+import { buildRemovalEdit, buildReplaceTagsInPlaceEdit, planBodyLinkReplacement, type BodyOwnerNode } from './cst-helpers.js';
 import { escapeString, formatLinkUrl, formatTag, generateBody } from './codegen.js';
 import { getNodeIndent } from './indent.js';
 import { buildReplaceMetadataEditOnNode } from './metadata-ops.js';
-import type { MetadataInput } from './metadata-values.js';
-import type { TextEdit } from './text-edit.js';
-import { AuthoredExtendError, checkFile, checkReferenceForm, InvalidWriteError, type RelatedConstruct } from './write-checks.js';
+import type { MetadataInput, MetadataPatch } from './metadata-values.js';
+import { orderedTextEdits, type TextEdit } from './text-edit.js';
+import { AuthoredExtendError, checkFile, checkLinks, checkMetadata, checkReferenceForm, checkTags, InvalidWriteError, type RelatedConstruct } from './write-checks.js';
 
 export function extendField(prefix: string, name: 'file' | 'occurrence'): string {
   return prefix === '' ? name : prefix + '.' + name;
@@ -181,6 +181,74 @@ export interface ExtendContributions {
   metadata?: MetadataInput;
 }
 
+/** Patch the selected block's own decorations. Null deletes a metadata key. */
+export type ExtendContributionPatch = Omit<ExtendContributions, 'metadata'> & { metadata?: MetadataPatch };
+
+export interface ElementExtendSelector extends ExtendAddress {
+  fqn: string;
+}
+
+export function checkExtendContributionPatch(patch: unknown, workspace?: WorkspaceIndex): asserts patch is ExtendContributionPatch {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new InvalidWriteError('tags', 'expected a patch with tags, links or metadata');
+  }
+  for (const key of Reflect.ownKeys(patch)) {
+    if (key !== 'tags' && key !== 'links' && key !== 'metadata') {
+      throw new InvalidWriteError(String(key), 'unknown extension contribution field');
+    }
+  }
+  const { tags, links, metadata } = patch as ExtendContributionPatch;
+  if (tags === undefined && links === undefined && metadata === undefined) {
+    throw new InvalidWriteError('tags', 'supply tags, links or metadata');
+  }
+  if (tags !== undefined && !Array.isArray(tags)) throw new InvalidWriteError('tags', 'expected an array of tags');
+  if (links !== undefined && !Array.isArray(links)) throw new InvalidWriteError('links', 'expected an array of links');
+  checkTags(tags, workspace);
+  checkLinks(links);
+  links?.forEach((link, index) => {
+    for (const key of Reflect.ownKeys(link)) {
+      if (key !== 'url' && key !== 'label') throw new InvalidWriteError('links[' + index + '].' + String(key), 'unknown link field');
+    }
+  });
+  checkMetadata(metadata, true);
+}
+
+/** Replace decorations within one selected body, keeping its other content. */
+export function patchAuthoredExtend<Block extends ExtendCandidate>(
+  selected: SelectedAuthoredExtend<Block>, patch: ExtendContributionPatch,
+): TextEdit[] {
+  const { block, doc, inserts } = selected;
+  const node = block.node as ExtendBlockNode;
+  const { fullText } = doc;
+  const indent = getNodeIndent(node, fullText);
+  const edits: TextEdit[] = [];
+  if (patch.tags !== undefined) {
+    const cst = node.body?.tags?.$cstNode;
+    if (cst) {
+      const range = { offset: cst.offset, end: cst.end };
+      const edit = patch.tags.length === 0
+        ? buildRemovalEdit(fullText, range.offset, range.end, { keepLineComments: true })
+        : buildReplaceTagsInPlaceEdit(fullText, range, patch.tags);
+      edits.push(edit);
+    } else if (patch.tags.length > 0) {
+      inserts.prepend(patch.tags.map(tag => inserts.innerIndent + formatTag(tag) + '\n').join(''));
+    }
+  }
+  if (patch.metadata !== undefined) {
+    edits.push(...buildReplaceMetadataEditOnNode(node, fullText, indent, patch.metadata, inserts, true));
+  }
+  // Two adjacent removals can both claim the horizontal separator on a shared line.
+  const kept: TextEdit[] = [];
+  for (const edit of orderedTextEdits(edits)) {
+    const previous = kept.at(-1);
+    if (previous && edit.offset < previous.end && /^[ \t]*$/.test(previous.newText) && /^[ \t]*$/.test(edit.newText)) {
+      kept[kept.length - 1] = { offset: previous.offset, end: Math.max(previous.end, edit.end), newText: previous.newText || edit.newText };
+    } else kept.push(edit);
+  }
+  const links = patch.links === undefined ? undefined : planBodyLinkReplacement(node, fullText, indent, patch.links, inserts);
+  return inserts.apply(links?.(kept) ?? kept);
+}
+
 /** Options of `addElementExtend` (lc4m-15.30 US-10, D71). */
 export interface AddElementExtendOpts extends ExtendContributions {
   /** The loaded file the block is written to (required) */
@@ -254,7 +322,7 @@ export function generateRelationExtend(
 }
 
 /** An `extend` block node with its body. */
-type ExtendBlockNode = BodyOwnerNode & { body?: { tags?: { $cstNode?: { end: number } } } };
+type ExtendBlockNode = BodyOwnerNode & { body?: { tags?: { $cstNode?: { offset: number; end: number } } } };
 
 /**
  * The edits that merge `contributions` (already reduced by

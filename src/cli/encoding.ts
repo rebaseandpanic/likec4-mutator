@@ -297,6 +297,15 @@ const AUTHORED_EXTEND_OPERATIONS = new Set<string>([
   'updateElementExtend', 'removeElementExtend', 'updateRelationshipExtend', 'removeRelationshipExtend', 'updateDeploymentExtend',
 ]);
 
+function includesLocation(detail: string, location: string): boolean {
+  for (let at = detail.indexOf(location); at !== -1; at = detail.indexOf(location, at + location.length)) {
+    const before = detail[at - 1];
+    const after = detail[at + location.length];
+    if ((!before || /[\s'"[(=]/.test(before)) && (!after || /[\s'"\]),:]/.test(after))) return true;
+  }
+  return false;
+}
+
 /** Include the authored locations carried by selected writes and icon removal. */
 export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, extendPlacement = false): string {
   const selected = error instanceof AuthoredExtendError || extendPlacement || AUTHORED_EXTEND_OPERATIONS.has(op);
@@ -309,7 +318,7 @@ export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, e
     const coordinate = at.file + ':' + at.line + ':' + at.column;
     const project = 'project' in at ? at.project : undefined;
     const location = project === undefined ? coordinate : '[' + project + '] ' + coordinate;
-    if (selected && (seen.has(location) || error.detail.includes(coordinate))) continue;
+    if (selected && (seen.has(location) || includesLocation(error.detail, coordinate))) continue;
     seen.add(location);
     uses.push('  ' + location);
   }

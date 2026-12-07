@@ -185,11 +185,13 @@ import {
 } from './relationship-ops.js';
 import {
   RelationshipAmbiguityError,
+  checkRelationshipExtendSelector,
   positionOf,
   selectRelationship,
   type RelationshipCandidate,
   type RelationshipPosition,
   type RelationshipSelector,
+  type RelationshipExtendSelector,
   type SelectedRelationship,
 } from './relationship-selector.js';
 import {
@@ -297,15 +299,22 @@ import {
 } from './specification-ops.js';
 import { isDeclarableName, isInheritedColorName, isLibraryIconName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
 import {
+  authoredExtendDocument,
+  checkExtendAddress,
+  checkExtendContributionPatch,
   contributesAnything,
   generateElementExtend,
   generateRelationExtend,
   mergeIntoExtendEdits,
   newContributions,
+  patchAuthoredExtend,
+  selectAuthoredExtend,
   selectAuthoredElementExtend,
   type AddElementExtendOpts,
   type AddRelationshipExtendOpts,
   type ExtendContributions,
+  type ExtendContributionPatch,
+  type ElementExtendSelector,
   type SelectedAuthoredExtend,
 } from './extend-ops.js';
 import { BodyInsertions } from './body-layout.js';
@@ -313,7 +322,7 @@ import { getNodeIndent } from './indent.js';
 import { checkBraceBalance } from './brace-balance.js';
 import { normalizedMetadataValue, type MetadataMap, type MetadataSourceMap } from './metadata-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
-import { planCascade, planNavigateToCascade, type CascadePlan } from './cascade-ops.js';
+import { authoredCutDependents, planCascade, planNavigateToCascade, type CascadePlan } from './cascade-ops.js';
 import {
   AuthoredExtendError,
   InvalidWriteError,
@@ -2214,6 +2223,127 @@ export class LikeC4Mutator {
     this.rejectPresentMetadata(opts.metadata, [declared, ...this.workspace.extendBlocks(fqn).map((block) => block.node.body)], `the element '${fqn}'`);
     const target = this.workspace.extendBlocks(fqn).find((block) => block.file === opts.file);
     return this.writeExtend(opts.file, opts, target, (indent, contributions) => generateElementExtend(indent, fqn, contributions));
+  }
+
+  /** Replace the supplied decorations of one authored element extension. */
+  updateElementExtend(selector: ElementExtendSelector, patch: ExtendContributionPatch): { changedFiles: string[] } {
+    checkExtendContributionPatch(patch);
+    return this.writeAuthoredExtendPatch(this.selectElementExtension(selector), patch);
+  }
+
+  /** Remove one element extension and its contents if all surviving references retain their bindings. */
+  removeElementExtend(selector: ElementExtendSelector): { changedFiles: string[] } {
+    const selected = this.selectElementExtension(selector);
+    const { block, doc, address: { file } } = selected;
+    const range = block.node.$cstNode!;
+    const cut = { file, range };
+    const owned = new Set<string>();
+    forEachElementDeclaration(doc.ast, (node, fqn) => {
+      const position = node.$cstNode;
+      if (position && within(range, position.offset, position.end)) owned.add(fqn);
+    });
+    const dependencies = authoredCutDependents(this.referenceCatalogue(), cut, owned);
+    if (dependencies.length > 0) {
+      throw new ReferencedRemovalError('fqn', 'the selected extension owns declarations used by surviving references',
+        dependencies.map(entry => this.removalReference(entry, false)));
+    }
+    if (owned.size > 0) {
+      this.rejectAffectedNames(new Set([...owned].map(fqn => fqn.slice(fqn.lastIndexOf('.') + 1))), 'fqn', 'removing the selected extension');
+    }
+    const edits = [buildRemovalEdit(doc.fullText, range.offset, range.end)];
+    const verify = this.verifyRemovedRelationshipMatches(file, range, owned, edits);
+    return { changedFiles: this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'fqn', verify, { removed: [cut] }) };
+  }
+
+  /** Replace the supplied decorations of one authored relationship extension. */
+  updateRelationshipExtend(selector: RelationshipExtendSelector, patch: ExtendContributionPatch): { changedFiles: string[] } {
+    checkExtendContributionPatch(patch);
+    return this.writeAuthoredExtendPatch(this.selectRelationshipExtension(selector), patch);
+  }
+
+  /** Remove one authored relationship extension, with consent when several relationships receive it. */
+  removeRelationshipExtend(selector: RelationshipExtendSelector): { changedFiles: string[] } {
+    const { block, address: { file }, doc } = this.selectRelationshipExtension(selector);
+    const range = block.node.$cstNode!;
+    const edits = [buildRemovalEdit(doc.fullText, range.offset, range.end)];
+    return { changedFiles: this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'source', undefined, { removed: [{ file, range }] }) };
+  }
+
+  private selectElementExtension(selector: ElementExtendSelector) {
+    checkExtendAddress(selector, '');
+    return selectAuthoredElementExtend(this.workspace, this.documents, this.editableFiles, selector.fqn, selector, 'fqn', '');
+  }
+
+  private selectRelationshipExtension(selector: RelationshipExtendSelector) {
+    checkRelationshipExtendSelector(selector);
+    const doc = authoredExtendDocument(selector, this.documents, this.editableFiles, '');
+    const relationship = this.selectRelationship(selector);
+    const index = this.authoredRelationshipIndex();
+    const found = index.extensions(relationship.file, relationship.relation.node as object, selector.file);
+    if (!found.complete) {
+      throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of contributing extensions cannot be established', found.related);
+    }
+    if (found.members.length === 0) {
+      throw new AuthoredExtendError('source', 'no-applicable-extend', 'no authored extension applies to the selected relationship in ' + JSON.stringify(selector.file),
+        [{ ...positionOf(relationship), construct: 'relationship' }]);
+    }
+    const selection = selectAuthoredExtend(found.members, selector, doc, 'source', '');
+    const recipients = index.recipients(selector.file, selection.block.node);
+    if (!recipients.complete) {
+      throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of relationships receiving this extension cannot be established', recipients.related);
+    }
+    if (recipients.members.length > 1 && selector.shared !== true) {
+      throw new InvalidWriteError('shared', 'the selected extension contributes to several relationships. Pass shared: true to edit it',
+        recipients.members.map(authoredRelationshipLocation));
+    }
+    return selection;
+  }
+
+  private writeAuthoredExtendPatch(
+    selection: Parameters<typeof patchAuthoredExtend>[0], patch: ExtendContributionPatch,
+  ): { changedFiles: string[] } {
+    checkTags(patch.tags, this.workspace);
+    const edits = patchAuthoredExtend(selection, patch);
+    const changedFiles = edits.length === 0 ? [] : refusedOn('file', () =>
+      this.applyEditGroups(new Map([[selection.address.file, edits]])));
+    return { changedFiles };
+  }
+
+  private verifyRemovedRelationshipMatches(
+    file: string, range: TextRange, owned: ReadonlySet<string>, edits: readonly TextEdit[],
+  ): VerifyReferenceGeneration | undefined {
+    const before = this.authoredRelationshipIndex();
+    const affected = before.extensionsAffectedByRemoval(file, range, owned).map(block => {
+      const recipients = before.recipients(block.file, block.node);
+      if (!recipients.complete) {
+        throw new AuthoredExtendError('fqn', 'indeterminate-extend-set', 'cannot establish the current receivers of an affected extension', recipients.related);
+      }
+      return { block, hadMatches: recipients.members.length > 0 };
+    });
+    if (affected.length === 0) return undefined;
+    const carry = carryLocations(new Map([[file, copiedFileRanges(this.document(file).fullText, edits)]]), true);
+    return (_snapshot, _catalogue, documents, workspace) => {
+      const after = this.authoredRelationshipIndex(workspace, documents);
+      for (const { block, hadMatches } of affected) {
+        const range = block.node.$cstNode;
+        const at = range && carry({ file: block.file, range });
+        const surviving = at && after.extensionAt(at.file, at.range);
+        const old = authoredRelationshipLocation(block);
+        if (!surviving) {
+          throw new AuthoredExtendError('fqn', 'indeterminate-extend-set', 'cannot locate an affected surviving extension', [old]);
+        }
+        const recipients = after.recipients(surviving.file, surviving.node);
+        if (!recipients.complete) {
+          throw new AuthoredExtendError('fqn', 'indeterminate-extend-set', 'cannot establish the staged receivers of an affected extension',
+            [old, ...recipients.related]);
+        }
+        if (hadMatches !== (recipients.members.length > 0)) {
+          throw new ReferencedRemovalError('fqn',
+            hadMatches ? 'a surviving relationship extension would lose its last receiver' : 'a surviving relationship extension would gain a receiver',
+            [{ file: old.file, line: old.line, column: old.column, role: 'extend-relationship-endpoint', cascadable: false }]);
+        }
+      }
+    };
   }
 
   /**
@@ -6756,7 +6886,7 @@ function requireAuthoredBindings(
     before, after,
     old => check.sites?.get(referenceSiteKey(old)) ?? carry(old),
     entry => entry.target !== undefined,
-    entry => isReplacedReference(entry, check.removed),
+    entry => check.removed?.some(({ file, range }) => entry.file === file && within(range, entry.offset, entry.end)) ?? false,
     {
       fullDeploymentPath: true,
       carryDeclaration: carryMovedDeclarations(carry, moved),

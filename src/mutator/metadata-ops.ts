@@ -12,6 +12,7 @@
  * values by key. Both distinguish bare Booleans from quoted text.
  */
 import { GrammarUtils, type CstNode } from 'langium';
+import { commentRanges } from '../parser/grammar.js';
 import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { removeIndent } from '../query/likec4-text.js';
@@ -226,9 +227,10 @@ export function buildReplaceMetadataEditOnNode(
   indent: string,
   patch: MetadataPatch,
   inserts: BodyInsertions,
+  keepComments = false,
 ): TextEdit[] {
   validateMetadataInput(patch, true);
-  return buildMetadataEdits(bodyOwner, fullText, indent, patchEntries(patch), inserts);
+  return buildMetadataEdits(bodyOwner, fullText, indent, patchEntries(patch), inserts, false, keepComments);
 }
 
 /** Copy inherited effective values to an instance, with patch entries taking precedence. */
@@ -295,6 +297,7 @@ function buildMetadataEdits(
   patch: MetadataEdits,
   inserts: BodyInsertions,
   materializing = false,
+  keepComments = false,
 ): TextEdit[] {
   const entryIndent = indent + '    ';
   const upserts = [...patch].filter((entry): entry is [string, RenderMetadataEntry] => entry[1] !== null);
@@ -312,7 +315,7 @@ function buildMetadataEdits(
     return [];
   }
 
-  const { edits, laterKeepAttributes } = stripLaterBlocks(later, fullText, isPatched);
+  const { edits, laterKeepAttributes } = stripLaterBlocks(later, fullText, isPatched, keepComments);
 
   // Case 2: the first block is untouched by the patch.
   const firstAttrs = first.props ?? [];
@@ -348,10 +351,14 @@ function buildMetadataEdits(
   const added = materializing ? upserts : upserts.filter(([key]) => !regenerated.has(key));
 
   if (removed.length === firstAttrs.length && added.length === 0) {
-    if (laterKeepAttributes) {
+    if (laterKeepAttributes || (keepComments && metadataHasComments(fullText, first))) {
       // Keep the first block, emptied: LikeC4 then still ignores the later
       // blocks instead of reading the next one.
-      edits.push(...removeAttributes(firstAttrs, fullText));
+      edits.push(...removeAttributes(firstAttrs, fullText, keepComments));
+      return edits;
+    }
+    if (keepComments) {
+      edits.push(buildRemovalEdit(fullText, cst.offset, cst.end, { keepLineComments: true }));
       return edits;
     }
     // Nothing left → delete the entire block.  Pass `consumeTrailingNewline:
@@ -377,7 +384,7 @@ function buildMetadataEdits(
     entryIndent,
   );
 
-  edits.push(...removeAttributes(removed, fullText));
+  edits.push(...removeAttributes(removed, fullText, keepComments));
   for (const { attr, render } of replaced) {
     if (!attr.$cstNode) continue;
     const indentHere = ownLineIndent(fullText, attr.$cstNode.offset) ?? layout.indent;
@@ -430,6 +437,10 @@ export function buildStripMetadataKeysEdits(
 /** A `metadata { ... }` block with a source position. */
 type PositionedMetadataBody = MetadataBodyShape & { $cstNode: { offset: number; end: number } };
 
+function metadataHasComments(source: string, body: PositionedMetadataBody): boolean {
+  return commentRanges(source.slice(body.$cstNode.offset, body.$cstNode.end)).length > 0;
+}
+
 /** Every `metadata { ... }` block of the body that has a source position, in source order. */
 function metadataBlocks(bodyOwner: BodyOwnerNode): PositionedMetadataBody[] {
   return (bodyOwner.body?.props ?? []).filter(
@@ -447,6 +458,7 @@ function stripLaterBlocks(
   later: PositionedMetadataBody[],
   fullText: string,
   isRemoved: (key: string | undefined) => boolean,
+  keepComments = false,
 ): { edits: TextEdit[]; laterKeepAttributes: boolean } {
   const edits: TextEdit[] = [];
   let laterKeepAttributes = false;
@@ -455,21 +467,21 @@ function stripLaterBlocks(
     const removed = attrs.filter((attr) => isRemoved(attr.key));
     if (removed.length < attrs.length) laterKeepAttributes = true;
     if (removed.length === 0) continue;
-    if (removed.length === attrs.length) {
-      const { offset, end, newText } = buildRemovalEdit(fullText, block.$cstNode.offset, block.$cstNode.end);
+    if (removed.length === attrs.length && (!keepComments || !metadataHasComments(fullText, block))) {
+      const { offset, end, newText } = buildRemovalEdit(fullText, block.$cstNode.offset, block.$cstNode.end, { keepLineComments: keepComments });
       edits.push({ offset, end, newText });
     } else {
-      edits.push(...removeAttributes(removed, fullText));
+      edits.push(...removeAttributes(removed, fullText, keepComments));
     }
   }
   return { edits, laterKeepAttributes };
 }
 
 /** Removal edits for the given metadata attributes (whole lines when they stand alone). */
-function removeAttributes(attrs: MetadataAttributeShape[], fullText: string): TextEdit[] {
+function removeAttributes(attrs: MetadataAttributeShape[], fullText: string, keepComments = false): TextEdit[] {
   return attrs.flatMap((attr) => {
     if (!attr.$cstNode) return [];
-    const { offset, end, newText } = buildRemovalEdit(fullText, attr.$cstNode.offset, attr.$cstNode.end);
+    const { offset, end, newText } = buildRemovalEdit(fullText, attr.$cstNode.offset, attr.$cstNode.end, { keepLineComments: keepComments });
     return [{ offset, end, newText }];
   });
 }

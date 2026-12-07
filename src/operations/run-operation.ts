@@ -329,6 +329,26 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const { op: _op, type, name, ...opts } = mutation;
       return done(mutator.addKind(type, name, opts), [`  addKind: declared the ${type} kind '${name}'`]);
     }
+    case 'updateElementExtend': {
+      const { op, tags, links, metadata, ...selector } = mutation;
+      const result = mutator.updateElementExtend(selector, { tags, links, metadata });
+      return done(result, [`  ${op}: updated an extension of '${selector.fqn}' in '${selector.file}'`]);
+    }
+    case 'removeElementExtend': {
+      const { op, ...selector } = mutation;
+      const result = mutator.removeElementExtend(selector);
+      return done(result, [`  ${op}: removed an extension of '${selector.fqn}' in '${selector.file}'`]);
+    }
+    case 'updateRelationshipExtend': {
+      const { op, tags, links, metadata, ...selector } = mutation;
+      const result = mutator.updateRelationshipExtend(selector, { tags, links, metadata });
+      return done(result, [`  ${op}: updated a relationship extension in '${selector.file}'`]);
+    }
+    case 'removeRelationshipExtend': {
+      const { op, ...selector } = mutation;
+      const result = mutator.removeRelationshipExtend(selector);
+      return done(result, [`  ${op}: removed a relationship extension in '${selector.file}'`]);
+    }
     case 'updateKind': {
       const { op: _op, type, name, ...patch } = mutation;
       return done(mutator.updateKind(type, name, patch), [`  updateKind: changed the ${type} kind '${name}'`]);

@@ -108,6 +108,8 @@ export type { CustomLibraryIcon, LibraryIcon, LibraryIconUse } from './query/ico
 export type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
 export type { AddImportOptions, RemoveImportSelector } from './mutator/import-ops.js';
 export { RelationshipAmbiguityError } from './mutator/relationship-selector.js';
+export type { RelationshipExtendSelector } from './mutator/relationship-selector.js';
+export type { ElementExtendSelector, ExtendContributionPatch } from './mutator/extend-ops.js';
 export type { RelatedConstruct, RemovalReference, RemovalReferenceRole, ViewRuleText } from './mutator/write-checks.js';
 export type {
   GlobalReferenceRuleSpec,

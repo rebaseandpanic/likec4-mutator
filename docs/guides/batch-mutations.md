@@ -233,6 +233,16 @@ Contribute through an `extend` block, as the library's `addElementExtend(fqn, { 
 ]
 ```
 
+### updateElementExtend, removeElementExtend, updateRelationshipExtend, removeRelationshipExtend
+
+Select an authored block with `file`, an optional `occurrence` and either `fqn` or the ordinary relationship selector. Each operation resolves its occurrence after applying earlier mutations in the batch. For a shared relationship extension, include `"shared": true`.
+
+```json
+{ "op": "updateElementExtend", "fqn": "app", "file": "ext/ops.c4", "occurrence": 2, "tags": [], "metadata": { "owner": null } }
+```
+
+Patches accept `tags`, `links` and `metadata`. Removal can be blocked by surviving references. An error identifies the mutation's field and includes available source locations. [Writing extensions](model.md#writing-extensions)
+
 ### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
 
 `updateKind` link replacements preserve matched separators and keep comments

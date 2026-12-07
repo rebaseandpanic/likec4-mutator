@@ -24,7 +24,8 @@
  *    D183) — and would have none left is reported.  Content from `extends`
  *    does not count.
  */
-import type { CatalogueEntry } from '../query/reference-catalogue.js';
+import type { CatalogueEntry, ReferenceCatalogue } from '../query/reference-catalogue.js';
+import type { ReferenceLocation } from '../query/reference-snapshot.js';
 import type { ViewAstNode, ViewDeclaration, ViewStepParent } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import { isNonEmptyDefinition } from '../query/globals-index.js';
@@ -37,6 +38,21 @@ export interface Range {
   offset: number;
   end: number;
   keepLineComments?: boolean;
+}
+
+/** Surviving references whose physical declarations are inside an authored cut. */
+export function authoredCutDependents(
+  catalogue: ReferenceCatalogue, cut: ReferenceLocation, owned: ReadonlySet<string>,
+): CatalogueEntry[] {
+  const inside = (location: ReferenceLocation): boolean =>
+    location.file === cut.file && location.range.offset >= cut.range.offset && location.range.end <= cut.range.end;
+  return catalogue.entries().filter(entry => {
+    if (inside(entry) || !entry.target) return false;
+    const physical = catalogue.physicalBinding(entry, true);
+    if (physical) return physical.some(inside);
+    const logical = 'model' in entry.target ? entry.target.model : 'deployment' in entry.target ? entry.target.element : undefined;
+    return logical !== undefined && owned.has(logical);
+  });
 }
 
 /**

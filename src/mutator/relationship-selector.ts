@@ -23,7 +23,9 @@ import { relationKind } from '../query/relation-node.js';
 import { declaredRelationTitle, relationIdentity } from '../query/relation-extends.js';
 import type { ResolvedRelation, WorkspaceIndex } from '../query/workspace-index.js';
 import { findMatchingRelations, type UpdateRelationshipMatcher } from './relationship-ops.js';
-import { InvalidWriteError } from './write-checks.js';
+import { checkAuthoredRelationshipPosition, checkExtendAddress } from './extend-ops.js';
+import type { ExtendAddress } from '../query/types.js';
+import { checkReferenceInput, InvalidWriteError } from './write-checks.js';
 
 /** The start of a relationship's declaration, 1-based, as ambiguity errors print it. */
 export interface RelationshipPosition {
@@ -45,6 +47,23 @@ export type RelationshipSelector = UpdateRelationshipMatcher & {
   /** Only match the relationship whose declaration starts here (a candidate's position, passed back unchanged) */
   position?: RelationshipPosition;
 };
+
+/** Select an authored block of the addressed relationship. */
+export type RelationshipExtendSelector = RelationshipSelector & ExtendAddress & { shared?: boolean };
+
+export function checkRelationshipExtendSelector(value: unknown): asserts value is RelationshipExtendSelector {
+  checkExtendAddress(value, '');
+  const selector = value as Partial<RelationshipExtendSelector>;
+  checkAuthoredRelationshipPosition(selector.position);
+  checkReferenceInput(selector.source as string, 'source');
+  checkReferenceInput(selector.target as string, 'target');
+  for (const key of ['matchKind', 'matchTitle'] as const) {
+    if (selector[key] !== undefined && typeof selector[key] !== 'string') throw new InvalidWriteError(key, 'expected a string');
+  }
+  for (const key of ['matchBidirectional', 'shared'] as const) {
+    if (selector[key] !== undefined && typeof selector[key] !== 'boolean') throw new InvalidWriteError(key, 'expected a boolean');
+  }
+}
 
 /** One relationship a selector matched, as an ambiguity error lists it. */
 export interface RelationshipCandidate extends RelationshipPosition {
