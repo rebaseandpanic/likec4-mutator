@@ -2255,7 +2255,12 @@ export class LikeC4Mutator {
     }
     const edits = [buildRemovalEdit(doc.fullText, range.offset, range.end)];
     const verify = this.verifyRemovedRelationshipMatches(file, range, owned, edits);
-    return { changedFiles: this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'fqn', verify, { removed: [cut] }) };
+    return {
+      changedFiles: this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'fqn', verify, {
+        removed: [cut],
+        checksUnresolvedReceivers: owned.size > 0,
+      }),
+    };
   }
 
   /** Replace the supplied decorations of one authored relationship extension. */
@@ -2336,33 +2341,9 @@ export class LikeC4Mutator {
       }
       return { block, hadMatches: recipients.members.length > 0 };
     });
+    if (affected.length === 0) return undefined;
     const carry = carryLocations(new Map([[file, copiedFileRanges(this.document(file).fullText, edits)]]), true);
-    const unresolved = new Map<string, ReturnType<typeof positionOf>>();
-    if (owned.size > 0) {
-      for (const [source, doc] of this.documents) {
-        for (const relation of resolveRelations(doc.ast, this.workspace)) {
-          if (relation.resolved) continue;
-          const old = (relation.node as { $cstNode?: TextRange }).$cstNode;
-          const surviving = old && carry({ file: source, range: old });
-          if (surviving) unresolved.set(referenceSiteKey(surviving), positionOf({ file: source, relation }));
-        }
-      }
-    }
-    if (affected.length === 0 && unresolved.size === 0) return undefined;
     return (_snapshot, _catalogue, documents, workspace) => {
-      if (unresolved.size > 0) {
-        for (const [source, doc] of documents) {
-          for (const relation of resolveRelations(doc.ast, workspace)) {
-            if (!relation.resolved) continue;
-            const written = (relation.node as { $cstNode?: TextRange }).$cstNode;
-            const old = written && unresolved.get(referenceSiteKey({ file: source, range: written }));
-            if (!old || workspace.extendRelationBlocks(relationIdentity(relation)).length === 0) continue;
-            throw new ReferencedRemovalError('fqn', 'a previously unresolved relationship would receive a surviving extension',
-              [{ ...old, role: 'relationship-endpoint', cascadable: false }]);
-          }
-        }
-      }
-      if (affected.length === 0) return;
       const after = this.authoredRelationshipIndex(workspace, documents);
       for (const { block, hadMatches } of affected) {
         const range = block.node.$cstNode;
@@ -5656,6 +5637,9 @@ export class LikeC4Mutator {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
       verify?.(next.snapshot, next.catalogue, documents, next.workspace);
+      if (authored?.checksUnresolvedReceivers) {
+        rejectNewExtensionReceivers(this.documents, documents, this.workspace, next.workspace, carry, field);
+      }
       if (strict || authored) {
         const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace };
         if (strict) this.rejectUnprovenDeclarationReferences(before, next, carry, strict, 'default');
@@ -5702,6 +5686,9 @@ export class LikeC4Mutator {
       if (selected) verify?.(after.snapshot, after.catalogue, documents, after.workspace);
       if (strict) this.rejectUnprovenDeclarationReferences(before, after, carry, strict, project.id);
       if (authored) {
+        if (authored.checksUnresolvedReceivers) {
+          rejectNewExtensionReceivers(current, prospective, before.workspace, after.workspace, carry, field);
+        }
         requireAuthoredBindings(before, after, carry, field, project.id, selected ? authored : { ...authored, substitute: undefined }, moved);
         continue;
       }
@@ -7029,10 +7016,39 @@ interface AuthoredReferenceCheck {
   /** References wholly inside authored content the operation deletes. */
   removed?: readonly ReferenceLocation[];
   substitute?: Substitution;
+  /** Deleting declarations can resolve earlier ambiguous references to surviving extensions. */
+  checksUnresolvedReceivers?: boolean;
 }
 
 function referenceSiteKey({ file, range }: ReferenceLocation): string {
   return JSON.stringify([file, range.offset, range.end]);
+}
+
+/** Compare the same surviving relationship sites in one selected or consumer project. */
+function rejectNewExtensionReceivers(
+  current: ReadonlyMap<string, ParsedDocument>, prospective: ReadonlyMap<string, ParsedDocument>,
+  before: WorkspaceIndex, after: WorkspaceIndex, carry: CarryReferenceLocation, field: string,
+): void {
+  const unresolved = new Map<string, ReturnType<typeof positionOf>>();
+  for (const [file, doc] of current) {
+    for (const relation of resolveRelations(doc.ast, before)) {
+      if (relation.resolved) continue;
+      const range = (relation.node as { $cstNode?: TextRange }).$cstNode;
+      const carried = range && carry({ file, range });
+      if (carried) unresolved.set(referenceSiteKey(carried), positionOf({ file, relation }));
+    }
+  }
+  if (unresolved.size === 0) return;
+  for (const [file, doc] of prospective) {
+    for (const relation of resolveRelations(doc.ast, after)) {
+      if (!relation.resolved) continue;
+      const range = (relation.node as { $cstNode?: TextRange }).$cstNode;
+      const old = range && unresolved.get(referenceSiteKey({ file, range }));
+      if (!old || after.extendRelationBlocks(relationIdentity(relation)).length === 0) continue;
+      throw new ReferencedRemovalError(field, 'a previously unresolved relationship would receive a surviving extension',
+        [{ ...old, role: 'relationship-endpoint', cascadable: false }]);
+    }
+  }
 }
 
 /** Reads and selected writes use the same effective extensions and source order. */

@@ -399,6 +399,41 @@ describe('removing one authored element extension', () => {
     }
   });
 
+  it.each([false, true])('checks receivers of imported descendants in the consumer (match: %s)', async matching => {
+    const declaration = 'provider/model.c4';
+    const removed = 'provider/ext.c4';
+    const consumer = 'consumer/model.c4';
+    const files = {
+      [declaration]: 'specification { element service }\nmodel { app = service { right = service { worker = service } } }\n',
+      [removed]: 'model {\n  extend app {\n    left = service { worker = service }\n  }\n}\n',
+      [consumer]: "import app from 'provider'\nspecification { element service tag keep }\nmodel {\n"
+        + "  client = service\n  client -> app.worker 'reads'\n  extend client -> app.right.worker '"
+        + (matching ? 'reads' : 'unmatched') + "' { #keep }\n}\n",
+    };
+    const configs = { 'provider/likec4.config.json': '{"name":"provider"}', 'consumer/likec4.config.json': '{"name":"consumer"}' };
+    const open = (sources: Record<string, string>) => LikeC4Workspace.fromFiles({ rootName: 'workspace', files: sources, configs });
+    const workspace = await open(files);
+    const provider = workspace.bind('provider');
+    const consumerModel = workspace.bind('consumer');
+    expect(consumerModel.getRelationships()).toMatchObject([{ targetFqn: 'app.worker', extendedBy: [] }]);
+    const selector = { fqn: 'app', file: removed, occurrence: 1 };
+    const prospective = { ...files, [removed]: 'model {\n}\n' };
+    const after = (await open(prospective)).bind('consumer');
+    expect(after.getRelationships()).toMatchObject([{
+      targetFqn: '@provider.app.right.worker',
+      extendedBy: matching ? [{ file: consumer, tags: ['keep'] }] : [],
+    }]);
+    if (matching) {
+      expect(reject(provider, 'fqn', () => provider.removeElementExtend(selector))).toMatchObject({
+        name: 'ReferencedRemovalError',
+        references: [{ file: consumer, line: 5, column: 3, role: 'relationship-endpoint', cascadable: false }],
+      });
+    } else {
+      expect(provider.removeElementExtend(selector)).toEqual({ changedFiles: [removed] });
+      expect(provider.serialize()).toEqual(prospective);
+    }
+  });
+
   it('refuses an affected surviving block with an unprovable recipient set', () => {
     const extension = "model {\n  extend app {\n    -> known.api 'uses'\n  }\n}\n";
     const uncertain = "model { known = service { api = service } }\nmodel { elsewhere = service { api = service } }\n"
