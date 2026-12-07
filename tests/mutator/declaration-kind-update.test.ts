@@ -120,6 +120,31 @@ it('K01 reassigns an extension child in place and keeps native links to its decl
   expect(mutator.getElement('root.api.leaf')?.kind).toBe('service');
 });
 
+it.each([
+  { path: 'missing', declarations: 'root = service' },
+  { path: 'root', declarations: 'root = service root = service' },
+  { path: 'root.branch', declarations: 'root = service { branch = service } root = service' },
+  { path: 'root.branch.leaf', declarations: 'root = service { branch = service { leaf = service } branch = service }' },
+])('R1 refuses updates to a child of an unproved extension path $path', ({ path, declarations }) => {
+  const files = {
+    'model.c4': spec + `model { ${declarations} }`,
+    'children.c4': `model { extend ${path} { api = service } }`,
+  };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expectRefusal(mutator, () => mutator.updateElement(`${path}.api`, { kind: 'storage' }), 'fqn');
+  expectRefusal(mutator, () => mutator.updateElement(`${path}.api`, { kind: 'service' }), 'fqn');
+});
+
+it('R1 updates a child when every enclosing extension segment has a unique binding', () => {
+  const files = {
+    'model.c4': spec + 'model { root = service { branch = service } }',
+    'children.c4': 'model { extend root.branch { api = service } }',
+  };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateElement('root.branch.api', { kind: 'storage' }).changedFiles).toEqual(['children.c4']);
+  expect(mutator.serialize()).toEqual({ ...files, 'children.c4': 'model { extend root.branch { api = storage } }' });
+});
+
 it('K02 preserves the exact configured import and deployment chain and updates provider defaults', async () => {
   const files = {
     'provider/model.c4': `specification {

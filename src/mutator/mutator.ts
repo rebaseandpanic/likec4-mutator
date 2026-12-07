@@ -1237,6 +1237,7 @@ export class LikeC4Mutator {
     if (!authored) return { changedFiles: this.applyEditGroups(editsByFile) };
     const selection: DeclarationReferenceCheck = {
       receiver: 'model', id: fqn, file: filename, range: authored.node.$cstNode,
+      enclosingExtend: authored.enclosingExtend,
       field: kindEdit ? 'kind' : placementField ?? (header ? 'declarationForm' : unsetField ?? (declarationForm === undefined ? 'kind' : 'declarationForm')),
       replaced: kindEdit && [{ file: filename, range: kindEdit }],
     };
@@ -1247,7 +1248,9 @@ export class LikeC4Mutator {
     return { changedFiles: this.applyAuthoredDeclarationUpdate(editsByFile, selection, verify) };
   }
 
-  private uniqueAuthoredElement(fqn: string): { file: string; node: Parameters<typeof elementKindEdit>[0] } {
+  private uniqueAuthoredElement(fqn: string): {
+    file: string; node: Parameters<typeof elementKindEdit>[0]; enclosingExtend?: TextRange;
+  } {
     const declarations: Array<{ file: string; node: Parameters<typeof elementKindEdit>[0] }> = [];
     for (const [file, document] of this.documents) {
       forEachElementDeclaration(document.ast, (node, id) => {
@@ -1257,7 +1260,16 @@ export class LikeC4Mutator {
     if (declarations.length !== 1) {
       throw new InvalidWriteError('fqn', `'${fqn}' must identify one authored logical element in the selected scope`);
     }
-    return declarations[0]!;
+    const declaration = declarations[0]!;
+    let parent = (declaration.node as ViewAstNode).$container;
+    while (parent && parent.$type !== 'ExtendElement') parent = parent.$container;
+    if (!parent) return declaration;
+    const catalogue = this.referenceCatalogue();
+    const site = catalogue.entries().find(entry => entry.file === declaration.file && entry.node === parent['element']);
+    if (!site || !catalogue.physicalBinding(site)) {
+      throw new InvalidWriteError('fqn', `the enclosing extension of '${fqn}' has no provable parent binding`);
+    }
+    return { ...declaration, enclosingExtend: site.range };
   }
 
   /**
@@ -5312,7 +5324,8 @@ export class LikeC4Mutator {
       : this.deployments.ids().filter(id => isSameOrDescendant(id, subject.id));
     const shortNames = new Set(candidates.map(fqn => fqn.slice(fqn.lastIndexOf('.') + 1)));
     const required = (entry: CatalogueEntry): boolean => {
-      if (entry.file === subject.file && within(subject.range, entry.offset, entry.end)) return true;
+      if (entry.file === subject.file && (within(subject.range, entry.offset, entry.end) ||
+        (entry.role === 'extend-element-target' && within(subject.enclosingExtend, entry.offset, entry.end)))) return true;
       if (entry.target) return affectsTarget(entry.target);
       if (entry.role === 'import-item' && subject.receiver === 'model') {
         let parent = entry.node.$container;
@@ -6520,6 +6533,7 @@ interface DeclarationReferenceCheck {
   id: string;
   file: string;
   range?: TextRange;
+  enclosingExtend?: TextRange;
   field: string;
   replaced?: readonly ReferenceLocation[];
 }

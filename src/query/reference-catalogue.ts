@@ -482,6 +482,15 @@ class PlaceResolver {
     if (!target) return undefined;
     const path = referencePath(entry);
     const locations: DeclarationLocation[] = [];
+    if (node.$type === 'StrictFqnElementRef' && 'model' in target) {
+      const segments = path.split('.');
+      for (let length = 1; length <= segments.length; length++) {
+        const name = this.workspace.declarationName(segments.slice(0, length).join('.'));
+        if (!name) return undefined;
+        locations.push(name);
+      }
+      return locations;
+    }
     if ('deployment' in target) {
       const segments = path.split('.');
       for (let length = 1; length < segments.length; length++) {
