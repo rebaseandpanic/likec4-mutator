@@ -18,6 +18,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { AddDeploymentExtendOpts } from '../../src/mutator/deployment-ops.js';
@@ -99,6 +100,103 @@ function expectRejected(m: LikeC4Mutator, field: string, write: () => unknown): 
   expect(m.listDeploymentRelationships()).toEqual(relationships);
   return error as InvalidWriteError;
 }
+
+describe('patching a selected authored deployment extension', () => {
+  const base = `specification {
+  deploymentNode zone { #kind }
+  deploymentNode vm
+  tag kind
+  tag direct
+  tag sibling
+  tag old
+  tag fresh
+}
+deployment {
+  zone prod {
+    #direct
+    vm local
+  }
+}
+`;
+  const first = '  extend prod { #sibling }\n';
+  const second = `  extend prod {
+    #old
+    link https://example.com/old
+    metadata { owner 'one' }
+    metadata { owner 'two' hidden 'later' }
+    vm preserved
+  }
+`;
+  const extension = 'deployment {\n' + first + second + '}\n';
+  const selector = { node: 'prod', file: 'ext.c4', occurrence: 2 };
+
+  it('replaces and clears contributions in the second occurrence while preserving other sources', async () => {
+    const files = { 'node.c4': base, 'ext.c4': extension };
+    const m = LikeC4Mutator.fromFiles(files);
+    const readAddress = m.getDeploymentNode('prod')!.extendedBy[1]!.address;
+    expect(readAddress).toEqual({ file: 'ext.c4', occurrence: 2 });
+    const selected = { node: 'prod', ...readAddress! };
+    const patch = { tags: ['fresh'], links: [{ url: 'https://example.com/new' }], metadata: { owner: 'edited' } };
+    expect(m.updateDeploymentExtend(selected, patch)).toEqual({ changedFiles: ['ext.c4'] });
+    const replaced = second.replace('#old', '#fresh').replace('/old', '/new')
+      .replace("owner 'one'", "owner 'edited'").replace("owner 'two' ", '');
+    expect(m.serialize()).toEqual({ ...files, 'ext.c4': 'deployment {\n' + first + replaced + '}\n' });
+    expect(m.getDeploymentNode('prod')).toMatchObject({ metadata: { owner: 'edited' }, links: [{ url: 'https://example.com/new' }] });
+    expect(m.getDeploymentNode('prod')!.tags).toEqual(expect.arrayContaining(['kind', 'direct', 'sibling', 'fresh']));
+    const clearing = { tags: [], links: [], metadata: { owner: null } };
+    expect(m.updateDeploymentExtend(selected, clearing)).toEqual({ changedFiles: ['ext.c4'] });
+    const cleared = replaced.replace('    #fresh\n', '').replace('    link https://example.com/new\n', '')
+      .replace("metadata { owner 'edited' }", 'metadata { }');
+    expect(m.serialize()).toEqual({ ...files, 'ext.c4': 'deployment {\n' + first + cleared + '}\n' });
+    const node = m.getDeploymentNode('prod')!;
+    expect([...node.tags!].sort()).toEqual(['direct', 'kind', 'sibling']);
+    expect(node.links ?? []).toEqual([]);
+    expect(node.metadata ?? {}).toEqual({});
+    expect(node.extendedBy[1]!.metadata ?? {}).toEqual({});
+    expect(m.getDeploymentNode('prod.local')?.parentId).toBe('prod');
+    expect(m.getDeploymentNode('prod.preserved')?.parentId).toBe('prod');
+    expect(m.updateDeploymentExtend(selected, clearing)).toEqual({ changedFiles: [] });
+    await expectValidLikeC4(m.serialize());
+  });
+
+  it.each([
+    { owner: 'shared/node.c4', ext: 'app/ext.c4', editable: true },
+    { owner: 'app/node.c4', ext: 'shared/ext.c4', editable: false },
+  ])('checks permissions on the extension independently of the declaration in $owner', async ({ owner, ext, editable }) => {
+    const files = { [owner]: base, [ext]: extension };
+    const workspace = await LikeC4Workspace.fromFiles({
+      rootName: 'workspace', files,
+      configs: { 'app/likec4.config.json': JSON.stringify({ name: 'app', include: { paths: ['../shared'] } }) },
+    });
+    const m = workspace.bind('app');
+    const update = () => m.updateDeploymentExtend({ ...selector, file: ext }, { tags: ['fresh'] });
+    if (editable) {
+      expect(update()).toEqual({ changedFiles: [ext] });
+      expect(m.serialize()).toEqual({ ...files, [ext]: extension.replace('#old', '#fresh') });
+    } else {
+      expectRejected(m, 'file', update);
+      expectRejected(m, 'file', () => m.updateDeploymentExtend({ ...selector, file: ext }, { metadata: {} }));
+    }
+  });
+
+  it('requires one authored node identity before editing the extension', () => {
+    const files = { 'node.c4': base, 'ext.c4': extension, 'other.c4': 'deployment { zone prod }\n' };
+    const m = LikeC4Mutator.fromFiles(files);
+    expectRejected(m, 'node', () => m.updateDeploymentExtend(selector, { tags: ['fresh'] }));
+  });
+
+  it.each([
+    { patch: {}, field: 'tags' },
+    { patch: { style: {} }, field: 'style' },
+    { patch: { tags: ['fresh', 'missing'] }, field: 'tags[1]' },
+    { patch: { links: [{ url: 'invalid' }] }, field: 'links[0].url' },
+    { patch: { metadata: { owner: false } }, field: 'metadata.owner' },
+  ])('rejects an invalid local patch field $field', ({ patch, field }) => {
+    const m = LikeC4Mutator.fromFiles({ 'node.c4': base, 'ext.c4': extension });
+    expectRejected(m, field, () => m.updateDeploymentExtend(selector, patch as Parameters<LikeC4Mutator['updateDeploymentExtend']>[1]));
+    expect(m.updateDeploymentExtend(selector, { metadata: {} })).toEqual({ changedFiles: [] });
+  });
+});
 
 /** Wv: the output is valid and every deployment read agrees with LikeC4. */
 async function expectValidWrite(m: LikeC4Mutator): Promise<void> {
