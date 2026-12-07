@@ -119,4 +119,4 @@ None recorded before review.
 
 ## FOR-PLAN backlog
 
-Pending review.
+No pending design items.
