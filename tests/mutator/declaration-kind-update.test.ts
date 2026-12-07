@@ -25,6 +25,28 @@ function expectRefusal(mutator: LikeC4Mutator, write: () => unknown, field: stri
   expect(mutator.serialize()).toEqual(before);
 }
 
+function expectReferenceRefusal(
+  mutator: LikeC4Mutator, id: string, project: string, file: string, text: string,
+): void {
+  const before = mutator.serialize();
+  const source = before[file]!;
+  const offset = source.indexOf(text);
+  expect(offset).toBeGreaterThanOrEqual(0);
+  const preceding = source.slice(0, offset).split('\n');
+  const line = preceding.length;
+  const column = preceding.at(-1)!.length + 1;
+  const write = () => mutator.updateElement(id, { kind: 'storage' });
+  expect(write).toThrow(expect.objectContaining({
+    name: 'InvalidWriteError', field: 'kind',
+    related: [{
+      project, file, line, column, construct: 'project-reference',
+      range: { offset, end: offset + text.length, line: line - 1, column: column - 1 },
+    }],
+  }));
+  expect(mutator.serialize()).toEqual(before);
+  expect(mutator.getElement(id)?.kind).toBe('service');
+}
+
 interface NativeSegment extends AstNode {
   parent?: NativeSegment;
   value?: Reference;
@@ -150,21 +172,29 @@ it.each([
 ])('R1 refuses updates to a child of an unproved extension path $path', ({ path, declarations }) => {
   const files = {
     'model.c4': spec + `model { ${declarations} }`,
-    'children.c4': `model { extend ${path} { api = service } }`,
+    'children.c4': `model { local = service peer = service local -> peer extend ${path} { api = service } }`,
   };
+  expect(generation(files).catalogue.entries()).toContainEqual(expect.objectContaining({
+    file: 'children.c4', role: 'relationship-endpoint', text: 'peer', target: { model: 'peer' },
+  }));
   const mutator = LikeC4Mutator.fromFiles(files);
   expectRefusal(mutator, () => mutator.updateElement(`${path}.api`, { kind: 'storage' }), 'fqn');
   expectRefusal(mutator, () => mutator.updateElement(`${path}.api`, { kind: 'service' }), 'fqn');
 });
 
-it('R1 updates a child when every enclosing extension segment has a unique binding', () => {
+it('R1 updates a child through a unique extension despite an earlier unrelated broken extension', () => {
   const files = {
     'model.c4': spec + 'model { root = service { branch = service } }',
-    'children.c4': 'model { extend root.branch { api = service } }',
+    'children.c4': 'model { extend missing { spare = service } extend root.branch { api = service } }',
   };
+  const before = generation(files).catalogue.entries().filter(entry => entry.role === 'extend-element-target');
+  expect(before.map(({ text, target }) => [text, target])).toEqual([
+    ['missing', undefined], ['root.branch', { model: 'root.branch' }],
+  ]);
   const mutator = LikeC4Mutator.fromFiles(files);
   expect(mutator.updateElement('root.branch.api', { kind: 'storage' }).changedFiles).toEqual(['children.c4']);
-  expect(mutator.serialize()).toEqual({ ...files, 'children.c4': 'model { extend root.branch { api = storage } }' });
+  expect(mutator.serialize()).toEqual({ ...files, 'children.c4': files['children.c4'].replace('api = service', 'api = storage') });
+  expect(mutator.getElement('root.branch.api')?.kind).toBe('storage');
 });
 
 it('K02 preserves the exact configured import and deployment chain and updates provider defaults', async () => {
@@ -250,6 +280,84 @@ model { remote = service 'Own title' { leaf = service } }
   expect(consumer.getElement('client')?.kind).toBe('service');
 });
 
+it.each([
+  {
+    file: 'consumer/views.c4', text: 'remote.absent.deep', prefix: 'remote',
+    source: "import remote from 'provider'\nviews { view broken of remote.absent.deep { include * } }\n",
+    target: { model: '@provider.remote' },
+  },
+  {
+    file: 'shared/b.c4', text: 'prod.replica.absent', prefix: 'prod.replica',
+    source: 'views { deployment view broken { include prod.replica.absent } }\n',
+    target: { deployment: 'prod.replica' },
+  },
+])('K02 refuses a provider kind change through the unresolved consumer path $text', async ({ file, text, prefix, source, target }) => {
+  const files = {
+    'provider/model.c4': spec + 'model { remote = service }\n',
+    'consumer/a.c4': "import remote from 'provider'\n" + spec +
+      'deployment { zone prod { replica = instanceOf remote } }\n',
+    [file]: source,
+  };
+  const workspace = await open(files);
+  const catalogue = consumerCatalogue(workspace);
+  const sites = catalogue.entries().filter(entry => entry.file === file && entry.text === text);
+  expect(sites).toHaveLength(1);
+  expect(sites[0]!.target).toBeUndefined();
+  expect(catalogue.resolveAt(sites[0]!.place, prefix)).toEqual(target);
+  expect(workspace.bind('consumer').getDeploymentInstance('prod.replica')?.element).toBe('@provider.remote');
+  expectReferenceRefusal(workspace.bind('provider'), 'remote', 'consumer', file, text);
+});
+
+it('K02 allows a provider kind change with the same unresolved spelling in a peer without an import', async () => {
+  const providerFile = 'provider/model.c4';
+  const peerFile = 'peer/views.c4';
+  const text = 'remote.absent.deep';
+  const files = { [providerFile]: spec + 'model { remote = service }\n',
+    [peerFile]: `views { view broken of ${text} { include * } }\n` };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    ...configs, 'peer/likec4.config.json': '{"name":"peer"}',
+  } });
+  expect(workspace.select('peer').files).toEqual([peerFile]);
+  expect(workspace.bind('peer').listImports()).toEqual([]);
+  expect(await linkedCatalogueReferences(files, { projects: ['provider', 'peer'] })).toContainEqual(expect.objectContaining({
+    file: peerFile, role: 'view-of', text, target: null,
+  }));
+  const provider = workspace.bind('provider');
+  expect(provider.updateElement('remote', { kind: 'storage' }).changedFiles).toEqual([providerFile]);
+  expect(provider.getElement('remote')?.kind).toBe('storage');
+  expect(provider.serialize()).toEqual({ ...files, [providerFile]: files[providerFile].replace('remote = service', 'remote = storage') });
+});
+
+it.each([
+  { provider: 'provider', item: 'remote', protects: true },
+  { provider: 'provider', item: 'missing', protects: false },
+  { provider: 'peer', item: 'remote', protects: false },
+])('K02 checks the provider and root of an unresolved import $item from $provider', async ({ provider, item, protects }) => {
+  const model = 'provider/model.c4';
+  const file = 'consumer/a.c4';
+  const files = {
+    [model]: spec + 'model { remote = service { branch = service } remote = service }\n',
+    [file]: `import { ${item}, spare } from '${provider}'\n`,
+    'peer/model.c4': spec + 'model { spare = service }\n',
+  };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    ...configs, 'peer/likec4.config.json': '{"name":"peer"}',
+  } });
+  const editing = workspace.bind('provider');
+  expect(editing.validate()).toEqual([]);
+  expect(editing.getElement('remote.branch')?.kind).toBe('service');
+  expect(workspace.bind('consumer').listImports().flatMap(declaration => declaration.items)).toContainEqual(
+    expect.objectContaining({ name: item, target: null }),
+  );
+  if (protects) {
+    expectReferenceRefusal(editing, 'remote.branch', 'consumer', file, item);
+  } else {
+    expect(editing.updateElement('remote.branch', { kind: 'storage' }).changedFiles).toEqual([model]);
+    expect(editing.getElement('remote.branch')?.kind).toBe('storage');
+    expect(editing.serialize()).toEqual({ ...files, [model]: files[model].replace('branch = service', 'branch = storage') });
+  }
+});
+
 it('K03 recomputes kind, inherited tag, style and rank rules without rewriting them', async () => {
   const files = { 'model.c4': `specification {
   tag first
@@ -328,31 +436,103 @@ it('K05 counts kinds in the selected project before identifying a no-op', async 
   expect(consumer.serialize()).toEqual(files);
 });
 
+it('K05 validates kind before an unknown selector and retains a legacy title update with an extra key', () => {
+  const source = spec + "model { app = service 'Own title' }\n";
+  const files = { 'model.c4': source };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expectRefusal(mutator, () => mutator.updateElement('missing', { kind: 'bad.kind' }), 'kind');
+  const legacy = { file: 'model.c4', title: 'Renamed' };
+  expect(mutator.updateElement('app', legacy).changedFiles).toEqual(['model.c4']);
+  expect(mutator.serialize()).toEqual({ 'model.c4': source.replace('Own title', 'Renamed') });
+  expect(mutator.getElement('app')).toMatchObject({ kind: 'service', title: 'Renamed' });
+});
+
 it.each([false, true])('K06 refuses an unresolved affected site in flat or configured scope (%s)', async (configured) => {
-  const root = configured ? 'provider/model.c4' : 'model.c4';
-  const files = { [root]: spec + 'model { app = service }\nviews { view broken of app.absent { include * } }\n' };
+  const folder = configured ? 'provider/' : '';
+  const file = folder + 'views.c4';
+  const files = { [folder + 'model.c4']: spec + 'model { app = service }\n',
+    [file]: 'views { view broken of app.absent { include * } }\n' };
   const links = await linkedCatalogueReferences(files, configured ? { projects: ['provider'] } : {});
-  expect(links).toContainEqual(expect.objectContaining({ file: root, text: 'app.absent', target: null }));
+  expect(links).toContainEqual(expect.objectContaining({ file, role: 'view-of', text: 'app.absent', target: null }));
   const mutator = configured ? (await open(files)).bind('provider') : LikeC4Mutator.fromFiles(files);
-  expectRefusal(mutator, () => mutator.updateElement('app', { kind: 'storage' }), 'kind');
+  expectReferenceRefusal(mutator, 'app', configured ? 'provider' : 'default', file, 'app.absent');
 });
 
 it('K06 rejects syntax remaining in a changed document and allows an unrelated semantic diagnostic', async () => {
-  const source = spec + 'model { app = service other = service }\n';
-  const withSyntax = LikeC4Mutator.fromFiles({ 'model.c4': source + '}\n' });
+  const declaration = "app = service 'Own title' { other = service }";
+  const source = spec + `model { ${declaration} }\n`;
+  const malformed = { 'model.c4': source + '}\n' };
+  const withSyntax = LikeC4Mutator.fromFiles(malformed);
   expect(withSyntax.validate().length).toBeGreaterThan(0);
-  expect(withSyntax.getElement('app')?.kind).toBe('service');
+  expect(withSyntax.getElement('app')).toMatchObject({ kind: 'service', title: 'Own title' });
   expectRefusal(withSyntax, () => withSyntax.updateElement('app', { kind: 'storage' }), 'kind');
+  expectRefusal(withSyntax, () => withSyntax.updateElement('app', { kind: 'service', title: 'Changed' }), 'kind');
+  expect(withSyntax.updateElement('app', { kind: 'service', title: 'Own title' }).changedFiles).toEqual([]);
+  expect(withSyntax.serialize()).toEqual(malformed);
 
-  const files = { 'model.c4': source + 'views { view broken of other.absent { include * } }\n' };
+  const view = 'views { view broken of missing.absent { include * } }\n';
+  const declarationStart = source.indexOf(declaration);
+  const offset = declarationStart + 'app = service '.length;
+  const file = 'views.c4';
+  const diagnostic = { file, text: 'missing.absent', offset, target: null };
+  const files = { 'model.c4': source, [file]: view.padStart(view.length + offset - view.indexOf(diagnostic.text)) };
+  expect(offset + diagnostic.text.length).toBeLessThanOrEqual(declarationStart + declaration.length);
   const before = await linkedCatalogueReferences(files);
-  expect(before).toContainEqual(expect.objectContaining({ text: 'other.absent', target: null }));
+  expect(before).toContainEqual(expect.objectContaining(diagnostic));
   const semantic = LikeC4Mutator.fromFiles(files);
   expect(semantic.updateElement('app', { kind: 'storage' }).changedFiles).toEqual(['model.c4']);
-  expect(await linkedCatalogueReferences(semantic.serialize())).toContainEqual(
-    expect.objectContaining({ text: 'other.absent', target: null }),
-  );
+  expect(semantic.serialize()).toEqual({ ...files, 'model.c4': source.replace('app = service', 'app = storage') });
+  expect(await linkedCatalogueReferences(semantic.serialize())).toContainEqual(expect.objectContaining(diagnostic));
   expect(semantic.getElement('app')?.kind).toBe('storage');
+});
+
+it('K06 rejects an affected strict extension in another file', async () => {
+  const file = 'extension.c4';
+  const text = 'root.branch.absent';
+  const files = { 'model.c4': spec + 'model { root = service { branch = service } }\n',
+    [file]: `model { extend ${text} { child = service } }\n` };
+  const built = generation(files).catalogue;
+  const sites = built.entries().filter(entry => entry.file === file && entry.role === 'extend-element-target');
+  expect(sites).toHaveLength(1);
+  expect(sites[0]).toMatchObject({ text, target: undefined });
+  expect(built.resolveAt(sites[0]!.place, 'root.branch')).toEqual({ model: 'root.branch' });
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({ file, text, target: null }));
+  expectReferenceRefusal(LikeC4Mutator.fromFiles(files), 'root.branch', 'default', file, text);
+});
+
+it('K06 protects an unresolved path written with the short name of an affected logical descendant', () => {
+  const file = 'views.c4';
+  const text = 'workload.absent';
+  const files = { 'model.c4': spec + 'model { root = service { branch = service { workload = service } } }\n',
+    [file]: `views { view broken of ${text} { include * } }\n` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.getElement('root.branch.workload')?.kind).toBe('service');
+  const catalogue = generation(files).catalogue;
+  const sites = catalogue.entries().filter(entry => entry.file === file && entry.role === 'view-of');
+  expect(sites).toHaveLength(1);
+  expect(sites[0]).toMatchObject({ text, target: undefined });
+  expect(catalogue.resolveAt(sites[0]!.place, 'workload')).toBeUndefined();
+  expectReferenceRefusal(mutator, 'root.branch', 'default', file, text);
+});
+
+it.each([
+  {
+    role: 'predicate-item', text: 'unrelated.absent',
+    source: 'deployment { zone unrelated }\nviews { deployment view broken { include unrelated.absent } }\n',
+  },
+  {
+    role: 'navigate-to', text: 'app',
+    source: 'model { other = service peer = service other -> peer { navigateTo app } }\n',
+  },
+])('K06 keeps an unrelated unresolved $role during a kind change', async ({ role, text, source }) => {
+  const file = 'unrelated.c4';
+  const files = { 'model.c4': spec + 'model { app = service }\n', [file]: source };
+  const diagnostic = expect.objectContaining({ file, role, text, target: null });
+  expect(await linkedCatalogueReferences(files)).toContainEqual(diagnostic);
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateElement('app', { kind: 'storage' }).changedFiles).toEqual(['model.c4']);
+  expect(mutator.serialize()).toEqual({ ...files, 'model.c4': spec + 'model { app = storage }\n' });
+  expect(await linkedCatalogueReferences(mutator.serialize())).toContainEqual(diagnostic);
 });
 
 it('K07 both deployment receivers reject kind before applying another valid change', () => {
