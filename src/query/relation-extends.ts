@@ -196,8 +196,8 @@ export class AuthoredRelationshipIndex {
       if (touches(block.source, block.sourceText) || touches(block.target, block.targetText)) return true;
       const identity = this.identity(block);
       return removed.some(candidate => {
-        if (identity.related.length === 0) return couldMatch(candidate.member, candidate.identity, identity.value);
-        if (candidate.identity.related.length === 0) return couldMatch(block, identity, candidate.identity.value);
+        if (identity.related.length === 0) return couldMatch(candidate.member, candidate.identity, identity);
+        if (candidate.identity.related.length === 0) return couldMatch(block, identity, candidate.identity);
         return couldOverlap(identity, candidate.identity);
       });
     });
@@ -208,19 +208,18 @@ export class AuthoredRelationshipIndex {
     if (!requested) return { complete: false, related: [] };
     const identity = this.identity(requested);
     if (identity.related.length > 0) return { complete: false, related: identity.related };
-    const want = identity.value;
     const members: AuthoredRelationshipMember[] = [];
     const related: RelatedConstruct[] = [];
     for (const candidate of this.headers) {
       if (candidate.extension !== extensions || (selectedFile !== undefined && candidate.file !== selectedFile)) continue;
       const found = this.identity(candidate);
-      if (!couldMatch(candidate, found, want)) continue;
+      if (!couldMatch(candidate, found, identity)) continue;
       if (found.related.length > 0) related.push(...found.related);
-      else if (relationFingerprint(found.value) === relationFingerprint(want)) members.push(candidate);
+      else if (relationFingerprint(found.value) === relationFingerprint(identity.value)) members.push(candidate);
     }
     for (const [source, tokens] of this.damage) {
       if (selectedFile !== undefined && source !== selectedFile) continue;
-      for (const token of unrecoveredRelationshipConnectors(tokens, extensions, want)) {
+      for (const token of unrecoveredRelationshipConnectors(tokens, extensions, identity.value)) {
         related.push(syntaxLocation(source, token));
       }
     }
@@ -242,8 +241,8 @@ export class AuthoredRelationshipIndex {
     const defaultDamage = kind === undefined || extension || title !== '' ? undefined : this.kindDamage(kind, true);
     const sourceDamage = this.endpointDamage(member.source, member.sourceText, file);
     const targetDamage = this.endpointDamage(member.target, member.targetText, file);
-    const source = !!member.source && !!this.workspace.declarationName(member.source.fqn) && !sourceDamage;
-    const target = !!member.target && !!this.workspace.declarationName(member.target.fqn) && !targetDamage;
+    const source = sourceDamage ? undefined : this.endpointDeclaration(member.source);
+    const target = targetDamage ? undefined : this.endpointDeclaration(member.target);
     const raw = {
       sourceFqn: member.source?.fqn ?? member.sourceText,
       targetFqn: member.target?.fqn ?? member.targetText,
@@ -270,6 +269,14 @@ export class AuthoredRelationshipIndex {
       title: !headerDamage && !headerDiagnostic && !titleDamage && !defaultDamage && (extension || title !== '' || !kindDamage),
       related,
     };
+  }
+
+  private endpointDeclaration(binding: ResolvedEndpoint | undefined) {
+    if (!binding) return undefined;
+    // An explicit lexical site can select an exact local declaration even
+    // when another file contributes the same FQN. An implicit extend owner
+    // has no declaration node and still requires a unique workspace owner.
+    return this.workspace.declarationName(binding.fqn, binding.node) ?? this.workspace.declarationName(binding.fqn);
   }
 
   private endpointDamage(binding: ResolvedEndpoint | undefined, text: string, file: string): RelatedConstruct | undefined {
@@ -311,33 +318,42 @@ export class AuthoredRelationshipIndex {
 
 interface PartialRelationshipIdentity {
   value: RelationIdentity;
-  source: boolean;
-  target: boolean;
+  source: EndpointDeclaration;
+  target: EndpointDeclaration;
   direction: boolean;
   kind: boolean;
   title: boolean;
 }
 
-function couldMatch(candidate: AuthoredRelationshipMember, examined: PartialRelationshipIdentity, want: RelationIdentity): boolean {
+type EndpointDeclaration = ReturnType<WorkspaceIndex['declarationName']>;
+
+function sameEndpointDeclaration(a: NonNullable<EndpointDeclaration>, b: EndpointDeclaration): boolean {
+  return a.file === b?.file && a.range.offset === b.range.offset && a.range.end === b.range.end;
+}
+
+function couldMatch(candidate: AuthoredRelationshipMember, examined: PartialRelationshipIdentity, desired: PartialRelationshipIdentity): boolean {
   const have = examined.value;
+  const want = desired.value;
   if ((examined.direction && have.isBidirectional !== want.isBidirectional) ||
     (examined.kind && (have.kind ?? 'default') !== (want.kind ?? 'default')) ||
     (examined.title && have.title !== want.title)) return false;
-  const source = (fqn: string) => examined.source ? have.sourceFqn === fqn : endpointCouldName(candidate.sourceText, fqn);
-  const target = (fqn: string) => examined.target ? have.targetFqn === fqn : endpointCouldName(candidate.targetText, fqn);
-  return (source(want.sourceFqn) && target(want.targetFqn)) ||
-    (want.isBidirectional && source(want.targetFqn) && target(want.sourceFqn));
+  const source = (fqn: string, location: EndpointDeclaration) => examined.source
+    ? have.sourceFqn === fqn && sameEndpointDeclaration(examined.source, location) : endpointCouldName(candidate.sourceText, fqn);
+  const target = (fqn: string, location: EndpointDeclaration) => examined.target
+    ? have.targetFqn === fqn && sameEndpointDeclaration(examined.target, location) : endpointCouldName(candidate.targetText, fqn);
+  return (source(want.sourceFqn, desired.source) && target(want.targetFqn, desired.target)) ||
+    (want.isBidirectional && source(want.targetFqn, desired.target) && target(want.sourceFqn, desired.source));
 }
 
 function couldOverlap(a: PartialRelationshipIdentity, b: PartialRelationshipIdentity): boolean {
   if ((a.direction && b.direction && a.value.isBidirectional !== b.value.isBidirectional) ||
       (a.kind && b.kind && (a.value.kind ?? 'default') !== (b.value.kind ?? 'default')) ||
       (a.title && b.title && a.value.title !== b.value.title)) return false;
-  const forward = (!a.source || !b.source || a.value.sourceFqn === b.value.sourceFqn) &&
-    (!a.target || !b.target || a.value.targetFqn === b.value.targetFqn);
+  const forward = (!a.source || !b.source || (a.value.sourceFqn === b.value.sourceFqn && sameEndpointDeclaration(a.source, b.source))) &&
+    (!a.target || !b.target || (a.value.targetFqn === b.value.targetFqn && sameEndpointDeclaration(a.target, b.target)));
   const reversed = (!a.direction || a.value.isBidirectional) && (!b.direction || b.value.isBidirectional) &&
-    (!a.source || !b.target || a.value.sourceFqn === b.value.targetFqn) &&
-    (!a.target || !b.source || a.value.targetFqn === b.value.sourceFqn);
+    (!a.source || !b.target || (a.value.sourceFqn === b.value.targetFqn && sameEndpointDeclaration(a.source, b.target))) &&
+    (!a.target || !b.source || (a.value.targetFqn === b.value.sourceFqn && sameEndpointDeclaration(a.target, b.source)));
   return forward || reversed;
 }
 
