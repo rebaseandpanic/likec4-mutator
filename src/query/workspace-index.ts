@@ -34,7 +34,7 @@ import { removeIndent } from './likec4-text.js';
 import { relationKind } from './relation-node.js';
 import { relationFingerprint, type ExtendRelationNode, type RelationIdentity } from './relation-extends.js';
 import { readSpecificationSource, type KindSpec, type SpecificationSource } from './kind-specs.js';
-import type { SourceRange, SpecificationInfo } from './types.js';
+import type { AuthoredExtendAddress, SourceRange, SpecificationInfo } from './types.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import { isInheritedColorName } from '../parser/grammar.js';
 import type { ImportDeclaration, ImportItem } from './import-index.js';
@@ -135,6 +135,20 @@ export interface ExtendRelationBlockRef {
   sourceFqn: string;
   /** Absolute FQN of the target */
   targetFqn: string;
+}
+
+/** Number one identity's extensions in their existing source order within each file. */
+export function extendOccurrences<Block extends { file?: string }>(
+  blocks: readonly Block[],
+): Array<{ block: Block; address?: AuthoredExtendAddress }> {
+  const counts = new Map<string, number>();
+  return blocks.map(block => {
+    const { file } = block;
+    if (file === undefined) return { block };
+    const occurrence = (counts.get(file) ?? 0) + 1;
+    counts.set(file, occurrence);
+    return { block, address: { file, occurrence } };
+  });
 }
 
 /** A relation found in a document together with its resolved endpoints. */

@@ -31,7 +31,7 @@
 import { sep } from 'node:path';
 import type { Command } from 'commander';
 import { type FieldKind, type FieldSpec, type Mutation, MutationsFileError, mutationFieldPath } from '../mutations-file.js';
-import { InvalidWriteError } from '../mutator/write-checks.js';
+import { AuthoredExtendError, InvalidWriteError, ReferencedRemovalError } from '../mutator/write-checks.js';
 
 /** The flags every operation command has besides its fields. */
 export const SHARED_FLAGS = ['dir', 'project', 'output', 'json'] as const;
@@ -290,12 +290,27 @@ function rejectionText(flags: readonly FieldFlag[], options: Readonly<Record<str
   return `--${flag}${rest.slice(field.length)}: ${detail}`;
 }
 
-/** Preserve the indexed or flag diagnostic and include the uses that block icon removal. */
-export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError): string {
-  if (op !== 'removeLibraryIcon' || !error.related?.length) return error.detail;
-  const uses = error.related.map(({ project, file, line, column }) =>
-    `  ${project === undefined ? '' : `[${project}] `}${file}:${line}:${column}`);
-  return [error.detail, ...uses].join('\n');
+const AUTHORED_EXTEND_OPERATIONS = new Set<string>([
+  'updateElementExtend', 'removeElementExtend', 'updateRelationshipExtend', 'removeRelationshipExtend', 'updateDeploymentExtend',
+]);
+
+/** Include the authored locations carried by selected writes and icon removal. */
+export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, extendPlacement = false): string {
+  const selected = error instanceof AuthoredExtendError || extendPlacement || AUTHORED_EXTEND_OPERATIONS.has(op);
+  if (!selected && op !== 'removeLibraryIcon') return error.detail;
+  const detail = error instanceof AuthoredExtendError ? '[' + error.reason + '] ' + error.detail : error.detail;
+  const locations = [...(error.related ?? []), ...(selected && error instanceof ReferencedRemovalError ? error.references : [])];
+  const seen = new Set<string>();
+  const uses: string[] = [];
+  for (const at of locations) {
+    const coordinate = at.file + ':' + at.line + ':' + at.column;
+    const project = 'project' in at ? at.project : undefined;
+    const location = project === undefined ? coordinate : '[' + project + '] ' + coordinate;
+    if (selected && (seen.has(location) || error.detail.includes(coordinate))) continue;
+    seen.add(location);
+    uses.push('  ' + location);
+  }
+  return [detail, ...uses].join('\n');
 }
 
 /**
@@ -308,7 +323,7 @@ export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError): 
 export function asFlagError(err: unknown, op: Mutation['op'], flags: readonly FieldFlag[], options: Readonly<Record<string, unknown>>): unknown {
   if (err instanceof MutationsFileError) return new Error(rejectionText(flags, options, err.path, err.detail));
   if (err instanceof InvalidWriteError) {
-    return new Error(rejectionText(flags, options, mutationFieldPath(op, COMMAND_ROOT, err.field), writeErrorDetail(op, err)));
+    return new Error(rejectionText(flags, options, mutationFieldPath(op, COMMAND_ROOT, err.field), writeErrorDetail(op, err, options.extend !== undefined)));
   }
   return err;
 }

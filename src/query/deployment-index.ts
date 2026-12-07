@@ -20,6 +20,7 @@
  * `DeploymentResolver`.
  */
 import { readStrictFqnRef } from './fqn.js';
+import type { toSourceRange } from './source-range.js';
 import {
   mergeOrder,
   toWorkspaceDocument,
@@ -31,6 +32,7 @@ import {
 /** Structural view of a deployment AST node, as far as this module reads it. */
 export interface DeploymentAstNode {
   $type?: string;
+  $cstNode?: Parameters<typeof toSourceRange>[0];
   name?: string;
   body?: { elements?: unknown[]; [k: string]: unknown };
   [k: string]: unknown;

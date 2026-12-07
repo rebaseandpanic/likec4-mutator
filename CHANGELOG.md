@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Select authored LikeC4 extensions by source file and occurrence. (lc4m-57.2.2.1)
+
 ## [0.18.0] - 2026-12-07
 
 ### Added

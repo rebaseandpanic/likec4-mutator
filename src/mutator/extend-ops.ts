@@ -9,13 +9,168 @@
 import type { ParsedDocument } from '../parser/types.js';
 import type { Decorations } from '../query/extend-merge.js';
 import type { RelationIdentity } from '../query/relation-extends.js';
+import { toSourceRange } from '../query/source-range.js';
+import type { AuthoredExtendAddress, ExtendAddress } from '../query/types.js';
+import { extendOccurrences, type ExtendBlockRef, type WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
+import { checkBraceBalance } from './brace-balance.js';
 import type { BodyOwnerNode } from './cst-helpers.js';
 import { escapeString, formatLinkUrl, formatTag, generateBody } from './codegen.js';
 import { getNodeIndent } from './indent.js';
 import { buildReplaceMetadataEditOnNode } from './metadata-ops.js';
 import type { MetadataInput } from './metadata-values.js';
 import type { TextEdit } from './text-edit.js';
+import { AuthoredExtendError, checkFile, checkReferenceForm, InvalidWriteError, type RelatedConstruct } from './write-checks.js';
+
+export function extendField(prefix: string, name: 'file' | 'occurrence'): string {
+  return prefix === '' ? name : prefix + '.' + name;
+}
+
+/** Check the request's shape before any lookup of sources or occurrences. */
+export function checkExtendAddress(value: unknown, prefix = 'extend'): asserts value is ExtendAddress {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidWriteError(prefix || 'file', 'expected an authored extension selector');
+  }
+  const { file, occurrence } = value as Partial<ExtendAddress>;
+  if (typeof file !== 'string' || file === '') {
+    throw new InvalidWriteError(extendField(prefix, 'file'), 'expected a non-empty source file');
+  }
+  if (occurrence !== undefined && (!Number.isSafeInteger(occurrence) || occurrence < 1)) {
+    throw new InvalidWriteError(extendField(prefix, 'occurrence'), 'expected a positive safe integer');
+  }
+}
+
+/** Shape checks for the ordinary relationship selector's optional position. */
+export function checkAuthoredRelationshipPosition(value: unknown): void {
+  if (value === undefined) return;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidWriteError('position', 'expected a position with a file, line and column');
+  }
+  const position = value as Record<string, unknown>;
+  for (const key of Object.keys(position)) {
+    if (key !== 'file' && key !== 'line' && key !== 'column') {
+      throw new InvalidWriteError('position.' + key, 'unknown position field');
+    }
+  }
+  if (typeof position.file !== 'string' || position.file === '') {
+    throw new InvalidWriteError('position.file', 'expected a non-empty source file');
+  }
+  for (const key of ['line', 'column'] as const) {
+    const coordinate = position[key];
+    if (typeof coordinate !== 'number' || !Number.isInteger(coordinate) || coordinate < 1) {
+      throw new InvalidWriteError('position.' + key, 'expected a 1-based integer');
+    }
+  }
+}
+
+/** Check the extension's file independently of the permissions on its owner. */
+export function authoredExtendDocument(
+  address: ExtendAddress,
+  documents: ReadonlyMap<string, ParsedDocument>,
+  editable: ReadonlySet<string> | undefined,
+  prefix: string,
+): ParsedDocument {
+  const { file } = address;
+  const field = extendField(prefix, 'file');
+  if (!documents.has(file)) checkFile(file, documents.keys(), field);
+  const doc = documents.get(file)!;
+  if (doc.errors.length > 0) {
+    const lines = doc.fullText.split(/\r\n|\r|\n/);
+    const related = doc.errors.map(({ line, column }): RelatedConstruct => ({
+      file,
+      line: line > 0 ? line : lines.length,
+      column: column > 0 ? column : lines.at(-1)!.length + 1,
+      construct: 'syntax-diagnostic',
+    }));
+    throw new AuthoredExtendError(field, 'unusable-extend-file', 'the selected extension file has syntax errors', related);
+  }
+  const imbalance = checkBraceBalance(doc.fullText);
+  if (imbalance !== null) {
+    throw new AuthoredExtendError(field, 'unusable-extend-file', 'the selected extension file has syntax errors: ' + imbalance);
+  }
+  if (editable && !editable.has(file)) {
+    throw new InvalidWriteError(field, "'" + file + "' is outside the selected project's editable sources");
+  }
+  return doc;
+}
+
+interface ExtendCandidate {
+  file?: string;
+  node: { $cstNode?: Parameters<typeof toSourceRange>[0] };
+}
+
+export interface SelectedAuthoredExtend<Block> {
+  block: Block;
+  address: AuthoredExtendAddress;
+  doc: ParsedDocument;
+  inserts: BodyInsertions;
+}
+
+/** Source locations of extension blocks for a selection or shared-contribution refusal. */
+export function authoredExtendLocations(blocks: readonly ExtendCandidate[]): RelatedConstruct[] {
+  return blocks.flatMap(({ file, node }): RelatedConstruct[] => {
+    if (file === undefined || !node.$cstNode) return [];
+    const range = toSourceRange(node.$cstNode);
+    return [{ file, line: range.line + 1, column: range.column + 1, range, construct: 'extend-block' }];
+  });
+}
+
+/** Resolve an ordinal only after the caller proved the candidates of its chosen identity. */
+export function selectAuthoredExtend<Block extends ExtendCandidate>(
+  blocks: readonly Block[],
+  address: ExtendAddress,
+  doc: ParsedDocument,
+  identityField: string,
+  prefix: string,
+): SelectedAuthoredExtend<Block> {
+  const { file, occurrence } = address;
+  const candidates = blocks.filter(block => block.file === file);
+  if (candidates.length === 0) {
+    throw new AuthoredExtendError(identityField, 'no-applicable-extend', 'no authored extension of the selected identity in ' + JSON.stringify(file));
+  }
+  const field = extendField(prefix, 'occurrence');
+  if (occurrence === undefined && candidates.length > 1) {
+    throw new AuthoredExtendError(field, 'ambiguous-occurrence', 'choose an occurrence from 1 to ' + candidates.length, authoredExtendLocations(candidates));
+  }
+  const selected = extendOccurrences(candidates)[(occurrence ?? 1) - 1];
+  if (!selected?.address) {
+    throw new AuthoredExtendError(field, 'occurrence-out-of-range', 'occurrence ' + occurrence + ' is outside the range 1 to ' + candidates.length,
+      authoredExtendLocations(candidates));
+  }
+  const node = selected.block.node as BodyOwnerNode;
+  const body = node.body?.$cstNode;
+  if (!node.$cstNode || !body || doc.fullText[body.offset] !== '{') {
+    throw new AuthoredExtendError(identityField, 'indeterminate-extend-set', 'the selected extension has no identifiable authored body',
+      authoredExtendLocations([selected.block]));
+  }
+  return {
+    block: selected.block,
+    address: selected.address,
+    doc,
+    inserts: BodyInsertions.forBody(node, doc.fullText, getNodeIndent(node, doc.fullText)),
+  };
+}
+
+/** Select the block of one uniquely declared local element. */
+export function selectAuthoredElementExtend(
+  workspace: WorkspaceIndex,
+  documents: ReadonlyMap<string, ParsedDocument>,
+  editable: ReadonlySet<string> | undefined,
+  fqn: string,
+  address: ExtendAddress,
+  ownerField: string,
+  prefix: string,
+): SelectedAuthoredExtend<ExtendBlockRef> {
+  checkReferenceForm(fqn, ownerField);
+  checkExtendAddress(address, prefix);
+  const doc = authoredExtendDocument(address, documents, editable, prefix);
+  const blocks = workspace.extendBlocks(fqn);
+  if (!workspace.declarationName(fqn)) {
+    throw new AuthoredExtendError(ownerField, 'indeterminate-extend-set', 'expected one local declaration for ' + JSON.stringify(fqn),
+      authoredExtendLocations(blocks.filter(block => block.file === address.file)));
+  }
+  return selectAuthoredExtend(blocks, address, doc, ownerField, prefix);
+}
 
 /** What an `extend` block contributes. */
 export interface ExtendContributions {

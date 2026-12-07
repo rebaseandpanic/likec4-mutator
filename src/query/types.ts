@@ -42,7 +42,20 @@ export interface ElementDecorations {
   metadata?: DeclaredMetadataMap;
 }
 
-/** One `extend X { ... }` block of an element, or `extend a -> b { ... }` block of a relationship. */
+/** Select an authored extension of one owner or relationship identity. */
+export interface ExtendAddress {
+  /** The loaded source key of the extension. */
+  file: string;
+  /** One-based occurrence in that file. Omit only when the candidate is unique. */
+  occurrence?: number;
+}
+
+/** A named extension's address in the current source snapshot. */
+export interface AuthoredExtendAddress extends ExtendAddress {
+  occurrence: number;
+}
+
+/** One authored extension of an element, relationship or deployment node. */
 export interface ExtendContribution extends ElementDecorations {
   /**
    * Name of the file that holds the block — the key passed to
@@ -50,6 +63,8 @@ export interface ExtendContribution extends ElementDecorations {
    * Absent when the document was indexed without a name.
    */
   file?: string;
+  /** Address among the same identity's extensions in this file. Absent for anonymous sources. */
+  address?: AuthoredExtendAddress;
   /** Position of the whole `extend` block in its file */
   sourceRange: SourceRange;
   /**

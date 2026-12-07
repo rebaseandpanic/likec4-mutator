@@ -15,17 +15,18 @@ import type {
   DeploymentRelationRef,
 } from '../query/deployment-index.js';
 import type { DeploymentResolver, DeploymentTarget } from '../query/deployment-resolver.js';
-import type { DeploymentEndpoint, DeploymentRelationshipInfo } from '../query/types.js';
+import type { DeploymentEndpoint, DeploymentRelationshipInfo, ExtendAddress } from '../query/types.js';
 import type { TextEdit } from './text-edit.js';
 import type { TextInput } from './text-values.js';
 import { blockInsertEdit, chooseBlockPlacement, type BlockPlacement } from './block-placement.js';
 import { getNodeIndent } from './indent.js';
 import { BodyInsertions } from './body-layout.js';
+import { authoredExtendDocument, authoredExtendLocations, checkExtendAddress, selectAuthoredExtend, type SelectedAuthoredExtend } from './extend-ops.js';
 import type { BodyOwnerNode, CstNodeLike } from './cst-helpers.js';
 import type { DeclarationForm, ElementStyle, RelationshipStyle } from './codegen.js';
 import type { DeclarationPropertyPatch } from './element-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
-import { checkFile, checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
+import { AuthoredExtendError, checkFile, checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
 
 /** Options of `LikeC4Mutator.addDeploymentNode`. */
 export interface AddDeploymentNodeOpts {
@@ -181,13 +182,9 @@ export interface AddDeploymentExtendOpts {
  * and the file, plus the 1-based position among that node's blocks in the
  * file when the file has several.
  */
-export interface DeploymentExtendSelector {
+export interface DeploymentExtendSelector extends ExtendAddress {
   /** Deployment id of the extended node, as written after `extend` */
   node: string;
-  /** File of the block */
-  file: string;
-  /** 1-based position among the blocks of `node` in `file`, in source order */
-  occurrence?: number;
 }
 
 /** A `deployment { ... }` block of a document (`ModelDeployments`). */
@@ -523,6 +520,29 @@ export function selectExtendBlock(
     );
   }
   return { block, occurrence: chosen };
+}
+
+/** Select an editable extension of one uniquely declared deployment node. */
+export function selectAuthoredDeploymentExtend(
+  index: DeploymentIndex,
+  resolver: DeploymentResolver,
+  documents: ReadonlyMap<string, ParsedDocument>,
+  editable: ReadonlySet<string> | undefined,
+  node: string,
+  address: ExtendAddress,
+  ownerField: string,
+  prefix: string,
+): SelectedAuthoredExtend<DeploymentExtendRef> {
+  checkReferenceForm(node, ownerField);
+  checkExtendAddress(address, prefix);
+  const doc = authoredExtendDocument(address, documents, editable, prefix);
+  const blocks = index.extendBlocks(node);
+  const owners = index.declarations(node);
+  if (owners.length !== 1 || owners[0]?.type !== 'node' || resolver.resolveStrictText(node) !== node) {
+    throw new AuthoredExtendError(ownerField, 'indeterminate-extend-set', 'expected one declared deployment node for ' + JSON.stringify(node),
+      authoredExtendLocations(blocks.filter(block => block.file === address.file)));
+  }
+  return selectAuthoredExtend(blocks, address, doc, ownerField, prefix);
 }
 
 /** Ids of the nodes and instances declared directly in the body of the `extend` block `block`. */

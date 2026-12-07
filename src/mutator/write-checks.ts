@@ -73,6 +73,19 @@ export class InvalidWriteError extends Error {
   }
 }
 
+/** A refusal to establish or select one authored extension occurrence. */
+export class AuthoredExtendError extends InvalidWriteError {
+  constructor(
+    field: string,
+    readonly reason: 'no-applicable-extend' | 'indeterminate-extend-set' | 'ambiguous-occurrence' | 'occurrence-out-of-range' | 'unusable-extend-file',
+    detail: string,
+    related?: readonly RelatedConstruct[],
+  ) {
+    super(field, detail, related);
+    this.name = 'AuthoredExtendError';
+  }
+}
+
 /** A construct named by a rejection (see {@link InvalidWriteError.related}); positions are 1-based. */
 export interface RelatedConstruct {
   file: string;
