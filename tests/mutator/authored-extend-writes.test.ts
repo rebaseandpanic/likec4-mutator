@@ -136,6 +136,55 @@ const match = { source: 'app', target: 'ext', matchKind: 'calls', matchTitle: 'r
 const relSelector = { ...match, file: 'ext.c4', occurrence: 2, position: { file: 'rels.c4', line: 2, column: 3 } };
 
 describe('authored relationship extensions', () => {
+  it.each([true, false])('refuses divergent effective and physical relationship sets (two blocks: %s)', twoBlocks => {
+    const file = 'duplicate.c4';
+    const firstBlock = "  extend app -[calls]-> ext 'reads' { #old }\n";
+    const secondBlock = "  extend app -[calls]-> ext 'reads' { #keep }\n";
+    const relationship = "  app -[calls]-> ext 'reads'\n";
+    const input = "specification { element service relationship calls tag old tag keep tag fresh }\n"
+      + 'model {\n  app = service\n  ext = service\n' + relationship + (twoBlocks ? firstBlock : '')
+      + '}\nmodel {\n  app = service\n' + relationship + secondBlock + '}\n';
+    const offset = (text: string) => input.indexOf(text);
+    const point = (at: number) => ({ file, line: input.slice(0, at).split('\n').length, column: 3 });
+    const positions = [point(offset(relationship)), point(input.lastIndexOf(relationship))];
+    const visible = twoBlocks ? [firstBlock, secondBlock] : [secondBlock];
+    const mutator = LikeC4Mutator.fromFiles({ [file]: input });
+    const reads = mutator.getRelationships();
+    expect(reads).toHaveLength(2);
+    for (const [i, read] of reads.entries()) {
+      expect(read.sourceRange.line + 1).toBe(positions[i]!.line);
+      expect(read.extendedBy.map(({ address, sourceRange, tags }) => [
+        address, input.slice(sourceRange.offset, sourceRange.end), tags,
+      ])).toEqual(visible.map((text, index) => [
+        { file, occurrence: index + 1 }, text.trim(), [text === firstBlock ? 'old' : 'keep'],
+      ]));
+      for (const contribution of read.extendedBy) {
+        const selector = { ...match, ...contribution.address!, position: positions[i], shared: true };
+        for (const write of [
+          () => mutator.updateRelationshipExtend(selector, { tags: ['fresh'] }),
+          () => mutator.removeRelationshipExtend(selector),
+        ]) {
+          const locations = twoBlocks ? visible.map(text => point(offset(text))) : (i === 0 ? [point(offset(secondBlock))] : positions);
+          expect(reject(mutator, 'source', write)).toMatchObject({
+            name: 'AuthoredExtendError',
+            reason: 'indeterminate-extend-set',
+            related: expect.arrayContaining(locations.map(location => expect.objectContaining(location))),
+          });
+        }
+      }
+    }
+  });
+
+  it('applies a unique relationship contribution despite a duplicate unrelated declaration', () => {
+    const duplicate = 'model { unrelated = service }\n';
+    const files = { 'base.c4': BASE, 'rels.c4': rels, 'ext.c4': relExt, 'z1.c4': duplicate, 'z2.c4': duplicate };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.updateRelationshipExtend({ ...relSelector, shared: true }, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(m.getRelationships().map(({ tags }) => tags)).toEqual([['keep', 'fresh'], ['keep', 'fresh']]);
+    expect(m.serialize()['z1.c4']).toBe(duplicate);
+    expect(m.serialize()['z2.c4']).toBe(duplicate);
+  });
+
   it('requires consent for both recipients and patches or removes just the addressed shared block', () => {
     const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'rels.c4': rels, 'ext.c4': relExt });
     const candidates = reject(mutator, 'source', () => mutator.updateRelationshipExtend({ ...match, file: 'ext.c4', occurrence: 2 }, clear));

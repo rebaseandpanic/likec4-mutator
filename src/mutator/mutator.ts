@@ -311,6 +311,7 @@ import {
   newContributions,
   patchAuthoredExtend,
   selectAuthoredExtend,
+  authoredExtendLocations,
   selectAuthoredElementExtend,
   type AddElementExtendOpts,
   type AddRelationshipExtendOpts,
@@ -2285,6 +2286,16 @@ export class LikeC4Mutator {
     if (!found.complete) {
       throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of contributing extensions cannot be established', found.related);
     }
+    const identity = relationIdentity(relationship.relation);
+    const effective = relationship.relation.resolved
+      ? this.workspace.extendRelationBlocks(identity).filter(block => block.file === selector.file)
+      : [];
+    if (effective.length !== found.members.length || effective.some((block, i) => block.node !== found.members[i]?.node)) {
+      const sites = new Map([...effective, ...found.members].map(block => [block.node, block]));
+      throw new AuthoredExtendError('source', 'indeterminate-extend-set',
+        'the effective extension addresses do not agree with the proven physical blocks',
+        authoredExtendLocations([...sites.values()]));
+    }
     if (found.members.length === 0) {
       throw new AuthoredExtendError('source', 'no-applicable-extend', 'no authored extension applies to the selected relationship in ' + JSON.stringify(selector.file),
         [{ ...positionOf(relationship), construct: 'relationship' }]);
@@ -2294,9 +2305,21 @@ export class LikeC4Mutator {
     if (!recipients.complete) {
       throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of relationships receiving this extension cannot be established', recipients.related);
     }
-    if (recipients.members.length > 1 && selector.shared !== true) {
+    const key = relationFingerprint(this.workspace.effectiveIdentity(identity));
+    const effectiveRecipients: RelatedConstruct[] = [
+      { ...positionOf(relationship), construct: 'relationship' },
+      ...this.relationshipsAtIdentity(key, relationship.relation.node),
+    ];
+    const provenRecipients = recipients.members.map(authoredRelationshipLocation);
+    const positionKey = ({ file, line, column }: RelatedConstruct) => JSON.stringify([file, line, column]);
+    const provenPositions = new Set(provenRecipients.map(positionKey));
+    if (effectiveRecipients.length !== provenRecipients.length || effectiveRecipients.some(at => !provenPositions.has(positionKey(at)))) {
+      throw new AuthoredExtendError('source', 'indeterminate-extend-set',
+        'the effective recipients do not agree with the proven physical relationships', effectiveRecipients);
+    }
+    if (effectiveRecipients.length > 1 && selector.shared !== true) {
       throw new InvalidWriteError('shared', 'the selected extension contributes to several relationships. Pass shared: true to edit it',
-        recipients.members.map(authoredRelationshipLocation));
+        provenRecipients);
     }
     return selection;
   }
