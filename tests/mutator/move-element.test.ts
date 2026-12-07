@@ -17,6 +17,7 @@
  * literal list), P (a precondition asserted first).
  */
 import { describe, expect, it } from 'vitest';
+import { LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import {
@@ -179,7 +180,7 @@ describe('σ-equality over every reference kind (row 94)', () => {
     await expectValidLikeC4(KINDS);
     const into = (await linkedCatalogueReferences(KINDS)).filter((r) => {
       const t = r.target;
-      return t !== null && !('view' in t) && ('model' in t ? t.model : (t.element ?? '')).startsWith('app.api');
+      return t !== null && ('model' in t ? t.model : 'element' in t ? t.element : '').startsWith('app.api');
     });
     const roles = new Set<string>(into.map((r) => r.role));
     for (const role of [
@@ -584,6 +585,90 @@ describe('a move between files (row 101)', () => {
       'c.c4': replaced(before['c.c4']!, [['extend solo', 'extend app.solo']]),
     });
     await expectAcceptedWrite(before, after);
+  });
+});
+
+describe('moving into selected authored extensions', () => {
+  const direct = '    // Carries the API.\n    api = service {\n      handler = service\n    }\n';
+  const owner = SPEC + 'model {\n  app = system {\n' + direct + '    ui = service\n  }\n}\n';
+  const first = '  extend app {\n    one = service\n  }\n';
+  const second = '  extend app {\n    two = service\n  }\n';
+  const extensions = 'model {\n' + first + second + '}\n';
+  const other = 'model { spare = system }\n';
+  const selected = (occurrence: number) => ({ parent: 'app', extend: { file: 'ext.c4', occurrence } });
+
+  it('moves the exact declaration between bodies of the same owner and recognizes its current body', async () => {
+    const m = LikeC4Mutator.fromFiles({ 'owner.c4': owner, 'ext.c4': extensions, 'other.c4': other });
+    const base = owner.replace(direct, '');
+    const afterSecond = 'model {\n' + first + '  extend app {\n    two = service\n' + direct + '  }\n}\n';
+    const firstMove = m.moveElement('app.api', selected(2));
+    expect(firstMove.fqn).toBe('app.api');
+    expect([...firstMove.changedFiles].sort()).toEqual(['ext.c4', 'owner.c4']);
+    const inSecond = m.serialize();
+    expect(inSecond).toEqual({ 'owner.c4': base, 'ext.c4': afterSecond, 'other.c4': other });
+    expect(m.getElement('app.api.handler')).toMatchObject({ fqn: 'app.api.handler', file: 'ext.c4' });
+    const result = m.moveElement('app.api', selected(1));
+    const afterFirst = 'model {\n  extend app {\n    one = service\n' + direct + '  }\n' + second + '}\n';
+    expect(result).toEqual({ fqn: 'app.api', changedFiles: ['ext.c4'] });
+    expect(m.serialize()).toEqual({ ...inSecond, 'ext.c4': afterFirst });
+    expect(m.listElements().filter(e => e.fqn === 'app.api')).toHaveLength(1);
+    expect(m.moveElement('app.api', selected(1))).toEqual({ fqn: 'app.api', changedFiles: [] });
+    expect(m.serialize()['ext.c4']).toBe(afterFirst);
+    await expectValidLikeC4(m.serialize());
+  });
+
+  it('requires a unique source even if an occurrence already contains the child', () => {
+    const ext = extensions.replace('    one = service\n', '    one = service\n' + direct);
+    const m = LikeC4Mutator.fromFiles({ 'owner.c4': owner, 'ext.c4': ext });
+    expectRejected(m, () => m.moveElement('app.api', selected(1)), 'fqn');
+  });
+
+  it.each([
+    { name: 'missing source', source: 'app.none', parent: 'core', occurrence: 1, field: 'fqn' },
+    { name: 'unmatched occurrence', source: 'app.api', parent: 'core', occurrence: 2, field: 'extend.occurrence' },
+    { name: 'invalid parent', source: 'app.api', parent: 'absent', occurrence: 1, field: 'parent' },
+    { name: 'taken name', source: 'app.api', parent: 'taken', occurrence: 1, field: 'parent' },
+    { name: 'self', source: 'app.api', parent: 'app.api', occurrence: 1, field: 'parent' },
+    { name: 'descendant', source: 'app.api', parent: 'app.api.handler', occurrence: 1, field: 'parent' },
+  ])('refuses a move with $name', ({ source, parent, occurrence, field }) => {
+    const declarations = owner + 'model { core = system taken = system { api = service } }\n';
+    const choices = 'model { extend core {} extend taken {} extend app.api {} extend app.api.handler {} }\n';
+    const m = LikeC4Mutator.fromFiles({ 'owner.c4': declarations, 'ext.c4': choices });
+    expectRejected(m, () => m.moveElement(source, { parent, extend: { file: 'ext.c4', occurrence } }), field);
+  });
+
+  it.each([
+    { kind: 'model relationship', relation: "\nmodel { app.api -> core 'reports' }\n" },
+    { kind: 'direct step', relation: "\nviews { dynamic view d { app.api -> core 'reports' } }\n" },
+    { kind: 'recovered chain hop', relation: "\nviews { dynamic view d { opt { spare -> core -> app.api } } }\n" },
+  ])('refuses a new ancestor at a $kind', async ({ relation }) => {
+    const m = LikeC4Mutator.fromFiles({
+      'owner.c4': owner + 'model { core = system spare = system }\n',
+      'refs.c4': relation,
+      'ext.c4': 'model { extend core {} }\n',
+    });
+    await expectValidLikeC4(m.serialize());
+    expectRejected(m, () => m.moveElement('app.api', { parent: 'core', extend: { file: 'ext.c4' } }), 'parent');
+  });
+
+  it.each([
+    { kind: 'current body', src: 'app/owner.c4', dst: 'shared/ext.c4', refs: 'app/refs.c4', field: 'extend.file' },
+    { kind: 'source declaration', src: 'shared/owner.c4', dst: 'app/ext.c4', refs: 'app/refs.c4', field: 'fqn' },
+    { kind: 'external reference', src: 'app/owner.c4', dst: 'app/ext.c4', refs: 'shared/refs.c4', field: 'parent' },
+  ])('refuses moves that would edit a read-only $kind', async ({ kind, src, dst, refs, field }) => {
+    const currentBody = kind === 'current body';
+    const files = {
+      [src]: (currentBody ? owner.replace(direct, '') : owner) + 'model { core = system client = system }\n',
+      [dst]: currentBody ? 'model {\n  extend app {\n' + direct + '  }\n}\n' : 'model { extend core {} }\n',
+      [refs]: 'model { client -> app.api }\n',
+    };
+    const workspace = await LikeC4Workspace.fromFiles({
+      rootName: 'workspace', files,
+      configs: { 'app/likec4.config.json': JSON.stringify({ name: 'app', include: { paths: ['../shared'] } }) },
+    });
+    const m = workspace.bind('app');
+    expect(m.getRelationships().map(r => r.targetFqn)).toEqual(['app.api']);
+    expectRejected(m, () => m.moveElement('app.api', { parent: currentBody ? 'app' : 'core', extend: { file: dst } }), field);
   });
 });
 
