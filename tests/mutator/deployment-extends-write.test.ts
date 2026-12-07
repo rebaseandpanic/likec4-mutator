@@ -103,9 +103,9 @@ function expectRejected(m: LikeC4Mutator, field: string, write: () => unknown): 
 
 describe('patching a selected authored deployment extension', () => {
   const base = `specification {
-  deploymentNode zone { #kind }
+  deploymentNode zone { #fromKind }
   deploymentNode vm
-  tag kind
+  tag fromKind
   tag direct
   tag sibling
   tag old
@@ -142,14 +142,14 @@ deployment {
       .replace("owner 'one'", "owner 'edited'").replace("owner 'two' ", '');
     expect(m.serialize()).toEqual({ ...files, 'ext.c4': 'deployment {\n' + first + replaced + '}\n' });
     expect(m.getDeploymentNode('prod')).toMatchObject({ metadata: { owner: 'edited' }, links: [{ url: 'https://example.com/new' }] });
-    expect(m.getDeploymentNode('prod')!.tags).toEqual(expect.arrayContaining(['kind', 'direct', 'sibling', 'fresh']));
+    expect(m.getDeploymentNode('prod')!.tags).toEqual(expect.arrayContaining(['fromKind', 'direct', 'sibling', 'fresh']));
     const clearing = { tags: [], links: [], metadata: { owner: null } };
     expect(m.updateDeploymentExtend(selected, clearing)).toEqual({ changedFiles: ['ext.c4'] });
     const cleared = replaced.replace('    #fresh\n', '').replace('    link https://example.com/new\n', '')
       .replace("metadata { owner 'edited' }", 'metadata { }');
     expect(m.serialize()).toEqual({ ...files, 'ext.c4': 'deployment {\n' + first + cleared + '}\n' });
     const node = m.getDeploymentNode('prod')!;
-    expect([...node.tags!].sort()).toEqual(['direct', 'kind', 'sibling']);
+    expect([...node.tags!].sort()).toEqual(['direct', 'fromKind', 'sibling']);
     expect(node.links ?? []).toEqual([]);
     expect(node.metadata ?? {}).toEqual({});
     expect(node.extendedBy[1]!.metadata ?? {}).toEqual({});
@@ -190,7 +190,7 @@ deployment {
     { patch: { style: {} }, field: 'style' },
     { patch: { tags: ['fresh', 'missing'] }, field: 'tags[1]' },
     { patch: { links: [{ url: 'invalid' }] }, field: 'links[0].url' },
-    { patch: { metadata: { owner: false } }, field: 'metadata.owner' },
+    { patch: { metadata: { owner: 7 } }, field: 'metadata.owner' },
   ])('rejects an invalid local patch field $field', ({ patch, field }) => {
     const m = LikeC4Mutator.fromFiles({ 'node.c4': base, 'ext.c4': extension });
     expectRejected(m, field, () => m.updateDeploymentExtend(selector, patch as Parameters<LikeC4Mutator['updateDeploymentExtend']>[1]));
