@@ -548,15 +548,41 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
       { op: 'addElement', id: 'fresh', kind: 'service', title: { txt: 'T' }, textPlacement: { title: 'body' } },
       { op: 'updateElement', fqn: 'app', kind: 'storage', summary: null, textPlacement: { technology: 'remove-inline' } },
       { op: 'updateDeploymentNode', id: 'prod', declarationForm: 'kind-first' },
+      { op: 'updateDeploymentNode', id: 'prod', description: null },
+      { op: 'updateDeploymentNode', id: 'prod', technology: null },
+      { op: 'updateDeploymentNode', id: 'prod', metadata: { team: 'ops' } },
       { op: 'updateDeploymentInstance', id: 'prod.unit', summary: null },
       { op: 'updateElement', fqn: 'app' },
       { op: 'addDeploymentInstance', node: 'prod', element: 'app' },
     ];
-    expect(parseMutationsFile({ mutations: accepted }).mutations).toEqual(accepted);
+    expect(parseMutationsFile({ mutations: structuredClone(accepted) }).mutations).toEqual(accepted);
   });
 
   it.each([
+    {
+      mutation: { op: 'addElement', id: 'fresh', kind: 'service', textPlacement: { summary: 'body' } },
+      path: 'textPlacement.summary',
+    },
+    {
+      mutation: { op: 'addElement', id: 'fresh', kind: 'service', title: 'Fresh', summary: '', textPlacement: { summary: 'inline' } },
+      path: 'textPlacement.summary',
+    },
+    {
+      mutation: { op: 'addElement', id: 'fresh', kind: 'service', title: { md: '**Fresh**' }, textPlacement: { title: 'inline' } },
+      path: 'textPlacement.title',
+    },
+    { mutation: { op: 'updateElement', fqn: 'app', kind: 'bad.kind' }, path: 'kind' },
+    { mutation: { op: 'updateElement', fqn: 'app', declarationForm: 'mixed' }, path: 'declarationForm' },
+    ...['title', 'summary', 'description', 'technology'].map(path => ({
+      mutation: { op: 'updateElement', fqn: 'app', tags: ['ops'], [path]: false },
+      path,
+    })),
     { mutation: { op: 'updateDeploymentNode', id: 'prod', kind: 'vm' }, path: 'kind' },
+    { mutation: { op: 'updateDeploymentNode', id: 'prod', declarationForm: 'mixed' }, path: 'declarationForm' },
+    ...['summary', 'description', 'technology'].map(path => ({
+      mutation: { op: 'updateDeploymentNode', id: 'prod', tags: ['ops'], [path]: false },
+      path,
+    })),
     { mutation: { op: 'updateDeploymentInstance', id: 'prod.unit', declarationForm: 'kind-first' }, path: 'declarationForm' },
     { mutation: { op: 'updateDeploymentInstance', id: 'prod.unit', element: 'app' }, path: 'element' },
     { mutation: { op: 'updateDeploymentNode', id: 'prod', textPlacement: {} }, path: 'textPlacement' },
@@ -567,7 +593,7 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
     { mutation: { op: 'addElement', id: 'fresh', kind: 'service', summary: 'S', textPlacement: { summary: 'remove-inline' } }, path: 'textPlacement.summary' },
     { mutation: { op: 'addElement', id: 'fresh', kind: 'service', description: null }, path: 'description' },
     { mutation: { op: 'updateDeploymentNode', id: 'prod', title: false }, path: 'title' },
-  ])('C03 reports unsupported or conflicting batch fields at $path', ({ mutation, path }) => {
+  ])('C03 reports invalid $mutation.op batch fields at $path', ({ mutation, path }) => {
     const input = { mutations: [{ op: 'updateElement', fqn: 'app' }, mutation] };
     expect(() => parseMutationsFile(input)).toThrow(expect.objectContaining({ path: `mutations[1].${path}` }));
   });
