@@ -71,6 +71,45 @@ it.each(summaries)('preserves the $name summary on deployment nodes and both ins
   }
 });
 
+it('authors an empty summary alongside the logical and deployment rules for other empty strings', async () => {
+  const text = { title: '', summary: '', description: '', technology: '' };
+  const element = { name: 'api', kind: 'service', ...text };
+  expect(generateElement({ indent: '  ', ...element })).toBe("  api = service {\n    summary ''\n  }");
+
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
+  expect(mutator.addElement(null, element)).toBe('api');
+  expect(mutator.addDeploymentNode(null, { name: 'box', kind: 'vm', ...text })).toBe('box');
+  const edited = mutator.serialize();
+  expect(edited['model.c4']).toBe(`specification {
+  element service { summary 'Inherited element' }
+  deploymentNode vm { summary 'Inherited node' }
+}
+model {
+  target = service { summary 'Inherited instance' }
+  api = service {
+    summary ''
+  }
+}
+deployment {
+  prod = vm
+  box = vm '' {
+    summary ''
+  }
+}
+`);
+
+  const native = await buildLikeC4Model(edited);
+  expect(native.errors).toEqual([]);
+  expect(native.elements.api?.title).toBe('api');
+  expect(plainText(native.elements.api?.summary)).toBe('');
+  expect(native.elements.api?.description ?? undefined).toBeUndefined();
+  expect(native.elements.api?.technology ?? undefined).toBeUndefined();
+  expect(plainText(native.deployments.elements.box?.summary)).toBe('');
+  expect(native.deployments.getters.box).toMatchObject({
+    title: '', summary: undefined, description: undefined, technology: undefined,
+  });
+});
+
 it('inherits the target summary on both instance forms without an own summary or description', async () => {
   const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
   expect(mutator.addDeploymentInstance('prod', { name: 'named', element: 'target' })).toBe('prod.named');
