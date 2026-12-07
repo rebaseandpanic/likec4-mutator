@@ -124,11 +124,11 @@ it.each(convertedTargets)('F01 converts both directions for a $nesting $receiver
   const logical = receiver === 'element';
   const block = logical ? 'model' : 'deployment';
   const enclosingName = logical ? 'root' : 'prod';
-  const beforeHeader = `\ufeffspecification { element service deploymentNode vm }\r\n${block} {\n  ` +
+  const beforeHeader = `\ufeffspecification { element service deploymentNode vm }\r\n${block} {\r\n  ` +
     (nesting === 'nested' ? `${enclosingName} = ${kind} {\r\n    ` : '');
-  const afterHeader = suffix + " {\r\n    description 'Own'\n  }\r\n" +
-    (nesting === 'nested' ? '  }\n' : '') + '}\r\n// outside\n';
-  const beforeEq = ' /* before equals */ ';
+  const afterHeader = suffix + " {\r\n    description 'Own'\r\n  }\r\n" +
+    (nesting === 'nested' ? '  }\r\n' : '') + '}\r\n// outside\r\n';
+  const beforeEq = ' /* before\n     equals */ ';
   const afterEq = ' // after equals\r\n    ';
   const original = beforeHeader + name + beforeEq + '=' + afterEq + kind + afterHeader;
   const kindFirst = beforeHeader + kind + beforeEq + afterEq + name + afterHeader;
@@ -153,6 +153,20 @@ it.each(convertedTargets)('F01 converts both directions for a $nesting $receiver
   }
   const element = logical ? mutator.getElement(id) : mutator.getDeploymentNode(id);
   expect(element).toMatchObject({ kind, title: 'T', summary: 'S', description: 'Own' });
+});
+
+it('F01 converts an element when the equals and kind tokens touch', async () => {
+  const before = "specification { element service }\nmodel { app=service 'Title' }\n";
+  const kindFirst = before.replace('app=service', 'service app');
+  const nameFirst = before.replace('app=service', 'app = service');
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': before });
+  for (const [declarationForm, source] of [['kind-first', kindFirst], ['name-first', nameFirst]] as const) {
+    expect(mutator.updateElement('app', { declarationForm }).changedFiles).toEqual(['model.c4']);
+    expect(mutator.serialize()).toEqual({ 'model.c4': source });
+    const native = await buildLikeC4Model(mutator.serialize());
+    expect(native.errors).toEqual([]);
+    expect(native.elements.app).toMatchObject({ kind: 'service', title: 'Title' });
+  }
 });
 
 interface LinkSegment extends AstNode {
