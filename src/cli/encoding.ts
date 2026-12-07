@@ -260,6 +260,9 @@ export function normalizeWriteFileSelectors(mutation: Mutation, separator: strin
   const canonical = (file: string) => file.split(separator).join('/');
   const normalized = { ...mutation };
   if ('file' in normalized && normalized.file !== undefined) normalized.file = canonical(normalized.file);
+  if ('extend' in normalized && normalized.extend) {
+    normalized.extend = { ...normalized.extend, file: canonical(normalized.extend.file) };
+  }
   if ('block' in normalized) normalized.block = { ...normalized.block, file: canonical(normalized.block.file) };
   if ('position' in normalized && normalized.position) {
     normalized.position = { ...normalized.position, file: canonical(normalized.position.file) };

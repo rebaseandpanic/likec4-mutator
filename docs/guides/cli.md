@@ -302,6 +302,13 @@ computation. The CLI reports that failure under the affected project.
 
 ## add-element
 
+Use `--extend '{"file":"ext/ops.c4","occurrence":2}'` together with `--parent` to add a child inside that extension. The same flag on `move-element` selects the destination body. Use the file and occurrence from `get-element --json`. The top-level `--file` flag is exclusive with `--extend`.
+
+```sh
+likec4-mutator add-element --dir ./c4 --parent app --kind service --id cache --extend '{"file":"ext/ops.c4","occurrence":2}'
+likec4-mutator move-element --dir ./c4 --fqn app.api --parent app --extend '{"file":"ext/ops.c4","occurrence":2}'
+```
+
 Add a new element, at the model level or as a child of `--parent`. `--kind` and `--id` are required; every other field of [addElement](batch-mutations.md#addelement) has its flag.
 
 Both `add-element` and `add-deployment-node` accept `--declaration-form kind-first`

@@ -291,6 +291,18 @@ Only links in the direct declaration can donate separators to new links.
 If a contributing extension is in a read-only or shared file, the complete
 write fails and leaves every file untouched.
 
+### Adding and moving children into an extension
+
+Pass `extend: { file, occurrence? }` to `addElement(parent, options)` or `moveElement(fqn, { parent, extend })`. The address selects an existing editable extension of the specified parent. Use the `address` from `getElement(parent).extendedBy`. Omit `occurrence` when the file has exactly one extension of that parent.
+
+```typescript
+const extend = { file: 'ext/ops.c4', occurrence: 2 };
+mutator.addElement('app', { name: 'cache', kind: 'service', extend });
+mutator.moveElement('app.api', { parent: 'app', extend });
+```
+
+The move keeps `app.api` as its FQN in this example. Moving to its current authored body returns an empty `changedFiles` list. Use `extend.file` for this placement. The top-level `file` option is exclusive with `extend`. [Placement and write errors](write-behavior.md#moving-elements)
+
 ### Creating blocks
 
 `addElementExtend(fqn, { file, tags?, links?, metadata? })` and `addRelationshipExtend(selector, { file, tags?, links?, metadata?, shared? })` contribute to an element or a model relationship through an `extend` block of the loaded `file` (required). Both return `{ changedFiles, merged }`.

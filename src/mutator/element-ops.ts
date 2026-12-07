@@ -9,6 +9,7 @@ import type { ParsedDocument } from '../parser/types.js';
 import { buildFqnIndex, readStrictFqnRef } from '../query/fqn.js';
 import type { ExtendElementNode } from '../query/workspace-index.js';
 import type { ExtendRelationNode } from '../query/relation-extends.js';
+import type { ExtendAddress } from '../query/types.js';
 import {
   markdownAsString, markdownOrString, readMarkdownOrString, readTitleText, removeIndent, toSingleLine,
   unescapeKeepingSlash, type MarkdownOrString,
@@ -57,7 +58,8 @@ import {
   type MetadataSourceMap,
 } from './metadata-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
-import { InvalidWriteError } from './write-checks.js';
+import { checkExtendAddress } from './extend-ops.js';
+import { checkReferenceForm, InvalidWriteError } from './write-checks.js';
 
 /**
  * Minimal structural interface of a declaration whose properties
@@ -215,6 +217,23 @@ export interface AddElementOpts {
    * is used (see {@link LikeC4Mutator.addElement}).  Not written as text.
    */
   file?: string;
+  /** Put the child inside this authored extension of its parent. */
+  extend?: ExtendAddress;
+}
+
+/** The opt-in placement has the same shape in the SDK and mutation decoder. */
+export function checkLogicalExtendPlacement(extend: unknown, parent: unknown, file: unknown): asserts extend is ExtendAddress {
+  checkExtendAddress(extend);
+  for (const key of Object.keys(extend)) {
+    if (key !== 'file' && key !== 'occurrence') {
+      throw new InvalidWriteError('extend.' + key, 'unknown extension selector field');
+    }
+  }
+  if (typeof parent !== 'string' || parent === '') {
+    throw new InvalidWriteError('parent', 'an extension placement requires its parent element');
+  }
+  checkReferenceForm(parent, 'parent');
+  if (file !== undefined) throw new InvalidWriteError('file', 'file conflicts with the extension placement');
 }
 
 /**
@@ -255,7 +274,12 @@ export function addElementEdit(
   }
   const parentNode = entry.node;
   const inserts = BodyInsertions.forDeclaration(parentNode, fullText, getNodeIndent(parentNode, fullText));
-  inserts.append(generateElement({ indent: inserts.innerIndent, ...element }, lineEnding) + '\n');
+  return addElementInBodyEdit(doc, inserts, opts);
+}
+
+export function addElementInBodyEdit(doc: ParsedDocument, inserts: BodyInsertions, opts: AddElementOpts): TextEdit {
+  const { file: _file, extend: _extend, ...element } = opts;
+  inserts.append(generateElement({ indent: inserts.innerIndent, ...element }, lineEndingOf(doc.fullText)) + '\n');
   const [edit] = inserts.apply([]);
   if (!edit) throw new Error('internal: no edit for the new element');
   return edit;

@@ -50,6 +50,7 @@ import { readKindSpec } from '../query/kind-specs.js';
 import {
   DocumentReferenceResolver,
   WorkspaceIndex,
+  extendOccurrences,
   resolveReferenceText,
   resolveRelations,
   type ExtendRelationBlockRef,
@@ -64,6 +65,7 @@ import {
   fullText,
   indented,
   relativeValues,
+  renderMovedDeclaration,
   renamedInstances,
   Substitution,
   writtenForm,
@@ -82,6 +84,8 @@ import type {
   ImportedElementOrigin,
   RelationshipInfo,
   SpecificationInfo,
+  AuthoredExtendAddress,
+  ExtendAddress,
   ViewInfo,
   ViewsBlockInfo,
   GlobalsInfo,
@@ -110,9 +114,11 @@ import { addImportEdits, removeImportEdits, type AddImportOptions, type RemoveIm
 import { elementPlacementField, readElementTextPlacement, type TextInput } from './text-values.js';
 import {
   addElementEdit,
+  addElementInBodyEdit,
   updateElementEdit,
   checkDeclarationTextInputs,
   checkDeclarationUpdateForm,
+  checkLogicalExtendPlacement,
   declarationHeaderEdit,
   declarationUnsetField,
   elementKindEdit,
@@ -295,6 +301,7 @@ import {
   generateRelationExtend,
   mergeIntoExtendEdits,
   newContributions,
+  selectAuthoredElementExtend,
   type AddElementExtendOpts,
   type AddRelationshipExtendOpts,
   type ExtendContributions,
@@ -437,6 +444,8 @@ export interface MoveElementTarget {
    * omitted.  Not accepted with a parent, whose declaration decides the file.
    */
   file?: string;
+  /** Put the child inside this authored extension of its new parent. */
+  extend?: ExtendAddress;
 }
 
 /** Result of {@link LikeC4Mutator.moveElement}. */
@@ -1094,17 +1103,18 @@ export class LikeC4Mutator {
     checkStyle(opts.style, 'element', this.workspace);
     checkBodyIcon(opts.bodyIcon, this.workspace);
     checkMetadata(opts.metadata);
+    const selected = opts.extend === undefined ? undefined : this.logicalExtendPlacement(parentFqn, opts);
     if (parentFqn && opts.file !== undefined) {
       throw new InvalidWriteError('file', `'file' is accepted for a model-level element only; a child goes into the file of its parent '${parentFqn}'`);
     }
     // A root element goes to `file`, else to the default file (FR-021, D62).
     const placement = parentFqn ? undefined : chooseBlockPlacement('model', this.editableDocuments(), opts.file);
-    const filename = placement ? placement.file : this.findFileContaining(parentFqn!);
+    const filename = selected?.address.file ?? (placement ? placement.file : this.findFileContaining(parentFqn!));
     if (!filename) {
       if (this.boundProject) throw new InvalidWriteError('parent', `no editable declaration for '${parentFqn}' in this project`);
       throw new Error(`Parent element '${parentFqn}' not found in any file`);
     }
-    if (parentFqn) this.requireEditable(filename, 'parent');
+    if (parentFqn && !selected) this.requireEditable(filename, 'parent');
 
     const fqn = parentFqn ? `${parentFqn}.${opts.name}` : opts.name;
     if (this.workspace.has(fqn)) {
@@ -1119,6 +1129,14 @@ export class LikeC4Mutator {
 
     const doc = this.documents.get(filename);
     if (!doc) throw new Error(`Internal error: document for '${filename}' not found in cache`);
+    if (selected) {
+      const edit = addElementInBodyEdit(doc, selected.inserts, opts);
+      this.applyAuthoredExtendEdits(
+        new Map([[filename, [edit]]]), 'name',
+        this.verifyLogicalExtendChild(parentFqn!, selected.address, fqn, 'name'),
+      );
+      return fqn;
+    }
     const edit = addElementEdit(doc, parentFqn, opts, placement);
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
@@ -1132,6 +1150,25 @@ export class LikeC4Mutator {
       throw err;
     }
     return fqn;
+  }
+
+  private logicalExtendPlacement(parent: string | null, options: { file?: string; extend?: ExtendAddress }) {
+    checkLogicalExtendPlacement(options.extend, parent, options.file);
+    return selectAuthoredElementExtend(this.workspace, this.documents, this.editableFiles, parent!, options.extend, 'parent', 'extend');
+  }
+
+  private verifyLogicalExtendChild(owner: string, address: AuthoredExtendAddress, fqn: string, field: string): VerifyReferenceGeneration {
+    return (_snapshot, _catalogue, documents) => {
+      const doc = documents.get(address.file);
+      const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
+      const extension = extendOccurrences(workspace.extendBlocks(owner))
+        .find(candidate => candidate.address?.file === address.file && candidate.address.occurrence === address.occurrence);
+      const body = extension?.block.node.body;
+      const written = doc && buildFqnIndex(doc.ast).get(fqn)?.node;
+      if (!body || written?.$container !== body || workspace.declarationName(fqn)?.file !== address.file) {
+        throw new InvalidWriteError(field, 'the staged element could not be identified in the selected authored extension');
+      }
+    };
   }
 
   /**
@@ -1531,10 +1568,12 @@ export class LikeC4Mutator {
    * @returns The new FQN and the files that changed.
    */
   moveElement(fqn: string, target: MoveElementTarget): MoveElementResult {
-    const file = this.findFileContaining(fqn);
+    if (target.extend !== undefined) checkReferenceForm(fqn, 'fqn');
+    const selected = target.extend === undefined ? undefined : this.logicalExtendPlacement(target.parent, target);
+    const file = selected ? this.workspace.declarationName(fqn)?.file ?? null : this.findFileContaining(fqn);
     const declaration = file === null ? undefined : buildFqnIndex(this.document(file).ast).get(fqn)?.node;
     if (file === null || !declaration?.$cstNode) {
-      throw new InvalidWriteError('fqn', `no element '${fqn}' is declared in a loaded file`);
+      throw new InvalidWriteError('fqn', selected ? `expected one authored declaration of '${fqn}'` : `no element '${fqn}' is declared in a loaded file`);
     }
     const parent = target.parent;
     if (parent !== null && target.file !== undefined) {
@@ -1546,18 +1585,23 @@ export class LikeC4Mutator {
       if (isSameOrDescendant(parent, fqn)) {
         throw new InvalidWriteError('parent', `'${parent}' is the element '${fqn}' or lies below it`);
       }
-      const parentFile = this.findFileContaining(parent);
+      const parentFile = selected?.address.file ?? this.findFileContaining(parent);
       if (parentFile === null) throw new InvalidWriteError('parent', `no element '${parent}' is declared in a loaded file`);
       destination = parentFile;
     } else {
       destination = target.file ?? file;
     }
     this.requireEditable(file, 'fqn');
-    this.requireEditable(destination, parent !== null ? 'parent' : 'file');
+    if (selected) {
+      const source = this.document(file);
+      const errors = this.fileErrors(file, source.fullText, source);
+      if (errors.length > 0) throw new InvalidWriteError('fqn', 'the source declaration file has syntax errors: ' + errors.join('; '));
+    } else this.requireEditable(destination, parent !== null ? 'parent' : 'file');
     const dot = fqn.lastIndexOf('.');
     const oldParent = dot === -1 ? null : fqn.slice(0, dot);
     const field = parent === null && target.file !== undefined ? 'file' : 'parent';
-    if (parent === oldParent && destination === file) {
+    if (selected && declaration.$container === selected.block.node.body) return { fqn, changedFiles: [] };
+    if (!selected && parent === oldParent && destination === file) {
       throw new InvalidWriteError(field, `moving '${fqn}' there changes neither its parent nor its file`);
     }
     const name = fqn.slice(dot + 1);
@@ -1591,18 +1635,19 @@ export class LikeC4Mutator {
     const cutEdit: TextEdit = { offset: cut.offset, end: cut.end, newText: cut.newText };
     const destinationDoc = this.document(destination);
     const sameFile = destination === file;
-    let inserts: BodyInsertions | undefined;
-    if (parent !== null) {
+    let inserts = selected?.inserts;
+    if (!selected && parent !== null) {
       const parentNode = buildFqnIndex(destinationDoc.ast).get(parent)!.node;
       inserts = BodyInsertions.forDeclaration(parentNode, destinationDoc.fullText, getNodeIndent(parentNode, destinationDoc.fullText));
-    } else {
+    } else if (!selected) {
       const placement = chooseBlockPlacement('model', this.editableDocuments(), destination);
       const block = placement.block as { $cstNode?: Parameters<typeof BodyInsertions.forBlock>[0] } | undefined;
       if (block?.$cstNode) inserts = BodyInsertions.forBlock(block.$cstNode, destinationDoc.fullText, getNodeIndent(block, destinationDoc.fullText));
     }
     const edits = new Map<string, TextEdit[]>();
+    const transfer = selected && renderMovedDeclaration(moved, selected.inserts.innerIndent, lineEndingOf(destinationDoc.fullText));
     if (inserts) {
-      inserts.append(indented(moved.text, inserts.innerIndent, moved.verbatim) + '\n');
+      inserts.append((transfer?.text ?? indented(moved.text, inserts.innerIndent, moved.verbatim)) + '\n');
       edits.set(destination, inserts.apply(sameFile ? [cutEdit] : []));
     } else {
       edits.set(destination, [blockInsertEdit('model', destinationDoc, {}, (indent) => indented(moved.text, indent, moved.verbatim))]);
@@ -1615,6 +1660,10 @@ export class LikeC4Mutator {
       end: declaration.$cstNode.end,
       destination,
       fqn: newFqn,
+      ...(selected && transfer && { authored: {
+        carry: transfer.carry,
+        verify: this.verifyLogicalExtendChild(parent!, selected.address, newFqn, field),
+      } }),
     });
     return { fqn: newFqn, changedFiles };
   }

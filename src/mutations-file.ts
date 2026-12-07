@@ -18,10 +18,10 @@ import {
   ELEMENT_INLINE_TEXT_KEYS, readElementTextPlacement, readTextInput,
   type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
 } from './mutator/text-values.js';
-import { checkDeclarationTextInputs, type DeclarationPropertyPatch } from './mutator/element-ops.js';
+import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
 import { checkEndpointForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
-import type { DeploymentEndpoint, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
+import type { DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
 import {
@@ -63,6 +63,7 @@ export interface AddElementMutation {
   title?: TextInput;
   /** Model-level elements only: the loaded file to write into */
   file?: string;
+  extend?: ExtendAddress;
   summary?: TextInput;
   description?: TextInput;
   technology?: TextInput;
@@ -539,6 +540,7 @@ export interface MoveElementMutation {
   parent: string | null;
   /** With `parent: null`: the loaded file to move to; the element's current file when absent */
   file?: string;
+  extend?: ExtendAddress;
 }
 
 export interface RemoveRelationshipMutation {
@@ -1475,6 +1477,7 @@ export const MUTATION_FIELDS = {
     textPlacement: json,
     title: text,
     file: str,
+    extend: json,
     summary: text,
     description: text,
     technology: text,
@@ -1501,7 +1504,7 @@ export const MUTATION_FIELDS = {
   },
   removeElement: { fqn: reqStr, cascade: presence },
   renameElement: { fqn: reqStr, newName: reqStr },
-  moveElement: { fqn: reqStr, parent: reqNullStr, file: str },
+  moveElement: { fqn: reqStr, parent: reqNullStr, file: str, extend: json },
   addKind: {
     type: reqStr,
     name: reqStr,
@@ -1806,6 +1809,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStyle(m, path, 'element');
       optionalMetadata(m, path, false);
       formChecks('addElement', path, () => {
+        if (m.extend !== undefined) checkLogicalExtendPlacement(m.extend, m.parent, m.file);
         checkElementName(m.id as string);
         checkBodyIcon(m.bodyIcon as string | undefined);
         checkKind(m.kind as string, 'element', undefined);
@@ -1846,6 +1850,10 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'fqn', path);
       if (m.parent !== null) requireString(m, 'parent', path);
       optionalString(m, 'file', path);
+      if (m.extend !== undefined) formChecks('moveElement', path, () => {
+        checkReferenceForm(m.fqn as string, 'fqn');
+        checkLogicalExtendPlacement(m.extend, m.parent, m.file);
+      });
       return;
     case 'addKind':
     case 'updateKind':

@@ -84,6 +84,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         textPlacement: m.textPlacement,
         title: m.title,
         file: m.file,
+        extend: m.extend,
         summary: m.summary,
         description: m.description,
         technology: m.technology,
@@ -376,7 +377,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     }
     case 'moveElement': {
       const m = mutation;
-      const result = mutator.moveElement(m.fqn, { parent: m.parent, ...(m.file !== undefined && { file: m.file }) });
+      const result = mutator.moveElement(m.fqn, { parent: m.parent, file: m.file, extend: m.extend });
       return done(result, [`  moveElement: moved '${m.fqn}' to '${result.fqn}'`]);
     }
     case 'removeRelationship': {

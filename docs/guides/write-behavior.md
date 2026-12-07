@@ -42,9 +42,10 @@ in a multi-file edit is ineligible, the entire edit is rejected before publishin
 | child element, child deployment node, deployment instance, `addRelationship` with `placement: 'nested'` | rejected: the parent's (the source's) declaration decides the file | the end of the body of the parent's (the source's) declaration; a declaration without a body gets one, keeping its form and inline strings |
 | `moveElement` to the top level (`parent: null`) | the first `model` block of that file, else a new one | the element's current file |
 | `moveElement` under a parent | rejected | the end of the body of the parent's declaration |
+| `addElement` / `moveElement` with `extend: { file, occurrence? }` | a simultaneous top-level `file` is rejected | the end of the selected extension of the required parent |
 
 - **The default file** is the first file in LikeC4's document order that has a block of the kind being written. Without one, it is the first file with a `model` block, else the first file, and a new block goes at its end.
-- **Moves.** A top-level element may move to another file. A move that changes neither the parent nor the file is rejected. Moving text into another file is rejected when it holds a relative `icon` or `link` (`./…`, `../…`), which LikeC4 resolves against the file it is written in (see [Moving elements](#moving-elements)).
+- **Moves.** A top-level element may move to another file. The ordinary move requires a new parent or file. The selected-extension move can keep the parent and file and change the authored body. A cross-file move refuses relative `icon` or `link` values (`./…`, `../…`), which LikeC4 resolves against the file they are written in. [Moving elements](#moving-elements)
 - **Updates, renames and removals** edit each construct where it is written, in every file, together with its `extend` blocks. `updateKind` edits the kind's one declaration, wherever it is.
 
 ## Reference policy
@@ -170,6 +171,8 @@ A previously unresolved endpoint in `opt { gateway -> other }` may resolve after
 
 ## Moving elements
 
+`moveElement(fqn, { parent, extend: { file, occurrence? } })` moves the same owned text to the selected extension body. The parent needs one local declaration, which can be read-only. The source and selected extension must be editable and syntactically sound. Selecting the element's current authored body returns `{ fqn, changedFiles: [] }` after those checks. A move to a different body under the same parent keeps the existing FQN. References that need rewriting must also be in editable files. The library checks their physical targets before publishing any edits.
+
 `moveElement(fqn, { parent, file? })` moves the element's declaration — with its whole body and the comment lines directly above it (no blank line between), plus a comment ending its last line — to the end of the body of `parent` (a body is created when the parent has none), or, with `parent: null`, to the end of the first `model` block of `file` (a block is created when the file has none). Without `file`, a move to the top level stays in the element's current file. The text is indented for its new place and written with the new file's line ending; a file the element leaves keeps its `model` block, even when it is empty.
 
 A comment moves with the declaration only when it is a whole-line comment (`// …` or `/* … */`, possibly over several lines) directly above it, with no blank line or code in between; a comment that ends another declaration's line (`db = service /* database */`) stays with that declaration. The lines inside a multi-line string value (`'…'` or `'''…'''` over several lines) are written as they are, not re-indented, so the value does not change. It returns `{ fqn, changedFiles }` with the new FQN.
@@ -187,6 +190,8 @@ Rejected, with nothing changed (`InvalidWriteError`):
 | `fqn` | no element `fqn` is declared, or an import or unrecovered token writes the name of the element or of anything below it as an identifier or dotted segment, or holds a reference into the subtree |
 | `parent` | no element `parent` is declared; `parent` is the element or lies below it; the move changes neither the parent nor the file; an element with the new FQN exists; a relationship or a dynamic step would join an element and its ancestor (LikeC4: `Invalid parent-child relationship`); a deployment path through an instance (`prod.vm.app.api`) would name an element outside the instance's element — the error's `related` lists those paths (`{ file, line, column, construct: 'deployment-path' }`); a reference cannot be written so that it links to its target; another reference would link to something else; the moved text, going to another file, holds an `icon` or a `link` starting with `./` or `../` (LikeC4 resolves those against the file they are written in) |
 | `file` | given with a parent; not a loaded file; the element's own file for an element already at the top level; and, for a move to the top level with `file`, every reason listed under `parent` after the first two |
+| `extend.file` | selected extension file is unloaded, damaged or read-only |
+| `extend.occurrence` | malformed, omitted when several blocks match in the file, or outside the matching range |
 
 ## Rejected writes
 

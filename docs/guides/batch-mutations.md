@@ -61,6 +61,8 @@ source location. The source address rules are the same as for import removal.
 
 ### addElement
 
+To add a child in an authored extension, supply `parent` and `"extend": { "file": "ext/ops.c4", "occurrence": 2 }`. Use `extend.file` for this placement. The top-level `file` is exclusive with `extend`. An error identifies the applicable field, including `mutations[i].extend.file` and `mutations[i].extend.occurrence`. [Adding and moving children](model.md#adding-and-moving-children-into-an-extension)
+
 On `addElement` and `addDeploymentNode`, `"declarationForm": "kind-first"`
 writes `kind name`. Omitting it or specifying `"name-first"` writes
 `name = kind`. Later operations still use the ordinary FQN or deployment id.
@@ -206,6 +208,8 @@ Renames an element and rewrites the references to it and to its subtree, as the 
 ```
 
 ### moveElement
+
+Supply `extend` with the file and optional occurrence to move the element into an extension of `parent`. In this mode `parent` must be the owner's FQN and `file` belongs inside `extend`. A move to another body of the same parent can keep the FQN.
 
 Moves an element under `parent` (an element FQN), or with `"parent": null` to the top level of `file` (a loaded file; the element's current file when absent), as the library's `moveElement(fqn, { parent, file })` does (see [Moving elements](write-behavior.md#moving-elements)). `parent` is required, a string or `null`. A rejection fails on `mutations[i].fqn`, `.parent` or `.file` and nothing is written.
 
