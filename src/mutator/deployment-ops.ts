@@ -23,7 +23,7 @@ import { getNodeIndent } from './indent.js';
 import { BodyInsertions } from './body-layout.js';
 import type { BodyOwnerNode, CstNodeLike } from './cst-helpers.js';
 import type { DeclarationForm, ElementStyle, RelationshipStyle } from './codegen.js';
-import type { UpdateElementPatch } from './element-ops.js';
+import type { DeclarationPropertyPatch } from './element-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 import { checkFile, checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
 
@@ -208,7 +208,7 @@ export type DeploymentPlacement = BlockPlacement<DeploymentBlockNode>;
  * patch, with the same semantics (strings, tags and links replace, style
  * merges per field, metadata merges with `null` deleting a key).
  */
-export type UpdateDeploymentNodePatch = Omit<UpdateElementPatch, 'bodyIcon'>;
+export type UpdateDeploymentNodePatch = Omit<DeclarationPropertyPatch, 'bodyIcon'>;
 
 /**
  * Patch of `LikeC4Mutator.updateDeploymentInstance`: the fields of an
@@ -216,7 +216,7 @@ export type UpdateDeploymentNodePatch = Omit<UpdateElementPatch, 'bodyIcon'>;
  * style merges per field into its own style, and metadata is patched on the
  * instance's effective map (see the method).
  */
-export type UpdateDeploymentInstancePatch = Omit<UpdateElementPatch, 'bodyIcon'> & {
+export type UpdateDeploymentInstancePatch = Omit<DeclarationPropertyPatch, 'bodyIcon'> & {
   /** New logical target, with the same reference forms as creation. */
   element?: string;
 };

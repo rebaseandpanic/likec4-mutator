@@ -25,6 +25,7 @@ import { DeploymentResolver } from '../query/deployment-resolver.js';
 import {
   carryReferenceRange,
   changedContributionReference,
+  changedRequiredReference,
   compareReferenceSnapshots,
   pairReferenceSnapshots,
   referencePrefix,
@@ -37,7 +38,7 @@ import {
   type ReferenceSnapshot,
   type TextRange,
 } from '../query/reference-snapshot.js';
-import { buildReferenceCatalogue, type CatalogueEntry, type CatalogueRole, type ReferenceCatalogue } from '../query/reference-catalogue.js';
+import { buildReferenceCatalogue, referencePath, type CatalogueEntry, type CatalogueRole, type CatalogueTarget, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import { affectedNameHits, newNameCaptures, unmodelledInventory, type UnmodelledName, type UnmodelledNameClass } from '../query/unmodelled.js';
 import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
 import { isSameHierarchy } from '@likec4/core/utils';
@@ -109,6 +110,7 @@ import type { TextInput } from './text-values.js';
 import {
   addElementEdit,
   updateElementEdit,
+  elementKindEdit,
   updateDeclarationEdits,
   deployedInstanceInlineAnchor,
   deploymentNodeInlineAnchor,
@@ -1171,16 +1173,28 @@ export class LikeC4Mutator {
    * @returns The files that changed.
    */
   updateElement(fqn: string, props: UpdateElementPatch): UpdateElementResult {
+    const kind = props.kind;
+    if (kind !== undefined) checkKind(kind, 'element', undefined);
     checkMetadata(props.metadata, true);
     checkTags(props.tags, this.workspace);
     checkStyle(props.style, 'element', this.workspace);
     if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon, this.workspace);
-    const filename = this.findFileContaining(fqn);
+    const authored = kind === undefined ? undefined : this.uniqueAuthoredElement(fqn);
+    const filename = authored?.file ?? this.findFileContaining(fqn);
     if (!filename) {
       if (this.boundProject) throw new InvalidWriteError('fqn', `no editable declaration for '${fqn}' in this project`);
       throw new Error(`Element '${fqn}' not found in any file`);
     }
     this.requireEditable(filename, 'fqn');
+    let kindEdit: TextEdit | undefined;
+    if (kind !== undefined && authored) {
+      const [declaration, ...others] = this.specificationDeclarations('element', kind);
+      if (!declaration || others.length > 0) {
+        throw new InvalidWriteError('kind', `'${kind}' must identify one declared logical element kind in the selected scope`);
+      }
+      checkKind(kind, 'element', this.workspace);
+      kindEdit = elementKindEdit(authored.node, kind);
+    }
 
     const clearing = {
       tags: props.tags !== undefined,
@@ -1195,6 +1209,7 @@ export class LikeC4Mutator {
     const editsByFile = new Map<string, TextEdit[]>();
     const addEdits = (file: string, edits: TextEdit[]): void => addEditGroup(editsByFile, file, edits);
     addEdits(filename, updateElementEdit(this.document(filename), fqn, props));
+    if (kindEdit) addEdits(filename, [kindEdit]);
     if (crossFile) {
       for (const block of this.workspace.extendBlocks(fqn)) {
         // The mutator indexes every document under its file name.
@@ -1204,7 +1219,29 @@ export class LikeC4Mutator {
       }
     }
 
-    return { changedFiles: this.applyEditGroups(editsByFile) };
+    if (!authored) return { changedFiles: this.applyEditGroups(editsByFile) };
+    const selection: DeclarationReferenceCheck = {
+      receiver: 'model', id: fqn, file: filename, range: authored.node.$cstNode, field: 'kind',
+      replaced: kindEdit && [{ file: filename, range: kindEdit }],
+    };
+    const verify: VerifyReferenceGeneration = (_snapshot, _catalogue, documents) => {
+      const written = buildFqnIndex(documents.get(filename)!.ast).get(fqn)?.node.kind?.$refText;
+      if (written !== kind) throw new InvalidWriteError('kind', 'the edited declaration does not name the requested kind');
+    };
+    return { changedFiles: this.applyAuthoredDeclarationUpdate(editsByFile, selection, verify) };
+  }
+
+  private uniqueAuthoredElement(fqn: string): { file: string; node: Parameters<typeof elementKindEdit>[0] } {
+    const declarations: Array<{ file: string; node: Parameters<typeof elementKindEdit>[0] }> = [];
+    for (const [file, document] of this.documents) {
+      forEachElementDeclaration(document.ast, (node, id) => {
+        if (id === fqn) declarations.push({ file, node });
+      });
+    }
+    if (declarations.length !== 1) {
+      throw new InvalidWriteError('fqn', `'${fqn}' must identify one authored logical element in the selected scope`);
+    }
+    return declarations[0]!;
   }
 
   /**
@@ -4203,6 +4240,7 @@ export class LikeC4Mutator {
    *   syntax errors
    */
   updateDeploymentNode(id: string, patch: UpdateDeploymentNodePatch): UpdateDeploymentNodeResult {
+    if (Object.hasOwn(patch, 'kind')) throw new InvalidWriteError('kind', 'deployment node updates do not accept kind reassignment');
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
@@ -4457,6 +4495,7 @@ export class LikeC4Mutator {
    *   patched key would not read as requested
    */
   updateDeploymentInstance(id: string, patch: UpdateDeploymentInstancePatch): UpdateDeploymentInstanceResult {
+    if (Object.hasOwn(patch, 'kind')) throw new InvalidWriteError('kind', 'deployment instance updates do not accept kind reassignment');
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
@@ -5120,6 +5159,7 @@ export class LikeC4Mutator {
    */
   private applyEditGroups(
     editsByFile: Map<string, TextEdit[]>, field = 'file', moved?: MovedDeclarations, verify?: VerifyReferenceGeneration,
+    strict?: DeclarationReferenceCheck,
   ): string[] {
     for (const file of editsByFile.keys()) this.requireEditable(file, field);
     const staged = new Map<string, ParsedDocument>();
@@ -5130,18 +5170,22 @@ export class LikeC4Mutator {
       const written = withLineEnding(edits, lineEndingOf(source));
       const updated = applyEdits(source, written);
       if (updated === source) {
-        this.checkEditedDocument(file, source, this.document(file));
+        if (!strict) this.checkEditedDocument(file, source, this.document(file));
       } else {
         staged.set(file, this.parseEdited(file, updated));
-        if (this.boundProject) copies.set(file, sourceCopies(source, 0, source.length, written));
+        if (this.boundProject || strict) copies.set(file, sourceCopies(source, 0, source.length, written));
       }
     }
     if (staged.size === 0) return [];
-    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carryLocations(copies), field, moved, verify);
-    else if (verify) {
+    const carry = carryLocations(copies, strict !== undefined);
+    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict);
+    else if (verify || strict) {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
-      verify(next.snapshot, next.catalogue, documents);
+      verify?.(next.snapshot, next.catalogue, documents);
+      if (strict) this.rejectUnprovenDeclarationReferences(
+        { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue() }, next, carry, strict, 'default',
+      );
     }
     const previous = this.snapshot();
     try {
@@ -5165,6 +5209,7 @@ export class LikeC4Mutator {
     field: string,
     moved?: MovedDeclarations,
     verify?: VerifyReferenceGeneration,
+    strict?: DeclarationReferenceCheck,
   ): void {
     const documents = new Map([...this.documents, ...staged]);
     const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
@@ -5174,14 +5219,67 @@ export class LikeC4Mutator {
       const selected = project.id === this.boundProject!.id;
       const current = new Map(project.files.map(file => [file, this.documents.get(file) ?? this.providerDocuments.get(file)!]));
       const prospective = new Map(project.files.map(file => [file, documents.get(file) ?? this.providerDocuments.get(file)!]));
-      const before = selected ? this.referenceSnapshot() : planGeneration(current, this.projectIndexes!.get(project.id), project.id).snapshot;
+      const before = selected
+        ? { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue() }
+        : planGeneration(current, this.projectIndexes!.get(project.id), project.id);
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
       if (selected) verify?.(after.snapshot, after.catalogue, documents);
-      const offending = changedContributionReference(before, after.snapshot, carry, entry =>
+      if (strict) this.rejectUnprovenDeclarationReferences(before, after, carry, strict, project.id);
+      const offending = changedContributionReference(before.snapshot, after.snapshot, carry, entry =>
         !selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item', carryDeclaration);
       if (!offending) continue;
       throw projectReferenceError(project.id, field, offending.entry);
     }
+  }
+
+  private applyAuthoredDeclarationUpdate(
+    edits: Map<string, TextEdit[]>, subject: DeclarationReferenceCheck, verify?: VerifyReferenceGeneration,
+  ): string[] {
+    for (const file of edits.keys()) {
+      if (file !== subject.file) this.requireEditable(file);
+    }
+    return refusedOn(subject.field, () => this.applyEditGroups(edits, subject.field, undefined, verify, subject));
+  }
+
+  private rejectUnprovenDeclarationReferences(
+    before: ReturnType<typeof planGeneration>, after: ReturnType<typeof planGeneration>,
+    carry: CarryReferenceLocation, subject: DeclarationReferenceCheck, project: string,
+  ): void {
+    const local = before.catalogue.documents.some(({ file }) => file === subject.file);
+    const owners = new Set(this.projectInventory?.filter(({ files }) => files.includes(subject.file)).map(({ id }) => id));
+    const modelMatches = (fqn: string): boolean => {
+      if (subject.receiver !== 'model') return false;
+      const origin = splitImportedFqn(fqn);
+      return (origin ? owners.has(origin.project) : local) && isSameOrDescendant(origin?.localFqn ?? fqn, subject.id);
+    };
+    const affectsTarget = (target: CatalogueTarget | undefined): boolean => {
+      if (!target) return false;
+      if ('model' in target) return modelMatches(target.model);
+      if (!('deployment' in target)) return false;
+      if (subject.receiver === 'deployment') return local && isSameOrDescendant(target.deployment, subject.id);
+      const deployed = target.element ?? before.catalogue.instanceElement(target.deployment);
+      return deployed !== undefined && modelMatches(deployed);
+    };
+    const candidates = subject.receiver === 'model' ? this.subtreeFqns(subject.id)
+      : this.deployments.ids().filter(id => isSameOrDescendant(id, subject.id));
+    const shortNames = new Set(candidates.map(fqn => fqn.slice(fqn.lastIndexOf('.') + 1)));
+    const required = (entry: CatalogueEntry): boolean => {
+      if (entry.file === subject.file && within(subject.range, entry.offset, entry.end)) return true;
+      if (entry.target) return affectsTarget(entry.target);
+      if (entry.role === 'import-item' && subject.receiver === 'model') {
+        let parent = entry.node.$container;
+        while (parent?.$type === 'Imported') parent = parent.$container;
+        return typeof parent?.['project'] === 'string' && owners.has(parent['project']) && entry.text === subject.id.split('.')[0];
+      }
+      if (!['FqnRef', 'StrictFqnRef', 'StrictFqnElementRef'].includes(entry.node.$type ?? '')) return false;
+      const segments = referencePath(entry).split('.');
+      return (local && shortNames.has(segments[0]!)) ||
+        segments.slice(1).some((_, index) => affectsTarget(before.catalogue.resolveAt(entry.place, segments.slice(0, index + 1).join('.'))));
+    };
+    const replaced = (entry: CatalogueEntry) =>
+      subject.replaced?.some(({file, range}) => entry.file === file && entry.offset === range.offset && entry.end === range.end) ?? false;
+    const offending = changedRequiredReference(before, after, carry, required, replaced);
+    if (offending) throw projectReferenceError(project, subject.field, offending.entry, 'cannot be proved to retain its original binding');
   }
 
   /** Read the edited title from the source that will be published. */
@@ -6370,6 +6468,15 @@ interface MovedDeclarations {
 
 type VerifyReferenceGeneration = (snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue, documents: ReadonlyMap<string, ParsedDocument>) => void;
 
+interface DeclarationReferenceCheck {
+  receiver: 'model' | 'deployment';
+  id: string;
+  file: string;
+  range?: TextRange;
+  field: string;
+  replaced?: readonly ReferenceLocation[];
+}
+
 function carryMovedDeclarations(carry: CarryReferenceLocation, moved?: MovedDeclarations): CarryReferenceLocation {
   return (old) => {
     const pair = old.file === moved?.from ? moved.names.get(old.range.offset) : undefined;
@@ -6423,11 +6530,15 @@ function copiedFileRanges(source: string, edits: readonly TextEdit[]): SourceCop
   return sourceCopies(source, 0, source.length, withLineEnding(edits, lineEndingOf(source)));
 }
 
-function carryLocations(copies: ReadonlyMap<string, readonly SourceCopy[]>): CarryReferenceLocation {
+function carryLocations(copies: ReadonlyMap<string, readonly SourceCopy[]>, unique = false): CarryReferenceLocation {
   return (old) => {
     const spans = copies.get(old.file);
     if (!spans) return old; // this physical file is outside the write set
-    const range = carryReferenceRange(old.range, spans);
+    const candidates = unique
+      ? spans.filter(span => span.offset <= old.range.offset && old.range.end <= span.end)
+      : spans;
+    if (unique && candidates.length !== 1) return undefined;
+    const range = carryReferenceRange(old.range, candidates);
     return range && { file: old.file, range };
   };
 }

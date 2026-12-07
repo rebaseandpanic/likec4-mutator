@@ -48,7 +48,7 @@
 import { GrammarUtils, type CstNode } from 'langium';
 import { DeploymentResolver, type LinkedTarget } from './deployment-resolver.js';
 import type { DeploymentAstNode, DeploymentIndex } from './deployment-index.js';
-import { resolveFqnRef } from './fqn.js';
+import { readStrictFqnRef, resolveFqnRef, splitImportedFqn } from './fqn.js';
 import { GLOBAL_NAMESPACE, type GlobalNamespace, type GlobalReferenceKind } from './globals-index.js';
 import type { SourceRange } from './types.js';
 import type { StepReferenceOccurrence, ViewAstNode, ViewDeclaration, ViewIndex, ViewsBlockEntry } from './view-index.js';
@@ -170,6 +170,14 @@ export interface CatalogueEntry {
   place: ReferencePlace;
 }
 
+type DeclarationLocation = NonNullable<CatalogueEntry['declaration']>;
+
+/** The reference path without the trivia preserved in its authored range. */
+export function referencePath(entry: CatalogueEntry): string {
+  if (entry.node.$type === 'FqnRef') return resolveFqnRef(entry.node);
+  return readStrictFqnRef(entry.node) ?? entry.text;
+}
+
 /** Flow blocks of a dynamic view that are modelled: their statements are step statements. */
 const MODELLED_FLOWS: ReadonlySet<string> = new Set(['par', 'parallel']);
 
@@ -235,6 +243,11 @@ export class ReferenceCatalogue {
   /** The physical declaration of a reference candidate, when its scope identifies one. */
   declarationAt(place: ReferencePlace, text: string, target: CatalogueTarget): CatalogueEntry['declaration'] {
     return this.places.declarationAt(place, text, target);
+  }
+
+  /** Exact source tokens for a resolved reference, including deployment hops and import occurrences. */
+  physicalBinding(entry: CatalogueEntry): readonly DeclarationLocation[] | undefined {
+    return this.places.physicalBinding(entry);
   }
 
   /** The element the instance `id` deploys; undefined when `id` is not an instance or its `instanceOf` does not resolve. */
@@ -464,6 +477,52 @@ class PlaceResolver {
     private readonly blocks: ReadonlyMap<object, ViewsBlockEntry>,
   ) {}
 
+  physicalBinding(entry: CatalogueEntry): readonly DeclarationLocation[] | undefined {
+    const { node, place, target } = entry;
+    if (!target) return undefined;
+    const path = referencePath(entry);
+    const locations: DeclarationLocation[] = [];
+    if ('deployment' in target) {
+      const segments = path.split('.');
+      for (let length = 1; length < segments.length; length++) {
+        const hop = this.resolveAt(place, segments.slice(0, length).join('.'));
+        if (!hop || !('deployment' in hop)) return undefined;
+        if (hop.element === undefined) {
+          const location = this.deploymentName(hop.deployment);
+          if (!location) return undefined;
+          locations.push(location);
+        }
+      }
+    }
+    const logical = 'model' in target ? target.model : 'deployment' in target ? target.element : undefined;
+    if (logical !== undefined && splitImportedFqn(logical) && entry.role !== 'import-item') {
+      if (!entry.importBinding) return undefined;
+      locations.push(entry.importBinding);
+    }
+    let terminal: DeclarationLocation | undefined;
+    if ('global' in target) {
+      const reference = GLOBAL_REFERENCE_TYPES[node.$type ?? ''];
+      const scope = globalPlace(node, contextOf(node, this.declarations), this.blocks);
+      const definition = reference && scope && this.viewResolver.resolveGlobalReference(scope, reference.kind, target.global.name);
+      if (definition?.declarationCount !== 1) return undefined;
+      const owner = (definition.node['id'] as ViewAstNode | undefined) ?? definition.node;
+      terminal = nameLocation(definition.file, GrammarUtils.findNodeForProperty(owner.$cstNode as CstNode | undefined, 'name'));
+    } else if ('deployment' in target && target.element === undefined) {
+      terminal = this.deploymentName(target.deployment);
+    } else {
+      terminal = entry.declaration ?? this.declarationAt(place, path, target);
+    }
+    return terminal && [...locations, terminal];
+  }
+
+  private deploymentName(id: string): DeclarationLocation | undefined {
+    const [declaration, ...others] = this.deployments.declarations(id);
+    if (!declaration || others.length > 0) return undefined;
+    const name = GrammarUtils.findNodeForProperty(declaration.node.$cstNode as CstNode | undefined, 'name');
+    const target = declaration.node['target'] as { modelElement?: { value?: { $refNode?: CstNode } } } | undefined;
+    return nameLocation(declaration.file, name ?? target?.modelElement?.value?.$refNode);
+  }
+
   declarationAt(place: ReferencePlace, text: string, target: CatalogueTarget): CatalogueEntry['declaration'] {
     const { node } = place;
     if ('view' in target) {
@@ -546,6 +605,13 @@ class PlaceResolver {
     }
     return resolver;
   }
+}
+
+function nameLocation(file: string | undefined, name: CstNode | undefined): DeclarationLocation | undefined {
+  return file !== undefined && name ? {
+    file,
+    range: { offset: name.offset, end: name.end, line: name.range.start.line, column: name.range.start.character },
+  } : undefined;
 }
 
 /**

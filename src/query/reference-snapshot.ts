@@ -92,6 +92,40 @@ export interface ReferenceChange {
 export type ReferenceLocation = { file: string; range: TextRange };
 export type CarryReferenceLocation = (old: ReferenceLocation) => ReferenceLocation | undefined;
 
+type ReferenceGeneration = { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot };
+
+/** Find the first required site whose exact surviving binding cannot be established. */
+export function changedRequiredReference(
+  before: ReferenceGeneration,
+  after: ReferenceGeneration,
+  carry: CarryReferenceLocation,
+  required: (entry: CatalogueEntry) => boolean,
+  replaced: (entry: CatalogueEntry) => boolean = () => false,
+): ReferenceRecord | undefined {
+  const address = ({ file, range }: ReferenceLocation, role: CatalogueEntry['role']) =>
+    JSON.stringify([file, range.offset, range.end, role]);
+  const sites = new Map<string, ReferenceRecord[]>();
+  for (const record of after.snapshot.records) {
+    const key = address(record.entry, record.entry.role);
+    const records = sites.get(key);
+    if (records) records.push(record);
+    else sites.set(key, [record]);
+  }
+  for (const old of before.snapshot.records) {
+    if (!required(old.entry) || replaced(old.entry)) continue;
+    const location = carry(old.entry);
+    if (!old.target || !location) return old;
+    const matches = sites.get(address(location, old.entry.role));
+    const current = matches?.[0];
+    if (matches?.length !== 1 || current?.target?.key !== old.target.key) return old;
+    const initial = before.catalogue.physicalBinding(old.entry);
+    const next = after.catalogue.physicalBinding(current.entry);
+    if (!initial || !next || initial.length !== next.length ||
+      !initial.every((part, index) => sameReferenceLocation(part, next[index], carry))) return old;
+  }
+  return undefined;
+}
+
 export function sameReferenceLocation(
   old: ReferenceLocation | undefined,
   current: ReferenceLocation | undefined,

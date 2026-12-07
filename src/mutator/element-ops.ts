@@ -49,6 +49,7 @@ import {
   type MetadataSourceMap,
 } from './metadata-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
+import { InvalidWriteError } from './write-checks.js';
 
 /**
  * Minimal structural interface of a declaration whose properties
@@ -131,11 +132,9 @@ export interface DeclarationEditOptions {
 }
 
 /**
- * Patch payload accepted by {@link updateElementEdit} and
- * {@link LikeC4Mutator.updateElement}.  Each field is optional — only
- * specified fields are applied; absent fields are preserved.
+ * Properties shared by the logical and deployment declaration writers.
  */
-export interface UpdateElementPatch {
+export interface DeclarationPropertyPatch {
   title?: TextInput;
   summary?: TextInput;
   description?: TextInput;
@@ -145,6 +144,11 @@ export interface UpdateElementPatch {
   style?: ElementStyle;
   bodyIcon?: string | null;
   metadata?: MetadataPatch;
+}
+
+/** Logical element update. Omitted properties keep their authored values. */
+export interface UpdateElementPatch extends DeclarationPropertyPatch {
+  kind?: string;
 }
 
 export interface AddElementOpts {
@@ -243,6 +247,14 @@ export function updateElementEdit(
   return updateDeclarationEdits(entry.node, doc, props, elementInlineAnchor(entry.node), { modelName: entry.name });
 }
 
+/** Replace only the kind token, preserving either header spelling. */
+export function elementKindEdit(node: AstElementNode, kind: string): TextEdit | undefined {
+  const token = node.kind?.$refNode;
+  if (!token) throw new InvalidWriteError('kind', 'the current kind has no identifiable token');
+  if (kind === node.kind?.$refText) return undefined;
+  return { offset: token.offset, end: token.end, newText: kind };
+}
+
 /** Inline text starts after the final token of either declaration spelling. */
 export function elementInlineAnchor(node: AstElementNode): InlineAnchor | undefined {
   const offset = declarationInlineOffset(node.$cstNode as CstNodeLike | undefined, node.kind?.$refNode);
@@ -294,7 +306,7 @@ export function deployedInstanceInlineAnchor(node: AstDeployedInstance): InlineA
 export function updateDeclarationEdits(
   node: DeclarationNode,
   doc: ParsedDocument,
-  patch: UpdateElementPatch,
+  patch: DeclarationPropertyPatch,
   anchor: InlineAnchor | undefined,
   options: DeclarationEditOptions = {},
 ): TextEdit[] {
@@ -361,7 +373,7 @@ export function updateDeclarationEdits(
 }
 
 /** Collect decorations for a declaration receiving its first body. */
-function addNewBodyDecorations(patch: UpdateElementPatch, inserts: BodyInsertions): void {
+function addNewBodyDecorations(patch: DeclarationPropertyPatch, inserts: BodyInsertions): void {
   const { innerIndent } = inserts;
   if (patch.tags?.length) {
     inserts.prepend(patch.tags.map((tag) => `${innerIndent}${formatTag(tag)}\n`).join(''));
@@ -510,7 +522,7 @@ function bodyTextTokens(node: DeclarationNode, key: ElementStringKey): CstNodeLi
 function buildDeclarationTextEdits(
   node: DeclarationNode,
   source: string,
-  patch: UpdateElementPatch,
+  patch: DeclarationPropertyPatch,
   anchor: InlineAnchor | undefined,
   inserts: BodyInsertions,
   modelName?: string,
