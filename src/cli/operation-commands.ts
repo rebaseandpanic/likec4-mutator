@@ -78,6 +78,7 @@ const KEPT_COMMANDS: { readonly [Op in 'addElement' | 'addRelationship' | 'updat
     requiredOptions: ['fqn'],
     descriptions: {
       fqn: 'Fully qualified name of the element to update',
+      kind: 'New declared logical element kind',
       title: 'New title for the element',
       summary: 'New summary for the element',
       description: 'New description for the element',
@@ -124,9 +125,19 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
     .command(operationCommandName(op))
     .description(kept?.description ?? `The apply operation ${op}, its fields given as flags`)
     .requiredOption('--dir <path>', context.dirDescription);
-  const describe = (flag: FieldFlag): string => flag.field === 'declarationForm'
-    ? "Declaration spelling, 'name-first' (default) or 'kind-first'"
-    : kept?.descriptions[flag.field] ?? `Field ${flag.field} of ${op}`;
+  const describe = (flag: FieldFlag): string => {
+    if (flag.field === 'declarationForm') {
+      return op === 'updateElement' || op === 'updateDeploymentNode'
+        ? "Declaration spelling, 'name-first' or 'kind-first' (omission preserves the current spelling)"
+        : "Declaration spelling, 'name-first' (default) or 'kind-first'";
+    }
+    if (flag.field === 'textPlacement') {
+      return op === 'updateElement'
+        ? "Placement per title, summary or technology, using 'inline', 'body' or 'remove-inline'"
+        : "Placement per title, summary or technology, using 'inline' or 'body'";
+    }
+    return kept?.descriptions[flag.field] ?? `Field ${flag.field} of ${op}`;
+  };
   addFieldOptions(command, flags, describe, new Set(kept?.requiredOptions));
   command
     .option('--project <id>', 'Select an exact project')

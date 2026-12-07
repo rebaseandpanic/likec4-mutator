@@ -306,6 +306,9 @@ Add a new element, at the model level or as a child of `--parent`. `--kind` and 
 
 Both `add-element` and `add-deployment-node` accept `--declaration-form kind-first`
 to write `kind name`. Omit the flag or pass `name-first` for `name = kind`.
+`add-element` also accepts `--text-placement` as a JSON object. For example,
+`--title 'API' --summary 'Entry point' --text-placement '{"summary":"inline"}'`
+writes the summary after the inline title.
 
 ```bash
 likec4-mutator add-element --dir ./c4 \
@@ -338,6 +341,18 @@ likec4-mutator add-relationship --dir ./c4 \
 
 Update the properties named by the flags. `--tags` replaces all tags of the element, including those added by `extend` blocks. In-place writes update only changed editable files. A separate output receives all editable files of the selected project. [File selection and output rules](#files) · [`extend` blocks](model.md#extend-blocks)
 
+`--kind` selects a declared logical kind. `--declaration-form name-first` and
+`--declaration-form kind-first` convert the existing declaration. Omit the form
+flag to preserve the current spelling. Use `--text-placement` with `inline`,
+`body` or `remove-inline` for each selected logical text field. For example,
+`--text-placement '{"summary":"remove-inline"}'` exposes an existing named
+summary. [Declaration text removal and placement](text-and-metadata.md#declaration-text-removal-and-placement)
+
+`--unset-title`, `--unset-summary`, `--unset-description` and
+`--unset-technology` clear the selected field. Each conflicts with its
+literal flag and tagged-text flag. For instance, `--summary ''` supplies
+an explicit empty summary and `--unset-summary` lets the default apply.
+
 ```bash
 likec4-mutator update-element --dir ./c4 --fqn app.api \
   --title 'New Title' \
@@ -347,6 +362,22 @@ likec4-mutator update-element --dir ./c4 --fqn app.api \
   --tags deprecated,legacy \
   --output ./out
 ```
+
+## Updating deployment declarations
+
+`update-deployment-node --id <id> --declaration-form kind-first` converts
+the existing header. Omit the form flag to preserve the spelling. Both
+`update-deployment-node` and `update-deployment-instance` accept the four
+`--unset-<field>` flags. Each command uses the existing deployment id.
+
+```bash
+likec4-mutator update-deployment-node --dir ./c4 --id prod.eu --declaration-form kind-first
+likec4-mutator update-deployment-instance --dir ./c4 --id prod.eu.api --unset-summary
+```
+
+Syntax and binding refusals identify the responsible option, such as
+`--kind`, `--unset-title` or `--text-placement.summary`. The command
+prepares the complete write before publishing to the selected destination.
 
 ## remove-element
 

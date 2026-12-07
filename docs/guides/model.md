@@ -41,14 +41,36 @@ Which LikeC4 DSL constructs the library can read, add, update and remove — rul
 
 `addElement` and `generateElement` accept `declarationForm: 'kind-first'` to
 write `kind name`. Omit the option or pass `'name-first'` for `name = kind`.
-The spelling leaves the element's FQN and values unchanged.
+`updateElement` accepts both spellings and preserves the current form when the
+option is omitted. A form-only edit retains the FQN, the authored literals and
+body, and the order and line boundaries of comments in the header.
+
+`updateElement(fqn, { kind })` reassigns an editable authored element to one
+logical kind declared in the selected scope. The element keeps its FQN, children,
+extensions and surviving links. The new kind supplies defaults wherever the
+element inherits values, including imported reads and deployment instances.
+Kind and inherited-tag predicates reevaluate with the new defaults.
+
+```typescript
+mutator.updateElement('app.api', {
+  kind: 'worker',
+  declarationForm: 'kind-first',
+  summary: null,
+});
+```
+
+Here the worker kind supplies the summary. The kind must be declared before the
+update. [Text removal and placement](text-and-metadata.md#declaration-text-removal-and-placement)
 
 | Property | Type | addElement | updateElement | DSL syntax |
 |----------|------|:----------:|:-------------:|------------|
-| title | `TextInput` | yes | yes (replace) | `= kind 'Title'` |
-| summary | `TextInput` | yes | yes (replace) | `summary 'text'` or `= kind 'Title' 'summary'` |
-| description | `TextInput` | yes | yes (replace) | `description 'text'` |
-| technology | `TextInput` | yes | yes (replace) | `technology 'text'` or `= kind 'Title' 'summary' 'technology'` |
+| kind | string | required | yes (reassign) | `name = kind` or `kind name` |
+| declarationForm | `DeclarationForm` | yes | yes | `name = kind` or `kind name` |
+| textPlacement | per-field placement | yes | yes | Positional title, summary and technology, or named body fields |
+| title | `TextInput`, or `null` on update | yes | yes (replace or unset) | `= kind 'Title'` |
+| summary | `TextInput`, or `null` on update | yes | yes (replace or unset) | `summary 'text'` or `= kind 'Title' 'summary'` |
+| description | `TextInput`, or `null` on update | yes | yes (replace or unset) | `description 'text'` |
+| technology | `TextInput`, or `null` on update | yes | yes (replace or unset) | `technology 'text'` or `= kind 'Title' 'summary' 'technology'` |
 | tags | string[] | yes | yes (replace) | `#tagname` |
 | links | {url, label?}[] | yes | yes (replace) | `link url 'label'` |
 | bodyIcon | string (or `null` on update) | yes | yes (replace or clear) | `icon tech:go` |

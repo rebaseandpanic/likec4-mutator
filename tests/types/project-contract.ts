@@ -1,4 +1,5 @@
 import {
+  generateElement,
   LikeC4Mutator,
   LikeC4Workspace,
   type EffectiveProjectConfig,
@@ -41,4 +42,29 @@ export async function workspaceContract(input: SuppliedWorkspaceInput): Promise<
   config.exclude?.push('other');
   // @ts-expect-error Nested style settings are immutable.
   config.styles!.defaults!.color = 'red';
+}
+
+export function declarationEditContract(mutator: LikeC4Mutator): void {
+  generateElement({ indent: '  ', name: 'api', kind: 'service', title: 'API', textPlacement: { title: 'inline' } });
+  mutator.addElement(null, { name: 'api', kind: 'service', title: 'API', textPlacement: { title: 'body' } });
+  mutator.updateElement('api', {
+    kind: 'worker', declarationForm: 'kind-first', description: null, textPlacement: { summary: 'remove-inline' },
+  });
+  mutator.updateDeploymentNode('prod', { declarationForm: 'name-first', title: null });
+  mutator.updateDeploymentInstance('prod.api', { element: 'other', summary: null });
+
+  // @ts-expect-error Creation accepts only inline and body choices.
+  mutator.addElement(null, { name: 'api', kind: 'service', textPlacement: { title: 'remove-inline' } });
+  // @ts-expect-error Description has only a named body assignment.
+  mutator.updateElement('api', { textPlacement: { description: 'body' } });
+  // @ts-expect-error Deployment node updates do not reassign kinds.
+  mutator.updateDeploymentNode('prod', { kind: 'worker' });
+  // @ts-expect-error Deployment node updates have no logical placement fields.
+  mutator.updateDeploymentNode('prod', { textPlacement: { title: 'inline' } });
+  // @ts-expect-error Instances use the instanceOf spelling.
+  mutator.updateDeploymentInstance('prod.api', { declarationForm: 'kind-first' });
+  // @ts-expect-error Instance updates have no logical placement fields.
+  mutator.updateDeploymentInstance('prod.api', { textPlacement: { title: 'body' } });
+  // @ts-expect-error Instance updates do not reassign kinds.
+  mutator.updateDeploymentInstance('prod.api', { kind: 'worker' });
 }

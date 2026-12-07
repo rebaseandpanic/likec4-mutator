@@ -180,6 +180,23 @@ const MODELS = {
   },
   modelA: { 'model.c4': MODEL_A },
   modelB: { 'model.c4': MODEL_B },
+  declarationUpdates: { 'model.c4': `specification {
+  element service
+  element storage { summary 'Storage default' }
+  deploymentNode vm
+}
+model {
+  app = service 'App' 'Own summary' 'TS' { description 'Old description' }
+}
+deployment {
+  prod = vm {
+    unit = instanceOf app { summary 'Instance summary' }
+  }
+}
+` },
+  declarationStageFailure: { 'model.c4':
+    "specification { element service }\nmodel { app = service 'App' }\nviews { view broken of app.missing { include * } }\n",
+  },
   contract: { 'model.c4': `specification {
   element service
   relationship calls { line dashed multiple true notation 'Old notation' }
@@ -393,6 +410,148 @@ describe('Declaration spelling through standalone and batch creation', SLOW, () 
     expect(batch.stderr).toContain('mutations[0].declarationForm:');
     expect(standalone.files).toEqual(modelFiles('contract'));
     expect(batch.files).toEqual(modelFiles('contract'));
+  });
+});
+
+describe('Declaration updates through standalone and batch commands', SLOW, () => {
+  const operations: Array<{
+    mutation: Mutation; args: string[]; output: string; authored: string[]; removed: string[]; result: unknown;
+  }> = [
+    {
+      mutation: { op: 'addElement', id: 'fresh', kind: 'service', title: { txt: 'Fresh' }, summary: 'Short',
+        textPlacement: { summary: 'inline' } },
+      args: ['add-element', '--id', 'fresh', '--kind', 'service', '--title-text', '{"txt":"Fresh"}',
+        '--summary', 'Short', '--text-placement', '{"summary":"inline"}'],
+      output: "Created element 'fresh'\n", authored: ["fresh = service 'Fresh' 'Short'"], removed: [], result: 'fresh',
+    },
+    {
+      mutation: { op: 'updateElement', fqn: 'app', kind: 'storage', declarationForm: 'kind-first',
+        textPlacement: { summary: 'remove-inline' }, description: null },
+      args: ['update-element', '--fqn', 'app', '--kind', 'storage', '--declaration-form', 'kind-first',
+        '--text-placement', '{"summary":"remove-inline"}', '--unset-description'],
+      output: "Element 'app' updated successfully\n", authored: ["storage app 'App'", "technology 'TS'"],
+      removed: ['Own summary', 'Old description'], result: { changedFiles: ['model.c4'] },
+    },
+    {
+      mutation: { op: 'updateDeploymentNode', id: 'prod', declarationForm: 'kind-first' },
+      args: ['update-deployment-node', '--id', 'prod', '--declaration-form', 'kind-first'],
+      output: 'updateDeploymentNode: done\n', authored: ['vm prod {'], removed: ['prod = vm'], result: { changedFiles: ['model.c4'] },
+    },
+    {
+      mutation: { op: 'updateDeploymentInstance', id: 'prod.unit', summary: null, description: { txt: 'New description' } },
+      args: ['update-deployment-instance', '--id', 'prod.unit', '--unset-summary', '--description-text', '{"txt":"New description"}'],
+      output: 'updateDeploymentInstance: done\n', authored: ['unit = instanceOf app', "description 'New description'"],
+      removed: ['Instance summary'], result: { changedFiles: ['model.c4'] },
+    },
+  ];
+
+  it.each(operations)('C01 $mutation.op preserves the success envelope and produces the expected authored values', async ({
+    mutation, args, output, authored, removed, result,
+  }) => {
+    const [standalone, json, batch] = await Promise.all([
+      runCommand('declarationUpdates', args), runCommand('declarationUpdates', [...args, '--json']), runApply('declarationUpdates', mutation),
+    ]);
+    expect([standalone.code, standalone.stderr, json.code, json.stderr, batch.code, batch.stderr]).toEqual([0, '', 0, '', 0, '']);
+    expect(standalone.stdout).toBe(output);
+    expect(JSON.parse(json.stdout)).toEqual({ operation: mutation.op, result });
+    expect(batch.stdout).toContain(SUMMARY);
+    expect(json.files).toEqual(standalone.files);
+    expect(batch.files).toEqual(standalone.files);
+    const after = batch.files['model.c4']!;
+    for (const fragment of authored) expect(after).toContain(fragment);
+    for (const fragment of removed) expect(after).not.toContain(fragment);
+    const native = await buildLikeC4Model(batch.files);
+    expect(native.errors).toEqual([]);
+    if (mutation.op === 'addElement') expect(plainText(native.elements.fresh?.summary)).toBe('Short');
+    if (mutation.op === 'updateElement') expect(plainText(native.elements.app?.summary)).toBe('Storage default');
+    if (mutation.op === 'updateDeploymentNode') expect(native.deployments.elements.prod?.kind).toBe('vm');
+    if (mutation.op === 'updateDeploymentInstance') {
+      expect(native.deployments.elements['prod.unit']?.summary).toBeUndefined();
+      expect(plainText(native.deployments.elements['prod.unit']?.description)).toBe('New description');
+    }
+  });
+
+  it('C01 preserves current spelling on updates that omit the new options', async () => {
+    const add = await runApply('declarationUpdates', [
+      { op: 'updateDeploymentNode', id: 'prod', declarationForm: 'kind-first' },
+      { op: 'updateDeploymentNode', id: 'prod', title: 'Host' },
+      { op: 'updateElement', fqn: 'app', declarationForm: 'kind-first' },
+      { op: 'updateElement', fqn: 'app', technology: 'Legacy set' },
+    ]);
+    expect([add.code, add.stderr]).toEqual([0, '']);
+    expect(add.files['model.c4']).toContain("vm prod 'Host'");
+    expect(add.files['model.c4']).toContain("service app 'App' 'Own summary' 'Legacy set'");
+  });
+
+  it.each([
+    { args: ['update-element', '--fqn', 'app', '--kind', 'absentKind'], field: '--kind:' },
+    { args: ['update-element', '--fqn', 'app', '--declaration-form', 'mixed'], field: '--declaration-form:' },
+    { args: ['update-deployment-node', '--id', 'prod', '--summary', 'new', '--unset-summary'], field: '--unset-summary' },
+    { args: ['update-deployment-instance', '--id', 'prod.unit', '--summary-text', '{"txt":"new"}', '--unset-summary'], field: '--unset-summary' },
+    { args: ['update-element', '--fqn', 'app', '--text-placement', '{"summary":"left"}'], field: '--text-placement.summary:' },
+    { args: ['update-deployment-node', '--id', 'prod', '--kind', 'vm'], field: '--kind' },
+    { args: ['update-deployment-instance', '--id', 'prod.unit', '--declaration-form', 'kind-first'], field: '--declaration-form' },
+    { args: ['update-deployment-instance', '--id', 'prod.unit', '--element', 'app'], field: '--element' },
+    { args: ['update-deployment-node', '--id', 'prod', '--text-placement', '{"title":"inline"}'], field: '--text-placement' },
+  ])('C02 reports $field on the standalone command and preserves sources', async ({ args, field }) => {
+    const result = await runCommand('declarationUpdates', args);
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    expect(result.stderr).toContain(field);
+    expect(result.files).toEqual(modelFiles('declarationUpdates'));
+  });
+
+  it('C02 keeps the placement field on a staged refusal and leaves separate output untouched', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'likec4-declaration-staging-'));
+    const input = join(root, 'input');
+    const output = join(root, 'output');
+    const files = modelFiles('declarationStageFailure');
+    try {
+      mkdirSync(input);
+      mkdirSync(output);
+      writeFileSync(join(input, 'model.c4'), files['model.c4']!, 'utf-8');
+      writeFileSync(join(output, 'keep.txt'), 'sentinel', 'utf-8');
+      const args = ['update-element', '--fqn', 'app', '--summary', 'Valid', '--text-placement', '{"summary":"inline"}'];
+      const result = await run([...args, '--dir', input, '--output', output]);
+      expect([result.code, result.stdout]).toEqual([1, '']);
+      expect(result.stderr).toContain('--text-placement.summary:');
+      expect(readTree(input)).toEqual(files);
+      expect(readTree(output)).toEqual({ 'keep.txt': 'sentinel' });
+      writeFileSync(join(input, 'model.c4'), files['model.c4']!.split('\nviews')[0]!, 'utf-8');
+      const control = await run([...args, '--dir', input, '--output', output]);
+      expect([control.code, control.stderr]).toEqual([0, '']);
+      expect(readTree(output)['model.c4']).toContain("app = service 'App' 'Valid'");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('C03 decodes new patch shapes and legacy omission without changing their values', () => {
+    const accepted = [
+      { op: 'addElement', id: 'fresh', kind: 'service', title: { txt: 'T' }, textPlacement: { title: 'body' } },
+      { op: 'updateElement', fqn: 'app', kind: 'storage', summary: null, textPlacement: { technology: 'remove-inline' } },
+      { op: 'updateDeploymentNode', id: 'prod', declarationForm: 'kind-first' },
+      { op: 'updateDeploymentInstance', id: 'prod.unit', summary: null },
+      { op: 'updateElement', fqn: 'app' },
+      { op: 'addDeploymentInstance', node: 'prod', element: 'app' },
+    ];
+    expect(parseMutationsFile({ mutations: accepted }).mutations).toEqual(accepted);
+  });
+
+  it.each([
+    { mutation: { op: 'updateDeploymentNode', id: 'prod', kind: 'vm' }, path: 'kind' },
+    { mutation: { op: 'updateDeploymentInstance', id: 'prod.unit', declarationForm: 'kind-first' }, path: 'declarationForm' },
+    { mutation: { op: 'updateDeploymentInstance', id: 'prod.unit', element: 'app' }, path: 'element' },
+    { mutation: { op: 'updateDeploymentNode', id: 'prod', textPlacement: {} }, path: 'textPlacement' },
+    { mutation: { op: 'updateElement', fqn: 'app', textPlacement: { description: 'body' } }, path: 'textPlacement.description' },
+    { mutation: { op: 'updateElement', fqn: 'app', textPlacement: [] }, path: 'textPlacement' },
+    { mutation: { op: 'updateElement', fqn: 'app', summary: null, textPlacement: { summary: 'inline' } }, path: 'textPlacement.summary' },
+    { mutation: { op: 'updateElement', fqn: 'app', summary: 'S', textPlacement: { summary: 'remove-inline' } }, path: 'textPlacement.summary' },
+    { mutation: { op: 'addElement', id: 'fresh', kind: 'service', summary: 'S', textPlacement: { summary: 'remove-inline' } }, path: 'textPlacement.summary' },
+    { mutation: { op: 'addElement', id: 'fresh', kind: 'service', description: null }, path: 'description' },
+    { mutation: { op: 'updateDeploymentNode', id: 'prod', title: false }, path: 'title' },
+  ])('C03 reports unsupported or conflicting batch fields at $path', ({ mutation, path }) => {
+    const input = { mutations: [{ op: 'updateElement', fqn: 'app' }, mutation] };
+    expect(() => parseMutationsFile(input)).toThrow(expect.objectContaining({ path: `mutations[1].${path}` }));
   });
 });
 
@@ -1403,6 +1562,12 @@ describe('Generated command coverage and palette operations', () => {
     ['add-deployment-node', ['--name <text>', '--kind <text>', '--declaration-form <text>'], [
       ['--declaration-form <text>', declarationChoices],
       ['--kind <text>', 'Field kind of addDeploymentNode'],
+    ]],
+    ['update-element', ['--kind <text>', '--declaration-form <text>', '--text-placement <json>', '--unset-title'], [
+      ['--declaration-form <text>', 'omission preserves the current spelling'],
+    ]],
+    ['update-deployment-node', ['--declaration-form <text>', '--unset-summary'], [
+      ['--declaration-form <text>', 'omission preserves the current spelling'],
     ]],
   ] as const)('lists the fields of %s in help', async (command, flags, descriptions) => {
     const result = await run([command, '--help']);

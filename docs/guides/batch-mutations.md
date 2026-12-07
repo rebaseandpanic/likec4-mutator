@@ -65,9 +65,11 @@ On `addElement` and `addDeploymentNode`, `"declarationForm": "kind-first"`
 writes `kind name`. Omitting it or specifying `"name-first"` writes
 `name = kind`. Later operations still use the ordinary FQN or deployment id.
 
-For `addElement`, `addDeploymentNode` and `addDeploymentInstance`, `"summary": ""`
+With default text placement on `addElement`, `addDeploymentNode` and `addDeploymentInstance`, `"summary": ""`
 and `"summary": { "txt": "" }` write an empty summary and suppress inheritance.
 Omit the field to inherit the kind or target summary.
+`addElement` accepts `textPlacement` with `inline` or `body` for each supplied
+`title`, `summary` or `technology`. Earlier inline slots must be filled.
 
 Adds a new element inside a parent, or at model level when `parent` is absent. All fields except `op`, `kind`, `id` are optional. Without `title`, LikeC4 shows the kind's title, else the name. `file` (a loaded file name, exactly as loaded) chooses the file of a model-level element — its first `model` block, else a new one at its end; without it the default file is used (see [Placement and file choice](write-behavior.md#placement-and-file-choice)). `file` together with `parent` fails on `mutations[i].file`: a child goes into the file of its parent.
 
@@ -79,6 +81,7 @@ Adds a new element inside a parent, or at model level when `parent` is absent. A
   "id": "newApi",
   "title": "New API",
   "summary": "Short description for diagram",
+  "textPlacement": { "summary": "inline" },
   "description": { "md": "**Detailed description**" },
   "technology": "TypeScript / Express",
   "tags": ["internal", "backend"],
@@ -115,7 +118,10 @@ Updates properties of an existing element.  Only specified fields are changed.  
 
 | Field | Semantics |
 | --- | --- |
-| `title`, `summary`, `description`, `technology` | REPLACE with `TextInput`. Markdown uses the body when the value has a positional slot. Already written body properties keep their placement. |
+| `kind` | Reassign the element to a unique declared logical kind in the selected project. |
+| `declarationForm` | Convert to `name-first` or `kind-first`. Omission preserves the current spelling. |
+| `textPlacement` | Select `inline`, `body` or `remove-inline` for logical title, summary or technology. |
+| `title`, `summary`, `description`, `technology` | Replace with `TextInput` or remove every owned assignment with `null`. Markdown uses the body. |
 | `bodyIcon` | REPLACE the body icon, or clear it with `null`. The nested icon is edited independently through `style.icon`. |
 | `tags` | REPLACE (v0.4.0 BREAKING — was append).  `[]` clears all tags written for it (kind defaults still apply, see [Specification defaults](specification.md#specification-defaults)). |
 | `links` | REPLACE.  `[]` clears all links written for it (the kind links then apply). |
@@ -139,6 +145,11 @@ Updates properties of an existing element.  Only specified fields are changed.  
   "style": { "color": "red", "border": "dashed" }
 }
 ```
+
+`{"op":"updateElement","fqn":"app.api","summary":null}` removes all owned
+summaries. `{"op":"updateElement","fqn":"app.api","textPlacement":{"summary":"remove-inline"}}`
+removes only the positional summary. An invalid placement can be reported at
+`mutations[i].textPlacement.summary`. [Declaration text removal and placement](text-and-metadata.md#declaration-text-removal-and-placement)
 
 ### updateRelationship
 
@@ -378,7 +389,9 @@ The whole file is checked before any file is touched. Unknown fields, wrong valu
 
 ### Deployment operations
 
-Every deployment write of the library is an op with the same fields as its options (see [Deployment model › Writing](deployment-writes.md#deployment-writes) for what each write does and rejects). The arguments the library takes before its options are fields too:
+Deployment operations use the deployment ids or selectors described below.
+The SDK also exposes changes to an instance's `element` through
+`updateDeploymentInstance`. [Deployment writes](deployment-writes.md#deployment-writes)
 
 | Op | Fields besides the library options | Library call |
 |---|---|---|
@@ -397,6 +410,7 @@ Every deployment write of the library is an op with the same fields as its optio
 - `source` and `target` are endpoint objects `{ "id": ..., "element": ... }`: `id` is the deployment id of a node or instance, `element` (optional) the FQN of an element inside the instance's element. Other keys of an endpoint are rejected (`mutations[i].source.x`).
 - The selector of a deployment relationship names its kind and title `matchKind` and `matchTitle`, as in `updateRelationship`, because `title` of `updateDeploymentRelationship` is the new title. Both ops use the same selector.
 - An update needs at least one patch field; `addDeploymentExtend` needs at least one tag, link or metadata key. Otherwise the op is rejected at `mutations[i]`.
+- `updateDeploymentNode` accepts `declarationForm` as its sole patch field. Both node and instance updates accept `null` for `title`, `summary`, `description` and `technology`.
 - `occurrence` is a whole number from 1; `bidirectional` is a boolean. `addDeploymentInstance` has no `file` field (an instance is written in its node).
 - A value the library rejects is reported at the same path as its option: `mutations[i].metadata.<key>`, `mutations[i].file`, `mutations[i].source.id`, `mutations[i].target.element`, `mutations[i].occurrence`; a selector that matches no relationship or several at `mutations[i].source`.
 
@@ -405,6 +419,8 @@ Every deployment write of the library is an op with the same fields as its optio
   "mutations": [
     { "op": "addDeploymentNode", "parent": "prod", "name": "vm3", "kind": "vm", "title": "VM 3" },
     { "op": "addDeploymentInstance", "node": "prod.vm3", "element": "app.api", "name": "api" },
+    { "op": "updateDeploymentNode", "id": "prod.vm3", "declarationForm": "kind-first" },
+    { "op": "updateDeploymentInstance", "id": "prod.vm3.api", "summary": null },
     {
       "op": "addDeploymentRelationship",
       "source": { "id": "prod.vm3.api", "element": "app.api.handler" },

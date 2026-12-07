@@ -47,19 +47,25 @@ getters treat that value as absent.
 
 `updateDeploymentNode(id, patch)` patches a node with the semantics of `updateElement`, on the node's effective values, and returns `{ changedFiles }`:
 
-- `title`, `summary`, `description` and `technology` accept `TextInput`. A new plain title goes inline. A Markdown title and the remaining properties go into the body. Edits preserve existing body placement.
+- `title`, `summary`, `description` and `technology` accept `TextInput` or `null`. A new plain title goes inline, and Markdown uses the body. The default update preserves existing body placement. Passing `null` removes the node's own assignments for that field and lets the kind's defaults apply.
 - `tags` and `links` replace; `metadata` merges, `null` deletes a key; `style` merges per field. `style.icon` is written into the body-level `icon` when the node has one (it overrides `style { icon ... }`), else into the style block.
 - The kind's defaults keep applying, as LikeC4 reads them: `tags: []` clears the node's own tags and those of its `extend` blocks, but the kind's tags stay; `links: []` clears own and `extend` links, and the kind's links apply again. A `title` equal to the node's name reads as the kind's title when the kind has one; an empty `title` (`''`) reads as `''`.
 - Patched tags, links and metadata keys are removed from every `extend <node>` block whose path is exactly `id`, in every file, so that the patched value is the effective one. Blocks of other nodes, descendants included, are not touched. An extension's former trailing link comments keep their slots and line endings. New links inherit separators only from the direct declaration. If any required extension edit is in a read-only file, the write fails before changing the declaration or another extension.
-- The kind is not changed. A node declared in an `extend` block is addressed by its id like any other.
+- `declarationForm` selects `'name-first'` or `'kind-first'` and keeps the node's kind and deployment id. Omitting it preserves the authored spelling. Use the ordinary deployment id to update a node declared in an `extend` block.
 
 ```typescript
 mutator.updateDeploymentNode('prod.eu', { title: 'Europe', tags: ['primary'], metadata: { owner: null } });
 // { changedFiles: ['deployment.c4', 'ext/eu-extra.c4', 'ext/eu.c4'] }
 // the tags of both extend blocks of prod.eu and the owner key of ext/eu.c4 are removed
+
+mutator.updateDeploymentNode('prod.eu.vm1', { declarationForm: 'kind-first', title: null });
 ```
 
-Rejected, with nothing changed: an `id` no node has, that is an instance or that is declared more than once (`id`, naming the declarations); an undeclared tag or an invalid style value; a `tags`, `links` or `metadata` update while any loaded file has syntax errors (field `tags`, `links` or `metadata`: an `extend` block could hide in that file); the other fields can still be updated then.
+A node update rejects a missing or duplicate declaration, an instance id, or a
+read-only declaration on `id`. Invalid tags and style values identify their
+own fields. Tags, links and metadata edits also require enough syntax to locate
+extension contributions in every loaded file. Spelling changes and text unsets
+check syntax in changed files and require provable surviving bindings.
 
 ## Removing nodes
 
@@ -112,7 +118,15 @@ mutator.addDeploymentInstance('prod.eu.vm1', { element: 'shop.api', name: 'api3'
 
 `updateDeploymentInstance(id, patch)` patches an instance and returns `{ changedFiles }`. An `element` patch changes `instanceOf` using the same reference forms as creation. It keeps the deployment id, adding the old implicit name explicitly when needed. It rejects the patch on `element` if a surviving reference through the instance would lose or change its logical target.
 
-- `title`, `summary`, `description` and `technology` replace the instance's own values and accept `TextInput`. A new plain title goes inline and Markdown uses the body. Edits preserve existing body placement.
+```typescript
+mutator.updateDeploymentInstance('prod.eu.vm1.api', { element: 'shop.web', summary: null });
+```
+
+The standalone `update-deployment-instance` command and the batch operation use
+the existing deployment id and can unset its own text. The SDK exposes target
+changes through the `element` patch. [Text removal and placement](text-and-metadata.md#declaration-text-removal-and-placement)
+
+- `title`, `summary`, `description` and `technology` accept `TextInput` or `null`. A new plain title goes inline, and Markdown uses the body. Pass `null` to remove the instance's own assignments and let its target supply the inherited value. When the SDK call also retargets, inheritance follows the new target.
 - `tags` replace the instance's own tags. LikeC4 always appends the element's tags, so they stay in the read value: an element tagged `#public` reads `['replica', 'public']` after `tags: ['replica']`, and `['public']` after `tags: []`.
 - `links` replace the instance's own links; `links: []` removes them, and the element's links apply again.
 - `style` merges per field into the instance's own style; `style.icon` is written into the body-level `icon` when the instance has one.

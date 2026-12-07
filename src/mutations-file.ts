@@ -14,7 +14,11 @@ import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.j
 import type { AddImportOptions, RemoveImportSelector } from './mutator/import-ops.js';
 import type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
 import type { SourceAddress } from './workspace/source-address.js';
-import { readTextInput, type TextInput } from './mutator/text-values.js';
+import {
+  ELEMENT_INLINE_TEXT_KEYS, readElementTextPlacement, readTextInput,
+  type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
+} from './mutator/text-values.js';
+import { checkDeclarationTextInputs, type DeclarationPropertyPatch } from './mutator/element-ops.js';
 import { checkEndpointForm, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
 import type { DeploymentEndpoint, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
@@ -54,6 +58,7 @@ export interface AddElementMutation {
   kind: string;
   id: string;
   declarationForm?: DeclarationForm;
+  textPlacement?: ElementTextPlacement;
   /** Absent: LikeC4 shows the kind's title, else the name */
   title?: TextInput;
   /** Model-level elements only: the loaded file to write into */
@@ -349,10 +354,13 @@ export interface AddViewParallelMutation {
 export interface UpdateElementMutation {
   op: 'updateElement';
   fqn: string;
-  title?: TextInput;
-  summary?: TextInput;
-  description?: TextInput;
-  technology?: TextInput;
+  kind?: string;
+  declarationForm?: DeclarationForm;
+  textPlacement?: UpdateElementTextPlacement;
+  title?: TextInput | null;
+  summary?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
@@ -565,10 +573,11 @@ export interface AddDeploymentNodeMutation {
 export interface UpdateDeploymentNodeMutation {
   op: 'updateDeploymentNode';
   id: string;
-  title?: TextInput;
-  summary?: TextInput;
-  description?: TextInput;
-  technology?: TextInput;
+  declarationForm?: DeclarationForm;
+  title?: TextInput | null;
+  summary?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
@@ -601,10 +610,10 @@ export interface AddDeploymentInstanceMutation {
 export interface UpdateDeploymentInstanceMutation {
   op: 'updateDeploymentInstance';
   id: string;
-  title?: TextInput;
-  summary?: TextInput;
-  description?: TextInput;
-  technology?: TextInput;
+  title?: TextInput | null;
+  summary?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
   style?: ElementStyle;
@@ -1463,6 +1472,7 @@ export const MUTATION_FIELDS = {
     kind: reqStr,
     id: reqStr,
     declarationForm: str,
+    textPlacement: json,
     title: text,
     file: str,
     summary: text,
@@ -1476,10 +1486,13 @@ export const MUTATION_FIELDS = {
   },
   updateElement: {
     fqn: reqStr,
-    title: text,
-    summary: text,
-    description: text,
-    technology: text,
+    kind: str,
+    declarationForm: str,
+    textPlacement: json,
+    title: nullText,
+    summary: nullText,
+    description: nullText,
+    technology: nullText,
     tags: tagList,
     links: json,
     style: json,
@@ -1608,10 +1621,11 @@ export const MUTATION_FIELDS = {
   },
   updateDeploymentNode: {
     id: reqStr,
-    title: text,
-    summary: text,
-    description: text,
-    technology: text,
+    declarationForm: str,
+    title: nullText,
+    summary: nullText,
+    description: nullText,
+    technology: nullText,
     tags: tagList,
     links: json,
     style: json,
@@ -1633,10 +1647,10 @@ export const MUTATION_FIELDS = {
   },
   updateDeploymentInstance: {
     id: reqStr,
-    title: text,
-    summary: text,
-    description: text,
-    technology: text,
+    title: nullText,
+    summary: nullText,
+    description: nullText,
+    technology: nullText,
     tags: tagList,
     links: json,
     style: json,
@@ -1777,6 +1791,15 @@ export function validateMutation(m: JsonObject, path: string): void {
       for (const key of ['kind', 'id']) requireString(m, key, path);
       optionalEnum(m, 'declarationForm', path, DECLARATION_FORMS);
       for (const key of ['parent', 'file', 'bodyIcon']) optionalString(m, key, path);
+      if (m.textPlacement !== undefined) formChecks('addElement', path, () => {
+        const placements = readElementTextPlacement(m.textPlacement, false);
+        checkDeclarationTextInputs(m as DeclarationPropertyPatch, placements);
+        for (const key of ELEMENT_INLINE_TEXT_KEYS) {
+          if (placements[key] && m[key] === undefined) {
+            throw new InvalidWriteError(`textPlacement.${key}`, 'placement requires a supplied text value');
+          }
+        }
+      });
       for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
@@ -1792,13 +1815,19 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'updateElement':
       requireString(m, 'fqn', path);
-      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
+      optionalString(m, 'kind', path);
+      optionalEnum(m, 'declarationForm', path, DECLARATION_FORMS);
+      if (m.textPlacement !== undefined) formChecks('updateElement', path, () => {
+        checkDeclarationTextInputs(m as DeclarationPropertyPatch, readElementTextPlacement(m.textPlacement, true));
+      });
+      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path, true);
       optionalNullableString(m, 'bodyIcon', path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'element');
       optionalMetadata(m, path, true);
       formChecks('updateElement', path, () => {
+        if (m.kind !== undefined) checkKind(m.kind as string, 'element', undefined);
         if (m.bodyIcon !== null) checkBodyIcon(m.bodyIcon as string | undefined);
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
@@ -2180,7 +2209,8 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'updateDeploymentNode':
     case 'updateDeploymentInstance':
       requireString(m, 'id', path);
-      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path);
+      if (m.op === 'updateDeploymentNode') optionalEnum(m, 'declarationForm', path, DECLARATION_FORMS);
+      for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path, true);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'element');
@@ -2189,7 +2219,10 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
       });
-      requirePatchField(m, path, ['title', 'summary', 'description', 'technology', 'tags', 'links', 'style', 'metadata']);
+      requirePatchField(m, path, [
+        'title', 'summary', 'description', 'technology', 'tags', 'links', 'style', 'metadata',
+        ...(m.op === 'updateDeploymentNode' ? ['declarationForm'] : []),
+      ]);
       return;
     case 'removeDeploymentNode':
     case 'removeDeploymentInstance':

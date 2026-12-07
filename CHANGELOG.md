@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Reassign the kind of an existing logical element while preserving its authored identity and checking surviving references. (lc4m-15.38, lc4m-15.84.2.2.1)
+- Convert the header spelling of an existing logical element or deployment node, preserving authored comments and positional literals. (lc4m-15.39, lc4m-15.84.2.2.2)
+- Unset own text on logical elements, deployment nodes and deployed instances so their usual defaults can apply. (lc4m-15.45, lc4m-15.84.2.2.3)
+- Choose inline or named placement for logical element text, or remove just an inline assignment on update. These declaration edits are available through the standalone CLI and batch as well as the TypeScript API. (lc4m-15.47, lc4m-15.84.2.2.4, lc4m-15.84.2.2.5)
+
 ## [0.17.0] - 2026-12-07
 
 ### Added

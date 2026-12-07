@@ -81,6 +81,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         name: m.id,
         kind: m.kind,
         declarationForm: m.declarationForm,
+        textPlacement: m.textPlacement,
         title: m.title,
         file: m.file,
         summary: m.summary,
@@ -271,6 +272,9 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(
         mutator.updateElement(m.fqn, {
+          kind: m.kind,
+          declarationForm: m.declarationForm,
+          textPlacement: m.textPlacement,
           title: m.title,
           summary: m.summary,
           description: m.description,
@@ -444,7 +448,9 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         metadata: m.metadata,
       };
       return done(
-        m.op === 'updateDeploymentNode' ? mutator.updateDeploymentNode(m.id, patch) : mutator.updateDeploymentInstance(m.id, patch),
+        m.op === 'updateDeploymentNode'
+          ? mutator.updateDeploymentNode(m.id, { ...patch, declarationForm: m.declarationForm })
+          : mutator.updateDeploymentInstance(m.id, patch),
       );
     }
     case 'removeDeploymentNode':

@@ -9,7 +9,8 @@
  *   four-letter text, `--f ''` the empty string);
  * - `nullableString`: the same, plus `--unset-f`, which passes `null`; both
  *   together are a rejection;
- * - `text` and `nullableText`: a literal `--f` or a tagged `--f-text` JSON object;
+ * - `text` and `nullableText`: a literal `--f` or a tagged `--f-text` JSON object.
+ *   `nullableText` also accepts `--unset-f` to pass `null`;
  * - `presenceBoolean`: `--f`, which passes `true`; absent, the field is not given;
  * - `valueBoolean`: `--f <true|false>`; any other spelling is a rejection;
  * - `nullableBoolean`: also accepts `--unset-f` to pass `null`;
@@ -158,7 +159,8 @@ export function addFieldOptions(
       command.option(`--${textFlag(flag.flag)} <json>`, `Tagged text for ${flag.field}, as {"md":"…"} or {"txt":"…"}`);
     }
     if (hasUnsetFlag(flag.kind)) {
-      command.option(`--${unsetFlag(flag.flag)}`, `Remove: pass null for ${flag.field} (not together with --${flag.flag})`);
+      const tagged = hasTextFlag(flag.kind) ? ` or --${textFlag(flag.flag)}` : '';
+      command.option(`--${unsetFlag(flag.flag)}`, `Remove: pass null for ${flag.field} (not together with --${flag.flag}${tagged})`);
     }
   }
 }

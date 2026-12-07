@@ -119,6 +119,16 @@ Every write that adds, removes, renames or moves an element, a deployment node o
 
 In a bound workspace, the library checks surviving links in each project contribution before committing an edit. That includes imports and their uses in other projects and each project's interpretation of a shared file. A rejected edit reports the operation field and a `related` entry with the originating `project`, physical `file`, and zero-based source `range`. Existing rewrite and cascade policies apply to editable sources in the selected project.
 
+Changing a logical kind, converting a declaration's spelling, unsetting text
+or choosing an explicit text placement requires one editable authored
+declaration, including when the source would remain unchanged. Logical writes
+report selection failures on `fqn`. Deployment writes report them on `id`.
+Before committing, the editor checks syntax in the changed files and verifies
+affected surviving references in the loaded scope and its affected consumers.
+Unrelated baseline semantic diagnostics can remain when the affected bindings
+can still be established. A refusal leaves all staged documents unpublished.
+[Logical model](model.md#element-properties) · [Deployment writes](deployment-writes.md#updating-nodes)
+
 An exported root can move between editable files of its project when the move preserves its FQN and surviving bindings. Import reads then report the root's new declaration file.
 
 ## Removing referenced elements
@@ -187,6 +197,10 @@ Every write call checks the values it introduces before anything changes. A reje
 | element `name` (`addElement`), `newName` (`renameElement`), view `id` (`addView`) | One LikeC4 identifier (letters, digits, `_`, `-`; not starting with a digit or `-`; no `.`; not a keyword such as `title`), not a reserved word (`this`, `it`, `self`, `super`, `likec4lib`, `global`), and not used yet: no element of a loaded file has the same FQN (a sibling in the parent's body or in an `extend` of the parent, or another root element), no view of any type has the same id. |
 | node `name` (`addDeploymentNode`), instance `name` (`addDeploymentInstance`) | One LikeC4 identifier, not a reserved word, and an id (the parent's id + `.` + name; for an unnamed instance the last segment of `element`) no node or instance of a loaded file has — children declared in `extend` blocks included. |
 | `kind` (`addElement`, `addDeploymentNode`) | One identifier. |
+| `kind` (`updateElement`) | One identifier resolving to a unique declared logical kind in the selected scope. |
+| `declarationForm` (`updateElement`, `updateDeploymentNode`) | `name-first` or `kind-first`. |
+| `textPlacement` (`addElement`, `updateElement`) | Per-field placement for logical title, summary and technology. Updates also accept `remove-inline`. Errors name the placement field, for example `textPlacement.summary`. |
+| Nullable declaration text fields | `TextInput` or `null` on logical element, deployment node and instance updates. Omission keeps the field. |
 | `element` (`addDeploymentInstance`, `updateDeploymentInstance`) | A written model reference (`app.api`) or a canonical imported FQN (`@catalogue.platform.api`) with a visible spelling in the file containing `instanceOf`. |
 | Deployment relationship `source.id` and `target.id` | A deployment node or instance reference. Write operations resolve it at the destination, and selectors use the deployment id reported by the read. |
 | Deployment relationship `source.element` and `target.element` | A descendant's logical FQN under the named deployed instance. A descendant of an imported element uses its canonical FQN. The writer uses the path through the instance. |

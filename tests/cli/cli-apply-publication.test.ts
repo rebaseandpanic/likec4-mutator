@@ -3,7 +3,55 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
-import { expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { parseMutationsFile } from '../../src/mutations-file.js';
+import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
+
+it('C04 refuses a late declaration-placement failure before publishing any batch file', async () => {
+  const files = {
+    'a.c4': 'specification { element service }\r\nmodel { first = service }\r\n',
+    'b.c4': "model { second = service 'Title' }\nviews { view broken of second.missing { include * } }\n",
+  };
+  const first = { op: 'updateElement', fqn: 'first', declarationForm: 'kind-first' };
+  const later = { op: 'updateElement', fqn: 'second', summary: 'Valid summary', textPlacement: { summary: 'inline' } };
+  expect(parseMutationsFile({ mutations: [first, later] }).mutations).toEqual([first, later]);
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({ text: 'second.missing', target: null }));
+
+  const root = mkdtempSync(join(tmpdir(), 'likec4-declaration-batch-'));
+  const input = join(root, 'input');
+  const existing = join(root, 'existing');
+  const missing = join(root, 'missing');
+  const preview = join(root, 'preview');
+  const changes = join(root, 'changes.json');
+  const read = (dir: string) => Object.fromEntries(readdirSync(dir).map(file => [file, readFileSync(join(dir, file), 'utf8')]));
+  async function apply(mutations: object[], args: string[]) {
+    writeFileSync(changes, JSON.stringify({ mutations }), 'utf8');
+    let stdout = '';
+    let stderr = '';
+    const program = buildProgram({ stdout: { write: s => { stdout += s; } }, stderr: { write: s => { stderr += s; } } });
+    const status = await program.run(['apply', '--dir', input, '--mutations', changes, ...args]);
+    return { status, stdout, stderr };
+  }
+  try {
+    mkdirSync(input);
+    mkdirSync(existing);
+    for (const [file, contents] of Object.entries(files)) writeFileSync(join(input, file), contents, 'utf8');
+    writeFileSync(join(existing, 'sentinel.txt'), 'keep', 'utf8');
+    const control = await apply([first], ['--output', preview]);
+    expect([control.status, control.stderr]).toEqual([0, '']);
+    expect(read(preview)).toEqual({ ...files, 'a.c4': files['a.c4'].replace('first = service', 'service first') });
+    expect(read(input)).toEqual(files);
+    for (const flags of [['--in-place'], ['--output', existing], ['--output', missing]]) {
+      const result = await apply([first, later], flags);
+      expect([result.status, result.stdout]).toEqual([1, '']);
+      expect(result.stderr).toContain('mutations[1].textPlacement.summary:');
+      expect(read(input)).toEqual(files);
+      expect(read(existing)).toEqual({ 'sentinel.txt': 'keep' });
+      expect(existsSync(missing)).toBe(false);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 describe('whole-batch publication for nested flow writes', () => {
   const files = {

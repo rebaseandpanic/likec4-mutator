@@ -20,12 +20,59 @@ At a `MarkdownOrString` property, the library and `apply` accept `TextInput`: a 
 
 Markdown that would occupy a positional `String` slot goes into the corresponding body property. A plain edit to an existing body property keeps that placement. A dynamic step's body title takes precedence over its positional title. `title: null` on a step clears both written titles and allows its existing fallback. Rule replacements use the form in the supplied DSL.
 
-When creating a model element, deployment node or deployed instance, both
+With default placement when creating a model element, deployment node or deployed instance, both
 `summary: ''` and `summary: { txt: '' }` write `summary ''` and suppress the
 inherited summary. Omit the field to inherit. `generateElement` uses the same
 rule.
 
 Positional `String` slots, group titles, link labels, view folders and selectors retain their existing grammar. A model element body has no `notation` property. Use its kind's notation or an applicable view style or predicate for the legend.
+
+## Declaration text removal and placement
+
+`updateElement`, `updateDeploymentNode` and `updateDeploymentInstance` accept
+`null` for `title`, `summary`, `description` and `technology`. An unset removes
+the field's inline assignment and every named assignment owned by the selected
+declaration. Its usual fallback then applies. Removing an absent assignment leaves
+the source unchanged after the declaration is resolved. If removing an early
+slot would change the meaning of a later one, the editor moves the surviving
+winning values into the body and preserves comments and existing named copies.
+
+Logical `addElement`, `generateElement` and `updateElement` accept a
+`textPlacement` object keyed by `title`, `summary` and `technology`.
+`description` uses a named body property. Omit a placement key to use the
+usual behavior for that field. An empty placement object is equivalent to
+omitting the option.
+
+| Intent | Request | Effect |
+| --- | --- | --- |
+| Write positional text | `{ summary: 'Details', textPlacement: { summary: 'inline' } }` | Writes a nonempty ordinary summary after an inline title. Markdown and gaps in the prefix are rejected. |
+| Move the winning own value into the body | `{ textPlacement: { summary: 'body' } }` | Moves a winning inline value to a named property when needed. An existing named value can already be effective. Supply a value to write it in the body. |
+| Expose a masked body value on update | `{ textPlacement: { summary: 'remove-inline' } }` | Removes just the inline assignment. The remaining named value then applies, followed by the usual fallback. |
+| Clear every own assignment on update | `{ summary: null }` | Removes inline and named assignments, including duplicate named summaries. |
+| Store an explicitly empty summary | `{ summary: '', textPlacement: { summary: 'body' } }` | Authors a named empty value and suppresses summary inheritance. `{ txt: '' }` expresses the same empty text. |
+
+Creation requires a value for every placement choice. Updates can use
+`inline` or `body` with an existing effective authored value. The inline
+positions follow the order title, summary, technology. A decoded zero-length
+inline summary falls through to the last named summary or to the default.
+Explicit inline placement of an empty summary is rejected. If a declaration
+has an opaque fourth string, its position must survive the edit.
+
+```typescript
+const text = {
+  name: 'api',
+  kind: 'service',
+  title: 'API',
+  summary: 'Public entry point',
+  textPlacement: { title: 'inline', summary: 'inline' },
+} as const;
+generateElement({ indent: '  ', ...text });
+mutator.addElement('app', text);
+mutator.updateElement('app.api', { textPlacement: { summary: 'remove-inline' } });
+```
+
+Moving an authored title preserves its slash escapes and therefore the title
+and folder of its implicit view. [Slashes in titles](#slashes-in-titles)
 
 ## Boolean metadata and migrating reads
 
