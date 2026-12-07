@@ -4,7 +4,7 @@
 
 ### Added
 
-- Select authored LikeC4 extensions by source file and occurrence. (lc4m-57.2.2.1)
+- Select authored LikeC4 extensions by source file and occurrence, and preserve physical reference bindings in edits that move or add declarations. (lc4m-57.2.2.1, lc4m-57.2.2.2)
 
 ## [0.18.0] - 2026-12-07
 

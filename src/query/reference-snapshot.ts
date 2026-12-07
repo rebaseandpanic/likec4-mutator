@@ -34,7 +34,7 @@
 import { readStrictFqnRef } from './fqn.js';
 import { GLOBAL_AST_TYPES } from './globals-index.js';
 import type { DeploymentIndex } from './deployment-index.js';
-import type { CatalogueEntry, ReferenceCatalogue } from './reference-catalogue.js';
+import { referencePath, type CatalogueEntry, type ReferenceCatalogue } from './reference-catalogue.js';
 
 /** What a reference links to. */
 export interface ReferenceTarget {
@@ -94,6 +94,13 @@ export type CarryReferenceLocation = (old: ReferenceLocation) => ReferenceLocati
 
 type ReferenceGeneration = { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot };
 
+interface RequiredReferenceOptions {
+  carryDeclaration?: CarryReferenceLocation;
+  expectedTarget?: (record: ReferenceRecord) => string;
+  expectedElement?: (fqn: string) => string;
+  fullDeploymentPath?: boolean;
+}
+
 /** Find the first required site whose exact surviving binding cannot be established. */
 export function changedRequiredReference(
   before: ReferenceGeneration,
@@ -101,6 +108,7 @@ export function changedRequiredReference(
   carry: CarryReferenceLocation,
   required: (entry: CatalogueEntry) => boolean,
   replaced: (entry: CatalogueEntry) => boolean = () => false,
+  options: RequiredReferenceOptions = {},
 ): ReferenceRecord | undefined {
   const address = ({ file, range }: ReferenceLocation, role: CatalogueEntry['role']) =>
     JSON.stringify([file, range.offset, range.end, role]);
@@ -111,17 +119,37 @@ export function changedRequiredReference(
     if (records) records.push(record);
     else sites.set(key, [record]);
   }
+  const paired = new Set<ReferenceRecord>();
+  const carryDeclaration = options.carryDeclaration ?? carry;
   for (const old of before.snapshot.records) {
     if (!required(old.entry) || replaced(old.entry)) continue;
     const location = carry(old.entry);
     if (!old.target || !location) return old;
     const matches = sites.get(address(location, old.entry.role));
     const current = matches?.[0];
-    if (matches?.length !== 1 || current?.target?.key !== old.target.key) return old;
-    const initial = before.catalogue.physicalBinding(old.entry);
-    const next = after.catalogue.physicalBinding(current.entry);
-    if (!initial || !next || initial.length !== next.length ||
-      !initial.every((part, index) => sameReferenceLocation(part, next[index], carry))) return old;
+    const expected = options.expectedTarget?.(old) ?? old.target.key;
+    if (matches?.length !== 1 || !current || paired.has(current) || current.target?.key !== expected) return old;
+    paired.add(current);
+    const initial = before.catalogue.physicalBinding(old.entry, options.fullDeploymentPath);
+    const next = after.catalogue.physicalBinding(current.entry, options.fullDeploymentPath);
+    if (!initial || !next) return old;
+    if (options.expectedElement && old.target.key !== expected && old.entry.node.$type === 'StrictFqnElementRef') {
+      // Ancestors outside the moved subtree can change which path spells its target.
+      // Compare each old path component that the intended new path still names.
+      const prefixes = (entry: CatalogueEntry) => {
+        const segments = referencePath(entry).split('.');
+        return segments.map((_, index) => segments.slice(0, index + 1).join('.'));
+      };
+      const newPath = prefixes(current.entry);
+      const oldPath = prefixes(old.entry);
+      const mapped = oldPath.map(options.expectedElement);
+      if (mapped.at(-1) !== newPath.at(-1) || newPath.length !== next.length || oldPath.length !== initial.length ||
+        !initial.every((part, index) => {
+          const nextIndex = newPath.indexOf(mapped[index]!);
+          return nextIndex === -1 || sameReferenceLocation(part, next[nextIndex], carryDeclaration);
+        })) return old;
+    } else if (initial.length !== next.length ||
+      !initial.every((part, index) => sameReferenceLocation(part, next[index], carryDeclaration))) return old;
   }
   return undefined;
 }

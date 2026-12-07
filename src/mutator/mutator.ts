@@ -57,6 +57,7 @@ import {
 } from '../query/workspace-index.js';
 import { buildRemovalEdit, composeEdits, removalEditsForRanges } from './cst-helpers.js';
 import {
+  carryRewrittenReference,
   declarationText,
   elementSubstitution,
   expectedPrefix,
@@ -5225,7 +5226,7 @@ export class LikeC4Mutator {
    */
   private applyEditGroups(
     editsByFile: Map<string, TextEdit[]>, field = 'file', moved?: MovedDeclarations, verify?: VerifyReferenceGeneration,
-    strict?: DeclarationReferenceCheck,
+    strict?: DeclarationReferenceCheck, authored?: AuthoredReferenceCheck,
   ): string[] {
     for (const file of editsByFile.keys()) this.requireEditable(file, field);
     const staged = new Map<string, ParsedDocument>();
@@ -5239,19 +5240,21 @@ export class LikeC4Mutator {
         if (!strict) this.checkEditedDocument(file, source, this.document(file));
       } else {
         staged.set(file, this.parseEdited(file, updated));
-        if (this.boundProject || strict) copies.set(file, sourceCopies(source, 0, source.length, written));
+        if (this.boundProject || strict || authored) copies.set(file, sourceCopies(source, 0, source.length, written));
       }
     }
     if (staged.size === 0) return [];
-    const carry = carryLocations(copies, strict !== undefined);
-    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict);
-    else if (verify || strict) {
+    const carry = carryLocations(copies, strict !== undefined || authored !== undefined);
+    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored);
+    else if (verify || strict || authored) {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
       verify?.(next.snapshot, next.catalogue, documents);
-      if (strict) this.rejectUnprovenDeclarationReferences(
-        { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue() }, next, carry, strict, 'default',
-      );
+      if (strict || authored) {
+        const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue() };
+        if (strict) this.rejectUnprovenDeclarationReferences(before, next, carry, strict, 'default');
+        if (authored) requireAuthoredBindings(before, next, carry, field, 'default', authored, moved);
+      }
     }
     const previous = this.snapshot();
     try {
@@ -5276,6 +5279,7 @@ export class LikeC4Mutator {
     moved?: MovedDeclarations,
     verify?: VerifyReferenceGeneration,
     strict?: DeclarationReferenceCheck,
+    authored?: AuthoredReferenceCheck,
   ): void {
     const documents = new Map([...this.documents, ...staged]);
     const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
@@ -5291,6 +5295,10 @@ export class LikeC4Mutator {
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
       if (selected) verify?.(after.snapshot, after.catalogue, documents);
       if (strict) this.rejectUnprovenDeclarationReferences(before, after, carry, strict, project.id);
+      if (authored) {
+        requireAuthoredBindings(before, after, carry, field, project.id, selected ? authored : { ...authored, substitute: undefined }, moved);
+        continue;
+      }
       const offending = changedContributionReference(before.snapshot, after.snapshot, carry, entry =>
         !isReplacedReference(entry, strict?.replaced) &&
         (!selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item'), carryDeclaration);
@@ -5306,6 +5314,12 @@ export class LikeC4Mutator {
       if (file !== subject.file) this.requireEditable(file);
     }
     return refusedOn(subject.field, () => this.applyEditGroups(edits, subject.field, undefined, verify, subject));
+  }
+
+  private applyAuthoredExtendEdits(
+    edits: Map<string, TextEdit[]>, field: string, verify?: VerifyReferenceGeneration, authored: AuthoredReferenceCheck = {},
+  ): string[] {
+    return refusedOn(field, () => this.applyEditGroups(edits, field, undefined, verify, undefined, authored));
   }
 
   private rejectUnprovenDeclarationReferences(
@@ -5896,10 +5910,13 @@ export class LikeC4Mutator {
     sigma: Substitution,
     declarationEdits: ReadonlyMap<string, readonly TextEdit[]>,
     write: { field: string; action: string },
-    moved?: { file: string; offset: number; end: number; destination: string; fqn: string },
+    moved?: ElementMovePlan,
   ): string[] {
     const catalogue = this.referenceCatalogue();
     const before = this.referenceSnapshot();
+    const authored = moved?.authored;
+    const project = this.boundProject?.id ?? 'default';
+    const sites = new Map<ReferenceRecord, ReferenceLocation>();
     const instanceElement = (id: string): string | undefined => catalogue.instanceElement(id);
     const changed = before.records.filter((record) => record.entry.target !== undefined && sigma.changes(record.entry.target));
 
@@ -5947,6 +5964,7 @@ export class LikeC4Mutator {
           : [{ offset: record.entry.offset, end: record.entry.end, newText: path.join('.') }],
       );
       texts.set(record, path.join('.'));
+      if (authored) sites.set(record, record.entry);
     }
     const carried = new Map<ReferenceRecord, { file: string; frames: readonly string[]; text: string; offset: number }>();
     const originalDeclarations = new Map<ReferenceRecord, ReferenceLocation>();
@@ -5967,6 +5985,15 @@ export class LikeC4Mutator {
         const text = planned.get(file)!;
         const written = withLineEnding(edits, lineEndingOf(text));
         const doc = this.parseEdited(file, applyEdits(text, written));
+        if (authored) {
+          const copies = sourceCopies(text, 0, text.length, written);
+          for (const [old, site] of sites) {
+            if (site.file !== file) continue;
+            const range = carryRewrittenReference(site.range, written, copies);
+            if (!range) throw projectReferenceError(project, write.field, old.entry, 'has no identifiable rewritten site');
+            sites.set(old, { file, range });
+          }
+        }
         if (file === moved?.destination && movedDeclarations) {
           const copies = sourceCopies(text, 0, text.length, written);
           for (const pair of movedDeclarations.names.values()) {
@@ -5976,8 +6003,8 @@ export class LikeC4Mutator {
           }
           const ordered = orderedTextEdits(written);
           for (const [old, next] of carried) {
-            const offset = rewrittenReferenceStart(next.offset, ordered);
-            if (offset === undefined) throw projectReferenceError(this.boundProject!.id, write.field, old.entry);
+            const offset = authored ? sites.get(old)?.range.offset : rewrittenReferenceStart(next.offset, ordered);
+            if (offset === undefined) throw projectReferenceError(project, write.field, old.entry);
             next.offset = offset;
           }
         }
@@ -5993,7 +6020,7 @@ export class LikeC4Mutator {
           .map(record => [record.offset, record]));
         for (const [old, next] of carried) {
           const written = byOffset.get(next.offset);
-          if (!written || written.role !== old.role) throw projectReferenceError(this.boundProject!.id, write.field, old.entry);
+          if (!written || written.role !== old.role) throw projectReferenceError(project, write.field, old.entry);
           next.text = written.text;
           if (texts.has(old)) texts.set(old, written.text);
         }
@@ -6005,14 +6032,19 @@ export class LikeC4Mutator {
       refusedOn(write.field, () => step(edits));
       if (moved) {
         const declaration = buildFqnIndex(parsed.get(moved.destination)!.ast).get(moved.fqn)?.node.$cstNode;
-        if (!declaration) throw new Error(`Internal error: the moved element '${moved.fqn}' is not found in '${moved.destination}'`);
-        if (this.boundProject) {
+        if (!declaration) {
+          if (authored) throw new InvalidWriteError(write.field, 'the moved declaration could not be identified before publication');
+          throw new Error(`Internal error: the moved element '${moved.fqn}' is not found in '${moved.destination}'`);
+        }
+        const destinationOf = authored && carriedMoveLocations(moved, declaration, authored.carry);
+        if (this.boundProject || authored) {
           const destinationSource = state.documents.get(moved.destination)!.fullText;
           const inserted = insertedRanges(destinationSource, composed.get(moved.destination) ?? []);
           if (!inserted.some(range => declaration.offset >= range.offset && declaration.end <= range.end)) {
+            if (authored) throw new InvalidWriteError(write.field, 'the staged declaration is outside the move insertion');
             throw new Error('Internal error: the moved declaration was not found in the planned insertion');
           }
-          movedDeclarations = pairMovedDeclarationNames(state.documents.get(moved.file)!, moved, parsed.get(moved.destination)!, declaration);
+          movedDeclarations = pairMovedDeclarationNames(state.documents.get(moved.file)!, moved, parsed.get(moved.destination)!, declaration, destinationOf, write.field);
           const cut = copiedFileRanges(state.documents.get(moved.file)!.fullText, composed.get(moved.file) ?? []);
           if ([...movedDeclarations.names.values()].some(({ original }) => carryReferenceRange(original, cut))) {
             throw new Error('Internal error: the move plan retained a declaration name at the source');
@@ -6025,10 +6057,29 @@ export class LikeC4Mutator {
         const olds = inside(before.records, moved.file, moved);
         const news = inside(generation.snapshot.records, moved.destination, declaration);
         if (olds.length !== news.length) {
+          if (authored) throw new InvalidWriteError(write.field, 'the moved declaration does not carry the same authored reference sites');
           throw new Error(`Internal error: the moved text of '${moved.fqn}' holds ${news.length} references instead of ${olds.length}`);
         }
+        const bySite = destinationOf && new Map<string, ReferenceRecord[]>();
+        if (bySite) {
+          for (const next of news) {
+            const key = referenceSiteKey(next.entry);
+            const records = bySite.get(key);
+            if (records) records.push(next);
+            else bySite.set(key, [next]);
+          }
+        }
         olds.forEach((old, i) => {
-          const next = news[i]!;
+          let next = news[i]!;
+          if (destinationOf && bySite) {
+            const destination = destinationOf(old.entry.range);
+            const matches = destination && bySite.get(referenceSiteKey(destination))?.filter(site => site.entry.role === old.entry.role);
+            if (!destination || !matches || matches.length !== 1) {
+              throw projectReferenceError(project, write.field, old.entry, 'has no identifiable site in the moved declaration');
+            }
+            next = matches[0]!;
+            sites.set(old, destination);
+          }
           carried.set(old, { file: next.file, frames: next.frames, text: next.text, offset: next.entry.offset });
           if (!this.boundProject || !old.entry.target) return;
           const source = old.entry.declaration ?? catalogue.declarationAt(old.entry.place, old.text, old.entry.target);
@@ -6063,6 +6114,7 @@ export class LikeC4Mutator {
             );
           }
           texts.set(old, form.text);
+          if (authored && form.edits.length > 0) sites.set(old, now.entry);
           addEditGroup(passEdits, now.file, form.edits);
         }
         refusedOn(write.field, () => step(passEdits));
@@ -6095,8 +6147,13 @@ export class LikeC4Mutator {
         );
       };
       // One group of edits per changed file, written once.
-      const changedFiles = refusedOn(write.field, () => this.applyEditGroups(composed, write.field, movedDeclarations, this.boundProject ? verify : undefined));
-      if (!this.boundProject) verify(this.referenceSnapshot(), this.referenceCatalogue(), this.documents);
+      const authoredCheck: AuthoredReferenceCheck | undefined = authored && {
+        sites: new Map([...sites].map(([old, site]) => [referenceSiteKey(old.entry), site])),
+        substitute: sigma,
+      };
+      const verifyStaged = authored ? authored.verify : this.boundProject ? verify : undefined;
+      const changedFiles = refusedOn(write.field, () => this.applyEditGroups(composed, write.field, movedDeclarations, verifyStaged, undefined, authoredCheck));
+      if (!this.boundProject && !authored) verify(this.referenceSnapshot(), this.referenceCatalogue(), this.documents);
       return changedFiles;
     } catch (err) {
       this.restore(state);
@@ -6535,6 +6592,62 @@ interface MovedDeclarations {
 
 type VerifyReferenceGeneration = (snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue, documents: ReadonlyMap<string, ParsedDocument>) => void;
 
+interface ElementMovePlan extends TextRange {
+  file: string;
+  destination: string;
+  fqn: string;
+  authored?: {
+    carry: (range: TextRange) => TextRange | undefined;
+    verify?: VerifyReferenceGeneration;
+  };
+}
+
+function carriedMoveLocations(
+  moved: ElementMovePlan, inserted: TextRange, carry: NonNullable<ElementMovePlan['authored']>['carry'],
+): (range: TextRange) => ReferenceLocation | undefined {
+  const root = carry({ offset: moved.offset, end: moved.offset + 1 });
+  const shift = root && inserted.offset - root.offset;
+  return old => {
+    const carried = carry(old);
+    if (shift === undefined || !carried) return undefined;
+    const range = { offset: carried.offset + shift, end: carried.end + shift };
+    return within(inserted, range.offset, range.end) ? { file: moved.destination, range } : undefined;
+  };
+}
+
+interface AuthoredReferenceCheck {
+  /** Exact before/after ranges of references rewritten or moved by the planner. */
+  sites?: ReadonlyMap<string, ReferenceLocation>;
+  /** References wholly inside authored content the operation deletes. */
+  removed?: readonly ReferenceLocation[];
+  substitute?: Substitution;
+}
+
+function referenceSiteKey({ file, range }: ReferenceLocation): string {
+  return JSON.stringify([file, range.offset, range.end]);
+}
+
+function requireAuthoredBindings(
+  before: ReturnType<typeof planGeneration>, after: ReturnType<typeof planGeneration>,
+  carry: CarryReferenceLocation, field: string, project: string, check: AuthoredReferenceCheck, moved?: MovedDeclarations,
+): void {
+  const changed = changedRequiredReference(
+    before, after,
+    old => check.sites?.get(referenceSiteKey(old)) ?? carry(old),
+    entry => entry.target !== undefined,
+    entry => isReplacedReference(entry, check.removed),
+    {
+      fullDeploymentPath: true,
+      carryDeclaration: carryMovedDeclarations(carry, moved),
+      ...(check.substitute && {
+        expectedTarget: record => check.substitute!.key(record.target!.key),
+        expectedElement: fqn => check.substitute!.element(fqn),
+      }),
+    },
+  );
+  if (changed) throw projectReferenceError(project, field, changed.entry, 'cannot be proved to retain its authored binding');
+}
+
 interface DeclarationReferenceCheck {
   receiver: 'model' | 'deployment';
   id: string;
@@ -6582,6 +6695,8 @@ function pairMovedDeclarationNames(
   moved: { file: string; destination: string } & TextRange,
   after: ParsedDocument,
   inserted: TextRange,
+  destinationOf?: (range: TextRange) => ReferenceLocation | undefined,
+  field = 'parent',
 ): MovedDeclarations {
   const subtree = (doc: ParsedDocument, root: TextRange) => {
     const declarations: Array<{ fqn: string; range: TextRange }> = [];
@@ -6600,9 +6715,14 @@ function pairMovedDeclarationNames(
   const newRoot = current[0]?.fqn;
   if (!oldRoot || !newRoot || original.length !== current.length || original.some((old, i) => {
     const next = current[i]!;
-    return old.fqn.slice(oldRoot.length) !== next.fqn.slice(newRoot.length) ||
+    const destination = destinationOf?.(old.range)?.range;
+    return (destinationOf !== undefined && (destination?.offset !== next.range.offset || destination?.end !== next.range.end)) ||
+      old.fqn.slice(oldRoot.length) !== next.fqn.slice(newRoot.length) ||
       before.fullText.slice(old.range.offset, old.range.end) !== after.fullText.slice(next.range.offset, next.range.end);
-  })) throw new Error('Internal error: the inserted elements differ from the moved declaration tree');
+  })) {
+    if (destinationOf) throw new InvalidWriteError(field, 'the staged declaration tree differs from the authored moved tree');
+    throw new Error('Internal error: the inserted elements differ from the moved declaration tree');
+  }
   return { from: moved.file, names: new Map(original.map(({ range }, i) => [
     range.offset, { original: range, current: { file: moved.destination, range: current[i]!.range } },
   ])) };

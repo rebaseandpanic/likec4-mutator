@@ -28,9 +28,9 @@
 import { commentRanges, multiLineTokenRanges } from '../parser/grammar.js';
 import type { CatalogueEntry, CatalogueTarget, ReferenceCatalogue } from '../query/reference-catalogue.js';
 import type { DeploymentIndex } from '../query/deployment-index.js';
-import { referencePrefix, type ReferenceLocation, type ReferenceRecord } from '../query/reference-snapshot.js';
+import { carryReferenceRange, referencePrefix, type ReferenceLocation, type ReferenceRecord, type TextRange } from '../query/reference-snapshot.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
-import type { TextEdit } from './text-edit.js';
+import { orderedTextEdits, type LineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 
 /** The substitution σ of a rename or move (FR-010). */
 export class Substitution {
@@ -365,6 +365,8 @@ export interface DeclarationText {
   text: string;
   /** Indices of the lines of `text` that start inside a multi-line string */
   verbatim: readonly number[];
+  /** The original source range of each carried line, after removing its indentation. */
+  lines: readonly TextRange[];
   /** Start of the cut: the first leading comment, else the declaration */
   offset: number;
   /** End of the cut: after a comment that ends the declaration's last line, else the declaration's end */
@@ -410,9 +412,10 @@ export function declarationText(fullText: string, offset: number, end: number): 
  * start inside a multi-line token of LikeC4's lexer (a multi-line string),
  * which are part of its value and are kept as written (`verbatim`).
  */
-function carriedLines(fullText: string, from: number, to: number, indent: string): { text: string; verbatim: number[] } {
+function carriedLines(fullText: string, from: number, to: number, indent: string): Pick<DeclarationText, 'text' | 'verbatim' | 'lines'> {
   const strings = multiLineTokenRanges(fullText);
   const verbatim: number[] = [];
+  const lines: TextRange[] = [];
   let at = from;
   const text = fullText
     .slice(from, to)
@@ -423,13 +426,16 @@ function carriedLines(fullText: string, from: number, to: number, indent: string
       const written = line.replace(/\r$/, '');
       if (strings.some((range) => range.offset < lineOffset && lineOffset < range.end)) {
         verbatim.push(i);
+        lines.push({ offset: lineOffset, end: lineOffset + written.length });
         return written;
       }
       const own = /^[ \t]*/.exec(written)![0];
-      return written.slice(Math.min(own.length, indent.length));
+      const removed = Math.min(own.length, indent.length);
+      lines.push({ offset: lineOffset + removed, end: lineOffset + written.length });
+      return written.slice(removed);
     })
     .join('\n');
-  return { text, verbatim };
+  return { text, verbatim, lines };
 }
 
 /**
@@ -442,4 +448,50 @@ export function indented(text: string, indent: string, verbatim: readonly number
     .split('\n')
     .map((line, i) => (verbatim.includes(i) ? line : line.trim() === '' ? '' : indent + line))
     .join('\n');
+}
+
+/** Render an authored move and keep the original token locations relative to the insertion. */
+export function renderMovedDeclaration(declaration: DeclarationText, indent: string, eol: LineEnding): {
+  text: string;
+  carry: (range: TextRange) => TextRange | undefined;
+} {
+  const copies: SourceCopy[] = [];
+  const rendered = declaration.text.split('\n');
+  let offset = 0;
+  const text = rendered.map((line, index) => {
+    const source = declaration.lines[index]!;
+    const verbatim = declaration.verbatim.includes(index);
+    const keep = verbatim || line.trim() !== '';
+    const prefix = keep && !verbatim ? indent : '';
+    const body = keep ? line : '';
+    if (body.length > 0) copies.push({ ...source, at: offset + prefix.length });
+    offset += prefix.length + body.length + eol.length;
+    return prefix + body;
+  }).join(eol);
+  const carry = (range: TextRange): TextRange | undefined => {
+    const whole = carryReferenceRange(range, copies);
+    if (whole) return whole;
+    // A dotted reference can span lines. Its token endpoints survive changes to indentation.
+    if (range.offset >= range.end) return undefined;
+    const first = carryReferenceRange({ offset: range.offset, end: range.offset + 1 }, copies);
+    const last = carryReferenceRange({ offset: range.end - 1, end: range.end }, copies);
+    return first && last && first.offset < last.end ? { offset: first.offset, end: last.end } : undefined;
+  };
+  return { text, carry };
+}
+
+/** Follow a reference through the edits deliberately changing its spelling. */
+export function carryRewrittenReference(range: TextRange, edits: readonly TextEdit[], copies: readonly SourceCopy[]): TextRange | undefined {
+  const copied = carryReferenceRange(range, copies);
+  if (copied) return copied;
+  let before = 0;
+  let inside = 0;
+  for (const edit of orderedTextEdits(edits)) {
+    const delta = edit.newText.length - (edit.end - edit.offset);
+    if (edit.end <= range.offset) before += delta;
+    else if (edit.offset >= range.end) break;
+    else if (edit.offset >= range.offset && edit.end <= range.end) inside += delta;
+    else return undefined;
+  }
+  return { offset: range.offset + before, end: range.end + before + inside };
 }

@@ -246,8 +246,8 @@ export class ReferenceCatalogue {
   }
 
   /** Exact source tokens for a resolved reference, including deployment hops and import occurrences. */
-  physicalBinding(entry: CatalogueEntry): readonly DeclarationLocation[] | undefined {
-    return this.places.physicalBinding(entry);
+  physicalBinding(entry: CatalogueEntry, fullDeploymentPath = false): readonly DeclarationLocation[] | undefined {
+    return this.places.physicalBinding(entry, fullDeploymentPath);
   }
 
   /** The element the instance `id` deploys; undefined when `id` is not an instance or its `instanceOf` does not resolve. */
@@ -477,7 +477,7 @@ class PlaceResolver {
     private readonly blocks: ReadonlyMap<object, ViewsBlockEntry>,
   ) {}
 
-  physicalBinding(entry: CatalogueEntry): readonly DeclarationLocation[] | undefined {
+  physicalBinding(entry: CatalogueEntry, fullDeploymentPath: boolean): readonly DeclarationLocation[] | undefined {
     const { node, place, target } = entry;
     if (!target) return undefined;
     const path = referencePath(entry);
@@ -492,14 +492,25 @@ class PlaceResolver {
       return locations;
     }
     if ('deployment' in target) {
-      const segments = path.split('.');
-      for (let length = 1; length < segments.length; length++) {
-        const hop = this.resolveAt(place, segments.slice(0, length).join('.'));
-        if (!hop || !('deployment' in hop)) return undefined;
-        if (hop.element === undefined) {
-          const location = this.deploymentName(hop.deployment);
+      if (fullDeploymentPath) {
+        // Prove the full bound path, including parents implicit in a short spelling.
+        const segments = target.deployment.split('.');
+        for (let length = 1; length <= segments.length; length++) {
+          const location = this.deploymentName(segments.slice(0, length).join('.'));
           if (!location) return undefined;
           locations.push(location);
+        }
+        if (target.element === undefined) return locations;
+      } else {
+        const segments = path.split('.');
+        for (let length = 1; length < segments.length; length++) {
+          const hop = this.resolveAt(place, segments.slice(0, length).join('.'));
+          if (!hop || !('deployment' in hop)) return undefined;
+          if (hop.element === undefined) {
+            const location = this.deploymentName(hop.deployment);
+            if (!location) return undefined;
+            locations.push(location);
+          }
         }
       }
     }
