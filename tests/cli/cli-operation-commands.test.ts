@@ -140,9 +140,20 @@ const transportProjects = [
   { root: 'consumer', config: { name: 'consumer' }, members: ['consumer/model.c4'] },
   { root: 'provider', config: { name: 'provider' }, members: ['provider/model.c4'] },
 ];
+const authoredElementOne = '  extend app {\n    #first\n  }\n';
+const authoredElementTwo = '  extend app {\n    #second\n  }\n';
+const authoredRelationOne = "  extend app -> other 'calls' {\n    #first\n  }\n";
+const authoredRelationTwo = "  extend app -> other 'calls' {\n    #second\n  }\n";
+const authoredDeploymentTwo = '  extend prod {\n    #second\n  }\n';
 const dslSources = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([file]) => file.endsWith('.c4')));
 
 const MODELS = {
+  authoredExtends: {
+    'model.c4': 'specification { element system deploymentNode node tag first tag second tag updated }\n' +
+      "model { app = system other = system app -> other 'calls' }\ndeployment { prod = node }\n",
+    'ext.c4': 'model {\n' + authoredElementOne + authoredElementTwo + authoredRelationOne + authoredRelationTwo +
+      '}\ndeployment {\n  extend prod {\n    #first\n  }\n' + authoredDeploymentTwo + '}\n',
+  },
   transport: { ...transportProviders, [transportFile]: transportModel },
   transportImport: { ...transportProviders, [transportFile]: transportImport + transportModel },
   transportIcon: { ...transportProviders, [transportFile]: transportIcon + transportModel },
@@ -673,6 +684,16 @@ interface Case {
   expected?: { file: string; edit: (source: string) => string; result?: object };
 }
 
+const authoredAddress = { file: 'ext.c4', occurrence: 2 };
+const authoredElement = { fqn: 'app', ...authoredAddress };
+const authoredRelation = { source: 'app', target: 'other', matchTitle: 'calls', ...authoredAddress };
+const authoredDeployment = { node: 'prod', ...authoredAddress };
+const authoredFlags = ['--file', 'ext.c4', '--occurrence', '2'];
+const authoredPatch = { tags: ['updated'] };
+const authoredChange = (body: string, replacement: string) => ({
+  file: 'ext.c4', edit: (source: string) => source.replace(body, replacement), result: { changedFiles: ['ext.c4'] },
+});
+
 const LINKS = [{ url: 'https://example.com/docs', label: 'Docs' }];
 const LINKS_JSON = '[{"url":"https://example.com/docs","label":"Docs"}]';
 const WEB = { id: 'prod.eu.vm2.web' };
@@ -825,6 +846,46 @@ const FLOW_CASES: Case[] = [
 ];
 
 const CASES: Case[] = [
+  {
+    model: 'authoredExtends',
+    args: ['update-element-extend', '--fqn', 'app', ...authoredFlags, '--tags', 'updated'],
+    mutation: { op: 'updateElementExtend', ...authoredElement, ...authoredPatch },
+    output: ["  updateElementExtend: updated an extension of 'app' in 'ext.c4'"],
+    call: m => m.updateElementExtend(authoredElement, authoredPatch),
+    expected: authoredChange(authoredElementTwo, authoredElementTwo.replace('#second', '#updated')),
+  },
+  {
+    model: 'authoredExtends',
+    args: ['remove-element-extend', '--fqn', 'app', ...authoredFlags],
+    mutation: { op: 'removeElementExtend', ...authoredElement },
+    output: ["  removeElementExtend: removed an extension of 'app' in 'ext.c4'"],
+    call: m => m.removeElementExtend(authoredElement),
+    expected: authoredChange(authoredElementTwo, ''),
+  },
+  {
+    model: 'authoredExtends',
+    args: ['update-relationship-extend', '--source', 'app', '--target', 'other', '--match-title', 'calls', ...authoredFlags, '--tags', 'updated'],
+    mutation: { op: 'updateRelationshipExtend', ...authoredRelation, ...authoredPatch },
+    output: ["  updateRelationshipExtend: updated a relationship extension in 'ext.c4'"],
+    call: m => m.updateRelationshipExtend(authoredRelation, authoredPatch),
+    expected: authoredChange(authoredRelationTwo, authoredRelationTwo.replace('#second', '#updated')),
+  },
+  {
+    model: 'authoredExtends',
+    args: ['remove-relationship-extend', '--source', 'app', '--target', 'other', '--match-title', 'calls', ...authoredFlags],
+    mutation: { op: 'removeRelationshipExtend', ...authoredRelation },
+    output: ["  removeRelationshipExtend: removed a relationship extension in 'ext.c4'"],
+    call: m => m.removeRelationshipExtend(authoredRelation),
+    expected: authoredChange(authoredRelationTwo, ''),
+  },
+  {
+    model: 'authoredExtends',
+    args: ['update-deployment-extend', '--node', 'prod', ...authoredFlags, '--tags', 'updated'],
+    mutation: { op: 'updateDeploymentExtend', ...authoredDeployment, ...authoredPatch },
+    output: ["  updateDeploymentExtend: updated an extension of 'prod' in 'ext.c4'"],
+    call: m => m.updateDeploymentExtend(authoredDeployment, authoredPatch),
+    expected: authoredChange(authoredDeploymentTwo, authoredDeploymentTwo.replace('#second', '#updated')),
+  },
   ...FLOW_CASES,
   {
     model: 'transport',
@@ -2572,6 +2633,36 @@ const FLOW_REJECTIONS: Rejection[] = [
 
 const REJECTIONS: Rejection[] = [
   {
+    model: 'authoredExtends',
+    args: ['update-element-extend', '--fqn', 'app', '--file', 'ext.c4', '--tags', 'updated'],
+    mutation: { op: 'updateElementExtend', fqn: 'app', file: 'ext.c4', ...authoredPatch },
+    field: 'occurrence', flag: 'occurrence',
+  },
+  {
+    model: 'authoredExtends',
+    args: ['remove-element-extend', '--fqn', 'app', '--file', 'ext.c4', '--occurrence', '3'],
+    mutation: { op: 'removeElementExtend', ...authoredElement, occurrence: 3 },
+    field: 'occurrence', flag: 'occurrence',
+  },
+  {
+    model: 'authoredExtends',
+    args: ['update-relationship-extend', '--source', 'app', '--target', 'other', '--match-title', 'calls', ...authoredFlags, '--tags', 'undeclared'],
+    mutation: { op: 'updateRelationshipExtend', ...authoredRelation, tags: ['undeclared'] },
+    field: 'tags[0]', flag: 'tags[0]',
+  },
+  {
+    model: 'authoredExtends',
+    args: ['remove-relationship-extend', '--source', 'app', '--target', 'other', '--match-title', 'calls', '--file', 'ext.c4'],
+    mutation: { op: 'removeRelationshipExtend', source: 'app', target: 'other', matchTitle: 'calls', file: 'ext.c4' },
+    field: 'occurrence', flag: 'occurrence',
+  },
+  {
+    model: 'authoredExtends',
+    args: ['update-deployment-extend', '--node', 'prod', '--file', 'missing.c4', '--occurrence', '2', '--tags', 'updated'],
+    mutation: { op: 'updateDeploymentExtend', ...authoredDeployment, file: 'missing.c4', ...authoredPatch },
+    field: 'file', flag: 'file',
+  },
+  {
     model: 'transport',
     args: ['add-import', '--project', 'consumer', '--provider', 'missing', '--name', 'providerRoot'],
     mutation: { op: 'addImport', project: 'missing', name: 'providerRoot' },
@@ -2897,6 +2988,11 @@ describe("row 11: a rejected generated command names the flag with apply's detai
       expect(command.stdout).toBe('');
       expect(command.files).toEqual(modelFiles(r.model));
       expect(command.stderr).toBe(translated(apply.stderr, r.field, r.flag));
+      if (r.model === 'authoredExtends') {
+        expect(apply.files).toEqual(modelFiles(r.model));
+        expect(apply.stderr).toContain('mutations[0].' + r.field + ':');
+        expect(command.stderr).toContain('--' + r.flag + ':');
+      }
       if (r.model === 'palette' && r.field === 'value') {
         expect(apply.stderr).toContain('mutations[0].value:');
         expect(command.stderr).toContain('--value:');
