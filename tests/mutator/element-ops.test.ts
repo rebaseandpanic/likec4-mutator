@@ -408,6 +408,8 @@ it('P08 attributes staged creation syntax failures to placement and captured bin
   expect(brokenDoc.validate().length).toBeGreaterThan(0);
   expect(() => brokenDoc.addElement(null, options)).toThrow(expect.objectContaining({ field: 'textPlacement.summary' }));
   expect(brokenDoc.serialize()).toEqual(broken);
+  expect(() => brokenDoc.addElement(null, { ...options, textPlacement: undefined })).toThrow(expect.objectContaining({ name: 'Error' }));
+  expect(brokenDoc.serialize()).toEqual(broken);
 
   const provider = 'provider/m.c4';
   const app = 'app/m.c4';
