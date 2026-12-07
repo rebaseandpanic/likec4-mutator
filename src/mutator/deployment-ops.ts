@@ -208,7 +208,9 @@ export type DeploymentPlacement = BlockPlacement<DeploymentBlockNode>;
  * patch, with the same semantics (strings, tags and links replace, style
  * merges per field, metadata merges with `null` deleting a key).
  */
-export type UpdateDeploymentNodePatch = Omit<DeclarationPropertyPatch, 'bodyIcon'>;
+export type UpdateDeploymentNodePatch = Omit<DeclarationPropertyPatch, 'bodyIcon'> & {
+  declarationForm?: DeclarationForm;
+};
 
 /**
  * Patch of `LikeC4Mutator.updateDeploymentInstance`: the fields of an

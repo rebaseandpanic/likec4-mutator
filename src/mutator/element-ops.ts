@@ -10,7 +10,7 @@ import { buildFqnIndex, readStrictFqnRef } from '../query/fqn.js';
 import type { ExtendElementNode } from '../query/workspace-index.js';
 import type { ExtendRelationNode } from '../query/relation-extends.js';
 import { removeIndent, toSingleLine } from '../query/likec4-text.js';
-import { lineEndingOf, type TextEdit } from './text-edit.js';
+import { lineEndingOf, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { TextInput } from './text-values.js';
 import { getNodeIndent } from './indent.js';
 import {
@@ -149,6 +149,7 @@ export interface DeclarationPropertyPatch {
 /** Logical element update. Omitted properties keep their authored values. */
 export interface UpdateElementPatch extends DeclarationPropertyPatch {
   kind?: string;
+  declarationForm?: DeclarationForm;
 }
 
 export interface AddElementOpts {
@@ -253,6 +254,64 @@ export function elementKindEdit(node: AstElementNode, kind: string): TextEdit | 
   if (!token) throw new InvalidWriteError('kind', 'the current kind has no identifiable token');
   if (kind === node.kind?.$refText) return undefined;
   return { offset: token.offset, end: token.end, newText: kind };
+}
+
+export function checkDeclarationUpdateForm(form: unknown): void {
+  if (form !== undefined && form !== 'name-first' && form !== 'kind-first') {
+    throw new InvalidWriteError('declarationForm', "expected 'name-first' or 'kind-first'");
+  }
+}
+
+/** Compose spelling and kind edits against the same original header. */
+export function declarationHeaderEdit(
+  node: AstElementNode | AstDeploymentNode,
+  source: string,
+  form: DeclarationForm | undefined,
+  kindEdit?: TextEdit,
+): TextEdit | undefined {
+  if (form === undefined) return kindEdit;
+  const cst = node.$cstNode as CstNodeLike | undefined;
+  const kind = node.kind?.$refNode;
+  const first = cst && firstVisibleLeaf(cst, cst.offset);
+  if (!cst || !kind || !first) {
+    throw new InvalidWriteError('declarationForm', 'the current declaration header has no identifiable tokens');
+  }
+  const kindFirst = first.offset === kind.offset;
+  const name = kindFirst ? firstVisibleLeaf(cst, kind.end) : first;
+  const equals = kindFirst ? undefined : firstVisibleLeaf(cst, first.end);
+  if (!name || (!kindFirst && (equals?.text !== '=' || equals.end > kind.offset))) {
+    throw new InvalidWriteError('declarationForm', 'the current declaration header cannot be located');
+  }
+  if (form === (kindFirst ? 'kind-first' : 'name-first')) return kindEdit;
+
+  const copies: SourceCopy[] = [];
+  let newText = '';
+  const appendSource = (offset: number, end: number): void => {
+    if (offset === end) return;
+    copies.push({ offset, end, at: newText.length });
+    newText += source.slice(offset, end);
+  };
+  const appendKind = (): void => {
+    if (kindEdit) newText += kindEdit.newText;
+    else appendSource(kind.offset, kind.end);
+  };
+  if (kindFirst) {
+    appendSource(name.offset, name.end);
+    appendSource(kind.end, name.offset);
+    newText += '= ';
+    appendKind();
+  } else {
+    appendKind();
+    const trivia = source.slice(name.end, equals!.offset) + source.slice(equals!.end, kind.offset);
+    if (/^[ \t]*$/.test(trivia)) {
+      newText += ' ';
+    } else {
+      appendSource(name.end, equals!.offset);
+      appendSource(equals!.end, kind.offset);
+    }
+    appendSource(name.offset, name.end);
+  }
+  return { offset: first.offset, end: kindFirst ? name.end : kind.end, newText, copies, preserveLineEndings: true };
 }
 
 /** Inline text starts after the final token of either declaration spelling. */

@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
+import { AstUtils, GrammarUtils, URI, type AstNode, type Reference } from 'langium';
 import { LikeC4Mutator, LikeC4Workspace, type DeclarationForm } from '../../src/index.js';
 import { buildLikeC4Model, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
@@ -107,4 +109,203 @@ it.each([
   expect(mutator.validate().length).toBeGreaterThan(0);
   expect(() => update(mutator)).toThrow(/^Edit produced parse errors/);
   expect(mutator.serialize()).toEqual(source);
+});
+
+const convertedTargets = [
+  { receiver: 'element', nesting: 'root', id: 'app', name: 'app', kind: 'service', suffix: " 'T' /* literal */ 'S' 'Tech' 'opaque'" },
+  { receiver: 'element', nesting: 'nested', id: 'root.app', name: 'app', kind: 'service', suffix: " 'T' /* literal */ 'S' 'Tech' 'opaque'" },
+  { receiver: 'node', nesting: 'root', id: 'host', name: 'host', kind: 'vm', suffix: " 'T' /* literal */ 'S'" },
+  { receiver: 'node', nesting: 'nested', id: 'prod.host', name: 'host', kind: 'vm', suffix: " 'T' /* literal */ 'S'" },
+] as const;
+
+it.each(convertedTargets)('F01 converts both directions for a $nesting $receiver and preserves header trivia', async ({
+  receiver, nesting, id, name, kind, suffix,
+}) => {
+  const logical = receiver === 'element';
+  const block = logical ? 'model' : 'deployment';
+  const enclosingName = logical ? 'root' : 'prod';
+  const beforeHeader = `\ufeffspecification { element service deploymentNode vm }\r\n${block} {\n  ` +
+    (nesting === 'nested' ? `${enclosingName} = ${kind} {\r\n    ` : '');
+  const afterHeader = suffix + " {\r\n    description 'Own'\n  }\r\n" +
+    (nesting === 'nested' ? '  }\n' : '') + '}\r\n// outside\n';
+  const beforeEq = ' /* before equals */ ';
+  const afterEq = ' // after equals\r\n    ';
+  const original = beforeHeader + name + beforeEq + '=' + afterEq + kind + afterHeader;
+  const kindFirst = beforeHeader + kind + beforeEq + afterEq + name + afterHeader;
+  const nameFirst = beforeHeader + name + beforeEq + afterEq + '= ' + kind + afterHeader;
+  const mutator = LikeC4Mutator.fromFiles({ 'form.c4': original });
+  const update = (form: DeclarationForm) => logical ? mutator.updateElement(id, { declarationForm: form })
+    : mutator.updateDeploymentNode(id, { declarationForm: form });
+  expect(update('kind-first').changedFiles).toEqual(['form.c4']);
+  expect(mutator.serialize()['form.c4']).toBe(kindFirst);
+  expect(update('kind-first').changedFiles).toEqual([]);
+  expect(mutator.serialize()['form.c4']).toBe(kindFirst);
+  expect(update('name-first').changedFiles).toEqual(['form.c4']);
+  expect(mutator.serialize()['form.c4']).toBe(nameFirst);
+
+  for (const source of [original, kindFirst, nameFirst]) {
+    const native = await buildLikeC4Model({ 'form.c4': source });
+    expect(native.errors).toEqual([]);
+    const receiver = logical ? native.elements[id] : native.deployments.elements[id];
+    expect(receiver?.title).toBe('T');
+    if (logical) expect(receiver?.technology).toBe('Tech');
+  }
+  const element = logical ? mutator.getElement(id) : mutator.getDeploymentNode(id);
+  expect(element).toMatchObject({ kind, title: 'T', summary: 'S', description: 'Own' });
+});
+
+interface LinkSegment extends AstNode {
+  value?: Reference;
+  parent?: LinkSegment;
+}
+
+function linkName(node: AstNode, property: string): { file: string; offset: number; end: number } {
+  const name = GrammarUtils.findNodeForProperty(node.$cstNode, property);
+  expect(name).toBeDefined();
+  return { file: AstUtils.getDocument(node).uri.path.slice('/form/'.length), offset: name!.offset, end: name!.end };
+}
+
+async function resolveWrittenChains(sources: Record<string, string>) {
+  const services = createLanguageServices({ ...NoFileSystem, ...NoLikeC4ManualLayouts }).likec4;
+  const folder = { name: 'workspace', uri: 'file:///form' };
+  const manager = services.shared.workspace.WorkspaceManager;
+  manager.initialize({ capabilities: {}, processId: null, rootUri: folder.uri, workspaceFolders: [folder] });
+  await manager.initializeWorkspace([folder]);
+  await services.shared.workspace.ProjectsManager.registerProject({
+    config: { name: 'provider' }, folderUri: URI.parse('file:///form/provider'),
+  });
+  await services.shared.workspace.ProjectsManager.registerProject({
+    config: { name: 'consumer', include: { paths: ['../shared'] } }, folderUri: URI.parse('file:///form/consumer'),
+  });
+  const docs = Object.entries(sources).map(([file, source]) => {
+    const document = services.shared.workspace.LangiumDocumentFactory.fromString(source, URI.parse(`file:///form/${file}`));
+    services.shared.workspace.LangiumDocuments.addDocument(document);
+    return [file, document] as const;
+  });
+  await services.shared.workspace.DocumentBuilder.build(docs.map(([, document]) => document), { validation: true });
+  const documents = new Map(docs);
+  return (file: string, marker: string, terminal: string) => {
+    const source = sources[file]!;
+    const start = source.indexOf(marker);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const offset = start + marker.lastIndexOf(terminal);
+    const segment = AstUtils.streamAllContents(documents.get(file)!.parseResult.value).find(node =>
+      (node.$type === 'FqnRef' || node.$type === 'StrictFqnRef') && (node as LinkSegment).value?.$refNode?.offset === offset,
+    ) as LinkSegment | undefined;
+    expect(segment).toBeDefined();
+    const chain = [];
+    for (let hop = segment; hop; hop = hop.parent) {
+      const linked = hop.value?.ref;
+      expect(linked).toBeDefined();
+      if (linked!.$type === 'Imported') {
+        const provider = (linked as AstNode & { imported: Reference }).imported.ref;
+        expect(provider).toBeDefined();
+        chain.unshift(linkName(linked!, 'imported'), linkName(provider!, 'name'));
+      } else {
+        chain.unshift(linkName(linked!, 'name'));
+      }
+    }
+    return chain;
+  };
+}
+
+it('F02 keeps configured physical import, instance and parent bindings while moving name tokens', async () => {
+  const first = 'provider/elements.c4';
+  const second = 'consumer/local.c4';
+  const shared = 'shared/common.c4';
+  const sources = {
+    [first]: 'specification { element service element storage }\nmodel { remote = service { leaf = service } }\n',
+    [second]: "import remote from 'provider'\nspecification { element service deploymentNode vm }\n" +
+      'model { client = service client -> remote.leaf }\n' +
+      'deployment { prod = vm { zone = vm { replica = instanceOf remote } } }\n',
+    [shared]: "import remote from 'provider'\nmodel { client -> remote.leaf }\n" +
+      'deployment { extend prod.zone { spare = vm } prod.zone.spare -> prod.zone.replica.leaf }\n',
+  };
+  const configs = {
+    'provider/likec4.config.json': '{"name":"provider"}',
+    'consumer/likec4.config.json': '{"name":"consumer","include":{"paths":["../shared"]}}',
+  };
+  const open = (files: Record<string, string>) => LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  const provider = (await open(sources)).bind('provider');
+  expect(provider.updateElement('remote', { declarationForm: 'kind-first' }).changedFiles).toEqual([first]);
+  const formOnly = provider.serialize();
+  expect(formOnly[first]).toBe(sources[first].replace('remote = service', 'service remote'));
+  expect(provider.updateElement('remote', { kind: 'storage', declarationForm: 'name-first' }).changedFiles).toEqual([first]);
+  const mixed = provider.serialize();
+  expect(mixed[first]).toBe(sources[first].replace('remote = service', 'remote = storage'));
+  const consumer = (await open(mixed)).bind('consumer');
+  expect(consumer.updateDeploymentNode('prod.zone', { declarationForm: 'kind-first' }).changedFiles).toEqual([second]);
+  const deployment = consumer.serialize();
+  expect(deployment[second]).toBe(sources[second].replace('zone = vm', 'vm zone'));
+
+  const snapshots: Record<string, string>[] = [sources, formOnly, mixed, deployment];
+  for (const snapshot of snapshots) {
+    const chain = await resolveWrittenChains(snapshot);
+    const name = (file: string, marker: string, token: string) => {
+      const i = snapshot[file]!.indexOf(marker);
+      expect(i).toBeGreaterThanOrEqual(0);
+      const offset = i + marker.indexOf(token);
+      return { file, offset, end: offset + token.length };
+    };
+    const remote = name(first, snapshot === formOnly ? 'service remote' : 'remote = ', 'remote');
+    const leaf = name(first, 'leaf = service', 'leaf');
+    const prod = name(second, 'prod = vm', 'prod');
+    const zone = name(second, snapshot === deployment ? 'vm zone' : 'zone = vm', 'zone');
+    const replica = name(second, 'replica = instanceOf', 'replica');
+    const importedLocal = name(second, 'import remote', 'remote');
+    const importedShared = name(shared, 'import remote', 'remote');
+    expect(chain(second, 'remote.leaf', 'leaf')).toEqual([importedLocal, remote, leaf]);
+    expect(chain(shared, 'remote.leaf', 'leaf')).toEqual([importedShared, remote, leaf]);
+    expect(chain(second, 'instanceOf remote', 'remote')).toEqual([importedLocal, remote]);
+    expect(chain(shared, 'extend prod.zone', 'zone')).toEqual([prod, zone]);
+    expect(chain(shared, 'prod.zone.replica.leaf', 'leaf')).toEqual([prod, zone, replica, leaf]);
+    expect(snapshot[shared]).toBe(sources[shared]);
+  }
+});
+
+it('F03 validates forms and selector uniqueness before byte-identical no-ops', () => {
+  const sources = { 'source.c4': parent };
+  const mutator = LikeC4Mutator.fromFiles(sources);
+  const bad = 'mixed' as DeclarationForm;
+  const writes = [
+    () => mutator.updateElement('system', { declarationForm: bad }),
+    () => mutator.updateDeploymentNode('prod', { declarationForm: bad }),
+  ];
+  for (const write of writes) expect(write).toThrow(expect.objectContaining({ field: 'declarationForm' }));
+  expect(mutator.updateElement('system', { declarationForm: 'name-first' }).changedFiles).toEqual([]);
+  expect(mutator.updateDeploymentNode('prod', { declarationForm: 'name-first' }).changedFiles).toEqual([]);
+  expect(mutator.serialize()).toEqual(sources);
+  expect(() => mutator.updateElement('missing', { declarationForm: 'name-first' })).toThrow(expect.objectContaining({ field: 'fqn' }));
+  expect(() => mutator.updateDeploymentNode('missing', { declarationForm: 'name-first' })).toThrow(expect.objectContaining({ field: 'id' }));
+
+  const duplicates = { ...sources, 'duplicates.c4': 'model { system = service } deployment { prod = vm }' };
+  const ambiguous = LikeC4Mutator.fromFiles(duplicates);
+  expect(() => ambiguous.updateElement('system', { declarationForm: 'name-first' })).toThrow(expect.objectContaining({ field: 'fqn' }));
+  expect(() => ambiguous.updateDeploymentNode('prod', { declarationForm: 'name-first' })).toThrow(expect.objectContaining({ field: 'id' }));
+  expect(ambiguous.serialize()).toEqual(duplicates);
+
+  const erroneous = { 'source.c4': parent + '}\n' };
+  const recovered = LikeC4Mutator.fromFiles(erroneous);
+  expect(recovered.validate().length).toBeGreaterThan(0);
+  expect(() => recovered.updateElement('system', { declarationForm: 'kind-first' })).toThrow(expect.objectContaining({ field: 'declarationForm' }));
+  expect(() => recovered.updateDeploymentNode('prod', { declarationForm: 'kind-first' })).toThrow(expect.objectContaining({ field: 'declarationForm' }));
+  expect(recovered.serialize()).toEqual(erroneous);
+});
+
+it('F03 rejects read-only declarations and an instance form without publishing another edit', async () => {
+  const files = { 'app/model.c4': '// App\n', 'shared/model.c4': parent };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+  } });
+  const app = workspace.bind('app');
+  expect(() => app.updateElement('system', { declarationForm: 'name-first' })).toThrow(expect.objectContaining({ field: 'fqn' }));
+  expect(() => app.updateDeploymentNode('prod', { declarationForm: 'name-first' })).toThrow(expect.objectContaining({ field: 'id' }));
+  expect(app.serialize()).toEqual(files);
+
+  const flat = LikeC4Mutator.fromFiles(files);
+  const invalid = { declarationForm: 'kind-first', title: 'Renamed' };
+  expect(() => flat.updateDeploymentInstance('prod.unit', invalid)).toThrow(expect.objectContaining({ field: 'declarationForm' }));
+  expect(flat.serialize()).toEqual(files);
+  expect(flat.updateDeploymentInstance('prod.unit', { title: 'Renamed' }).changedFiles).toEqual(['shared/model.c4']);
+  expect(flat.getDeploymentInstance('prod.unit')?.title).toBe('Renamed');
 });

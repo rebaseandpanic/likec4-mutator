@@ -110,6 +110,8 @@ import type { TextInput } from './text-values.js';
 import {
   addElementEdit,
   updateElementEdit,
+  checkDeclarationUpdateForm,
+  declarationHeaderEdit,
   elementKindEdit,
   updateDeclarationEdits,
   deployedInstanceInlineAnchor,
@@ -1173,13 +1175,14 @@ export class LikeC4Mutator {
    * @returns The files that changed.
    */
   updateElement(fqn: string, props: UpdateElementPatch): UpdateElementResult {
-    const kind = props.kind;
+    const { kind, declarationForm } = props;
+    checkDeclarationUpdateForm(declarationForm);
     if (kind !== undefined) checkKind(kind, 'element', undefined);
     checkMetadata(props.metadata, true);
     checkTags(props.tags, this.workspace);
     checkStyle(props.style, 'element', this.workspace);
     if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon, this.workspace);
-    const authored = kind === undefined ? undefined : this.uniqueAuthoredElement(fqn);
+    const authored = kind === undefined && declarationForm === undefined ? undefined : this.uniqueAuthoredElement(fqn);
     const filename = authored?.file ?? this.findFileContaining(fqn);
     if (!filename) {
       if (this.boundProject) throw new InvalidWriteError('fqn', `no editable declaration for '${fqn}' in this project`);
@@ -1208,8 +1211,10 @@ export class LikeC4Mutator {
     // changes, then applied as one group per file.
     const editsByFile = new Map<string, TextEdit[]>();
     const addEdits = (file: string, edits: TextEdit[]): void => addEditGroup(editsByFile, file, edits);
-    addEdits(filename, updateElementEdit(this.document(filename), fqn, props));
-    if (kindEdit) addEdits(filename, [kindEdit]);
+    const document = this.document(filename);
+    addEdits(filename, updateElementEdit(document, fqn, props));
+    const header = authored && declarationHeaderEdit(authored.node, document.fullText, declarationForm, kindEdit);
+    if (header) addEdits(filename, [header]);
     if (crossFile) {
       for (const block of this.workspace.extendBlocks(fqn)) {
         // The mutator indexes every document under its file name.
@@ -1221,10 +1226,11 @@ export class LikeC4Mutator {
 
     if (!authored) return { changedFiles: this.applyEditGroups(editsByFile) };
     const selection: DeclarationReferenceCheck = {
-      receiver: 'model', id: fqn, file: filename, range: authored.node.$cstNode, field: 'kind',
+      receiver: 'model', id: fqn, file: filename, range: authored.node.$cstNode,
+      field: kindEdit || declarationForm === undefined ? 'kind' : 'declarationForm',
       replaced: kindEdit && [{ file: filename, range: kindEdit }],
     };
-    const verify: VerifyReferenceGeneration = (_snapshot, _catalogue, documents) => {
+    const verify: VerifyReferenceGeneration | undefined = kind === undefined ? undefined : (_snapshot, _catalogue, documents) => {
       const written = buildFqnIndex(documents.get(filename)!.ast).get(fqn)?.node.kind?.$refText;
       if (written !== kind) throw new InvalidWriteError('kind', 'the edited declaration does not name the requested kind');
     };
@@ -4241,6 +4247,7 @@ export class LikeC4Mutator {
    */
   updateDeploymentNode(id: string, patch: UpdateDeploymentNodePatch): UpdateDeploymentNodeResult {
     if (Object.hasOwn(patch, 'kind')) throw new InvalidWriteError('kind', 'deployment node updates do not accept kind reassignment');
+    checkDeclarationUpdateForm(patch.declarationForm);
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
@@ -4258,13 +4265,16 @@ export class LikeC4Mutator {
 
     const editsByFile = new Map<string, TextEdit[]>();
     const node = declaration.node as Parameters<typeof deploymentNodeInlineAnchor>[0];
+    const document = this.document(declaration.file);
+    const header = declarationHeaderEdit(node, document.fullText, patch.declarationForm);
     addEditGroup(
       editsByFile,
       declaration.file,
-      updateDeclarationEdits(node, this.document(declaration.file), patch, deploymentNodeInlineAnchor(node), {
+      updateDeclarationEdits(node, document, patch, deploymentNodeInlineAnchor(node), {
         styleIconInBodyIcon: true,
       }),
     );
+    if (header) addEditGroup(editsByFile, declaration.file, [header]);
     if (crossField !== undefined) {
       for (const block of this.deployments.extendBlocks(id)) {
         if (block.file === undefined) throw new Error(`Internal error: extend block of '${id}' has no file name`);
@@ -4272,7 +4282,10 @@ export class LikeC4Mutator {
         addEditGroup(editsByFile, block.file, clearExtendContributionsEdits(this.document(block.file), extend, clearing));
       }
     }
-    return { changedFiles: this.applyEditGroups(editsByFile) };
+    if (patch.declarationForm === undefined) return { changedFiles: this.applyEditGroups(editsByFile) };
+    return { changedFiles: this.applyAuthoredDeclarationUpdate(editsByFile, {
+      receiver: 'deployment', id, file: declaration.file, range: node.$cstNode, field: 'declarationForm',
+    }) };
   }
 
   /**
@@ -4496,6 +4509,9 @@ export class LikeC4Mutator {
    */
   updateDeploymentInstance(id: string, patch: UpdateDeploymentInstancePatch): UpdateDeploymentInstanceResult {
     if (Object.hasOwn(patch, 'kind')) throw new InvalidWriteError('kind', 'deployment instance updates do not accept kind reassignment');
+    if (Object.hasOwn(patch, 'declarationForm')) {
+      throw new InvalidWriteError('declarationForm', 'deployment instance updates do not accept declaration spelling');
+    }
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
