@@ -76,12 +76,12 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
-## What's new in 0.17.0
+## What's new in 0.18.0
 
-- Select `declarationForm: 'kind-first'` or `--declaration-form kind-first` when creating a logical element or deployment node. The default still writes `name = kind`.
-- Pass a plain empty summary to suppress inheritance when creating an element, deployment node or deployment instance. Omitting the summary keeps inheritance.
-- Edit and validate files with one leading UTF-8 BOM. The SDK and CLI preserve the signature in complete files, and exact declaration slices preserve the written line endings.
-- Replacing a link collection carries parsed separators on matched links and keeps former trailing comments at their corresponding source slots. [Changelog](CHANGELOG.md#0170---2026-12-06) · [Replacing links](docs/guides/write-behavior.md#replacing-links)
+- Change the kind of an existing logical element while preserving its identity and checking affected references.
+- Convert existing logical element and deployment node headers between `name = kind` and `kind name`, preserving comments and positional values.
+- Unset text on logical elements, deployment nodes and deployed instances so their default values can apply.
+- Place logical title, summary and technology inline or in the declaration body, and remove individual inline assignments on update. [Declaration text](docs/guides/text-and-metadata.md#declaration-text-removal-and-placement) · [Changelog](CHANGELOG.md#0180---2026-12-07)
 
 ## Known coverage limits
 
