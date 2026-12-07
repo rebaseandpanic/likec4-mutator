@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { AddDeploymentInstanceOpts } from '../../src/mutator/deployment-ops.js';
-import type { MetadataPatch } from '../../src/index.js';
+import { LikeC4Workspace, type MetadataPatch } from '../../src/index.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import {
   buildLikeC4Model,
@@ -33,10 +33,138 @@ import {
   expectValidLikeC4,
   linkedCatalogueReferences,
   linkedReferences,
+  plainText,
   validateLikeC4,
 } from '../helpers/likec4-model.js';
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
+
+const instanceTextSpec = "specification { element service deploymentNode vm }\n" +
+  "model { api = service 'Target title' { summary 'Target summary' description 'Target description' } }\n";
+
+it.each([
+  { spelling: 'named', receiver: 'replica = instanceOf api', id: 'prod.replica', body: true, inline: "'Inline summary'", expected: 'Inline summary' },
+  { spelling: 'named', receiver: 'replica = instanceOf api', id: 'prod.replica', body: false, inline: "'Inline summary'", expected: 'Inline summary' },
+  { spelling: 'named', receiver: 'replica = instanceOf api', id: 'prod.replica', body: true, inline: "''", expected: 'Named summary' },
+  { spelling: 'named', receiver: 'replica = instanceOf api', id: 'prod.replica', body: false, inline: "''", expected: 'Target summary' },
+  { spelling: 'unnamed', receiver: 'instanceOf api', id: 'prod.api', body: true, inline: "'Inline summary'", expected: 'Inline summary' },
+  { spelling: 'unnamed', receiver: 'instanceOf api', id: 'prod.api', body: false, inline: "'Inline summary'", expected: 'Inline summary' },
+  { spelling: 'unnamed', receiver: 'instanceOf api', id: 'prod.api', body: true, inline: "''", expected: 'Named summary' },
+  { spelling: 'unnamed', receiver: 'instanceOf api', id: 'prod.api', body: false, inline: "''", expected: 'Target summary' },
+])('U06 removes a $spelling instance title with body=$body and summary $inline', async ({ receiver, id, body, inline, expected }) => {
+  const properties = body
+    ? " {\r\n      title 'First title'\n      title /* retain */ 'Last title'\n      summary 'Earlier summary'\n      summary 'Named summary'\r\n    }" : '';
+  const source = instanceTextSpec + `deployment {\r\n  prod = vm {\n    ${receiver} 'Own title' /* slots */ ${inline}${properties}; // exterior\r\n  }\n}\r\n`;
+  const mutator = LikeC4Mutator.fromFiles({ 'deployment.c4': source });
+  expect(mutator.getDeploymentInstance(id)?.title).toBe('Own title');
+  expect(mutator.updateDeploymentInstance(id, { title: null }).changedFiles).toEqual(['deployment.c4']);
+  const after = mutator.serialize()['deployment.c4']!;
+  expect(after).toContain(receiver);
+  expect(after).toContain('/* slots */');
+  expect(after).toContain('; // exterior\r\n  }\n}\r\n');
+  expect(after).not.toMatch(/Own title|First title|Last title/);
+  if (body) {
+    expect(after).toContain('/* retain */');
+    expect(after).toContain("summary 'Earlier summary'\n      summary 'Named summary'\r\n");
+  }
+  if (inline !== "''") {
+    expect(after).toContain("summary 'Inline summary'");
+    expect(after).toMatch(/\}; \/\/ exterior\r\n/);
+  } else {
+    expect(after).not.toContain("summary ''");
+  }
+  expect(mutator.getDeploymentInstance(id)).toMatchObject({ id, title: 'Target title', summary: expected });
+  const native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.elements[id]).toMatchObject({ id, element: 'api' });
+  expect(native.deployments.elements[id]?.title).toBeUndefined();
+  expect(native.deployments.getters[id]).toMatchObject({ title: 'Target title', summary: expected });
+});
+
+it('U07 preserves separate SDK summary and description after removing an instance override', async () => {
+  const source = instanceTextSpec + `deployment { prod = vm {
+  replica = instanceOf api '' 'Own summary' {
+    summary 'Masked'
+    description 'Instance description'
+  }
+  instanceOf api { description 'Own description' }
+} }
+`;
+  const mutator = LikeC4Mutator.fromFiles({ 'deployment.c4': source });
+  mutator.updateDeploymentInstance('prod.replica', { summary: null });
+  mutator.updateDeploymentInstance('prod.api', { description: null });
+  const after = mutator.serialize()['deployment.c4']!;
+  expect(after).not.toMatch(/Own summary|Masked|Own description/);
+  expect(mutator.getDeploymentInstance('prod.replica')).toMatchObject({ summary: 'Target summary', description: 'Instance description' });
+  expect(mutator.getDeploymentInstance('prod.api')).toMatchObject({ summary: 'Target summary', description: 'Target description' });
+  const native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.elements['prod.replica']?.summary).toBeUndefined();
+  expect(plainText(native.deployments.elements['prod.replica']?.description)).toBe('Instance description');
+  expect(native.deployments.elements['prod.api']?.description).toBeUndefined();
+  expect(native.deployments.getters['prod.replica']).toMatchObject({ summary: 'Instance description', description: 'Instance description' });
+  expect(native.deployments.getters['prod.api']).toMatchObject({ summary: 'Target summary', description: 'Target description' });
+});
+
+it.each([false, true])('U07 observes configured technology inference when own instance technology is cleared (%s)', async infer => {
+  const files = { 'app/model.c4': "specification { element service deploymentNode vm }\n" +
+    "model { api = service { icon tech:go } }\ndeployment { vm prod { instanceOf api { technology 'Own' } } }" };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': JSON.stringify({ name: 'app', inferTechnologyFromIcon: infer }),
+  } });
+  const mutator = workspace.bind('app');
+  expect(mutator.getDeploymentInstance('prod.api')?.technology).toBe('Own');
+  mutator.updateDeploymentInstance('prod.api', { technology: null });
+  expect(mutator.serialize()['app/model.c4']).not.toContain("technology 'Own'");
+  expect(mutator.getDeploymentInstance('prod.api')?.technology).toBe(infer ? 'Go' : undefined);
+  const native = await buildLikeC4Model(mutator.serialize(), { inferTechnologyFromIcon: infer });
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.elements['prod.api']?.technology).toBeUndefined();
+  expect(native.deployments.getters['prod.api']?.technology).toBe(infer ? 'Go' : undefined);
+});
+
+it('U07 verifies named and unnamed selectors also for absent own fields', async () => {
+  const sources = {
+    'app/model.c4': instanceTextSpec + 'deployment { vm prod { named = instanceOf api instanceOf api } vm single { instanceOf api only = instanceOf api } }',
+    'shared/model.c4': 'deployment { extend prod { named = instanceOf api instanceOf api } vm protectedHost { instanceOf api only = instanceOf api } }',
+  };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: sources, configs: {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+  } });
+  const mutator = workspace.bind('app');
+  for (const id of ['prod.named', 'prod.api', 'protectedHost.only', 'protectedHost.api', 'missing.named', 'missing.api']) {
+    expectRejected(mutator, 'id', () => mutator.updateDeploymentInstance(id, { technology: null }));
+  }
+  for (const id of ['single.only', 'single.api']) {
+    expect(mutator.updateDeploymentInstance(id, { technology: null }).changedFiles).toEqual([]);
+  }
+  expect(mutator.serialize()).toEqual(sources);
+});
+
+it('U08 combines retarget and unset against the final target while retaining the deployment identity', async () => {
+  const source = instanceTextSpec + "model { replacement = service { summary 'New target' } }\n" +
+    "deployment { vm prod { instanceOf api 'T' 'Old own' } vm watcher watcher -> prod.api }\n" +
+    'views { deployment view inventory { include prod.api, watcher } }\n';
+  const files = { 'deployment.c4': source };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.getDeploymentInstance('prod.api')?.summary).toBe('Old own');
+  expect(mutator.updateDeploymentInstance('prod.api', { element: 'replacement', summary: null }).changedFiles).toEqual(['deployment.c4']);
+  expect(mutator.serialize()['deployment.c4']).toContain("api = instanceOf replacement 'T'");
+  expect(mutator.serialize()['deployment.c4']).not.toContain('Old own');
+  expect(mutator.getDeploymentInstance('prod.api')).toMatchObject({ id: 'prod.api', element: 'replacement', summary: 'New target' });
+  const after = await linkedCatalogueReferences(mutator.serialize());
+  expect(after.filter(ref => ref.text === 'prod.api').map(ref => ref.target)).toEqual([
+    { deployment: 'prod.api' }, { deployment: 'prod.api' },
+  ]);
+  expect((await buildLikeC4Model(mutator.serialize())).deployments.getters['prod.api']?.summary).toBe('New target');
+
+  const unresolved = { 'deployment.c4': source.replace('include prod.api, watcher', 'include prod.api.absent, watcher') };
+  expect(await linkedCatalogueReferences(unresolved)).toContainEqual(expect.objectContaining({ text: 'prod.api.absent', target: null }));
+  for (const patch of [{ summary: null }, { element: 'replacement', summary: null }]) {
+    const unsafe = LikeC4Mutator.fromFiles(unresolved);
+    expectRejected(unsafe, 'summary', () => unsafe.updateDeploymentInstance('prod.api', patch));
+  }
+});
 
 it('retains instance link separators and leaves the target fallback untouched', async () => {
   const url = 'https://same.example';

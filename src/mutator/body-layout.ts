@@ -45,6 +45,25 @@ export interface BraceBlock {
   firstChild?: number;
 }
 
+interface SourceFragment {
+  text: string;
+  copies?: readonly SourceCopy[];
+}
+
+function joinedFragments(parts: readonly (string | SourceFragment)[]): SourceFragment {
+  const copies: SourceCopy[] = [];
+  let text = '';
+  for (const part of parts) {
+    if (typeof part === 'string') {
+      text += part;
+    } else {
+      for (const copy of part.copies ?? []) copies.push({ ...copy, at: copy.at + text.length });
+      text += part.text;
+    }
+  }
+  return { text, ...(copies.length > 0 && { copies }) };
+}
+
 /**
  * New lines for one braced block, placed by {@link apply}.  Every snippet is
  * one or more complete lines, each indented with {@link innerIndent} (or
@@ -52,7 +71,7 @@ export interface BraceBlock {
  */
 export class BodyInsertions {
   private readonly start: string[] = [];
-  private readonly properties: string[] = [];
+  private readonly properties: SourceFragment[] = [];
   private readonly positioned: Array<{ offset: number; snippet: string }> = [];
   private readonly end: string[] = [];
 
@@ -95,11 +114,12 @@ export class BodyInsertions {
    *
    * @param indent - Leading whitespace of the owner's line
    */
-  static forDeclaration(node: BodyOwnerNode, fullText: string, indent: string): BodyInsertions {
+  static forDeclaration(node: BodyOwnerNode, fullText: string, indent: string, terminal?: number): BodyInsertions {
     if (node.body?.$cstNode) return BodyInsertions.forBody(node, fullText, indent);
     const cst = node.$cstNode;
     if (!cst) throw new Error('internal: body creation for a declaration without a position');
-    return new BodyInsertions(fullText, { open: cst.end, close: cst.end, indent, create: true });
+    const at = terminal ?? cst.end;
+    return new BodyInsertions(fullText, { open: at, close: at, indent, create: true });
   }
 
   /**
@@ -192,8 +212,9 @@ export class BodyInsertions {
     return this.lineEnding ?? '\n';
   }
 
-  private replacement(offset: number, end: number, newText: string): TextEdit {
-    return { offset, end, newText, ...(this.lineEnding !== undefined && { preserveLineEndings: true }) };
+  private replacement(offset: number, end: number, contents: string | SourceFragment): TextEdit {
+    const { text, copies } = typeof contents === 'string' ? { text: contents, copies: undefined } : contents;
+    return { offset, end, newText: text, ...(copies && { copies }), ...(this.lineEnding !== undefined && { preserveLineEndings: true }) };
   }
 
   /** Lines that must open the body (tags). */
@@ -202,8 +223,8 @@ export class BodyInsertions {
   }
 
   /** Property lines: before the first nested declaration, else at the end. */
-  addProperty(snippet: string): void {
-    this.properties.push(snippet);
+  addProperty(snippet: string, copies?: readonly SourceCopy[]): void {
+    this.properties.push({ text: snippet, copies });
   }
 
   /**
@@ -225,15 +246,18 @@ export class BodyInsertions {
    * properties before the first nested declaration (when there is one), then
    * the {@link before} lines.
    */
-  private anchored(): Array<[offset: number, lines: string]> {
+  private anchored(): Array<[offset: number, lines: SourceFragment]> {
     const { close, firstChild } = this.block;
-    const byOffset = new Map<number, string>();
-    const add = (offset: number, lines: string): void => {
-      byOffset.set(offset, (byOffset.get(offset) ?? '') + lines);
-    };
-    if (this.properties.length > 0 && firstChild !== undefined && firstChild < close) add(firstChild, this.properties.join(''));
-    for (const { offset, snippet } of this.positioned) add(offset, snippet);
-    return [...byOffset].sort(([a], [b]) => a - b);
+    const byOffset = new Map<number, Array<string | SourceFragment>>();
+    if (this.properties.length > 0 && firstChild !== undefined && firstChild < close) {
+      byOffset.set(firstChild, [...this.properties]);
+    }
+    for (const { offset, snippet } of this.positioned) {
+      const lines = byOffset.get(offset);
+      if (lines) lines.push(snippet);
+      else byOffset.set(offset, [snippet]);
+    }
+    return [...byOffset].sort(([a], [b]) => a - b).map(([offset, lines]) => [offset, joinedFragments(lines)]);
   }
 
   /** Whether the properties go at the end of the block (no nested declaration to precede). */
@@ -252,14 +276,13 @@ export class BodyInsertions {
     if (this.start.length + this.properties.length + this.positioned.length + this.end.length === 0) return [...edits];
     const { fullText } = this;
     const { open, close } = this.block;
+    const allLines = () => [...this.start, ...this.properties, ...this.positioned.map((p) => p.snippet), ...this.end];
     if (this.block.create) {
-      const lines = [...this.start, ...this.properties, ...this.positioned.map((p) => p.snippet), ...this.end].join('');
-      return [...edits, this.replacement(open, open, ' {' + this.eol + lines + this.block.indent + '}')];
+      return [...edits, this.replacement(open, open, joinedFragments([' {' + this.eol, ...allLines(), this.block.indent + '}']))];
     }
     const interior = fullText.substring(open + 1, close);
     if (/^\s*$/.test(interior)) {
-      const lines = [...this.start, ...this.properties, ...this.positioned.map((p) => p.snippet), ...this.end].join('');
-      return [...edits, this.replacement(open + 1, close, this.eol + lines + this.block.indent)];
+      return [...edits, this.replacement(open + 1, close, joinedFragments([this.eol, ...allLines(), this.block.indent]))];
     }
     if (this.opensOnOwnLine()) {
       if (/^[ \t]*$/.test(fullText.substring(lineStart(fullText, close), close))) {
@@ -294,11 +317,10 @@ export class BodyInsertions {
     }
     for (const [offset, lines] of this.anchored()) {
       const edit = insertBefore(fullText, offset, lines, others, this.eol);
-      edits.push(this.replacement(edit.offset, edit.end, edit.newText));
+      edits.push(this.replacement(edit.offset, edit.end, { text: edit.newText, copies: edit.copies }));
     }
-    let atEnd = this.propertiesAtEnd() ? this.properties.join('') : '';
-    atEnd += this.end.join('');
-    if (atEnd !== '') {
+    const atEnd = joinedFragments([...(this.propertiesAtEnd() ? this.properties : []), ...this.end]);
+    if (atEnd.text !== '') {
       const at = lineStart(fullText, close);
       edits.push(this.replacement(at, at, atEnd));
     }
@@ -376,12 +398,14 @@ export class BodyInsertions {
     let start = from;
     for (const [offset, lines] of anchored) {
       appendPart(start, offset);
-      newText += lines;
+      for (const copy of lines.copies ?? []) copies.push({ ...copy, at: newText.length + copy.at });
+      newText += lines.text;
       start = offset;
     }
     appendPart(start, close);
-    const atEnd = this.propertiesAtEnd() ? this.properties.join('') : '';
-    newText += atEnd + this.end.join('') + indent;
+    const atEnd = joinedFragments([...(this.propertiesAtEnd() ? this.properties : []), ...this.end, indent]);
+    for (const copy of atEnd.copies ?? []) copies.push({ ...copy, at: newText.length + copy.at });
+    newText += atEnd.text;
     return [...outside, { ...this.replacement(from, close, newText), copies }];
   }
 }
@@ -403,15 +427,16 @@ function withoutFinalNewline(snippet: string): string {
  * between that code and the construct are replaced, unless another edit of
  * the operation (`others`) already touches them.
  */
-function insertBefore(text: string, offset: number, lines: string, others: readonly TextEdit[], eol: LineEnding): TextEdit {
+function insertBefore(text: string, offset: number, lines: SourceFragment, others: readonly TextEdit[], eol: LineEnding): TextEdit {
   const start = lineStart(text, offset);
   const leading = text.substring(start, offset);
-  if (/^[ \t]*$/.test(leading)) return { offset: start, end: start, newText: lines };
+  if (/^[ \t]*$/.test(leading)) return { offset: start, end: start, newText: lines.text, copies: lines.copies };
   let wsStart = offset;
   while (wsStart > start && (text[wsStart - 1] === ' ' || text[wsStart - 1] === '\t')) wsStart--;
   if (others.some((e) => e.offset < offset && e.end > wsStart)) wsStart = offset;
-  const indent = /^[ \t]*/.exec(lines)?.[0] ?? '';
-  return { offset: wsStart, end: offset, newText: eol + lines + indent };
+  const indent = /^[ \t]*/.exec(lines.text)?.[0] ?? '';
+  const contents = joinedFragments([eol, lines, indent]);
+  return { offset: wsStart, end: offset, newText: contents.text, copies: contents.copies };
 }
 
 /** Offset of the first non-hidden token of `node` whose text is `text`. */

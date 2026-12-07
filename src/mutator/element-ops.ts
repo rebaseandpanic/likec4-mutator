@@ -9,9 +9,10 @@ import type { ParsedDocument } from '../parser/types.js';
 import { buildFqnIndex, readStrictFqnRef } from '../query/fqn.js';
 import type { ExtendElementNode } from '../query/workspace-index.js';
 import type { ExtendRelationNode } from '../query/relation-extends.js';
-import { removeIndent, toSingleLine } from '../query/likec4-text.js';
-import { lineEndingOf, type SourceCopy, type TextEdit } from './text-edit.js';
-import type { TextInput } from './text-values.js';
+import { markdownAsString, markdownOrString, readMarkdownOrString, removeIndent, toSingleLine } from '../query/likec4-text.js';
+import { commentRanges } from '../parser/grammar.js';
+import { lineEndingOf, sourceCopies, type SourceCopy, type TextEdit } from './text-edit.js';
+import { readTextInput, type TextInput } from './text-values.js';
 import { getNodeIndent } from './indent.js';
 import {
   generateElement,
@@ -58,6 +59,7 @@ import { InvalidWriteError } from './write-checks.js';
  * `content` array used by {@link collectLeaves}.
  */
 export interface DeclarationNode extends BodyOwnerNode {
+  $type?: string;
   $cstNode?: BodyOwnerNode['$cstNode'] & { content?: unknown[] };
 }
 
@@ -135,15 +137,26 @@ export interface DeclarationEditOptions {
  * Properties shared by the logical and deployment declaration writers.
  */
 export interface DeclarationPropertyPatch {
-  title?: TextInput;
-  summary?: TextInput;
-  description?: TextInput;
-  technology?: TextInput;
+  title?: TextInput | null;
+  summary?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
   tags?: string[];
   links?: Array<{ url: string; label?: string }>;
   style?: ElementStyle;
   bodyIcon?: string | null;
   metadata?: MetadataPatch;
+}
+
+export function declarationUnsetField(patch: DeclarationPropertyPatch): ElementStringKey | undefined {
+  return ELEMENT_STRING_KEYS.find(key => patch[key] === null);
+}
+
+export function checkDeclarationTextInputs(patch: DeclarationPropertyPatch): void {
+  for (const key of ELEMENT_STRING_KEYS) {
+    const value = patch[key];
+    if (value !== undefined && value !== null) readTextInput(value, key);
+  }
 }
 
 /** Logical element update. Omitted properties keep their authored values. */
@@ -371,7 +384,11 @@ export function updateDeclarationEdits(
 ): TextEdit[] {
   const { fullText } = doc;
   const indent = getNodeIndent(node, fullText);
-  const inserts = BodyInsertions.forDeclaration(node, fullText, indent);
+  const cst = node.$cstNode;
+  const terminal = node.$type === 'DeployedInstance' && cst && !node.body
+    ? collectLeaves(cst).find(leaf => leaf.end === cst.end && leaf.text === ';')?.offset
+    : undefined;
+  const inserts = BodyInsertions.forDeclaration(node, fullText, indent, terminal);
   const edits = buildDeclarationTextEdits(node, fullText, patch, anchor, inserts, options.modelName);
   const addMetadata = () => {
     if (!patch.metadata || Object.keys(patch.metadata).length === 0) return;
@@ -566,18 +583,29 @@ function inlineTextTokens(node: DeclarationNode, anchor: InlineAnchor | undefine
   return tokens;
 }
 
-/** Text value nodes in a body, in source order. */
-function bodyTextTokens(node: DeclarationNode, key: ElementStringKey): CstNodeLike[] {
-  const tokens: CstNodeLike[] = [];
-  for (const prop of node.body?.props ?? []) {
-    if (prop.$type !== 'ElementStringProperty' || prop.key !== key || typeof prop.value !== 'object' || !prop.value) continue;
-    const literal = (prop.value as { $cstNode?: CstNodeLike }).$cstNode;
-    if (literal) tokens.push(literal);
+/** Remove syntax in each assignment and keep its internal comment trivia as source copies. */
+function unsetBodyTextEdits(source: string, assignments: readonly CstNodeLike[]): TextEdit[] {
+  const plain: CstNodeLike[] = [];
+  const edits: TextEdit[] = [];
+  for (const assignment of assignments) {
+    const { offset, end } = assignment;
+    const comments = commentRanges(source.slice(offset, end));
+    if (comments.length === 0) {
+      plain.push(assignment);
+      continue;
+    }
+    const removed = collectLeaves(assignment).filter(leaf => leaf.text.trim() !== '' &&
+      !comments.some(comment => offset + comment.offset <= leaf.offset && leaf.end <= offset + comment.end));
+    const copies = sourceCopies(source, offset, end, removed.map(leaf => ({ ...leaf, newText: '' })));
+    edits.push({
+      offset, end, copies, preserveStandaloneLineComments: true,
+      newText: copies.map(copy => source.slice(copy.offset, copy.end)).join(''),
+    });
   }
-  return tokens;
+  return [...removalEditsForRanges(source, plain, { keepLineComments: true }), ...edits];
 }
 
-/** The first inline value that moves to the body sets the cutoff for every following positional value. */
+/** The first vacated inline slot sets the cutoff for every following positional value. */
 function buildDeclarationTextEdits(
   node: DeclarationNode,
   source: string,
@@ -589,13 +617,23 @@ function buildDeclarationTextEdits(
   const inlineTokens = inlineTextTokens(node, anchor);
   const cut = INLINE_TEXT_KEYS.findIndex((key, index) => {
     const value = patch[key];
-    return inlineTokens[index] !== undefined && value !== undefined && usesMarkdown(value);
+    return inlineTokens[index] !== undefined && (value === null || (value !== undefined && usesMarkdown(value)));
   });
+  const unsetField = declarationUnsetField(patch);
+  if (unsetField && cut >= 0 && inlineTokens.length > INLINE_TEXT_KEYS.length) {
+    throw new InvalidWriteError(unsetField, 'removing this position would shift the fourth authored literal');
+  }
   const edits = cut < 0 ? [] : removalEditsForRanges(source, inlineTokens.slice(cut), { keepLineComments: true });
   if (!node.body && node.$cstNode) {
     // A new body is inserted at the declaration's end, including when the last inline token occupied its own line.
     const end = node.$cstNode.end;
     for (const edit of edits) edit.end = Math.min(edit.end, end);
+  }
+  if (unsetField) {
+    const assignments = (node.body?.props ?? []).flatMap(prop =>
+      prop.$type === 'ElementStringProperty' && prop.$cstNode && patch[prop.key as ElementStringKey] === null ? [prop.$cstNode] : [],
+    );
+    edits.push(...unsetBodyTextEdits(source, assignments));
   }
   const lineEnding = lineEndingOf(source);
   for (const key of ELEMENT_STRING_KEYS) {
@@ -604,18 +642,30 @@ function buildDeclarationTextEdits(
     const inlineValue = anchor?.strings[index];
     const moved = cut >= 0 && index >= cut && previous !== undefined;
     const requested = patch[key];
+    if (requested === null) continue;
+    const assignments = (node.body?.props ?? []).filter(prop => prop.$type === 'ElementStringProperty' && prop.key === key);
     if (requested === undefined) {
       if (moved && typeof inlineValue === 'string' && (key !== 'summary' || inlineValue !== '')) {
         // Technology is single-line when it comes from the declaration header.
         const normalized = key === 'technology' ? toSingleLine(inlineValue) : inlineValue;
-        const literal = key === 'technology' && normalized !== removeIndent(inlineValue)
-          ? quoteOrdinaryText(normalized)
-          : source.slice(previous.offset, previous.end);
-        inserts.addProperty(inserts.innerIndent + key + ' ' + literal + '\n');
+        const last = assignments.at(-1);
+        const bodyValue = last && readMarkdownOrString(last);
+        const effectiveBody = key === 'summary' ? markdownOrString(bodyValue) : markdownAsString(bodyValue);
+        if (unsetField && effectiveBody === removeIndent(normalized)) continue;
+        const prefix = inserts.innerIndent + key + ' ';
+        if (key === 'technology' && normalized !== removeIndent(inlineValue)) {
+          inserts.addProperty(prefix + quoteOrdinaryText(normalized) + '\n');
+        } else {
+          const { offset, end } = previous;
+          inserts.addProperty(prefix + source.slice(offset, end) + '\n', [{ offset, end, at: prefix.length }]);
+        }
       }
       continue;
     }
-    const body = bodyTextTokens(node, key);
+    const body = assignments.flatMap(prop => {
+      const value = prop.value as { $cstNode?: CstNodeLike } | undefined;
+      return value?.$cstNode ? [value.$cstNode] : [];
+    });
     const format = (indent: string, existingLiteral?: string) =>
       formatElementText(key, requested, { indent, lineEnding, modelName, existingLiteral });
     const keepInline = !moved && previous !== undefined && (key !== 'summary' || inlineValue !== '');

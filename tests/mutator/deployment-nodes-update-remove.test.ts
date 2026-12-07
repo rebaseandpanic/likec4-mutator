@@ -23,6 +23,7 @@ import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { UpdateDeploymentNodePatch } from '../../src/mutator/deployment-ops.js';
 import type { MetadataPatch } from '../../src/mutator/metadata-ops.js';
 import type { TextInput } from '../../src/mutator/text-values.js';
+import { LikeC4Workspace } from '../../src/index.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import {
   buildLikeC4Model,
@@ -35,6 +36,85 @@ import {
 } from '../helpers/likec4-model.js';
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
+
+const nodeTextDefaults = "specification { deploymentNode vm { title 'Kind title' summary 'Kind summary' description 'Kind description' technology 'Kind tech' } }\n";
+
+it.each([["'Inline'", 'Inline'], ["''", 'Named']])(
+  'U04 unsets a node title and preserves summary precedence for %s during form conversion',
+  async (summary, expected) => {
+    const original = nodeTextDefaults + `deployment {\n  prod = vm 'Own title' /* inline */ ${summary} {\n` +
+      "    title /* keep title comment */ 'Masked'\n    summary 'First'\n    summary 'Named'\n  }\n}\n";
+    const mutator = LikeC4Mutator.fromFiles({ 'nodes.c4': original });
+    expect(mutator.getDeploymentNode('prod')).toMatchObject({ title: 'Own title', summary: expected });
+    expect(mutator.updateDeploymentNode('prod', { declarationForm: 'kind-first', title: null }).changedFiles).toEqual(['nodes.c4']);
+    const written = mutator.serialize()['nodes.c4']!;
+    expect(written).toContain('vm prod');
+    expect(written).not.toContain("'Own title'");
+    expect(written).not.toContain("'Masked'");
+    expect(written).toContain('/* inline */');
+    expect(written).toContain('/* keep title comment */');
+    expect(written).toContain("summary 'First'\n    summary 'Named'");
+    if (expected === 'Inline') expect(written).toContain("summary 'Inline'");
+    else expect(written).not.toContain("summary ''");
+    expect(mutator.getDeploymentNode('prod')).toMatchObject({ title: 'Kind title', summary: expected });
+    const native = await buildLikeC4Model(mutator.serialize());
+    expect(native.errors).toEqual([]);
+    expect(native.deployments.getters.prod).toMatchObject({ title: 'Kind title', summary: expected });
+  },
+);
+
+it('U04 clears node summary, description and technology and distinguishes empty and absent title', async () => {
+  const source = nodeTextDefaults + `deployment {
+  prod = vm '' 'Own summary' {
+    summary 'First'
+    summary /* keep */ 'Second'
+    description 'Own description'
+    technology 'Own tech'
+  }
+  empty = vm { summary '' }
+  absent = vm
+}
+`;
+  const mutator = LikeC4Mutator.fromFiles({ 'nodes.c4': source });
+  expect(mutator.getDeploymentNode('prod')?.title).toBe('');
+  expect(mutator.getDeploymentNode('empty')?.summary).toBe('');
+  expect(mutator.updateDeploymentNode('absent', { summary: null }).changedFiles).toEqual([]);
+  expect(mutator.serialize()['nodes.c4']).toBe(source);
+  mutator.updateDeploymentNode('prod', { summary: null, description: null, technology: null });
+  mutator.updateDeploymentNode('empty', { summary: null });
+  const written = mutator.serialize()['nodes.c4']!;
+  expect(written).not.toMatch(/Own summary|Own description|Own tech|'First'|'Second'|summary ''/);
+  expect(written).toContain("prod = vm ''");
+  expect(written).toContain('/* keep */');
+  const expected = { summary: 'Kind summary', description: 'Kind description', technology: 'Kind tech' };
+  expect(mutator.getDeploymentNode('prod')).toMatchObject(expected);
+  expect(mutator.getDeploymentNode('empty')?.summary).toBe('Kind summary');
+  const native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.getters.prod).toMatchObject(expected);
+});
+
+it('U05 proves a node text-only write before publishing and checks no-op source selection', async () => {
+  const broken = { 'nodes.c4': nodeTextDefaults + "deployment { prod = vm 'Own title' }\n}\n" };
+  const invalid = LikeC4Mutator.fromFiles(broken);
+  expect(invalid.validate().length).toBeGreaterThan(0);
+  expectRejected(invalid, 'title', 'prod', () => invalid.updateDeploymentNode('prod', { title: null }));
+
+  const sources = {
+    'app/m.c4': nodeTextDefaults + 'deployment { single = vm duplicate = vm }',
+    'shared/m.c4': 'deployment { duplicate = vm protectedHost = vm }',
+  };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: sources, configs: {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+  } })).bind('app');
+  for (const key of ['title', 'summary', 'description', 'technology'] as const) {
+    for (const id of ['duplicate', 'protectedHost', 'missing']) {
+      expectRejected(app, 'id', id, () => app.updateDeploymentNode(id, { [key]: null }));
+    }
+    expect(app.updateDeploymentNode('single', { [key]: null }).changedFiles).toEqual([]);
+    expect(app.serialize()).toEqual(sources);
+  }
+});
 
 it('reorders only the selected deployment node links and retains its trailing comment', async () => {
   const head = "specification { deploymentNode vm { link: https://default.example 'Default'; } }\ndeployment {\n";

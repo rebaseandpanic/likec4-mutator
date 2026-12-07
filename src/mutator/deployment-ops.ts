@@ -224,20 +224,27 @@ export type UpdateDeploymentInstancePatch = Omit<DeclarationPropertyPatch, 'body
 };
 
 /** Replace the target of an instance while preserving its deployment id. */
-export function instanceTargetEdits(declaration: DeploymentDeclaration, spelling: string): TextEdit[] {
+export function instanceTargetEdits(declaration: DeploymentDeclaration, spelling: string, preserveName = false): TextEdit[] {
   const node = declaration.node as {
     name?: string;
     $cstNode?: CstNodeLike;
-    target?: { $cstNode?: CstNodeLike };
+    target?: { $cstNode?: CstNodeLike; modelElement?: { value?: { $refNode?: CstNodeLike } } };
   };
   const target = node.target?.$cstNode;
   const start = node.$cstNode?.offset;
   if (!target || start === undefined) throw new InvalidWriteError('element', 'the instance has no recovered target token');
-  const edits: TextEdit[] = [{ offset: target.offset, end: target.end, newText: spelling }];
-  if (!node.name && spelling.split('.').at(-1) !== declaration.name) {
-    edits.push({ offset: start, end: start, newText: `${declaration.name} = ` });
+  const reference: TextEdit = { offset: target.offset, end: target.end, newText: spelling };
+  if (node.name) return [reference];
+  const originalName = preserveName ? node.target?.modelElement?.value?.$refNode : undefined;
+  const carryName = originalName && { offset: originalName.offset, end: originalName.end };
+  if (spelling.split('.').at(-1) !== declaration.name) {
+    return [reference, {
+      offset: start, end: start, newText: `${declaration.name} = `,
+      ...(carryName && { copies: [{ ...carryName, at: 0 }] }),
+    }];
   }
-  return edits;
+  if (carryName) reference.copies = [{ ...carryName, at: spelling.length - declaration.name.length }];
+  return [reference];
 }
 
 /**

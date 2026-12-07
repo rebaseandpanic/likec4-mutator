@@ -7,10 +7,181 @@
 import { describe, it, expect } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { C4Parser } from '../../src/parser/parser.js';
-import { buildLikeC4Model, plainText } from '../helpers/likec4-model.js';
+import { LikeC4Workspace } from '../../src/index.js';
+import { buildLikeC4Model, linkedCatalogueReferences, plainText } from '../helpers/likec4-model.js';
 
 type Txt = { txt?: string } | string | undefined;
 const text = (v: Txt): string | undefined => (typeof v === 'object' ? v?.txt : v);
+
+const textDefaults = `specification {
+  element service {
+    title 'Kind title'
+    summary 'Kind summary'
+    description 'Kind description'
+    technology 'Kind technology'
+  }
+  element storage { summary 'Storage summary' }
+}
+`;
+
+it.each(['title', 'summary', 'description', 'technology'] as const)(
+  'U01 removes every owned %s assignment and retains the internal comments',
+  async key => {
+    const positional = key === 'title' ? " 'inline'"
+      : key === 'summary' ? " 'Sibling title' 'inline'"
+        : key === 'technology' ? " 'Sibling title' 'Sibling summary' 'inline'" : " 'Sibling title'";
+    const sibling = key === 'description' ? 'summary' : 'description';
+    const before = textDefaults + `model {\n  app = service${positional} {\n` +
+      `    ${key} /* left\r\n       inside */ : // boundary\n      'first' /* before semicolon */ ;\r\n` +
+      `    ${key} 'last'\n    ${sibling} 'Kept'\n  }\n  neighbor = service\r\n}\n`;
+    const mutator = LikeC4Mutator.fromFiles({ 'model.c4': before });
+    const expected = `Kind ${key}`;
+    expect(mutator.getElement('app')?.[key]).toBe(key === 'description' ? 'last' : 'inline');
+    mutator.updateElement('app', { [key]: null });
+    const after = mutator.serialize()['model.c4']!;
+    expect(after).not.toContain("'first'");
+    expect(after).not.toContain("'last'");
+    expect(after).not.toContain("'inline'");
+    expect(after).toContain('/* left\r\n       inside */');
+    expect(after).toContain('// boundary\n');
+    expect(after).toContain('/* before semicolon */');
+    expect(after).toContain(`    ${sibling} 'Kept'\n  }\n  neighbor = service\r\n}\n`);
+    expect(mutator.getElement('app')?.[key]).toBe(expected);
+    expect(mutator.getElement('app')?.[sibling]).toBe('Kept');
+    const native = await buildLikeC4Model(mutator.serialize());
+    expect(native.errors).toEqual([]);
+    expect(plainText(native.elements.app?.[key])).toBe(expected);
+  },
+);
+
+it('U01 distinguishes authored empty and absent summaries', async () => {
+  const files = { 'model.c4': textDefaults + "model { app = service { summary '' } other = service }" };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.getElement('app')?.summary).toBe('');
+  expect(mutator.updateElement('other', { summary: null }).changedFiles).toEqual([]);
+  expect(mutator.serialize()).toEqual(files);
+  expect(mutator.updateElement('app', { summary: null }).changedFiles).toEqual(['model.c4']);
+  expect(mutator.serialize()['model.c4']).not.toContain("summary ''");
+  expect(mutator.getElement('app')?.summary).toBe('Kind summary');
+  expect(plainText((await buildLikeC4Model(mutator.serialize())).elements.app?.summary)).toBe('Kind summary');
+});
+
+it.each([false, true])('U01 exposes technology inference after unsetting own values (%s)', async infer => {
+  const files = { 'app/model.c4': "specification { element service }\nmodel { app = service 'T' '' 'own' { icon tech:go technology 'masked' } }" };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': JSON.stringify({ name: 'app', inferTechnologyFromIcon: infer }),
+  } });
+  const mutator = workspace.bind('app');
+  expect(mutator.getElement('app')?.technology).toBe('own');
+  mutator.updateElement('app', { technology: null });
+  expect(mutator.serialize()['app/model.c4']).not.toContain("technology 'masked'");
+  expect(mutator.serialize()['app/model.c4']).toContain('icon tech:go');
+  expect(mutator.getElement('app')?.technology).toBe(infer ? 'Go' : undefined);
+  const native = await buildLikeC4Model(mutator.serialize(), { inferTechnologyFromIcon: infer });
+  expect(native.errors).toEqual([]);
+  expect(native.elements.app?.technology ?? undefined).toBe(infer ? 'Go' : undefined);
+});
+
+it.each([["''", 'Named'], ["'   '", ''], ["'Inline'", 'Inline']])(
+  'U02 preserves the effective summary from %s and normalizes displaced technology',
+  async (summary, expected) => {
+    const files = { 'model.c4': textDefaults + `model {\n  app = service 'Title' ${summary} 'Type\\nScript' {\n` +
+      "    summary 'First'\n    summary 'Named'\n    technology 'Masked'\n  }\n}\n" };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.getElement('app')).toMatchObject({ summary: expected, technology: 'Type Script' });
+    mutator.updateElement('app', { title: null });
+    const after = mutator.serialize()['model.c4']!;
+    expect(after).toContain("summary 'First'\n    summary 'Named'");
+    expect(after).toContain("technology 'Masked'");
+    expect(after).toContain("technology 'Type Script'");
+    expect(after).not.toContain("service 'Title'");
+    expect(mutator.getElement('app')).toMatchObject({ title: 'Kind title', summary: expected, technology: 'Type Script' });
+    const native = await buildLikeC4Model(mutator.serialize());
+    expect(native.errors).toEqual([]);
+    expect(plainText(native.elements.app?.summary) ?? '').toBe(expected);
+    expect(native.elements.app?.technology).toBe('Type Script');
+  },
+);
+
+it('U02 refuses to shift the fourth literal and permits an independent body unset', () => {
+  const files = { 'model.c4': textDefaults + "model { app = service 'T' 'S' 'K' 'opaque' { description 'Owned' } }" };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(() => mutator.updateElement('app', { summary: null })).toThrow(expect.objectContaining({ field: 'summary' }));
+  expect(mutator.serialize()).toEqual(files);
+  mutator.updateElement('app', { description: null });
+  expect(mutator.serialize()['model.c4']).toContain("app = service 'T' 'S' 'K' 'opaque'");
+  expect(mutator.getElement('app')?.description).toBe('Kind description');
+});
+
+it('U03 composes kind and form with an unset and keeps references and neighboring source', async () => {
+  const source = textDefaults + "model {\n  app = service 'T' 'Own summary'\n  neighbor = service\n  neighbor -> app\n}\n";
+  const files = { 'model.c4': source };
+  const moved = LikeC4Mutator.fromFiles(files);
+  moved.updateElement('app', { declarationForm: 'kind-first', title: null });
+  const after = moved.serialize()['model.c4']!;
+  expect(after).toContain("service app {\n    summary 'Own summary'");
+  expect(after).toContain('  neighbor = service\n  neighbor -> app\n}\n');
+  expect(moved.getElement('app')).toMatchObject({ title: 'Kind title', summary: 'Own summary' });
+  expect(await linkedCatalogueReferences(moved.serialize())).toContainEqual(
+    expect.objectContaining({ text: 'app', target: { model: 'app' } }),
+  );
+  const changedKind = LikeC4Mutator.fromFiles(files);
+  changedKind.updateElement('app', { kind: 'storage', summary: null });
+  expect(changedKind.serialize()['model.c4']).toContain("app = storage 'T'");
+  expect(changedKind.serialize()['model.c4']).not.toContain('Own summary');
+  expect(changedKind.getElement('app')).toMatchObject({ kind: 'storage', summary: 'Storage summary' });
+  expect(plainText((await buildLikeC4Model(changedKind.serialize())).elements.app?.summary)).toBe('Storage summary');
+});
+
+it('U03 applies authored selection before an absent-field no-op and rejects unproved text-only changes', async () => {
+  const root = 'provider/model.c4';
+  const main = 'consumer/model.c4';
+  const shared = 'shared/model.c4';
+  const files = {
+    [root]: textDefaults + 'model { remote = service }',
+    [main]: "import remote from 'provider'\n" + textDefaults + 'model { app = service local = service }',
+    [shared]: 'model { sharedApp = service app = service }',
+  };
+  const configs = {
+    'provider/likec4.config.json': '{"name":"provider"}',
+    'consumer/likec4.config.json': '{"name":"consumer","include":{"paths":["../shared"]}}',
+  };
+  const consumer = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('consumer');
+  for (const fqn of ['app', 'sharedApp', '@provider.remote']) {
+    expect(() => consumer.updateElement(fqn, { summary: null })).toThrow(expect.objectContaining({ field: 'fqn' }));
+    expect(consumer.serialize()).toEqual(files);
+  }
+  expect(consumer.updateElement('local', { summary: null }).changedFiles).toEqual([]);
+  expect(consumer.serialize()).toEqual(files);
+  const unproved = { 'm.c4': textDefaults + "model { app = service 'T' } views { view v of app.missing { include * } }" };
+  expect(await linkedCatalogueReferences(unproved)).toContainEqual(expect.objectContaining({ text: 'app.missing', target: null }));
+  const flat = LikeC4Mutator.fromFiles(unproved);
+  expect(() => flat.updateElement('app', { title: null })).toThrow(expect.objectContaining({ field: 'title' }));
+  expect(flat.serialize()).toEqual(unproved);
+});
+
+it('U09 combines unset and extension cleanup and rolls everything back on a protected contribution', async () => {
+  const file = 'app/m.c4';
+  const extension = 'common/ext.c4';
+  const files = {
+    [file]: textDefaults + "specification { tag old tag next }\nmodel { app = service { summary 'Owned' } }\n",
+    [extension]: "model { extend app { #old; link https://example.com/old; metadata { item 'Old' } } }\n",
+  };
+  const patch = { summary: null, tags: ['next'], links: [{ url: 'https://example.com/new' }], metadata: { item: 'New' } };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateElement('app', patch).changedFiles).toEqual(expect.arrayContaining([file, extension]));
+  expect(mutator.getElement('app')).toMatchObject({
+    summary: 'Kind summary', tags: ['next'], links: [{ url: 'https://example.com/new' }], metadata: { item: 'New' },
+  });
+  expect(mutator.serialize()[extension]).not.toContain('#old');
+  expect(mutator.serialize()[extension]).not.toContain('https://example.com/old');
+  expect(mutator.serialize()[extension]).not.toContain("'Old'");
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../common"]}}',
+  } })).bind('app');
+  expect(() => app.updateElement('app', patch)).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'file' }));
+  expect(app.serialize()).toEqual(files);
+});
 
 const SOURCE = `specification { element service }
 model {
