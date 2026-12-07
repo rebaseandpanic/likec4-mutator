@@ -2025,6 +2025,622 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-07T00:21:47Z",
+      "digest": "sha256:7b937c7ad6f86450627866cdbebc8a8932bc08ce4f8aa4b346ec1d7d139b7aa5",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "keepLineComments",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 27,
+            "line": 340,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7b937c7ad6f86450627866cdbebc8a8932bc08ce4f8aa4b346ec1d7d139b7aa5",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 341,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "keepLineComments"
+      },
+      "reason": "Forcing the link-comment preservation branch during an unrelated body relayout can retain extra existing comment trivia. It preserves DSL tokens and bindings. An assertion would require those unrelated existing bytes to be normalized.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:48Z",
+      "digest": "sha256:2a1ec40051c9ebf81d051d1d16b2be81fa916f43052b56ad30a4c2b9cf5ed3a4",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "sha256:11b604c6ba2aba0f045aa2be9633f6714d80c621861074be1a2174e56414e5dd",
+          "gaps": [],
+          "mutator": "MethodExpression",
+          "position": {
+            "end": 11,
+            "line": 341,
+            "start": 26
+          },
+          "replacement": "commentRanges(rendered)",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2a1ec40051c9ebf81d051d1d16b2be81fa916f43052b56ad30a4c2b9cf5ed3a4",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 342,
+        "mutator": "MethodExpression",
+        "replacement": "commentRanges(rendered)",
+        "source": "sha256:11b604c6ba2aba0f045aa2be9633f6714d80c621861074be1a2174e56414e5dd"
+      },
+      "reason": "The broader comment candidate list still preserves every eligible standalone link comment. Its only additional effect is to carry indentation or line endings of non-standalone and block comments during relayout.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:49Z",
+      "digest": "sha256:2a637f51dd35c5bbe555d8ec6c99d64191b90b13507c2a622b17d999ca1293de",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(line !== 0 || start !== from)\n            && rendered.startsWith('//', offset)",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 49,
+            "line": 343,
+            "start": 18
+          },
+          "replacement": "line !== 0 || start !== from || rendered.startsWith('//', offset)",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2a637f51dd35c5bbe555d8ec6c99d64191b90b13507c2a622b17d999ca1293de",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 344,
+        "mutator": "LogicalOperator",
+        "replacement": "line !== 0 || start !== from || rendered.startsWith('//', offset)",
+        "source": "(line !== 0 || start !== from)\n            && rendered.startsWith('//', offset)"
+      },
+      "reason": "Broadening the standalone comment predicate leaves all actual standalone link comments eligible. The extra candidates affect indentation or line endings of other comment forms without dropping DSL properties or binding changes.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:50Z",
+      "digest": "sha256:2c678c617af349ace9d3390b79aaed1b8439e47645ceb05dd3fb2cbf80fd27f2",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "line !== 0 || start !== from",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 47,
+            "line": 343,
+            "start": 19
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2c678c617af349ace9d3390b79aaed1b8439e47645ceb05dd3fb2cbf80fd27f2",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 344,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "line !== 0 || start !== from"
+      },
+      "reason": "The extra eligible comment is already on the opening-brace line. Treating it as standalone may preserve its indentation or line break during relayout, without changing the nearby link, its vacated comment slot, or source bindings.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:49Z",
+      "digest": "sha256:6e4c6897a2cb9319594334c7535f14dbacc6eeb8fe3fe81da462dc87f2b3da6e",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(line !== 0 || start !== from)\n            && rendered.startsWith('//', offset) && /^[ \\t]*$/.test(rendered.slice(line, offset))",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 98,
+            "line": 343,
+            "start": 18
+          },
+          "replacement": "(line !== 0 || start !== from) && rendered.startsWith('//', offset) || /^[ \\t]*$/.test(rendered.slice(line, offset))",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6e4c6897a2cb9319594334c7535f14dbacc6eeb8fe3fe81da462dc87f2b3da6e",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 344,
+        "mutator": "LogicalOperator",
+        "replacement": "(line !== 0 || start !== from) && rendered.startsWith('//', offset) || /^[ \\t]*$/.test(rendered.slice(line, offset))",
+        "source": "(line !== 0 || start !== from)\n            && rendered.startsWith('//', offset) && /^[ \\t]*$/.test(rendered.slice(line, offset))"
+      },
+      "reason": "Broadening the standalone comment predicate leaves all actual standalone link comments eligible. The extra candidates affect indentation or line endings of other comment forms without dropping DSL properties or binding changes.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:48Z",
+      "digest": "sha256:a76cd86e67c2c6d10651301dec6e522ab8632b9c0f6bdd803adf9b713624b8c9",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(line !== 0 || start !== from)\n            && rendered.startsWith('//', offset) && /^[ \\t]*$/.test(rendered.slice(line, offset))",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 98,
+            "line": 343,
+            "start": 18
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra76cd86e67c2c6d10651301dec6e522ab8632b9c0f6bdd803adf9b713624b8c9",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 344,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "(line !== 0 || start !== from)\n            && rendered.startsWith('//', offset) && /^[ \\t]*$/.test(rendered.slice(line, offset))"
+      },
+      "reason": "The broader comment candidate list still preserves every eligible standalone link comment. Its only additional effect is to carry indentation or line endings of non-standalone and block comments during relayout.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:49Z",
+      "digest": "sha256:d493058bf451068dd6af7e94b8eed3a0abff7dd87a8a5c79456146175f16b73c",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(line !== 0 || start !== from)\n            && rendered.startsWith('//', offset)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 49,
+            "line": 343,
+            "start": 18
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd493058bf451068dd6af7e94b8eed3a0abff7dd87a8a5c79456146175f16b73c",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 344,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "(line !== 0 || start !== from)\n            && rendered.startsWith('//', offset)"
+      },
+      "reason": "Broadening the standalone comment predicate leaves all actual standalone link comments eligible. The extra candidates affect indentation or line endings of other comment forms without dropping DSL properties or binding changes.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:52Z",
+      "digest": "sha256:4b82cf36696769170176f6c748fe72a8def06988cce44fb03548adcfd88b1e40",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "/^[ \\t]*$/",
+          "gaps": [],
+          "mutator": "Regex",
+          "position": {
+            "end": 63,
+            "line": 344,
+            "start": 53
+          },
+          "replacement": "/^[ \\t]*/",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4b82cf36696769170176f6c748fe72a8def06988cce44fb03548adcfd88b1e40",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 345,
+        "mutator": "Regex",
+        "replacement": "/^[ \\t]*/",
+        "source": "/^[ \\t]*$/"
+      },
+      "reason": "Removing a regex anchor additionally admits a line comment after surviving code. The effect is limited to preserving that inline comment line break, while eligible standalone link comments and DSL bindings stay intact.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:52Z",
+      "digest": "sha256:a852d1a15ea6fe419c30b17458135641c73c3e5a197f5dc2243aa491e808750f",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "/^[ \\t]*$/",
+          "gaps": [],
+          "mutator": "Regex",
+          "position": {
+            "end": 63,
+            "line": 344,
+            "start": 53
+          },
+          "replacement": "/[ \\t]*$/",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra852d1a15ea6fe419c30b17458135641c73c3e5a197f5dc2243aa491e808750f",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 345,
+        "mutator": "Regex",
+        "replacement": "/[ \\t]*$/",
+        "source": "/^[ \\t]*$/"
+      },
+      "reason": "Removing a regex anchor additionally admits a line comment after surviving code. The effect is limited to preserving that inline comment line break, while eligible standalone link comments and DSL bindings stay intact.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:51Z",
+      "digest": "sha256:b2182c3f8784ed930d08c29f1e12a7debb038c51a5d6ced7c440cec7df257d2d",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'//'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 40,
+            "line": 344,
+            "start": 36
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rb2182c3f8784ed930d08c29f1e12a7debb038c51a5d6ced7c440cec7df257d2d",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 345,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'//'"
+      },
+      "reason": "An empty prefix match additionally accepts a whitespace-prefixed block comment. It can retain adjacent trivia and does not remove or reorder an eligible standalone link comment.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:53Z",
+      "digest": "sha256:718fe366afc0ecf1ab3d9260936c06d3fb626d6d81fcec68f8d8ade44512d00a",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "/^(?:\\r\\n|[\\r\\n])/",
+          "gaps": [],
+          "mutator": "Regex",
+          "position": {
+            "end": 44,
+            "line": 352,
+            "start": 26
+          },
+          "replacement": "/(?:\\r\\n|[\\r\\n])/",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r718fe366afc0ecf1ab3d9260936c06d3fb626d6d81fcec68f8d8ade44512d00a",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 353,
+        "mutator": "Regex",
+        "replacement": "/(?:\\r\\n|[\\r\\n])/",
+        "source": "/^(?:\\r\\n|[\\r\\n])/"
+      },
+      "reason": "The eligible line-comment token consumes every character up to CR or LF. Any following line ending therefore begins at index zero, so anchoring the token-ending match cannot change the result.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:54Z",
+      "digest": "sha256:d89e9cbf2ea474984ff1d8c4b0d4f54f0593feac613a5d1a5c2737593c844d69",
+      "fingerprint": {
+        "file": "src/mutator/body-layout.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7040373c290a50519e24353f566c77a2c0e404dc8fe066a0c6a62e80e0f0634a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ending?.[0]",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 45,
+            "line": 353,
+            "start": 34
+          },
+          "replacement": "ending[0]",
+          "scope": null,
+          "tree": "src/mutator/body-layout.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/body-layout.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd89e9cbf2ea474984ff1d8c4b0d4f54f0593feac613a5d1a5c2737593c844d69",
+      "readable": {
+        "file": "src/mutator/body-layout.ts",
+        "line": 354,
+        "mutator": "OptionalChaining",
+        "replacement": "ending[0]",
+        "source": "ending?.[0]"
+      },
+      "reason": "An eligible trailing line comment in a valid braced body is followed by its preserved line ending before the next visible child anchor or closing brace. The optional match is present for these rewrites.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:33Z",
+      "digest": "sha256:0709c1c3eef5ff9f9178014e8c5d542ea8378c8e3562293120a4d1924b9a846a",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "start > payloadStart",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 31,
+            "line": 134,
+            "start": 11
+          },
+          "replacement": "start >= payloadStart",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r0709c1c3eef5ff9f9178014e8c5d542ea8378c8e3562293120a4d1924b9a846a",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 135,
+        "mutator": "EqualityOperator",
+        "replacement": "start >= payloadStart",
+        "source": "start > payloadStart"
+      },
+      "reason": "The newly evaluated case is exactly start equal to the source payload boundary. Its preceding code unit is the BOM or an out-of-bounds access, neither of which is CR.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:33Z",
+      "digest": "sha256:54a35389c60611bbf95b63f50dd8df2308e05ecf6fe4625ecd16b63b340cae71",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "start > payloadStart",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 31,
+            "line": 134,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r54a35389c60611bbf95b63f50dd8df2308e05ecf6fe4625ecd16b63b340cae71",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 135,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "start > payloadStart"
+      },
+      "reason": "The newly evaluated case is exactly start equal to the source payload boundary. Its preceding code unit is the BOM or an out-of-bounds access, neither of which is CR.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
       "date": "2026-12-06T07:46:50Z",
       "digest": "sha256:2d7c0298cb7fb9834568802d8078809cdc810d2b74128d6ed84efb764e0675ac",
       "fingerprint": {
@@ -2333,6 +2949,1238 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-07T00:21:34Z",
+      "digest": "sha256:ddd14926c79216ca388305608b7ce7d840ab2b227de2fedc79f7bf3b3080902e",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "node.body?.props",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 69,
+            "line": 397,
+            "start": 53
+          },
+          "replacement": "node.body.props",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rddd14926c79216ca388305608b7ce7d840ab2b227de2fedc79f7bf3b3080902e",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 398,
+        "mutator": "OptionalChaining",
+        "replacement": "node.body.props",
+        "source": "node.body?.props"
+      },
+      "reason": "Every current caller reaches link planning only after establishing a real body with a CST. Bodyless declarations use their own body creation path, and kind updates use planLinkReplacement directly.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:35Z",
+      "digest": "sha256:8a1b5e8e763a020d8bef32a910d1abc3bf422cc22126da0d4e7645d5750df508",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "neighbors => [...neighbors]",
+          "gaps": [],
+          "mutator": "ArrowFunction",
+          "position": {
+            "end": 65,
+            "line": 399,
+            "start": 38
+          },
+          "replacement": "() => undefined",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8a1b5e8e763a020d8bef32a910d1abc3bf422cc22126da0d4e7645d5750df508",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 400,
+        "mutator": "ArrowFunction",
+        "replacement": "() => undefined",
+        "source": "neighbors => [...neighbors]"
+      },
+      "reason": "Each current caller coalesces an absent planner result to the original edits. Replacing a copied list with this fallback applies the same edits, including properties already queued in BodyInsertions.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:35Z",
+      "digest": "sha256:abf54b60d7f8743794be9557f0cb882a0bd61e854b8dbdd7dfb939e553de65bc",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "neighbors => insert ? [...neighbors, insert] : [...neighbors]",
+          "gaps": [],
+          "mutator": "ArrowFunction",
+          "position": {
+            "end": 73,
+            "line": 406,
+            "start": 12
+          },
+          "replacement": "() => undefined",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rabf54b60d7f8743794be9557f0cb882a0bd61e854b8dbdd7dfb939e553de65bc",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 407,
+        "mutator": "ArrowFunction",
+        "replacement": "() => undefined",
+        "source": "neighbors => insert ? [...neighbors, insert] : [...neighbors]"
+      },
+      "reason": "Each current caller coalesces an absent planner result to the original edits. Replacing a copied list with this fallback applies the same edits, including properties already queued in BodyInsertions.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:36Z",
+      "digest": "sha256:e7eab4f0bf4930023725df74699a4857db3fa2a2f9afa61ab59b620675152cad",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "exact",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 14,
+            "line": 455,
+            "start": 9
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re7eab4f0bf4930023725df74699a4857db3fa2a2f9afa61ab59b620675152cad",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 456,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "exact"
+      },
+      "reason": "The added delete call can only receive undefined after a failed exact lookup. The remaining set holds only LinkOccurrence objects, so deleting undefined leaves the set and output unchanged.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:36Z",
+      "digest": "sha256:667c278f136ce31d32e793c265344ab867038fe15269b1207a36aa59deadeb30",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "''",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 19,
+            "line": 486,
+            "start": 17
+          },
+          "replacement": "\"Stryker was here!\"",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r667c278f136ce31d32e793c265344ab867038fe15269b1207a36aa59deadeb30",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 487,
+        "mutator": "StringLiteral",
+        "replacement": "\"Stryker was here!\"",
+        "source": "''"
+      },
+      "reason": "Only kind cleanup omits innerIndent. Its replacement list is empty, so none of the mappings that read the default indentation run. All callers with replacement links pass indentation explicitly.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:37Z",
+      "digest": "sha256:b4968b41214a6b150b7474aa06a8a23147b1d9b7d588d458239456e0779adfba",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "offset - 1",
+          "gaps": [],
+          "mutator": "ArithmeticOperator",
+          "position": {
+            "end": 99,
+            "line": 497,
+            "start": 89
+          },
+          "replacement": "offset + 1",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rb4968b41214a6b150b7474aa06a8a23147b1d9b7d588d458239456e0779adfba",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 498,
+        "mutator": "ArithmeticOperator",
+        "replacement": "offset + 1",
+        "source": "offset - 1"
+      },
+      "reason": "The two extra positions searched by lastIndexOf are the first two code units of the LinkProperty CST, which starts with the fixed keyword link. Neither position can contain LF.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:38Z",
+      "digest": "sha256:fe229bef82b31eed44d4594a7f8a107afc1d0c88ee0c0a1476f8695169af5491",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "/^[ \\t]*/",
+          "gaps": [],
+          "mutator": "Regex",
+          "position": {
+            "end": 34,
+            "line": 498,
+            "start": 25
+          },
+          "replacement": "/[ \\t]*/",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rfe229bef82b31eed44d4594a7f8a107afc1d0c88ee0c0a1476f8695169af5491",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 499,
+        "mutator": "Regex",
+        "replacement": "/[ \\t]*/",
+        "source": "/^[ \\t]*/"
+      },
+      "reason": "The greedy horizontal whitespace matcher accepts an empty prefix. With or without the start anchor, exec therefore starts at index zero and reads the same indentation.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:41Z",
+      "digest": "sha256:50124cd79a5c081b52cdde064b6da4e7fcdff1e3b775d0228b83005f4fb16605",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.end <= offset",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 108,
+            "line": 508,
+            "start": 90
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r50124cd79a5c081b52cdde064b6da4e7fcdff1e3b775d0228b83005f4fb16605",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 509,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "edit.end <= offset"
+      },
+      "reason": "The extra accepted range would start before the link and cross into its token span. Existing neighboring property editors stop by the next token and never generate that overlapping input.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:40Z",
+      "digest": "sha256:bfcf2970c4e5f30fe9f262e63fb84f32c256dd9fd9a7b7195fb70c2c4400972a",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.end > lineStart",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 86,
+            "line": 508,
+            "start": 66
+          },
+          "replacement": "edit.end >= lineStart",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbfcf2970c4e5f30fe9f262e63fb84f32c256dd9fd9a7b7195fb70c2c4400972a",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 509,
+        "mutator": "EqualityOperator",
+        "replacement": "edit.end >= lineStart",
+        "source": "edit.end > lineStart"
+      },
+      "reason": "An edit ending exactly at the link line start is a whole preceding-line edit. The fold encloses more source, but existing producers keep the same rendered prefix and line boundary. Testing a difference would require a synthetic boundary edit.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:39Z",
+      "digest": "sha256:e66c15a47c819de67cfc14ad1208339bae29a577a566cf4f9b738c9f62d74f2a",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset < offset",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 62,
+            "line": 508,
+            "start": 42
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re66c15a47c819de67cfc14ad1208339bae29a577a566cf4f9b738c9f62d74f2a",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 509,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "edit.offset < offset"
+      },
+      "reason": "The only extra neighbor with end at or before the link start and offset at or after it is an empty edit at that boundary. Actual property and layout producers do not insert a zero-width edit inside the old link slot.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:39Z",
+      "digest": "sha256:ed84ef0faf88a54f2798ec9b6ca36a6b7e8b183af1b6cb156e6cebfae5a33416",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset < offset",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 62,
+            "line": 508,
+            "start": 42
+          },
+          "replacement": "edit.offset <= offset",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "red84ef0faf88a54f2798ec9b6ca36a6b7e8b183af1b6cb156e6cebfae5a33416",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 509,
+        "mutator": "EqualityOperator",
+        "replacement": "edit.offset <= offset",
+        "source": "edit.offset < offset"
+      },
+      "reason": "The only extra neighbor with end at or before the link start and offset at or after it is an empty edit at that boundary. Actual property and layout producers do not insert a zero-width edit inside the old link slot.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:43Z",
+      "digest": "sha256:423789f08b2b043978d389177e7a9fcf6d7776946e68a07c97aad684404c8b9e",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "prior.length > 0",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 27,
+            "line": 510,
+            "start": 11
+          },
+          "replacement": "prior.length >= 0",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r423789f08b2b043978d389177e7a9fcf6d7776946e68a07c97aad684404c8b9e",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 511,
+        "mutator": "EqualityOperator",
+        "replacement": "prior.length >= 0",
+        "source": "prior.length > 0"
+      },
+      "reason": "The additional non-own-line case has an empty prior set. The horizontal gap trims to empty, no copies are carried, and both branches emit exactly the same renderings and original comment.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:42Z",
+      "digest": "sha256:bb7887a14e86b61b08f34cf7d35c9523e8fd439b7ac34fa0ba12907506a7254c",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "prior.length > 0 && !ownLine",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 39,
+            "line": 510,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbb7887a14e86b61b08f34cf7d35c9523e8fd439b7ac34fa0ba12907506a7254c",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 511,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "prior.length > 0 && !ownLine"
+      },
+      "reason": "With no prior edits, folding the horizontal gap generates the same link and comment lines. Obtaining a difference requires an edit inside the whitespace prefix of a link-only line, which no current neighbor producer supplies.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:42Z",
+      "digest": "sha256:d5937c2a223d11fa08dffef94b08bc8ea189289e606c3dcfb9ca625dc80d773a",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "prior.length > 0 && !ownLine",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 39,
+            "line": 510,
+            "start": 11
+          },
+          "replacement": "prior.length > 0 || !ownLine",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd5937c2a223d11fa08dffef94b08bc8ea189289e606c3dcfb9ca625dc80d773a",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 511,
+        "mutator": "LogicalOperator",
+        "replacement": "prior.length > 0 || !ownLine",
+        "source": "prior.length > 0 && !ownLine"
+      },
+      "reason": "With no prior edits, folding the horizontal gap generates the same link and comment lines. Obtaining a difference requires an edit inside the whitespace prefix of a link-only line, which no current neighbor producer supplies.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:43Z",
+      "digest": "sha256:ddb882ada8b2af5dd56b3ca19a7f6fa8852f62d103cbcf1e58f65429d6ff6dce",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "prior.length > 0",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 27,
+            "line": 510,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rddb882ada8b2af5dd56b3ca19a7f6fa8852f62d103cbcf1e58f65429d6ff6dce",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 511,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "prior.length > 0"
+      },
+      "reason": "The additional non-own-line case has an empty prior set. The horizontal gap trims to empty, no copies are carried, and both branches emit exactly the same renderings and original comment.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:44Z",
+      "digest": "sha256:38fb0f8f658d650487ed94a75e49d55d564314ba5dad3b59828fa29c04f4ad93",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "length > 0",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 30,
+            "line": 522,
+            "start": 20
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r38fb0f8f658d650487ed94a75e49d55d564314ba5dad3b59828fa29c04f4ad93",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 523,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "length > 0"
+      },
+      "reason": "The newly retained range is empty or reversed at or beyond the clipped prefix boundary. It cannot carry a nonempty source token or merge into an earlier positive copy, and the layout intersection discards it.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:44Z",
+      "digest": "sha256:81e2f0b6f9589c42968585ff35080ed3d2679ecfc00ca3476b8b8f7d5fbe0ec2",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "length > 0",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 30,
+            "line": 522,
+            "start": 20
+          },
+          "replacement": "length >= 0",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r81e2f0b6f9589c42968585ff35080ed3d2679ecfc00ca3476b8b8f7d5fbe0ec2",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 523,
+        "mutator": "EqualityOperator",
+        "replacement": "length >= 0",
+        "source": "length > 0"
+      },
+      "reason": "The newly retained range is empty or reversed at or beyond the clipped prefix boundary. It cannot carry a nonempty source token or merge into an earlier positive copy, and the layout intersection discards it.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:45Z",
+      "digest": "sha256:d2b35e8e7898cf34682fbd019be07ccbd23ed2feefe498bc90796cf6e399e207",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 78,
+            "line": 522,
+            "start": 76
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd2b35e8e7898cf34682fbd019be07ccbd23ed2feefe498bc90796cf6e399e207",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 523,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "The injected string has no source or destination range, so it cannot carry a reference and is discarded by the layout intersection. Positive copied spans and the rendered source are unchanged.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:46Z",
+      "digest": "sha256:8c201cf7f12e5468842e71189734922365b931a9e9b110f571509ae8a7b9ade1",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "true",
+          "gaps": [],
+          "mutator": "BooleanLiteral",
+          "position": {
+            "end": 73,
+            "line": 526,
+            "start": 69
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8c201cf7f12e5468842e71189734922365b931a9e9b110f571509ae8a7b9ade1",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 527,
+        "mutator": "BooleanLiteral",
+        "replacement": "false",
+        "source": "true"
+      },
+      "reason": "The fold normalizes generated text once before composing it. Its declared source copies preserve original bytes and its untouched comment remains outside. Another pass differs only for an unrepresented neighbor combining a deliberate generated lone LF with no source copy in a CRLF file.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:55Z",
+      "digest": "sha256:3f2ec7484ececb8efc64e05fa3808ced2d740482d704ac9e93ccdc991d03b62c",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset < offset",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 33,
+            "line": 543,
+            "start": 13
+          },
+          "replacement": "edit.offset <= offset",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r3f2ec7484ececb8efc64e05fa3808ced2d740482d704ac9e93ccdc991d03b62c",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 544,
+        "mutator": "EqualityOperator",
+        "replacement": "edit.offset <= offset",
+        "source": "edit.offset < offset"
+      },
+      "reason": "A real preceding neighbor is a nonempty sibling range ending at or before the link tokens. These caller paths cannot build a crossing range or a zero-width property edit at the start of the link, so the additional cases do not change public output.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:55Z",
+      "digest": "sha256:a03901e52f15989875bb1c616f39304b54f1ef24a06f57186efd56b84d13e842",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.end <= offset",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 55,
+            "line": 543,
+            "start": 37
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra03901e52f15989875bb1c616f39304b54f1ef24a06f57186efd56b84d13e842",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 544,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "edit.end <= offset"
+      },
+      "reason": "A real preceding neighbor is a nonempty sibling range ending at or before the link tokens. These caller paths cannot build a crossing range or a zero-width property edit at the start of the link, so the additional cases do not change public output.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:55Z",
+      "digest": "sha256:ddb87a542a2166588a6ce3b507655d8ed79ab69f9d886cadb27258ebf6199fe4",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset < offset",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 33,
+            "line": 543,
+            "start": 13
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rddb87a542a2166588a6ce3b507655d8ed79ab69f9d886cadb27258ebf6199fe4",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 544,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "edit.offset < offset"
+      },
+      "reason": "A real preceding neighbor is a nonempty sibling range ending at or before the link tokens. These caller paths cannot build a crossing range or a zero-width property edit at the start of the link, so the additional cases do not change public output.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:55Z",
+      "digest": "sha256:fd18bb9a1e44e58c72f1c6a11996686c641d45898d3fb560848769d3d35fc48c",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset < offset && edit.end <= offset",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 55,
+            "line": 543,
+            "start": 13
+          },
+          "replacement": "edit.offset < offset || edit.end <= offset",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rfd18bb9a1e44e58c72f1c6a11996686c641d45898d3fb560848769d3d35fc48c",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 544,
+        "mutator": "LogicalOperator",
+        "replacement": "edit.offset < offset || edit.end <= offset",
+        "source": "edit.offset < offset && edit.end <= offset"
+      },
+      "reason": "A real preceding neighbor is a nonempty sibling range ending at or before the link tokens. These caller paths cannot build a crossing range or a zero-width property edit at the start of the link, so the additional cases do not change public output.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:56Z",
+      "digest": "sha256:5ba00c2cb361237ead7bb4525f12b3bdda04ba68b5fea6f4541003dccbbe4e80",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.end > end",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 49,
+            "line": 544,
+            "start": 35
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r5ba00c2cb361237ead7bb4525f12b3bdda04ba68b5fea6f4541003dccbbe4e80",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 545,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "edit.end > end"
+      },
+      "reason": "A real following neighbor is a nonempty sibling range starting at or after the link tokens. Crossing ranges and zero-width body property insertions at the link boundary do not reach this loop.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:56Z",
+      "digest": "sha256:5e8fffaf5bd9b7f5377838fa76b051ed0949ff9ace6c0e9ee6879bd73a894c42",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset >= end && edit.end > end",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 49,
+            "line": 544,
+            "start": 13
+          },
+          "replacement": "edit.offset >= end || edit.end > end",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r5e8fffaf5bd9b7f5377838fa76b051ed0949ff9ace6c0e9ee6879bd73a894c42",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 545,
+        "mutator": "LogicalOperator",
+        "replacement": "edit.offset >= end || edit.end > end",
+        "source": "edit.offset >= end && edit.end > end"
+      },
+      "reason": "A real following neighbor is a nonempty sibling range starting at or after the link tokens. Crossing ranges and zero-width body property insertions at the link boundary do not reach this loop.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:56Z",
+      "digest": "sha256:90dd82ca231338c37244041b8b47b7049fd9813f11c484da519ed66603c4248c",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.end > end",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 49,
+            "line": 544,
+            "start": 35
+          },
+          "replacement": "edit.end >= end",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r90dd82ca231338c37244041b8b47b7049fd9813f11c484da519ed66603c4248c",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 545,
+        "mutator": "EqualityOperator",
+        "replacement": "edit.end >= end",
+        "source": "edit.end > end"
+      },
+      "reason": "A real following neighbor is a nonempty sibling range starting at or after the link tokens. Crossing ranges and zero-width body property insertions at the link boundary do not reach this loop.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:56Z",
+      "digest": "sha256:a5ddebb1dbcc58b5a6305da143c0e610738b0c0fe0c919c07f6c7a333fb92b0f",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset >= end",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 31,
+            "line": 544,
+            "start": 13
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra5ddebb1dbcc58b5a6305da143c0e610738b0c0fe0c919c07f6c7a333fb92b0f",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 545,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "edit.offset >= end"
+      },
+      "reason": "A real following neighbor is a nonempty sibling range starting at or after the link tokens. Crossing ranges and zero-width body property insertions at the link boundary do not reach this loop.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:57Z",
+      "digest": "sha256:4dc047148f1805a7b6285ba7c32da8ba63f0783ced51afa00d37bfbb96f7b259",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85c73f794d375dcdc6427bf12cd39795c8a5b80f7e5d02bb81c43f5b2bb321cd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "written.at(-1)?.endsWithUrl",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 52,
+            "line": 554,
+            "start": 25
+          },
+          "replacement": "written.at(-1).endsWithUrl",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4dc047148f1805a7b6285ba7c32da8ba63f0783ced51afa00d37bfbb96f7b259",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 555,
+        "mutator": "OptionalChaining",
+        "replacement": "written.at(-1).endsWithUrl",
+        "source": "written.at(-1)?.endsWithUrl"
+      },
+      "reason": "This branch executes only when the dense written link list is nonempty, so its last entry exists and optional chaining has the same result.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
       "date": "2026-12-06T07:46:53Z",
       "digest": "sha256:9129854991bd1b2399f4aabeb0c04125fa317c6bed1c7c64587973940c1be390",
       "fingerprint": {
@@ -2419,6 +4267,138 @@
       },
       "reason": "Every selected instance has a start token. The remaining condition still rejects a missing target CST.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-07T00:21:32Z",
+      "digest": "sha256:9468b59c44a6db89020d1bb65fe4594dd66708e975765b60416fde30241b2bb6",
+      "fingerprint": {
+        "file": "src/mutator/element-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:9e60fc85d1e2b7c2f747739b1968bbc5aa3b689455593d4a8322baf4bf37cd7e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "offset === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 30,
+            "line": 248,
+            "start": 10
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/element-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/element-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9468b59c44a6db89020d1bb65fe4594dd66708e975765b60416fde30241b2bb6",
+      "readable": {
+        "file": "src/mutator/element-ops.ts",
+        "line": 249,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "offset === undefined"
+      },
+      "reason": "A valid declaration has a concrete anchor. On recovered input without a kind anchor, both paths still reject the malformed source at the parse gate. The change concerns only incidental diagnostics from a draft that cannot be published.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:32Z",
+      "digest": "sha256:999afc55164e03dbc5f65ceebea3d8187c9a816439b30c25178a5b313e64cba7",
+      "fingerprint": {
+        "file": "src/mutator/element-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:9e60fc85d1e2b7c2f747739b1968bbc5aa3b689455593d4a8322baf4bf37cd7e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "offset === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 30,
+            "line": 257,
+            "start": 10
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/element-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/element-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r999afc55164e03dbc5f65ceebea3d8187c9a816439b30c25178a5b313e64cba7",
+      "readable": {
+        "file": "src/mutator/element-ops.ts",
+        "line": 258,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "offset === undefined"
+      },
+      "reason": "A valid declaration has a concrete anchor. On recovered input without a kind anchor, both paths still reject the malformed source at the parse gate. The change concerns only incidental diagnostics from a draft that cannot be published.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
+    },
+    {
+      "date": "2026-12-07T00:21:31Z",
+      "digest": "sha256:89351bf6bd9601c32d81d63f2b06153857d4a16ac814860bbe15f6c9afef9981",
+      "fingerprint": {
+        "file": "src/mutator/element-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:9e60fc85d1e2b7c2f747739b1968bbc5aa3b689455593d4a8322baf4bf37cd7e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "firstVisibleLeaf(cst, kindCst.end)?.end",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 61,
+            "line": 265,
+            "start": 22
+          },
+          "replacement": "firstVisibleLeaf(cst, kindCst.end).end",
+          "scope": null,
+          "tree": "src/mutator/element-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/element-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r89351bf6bd9601c32d81d63f2b06153857d4a16ac814860bbe15f6c9afef9981",
+      "readable": {
+        "file": "src/mutator/element-ops.ts",
+        "line": 266,
+        "mutator": "OptionalChaining",
+        "replacement": "firstVisibleLeaf(cst, kindCst.end).end",
+        "source": "firstVisibleLeaf(cst, kindCst.end)?.end"
+      },
+      "reason": "Every selectable kind-first declaration has a real name token after its kind. A recovered declaration without a name token is absent from the logical and deployment indices, so it cannot reach this lookup.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
     },
     {
       "date": "2026-12-06T07:24:35Z",
@@ -10339,6 +12319,50 @@
       },
       "reason": "The only-block check guarantees the library block, and the length check guarantees its first icon before the property access.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-07T00:21:30Z",
+      "digest": "sha256:b30ed2445d7a3e2edaf51cd93de3dfb96a7f6a4090bfd5f82f0ef4a7f8d23563",
+      "fingerprint": {
+        "file": "src/parser/services.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:37397c72f7fd09292c85ace2fd8c4447895e2ef5d5e84d8f06127dc6c2120c07",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ ...NoFileSystem, ...NoLikeC4ManualLayouts }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 78,
+            "line": 20,
+            "start": 33
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/parser/services.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/parser/services.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rb30ed2445d7a3e2edaf51cd93de3dfb96a7f6a4090bfd5f82f0ef4a7f8d23563",
+      "readable": {
+        "file": "src/parser/services.ts",
+        "line": 21,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ ...NoFileSystem, ...NoLikeC4ManualLayouts }"
+      },
+      "reason": "LikeC4 1.60.0 supplies the same NoFileSystem and NoLikeC4ManualLayouts defaults in both service factories before applying the context. The SourceLexer module is still supplied.",
+      "run": "likec4-mutator-mutation-20261206-222851-7589"
     },
     {
       "date": "2026-12-06T07:44:41Z",
