@@ -606,7 +606,9 @@ describe('moving into selected authored extensions', () => {
     expect([...firstMove.changedFiles].sort()).toEqual(['ext.c4', 'owner.c4']);
     const inSecond = m.serialize();
     expect(inSecond).toEqual({ 'owner.c4': base, 'ext.c4': afterSecond, 'other.c4': other });
-    expect(m.getElement('app.api.handler')).toMatchObject({ fqn: 'app.api.handler', file: 'ext.c4' });
+    expect(m.getElement('app.api.handler')).toMatchObject({
+      fqn: 'app.api.handler', sourceRange: { offset: afterSecond.indexOf('handler = service') },
+    });
     const result = m.moveElement('app.api', selected(1));
     const afterFirst = 'model {\n  extend app {\n    one = service\n' + direct + '  }\n' + second + '}\n';
     expect(result).toEqual({ fqn: 'app.api', changedFiles: ['ext.c4'] });
@@ -654,7 +656,7 @@ describe('moving into selected authored extensions', () => {
   it.each([
     { kind: 'current body', src: 'app/owner.c4', dst: 'shared/ext.c4', refs: 'app/refs.c4', field: 'extend.file' },
     { kind: 'source declaration', src: 'shared/owner.c4', dst: 'app/ext.c4', refs: 'app/refs.c4', field: 'fqn' },
-    { kind: 'external reference', src: 'app/owner.c4', dst: 'app/ext.c4', refs: 'shared/refs.c4', field: 'parent' },
+    { kind: 'external reference', src: 'app/owner.c4', dst: 'app/ext.c4', refs: 'shared/refs.c4', field: 'file' },
   ])('refuses moves that would edit a read-only $kind', async ({ kind, src, dst, refs, field }) => {
     const currentBody = kind === 'current body';
     const files = {
