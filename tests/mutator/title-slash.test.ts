@@ -57,6 +57,26 @@ it('P06 formats explicit inline title and summary using their respective slash s
   expect(native.views['__app']).toEqual({ title: 'Cost / Benefit', folder: 'Auto/Billing' });
 });
 
+it('P06 reuses the matching named title and keeps slash handling when replacing it', async () => {
+  const title = String.raw`Billing / Cost \/ Benefit`;
+  const files = { 'm.c4': SPEC + `model { app = service '${title}' { title '${title}' } }` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateElement('app', { textPlacement: { title: 'body' } }).changedFiles).toEqual(['m.c4']);
+  const moved = mutator.serialize()['m.c4']!;
+  expect(moved.split(`title '${title}'`)).toHaveLength(2);
+  expect((await buildLikeC4Model(mutator.serialize(), { implicitViews: true })).views['__app']).toEqual({
+    title: 'Cost / Benefit', folder: 'Auto/Billing',
+  });
+
+  const replacement = String.raw`Billing / Spend \/ Revenue`;
+  mutator.updateElement('app', { title: replacement, textPlacement: { title: 'body' } });
+  expect(mutator.serialize()['m.c4']).toContain(`title '${replacement}'`);
+  expect(mutator.getElement('app')?.title).toBe('Billing / Spend / Revenue');
+  expect((await buildLikeC4Model(mutator.serialize(), { implicitViews: true })).views['__app']).toEqual({
+    title: 'Spend / Revenue', folder: 'Auto/Billing',
+  });
+});
+
 describe('view titles', () => {
   it.each(['\n', '\r\n'] as const)('View title AST, display and folder (%j)', async (eol) => {
     const source = `${SPEC}model {

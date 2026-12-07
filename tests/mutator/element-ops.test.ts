@@ -289,6 +289,25 @@ it('P04 refuses to move an authored Markdown value into an inline slot', () => {
   expect(mutator.serialize()).toEqual(files);
 });
 
+it('P04 attributes explicitly inline Markdown to its field even for a missing selector', () => {
+  const files = { 'm.c4': placementSpec + 'model { app = service }' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(() => mutator.updateElement('missing', { title: { md: 'Rich' }, textPlacement: { title: 'inline' } })).toThrow(
+    expect.objectContaining({ name: 'InvalidWriteError', field: 'textPlacement.title' }),
+  );
+  expect(mutator.serialize()).toEqual(files);
+});
+
+it('P02 keeps physical LF inside a copied title when placing it inline in a CRLF document', () => {
+  const title = 'Long\ntitle';
+  const files = { 'm.c4': placementSpec.replaceAll('\n', '\r\n') + `model {\r\n  app = service { title '${title}' }\r\n}\r\n` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.getElement('app')?.title).toBe(title);
+  expect(mutator.updateElement('app', { textPlacement: { title: 'inline' } }).changedFiles).toEqual(['m.c4']);
+  expect(mutator.serialize()['m.c4']).toContain(`app = service '${title}' { title '${title}' }\r\n`);
+  expect(mutator.getElement('app')?.title).toBe(title);
+});
+
 it('P02 fills two consecutive positions in a single update and accepts an explicit empty title', () => {
   const files = { 'm.c4': placementSpec + 'model { app = service }' };
   const mutator = LikeC4Mutator.fromFiles(files);
