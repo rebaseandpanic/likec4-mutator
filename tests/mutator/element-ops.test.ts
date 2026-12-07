@@ -5,8 +5,225 @@ import { C4Parser } from '../../src/parser/parser.js';
 import { C4Query } from '../../src/query/query.js';
 import { applyEdits } from '../../src/mutator/text-edit.js';
 import { addElementEdit, updateElementEdit, removeElementEdit } from '../../src/mutator/element-ops.js';
+import {
+  generateElement, LikeC4Mutator, LikeC4Workspace,
+  type ElementTextPlacement, type UpdateElementPatch,
+} from '../../src/index.js';
+import { buildLikeC4Model, linkedCatalogueReferences, plainText } from '../helpers/likec4-model.js';
 
 const parser = new C4Parser();
+
+const placementSpec = "specification { element service { summary 'Kind summary' } deploymentNode vm }\n";
+const placementFolder = { name: 'app', include: { paths: ['../shared'] } };
+const placementConfigs = {
+  'app/likec4.config.json': JSON.stringify(placementFolder),
+  'provider/likec4.config.json': '{"name":"provider"}',
+};
+
+it.each([
+  { placement: { title: 'inline', summary: 'inline', technology: 'inline' }, inline: ['Title', 'Short', 'TS'], body: ['description'] },
+  { placement: { title: 'body', summary: 'body', technology: 'body' }, inline: [], body: ['title', 'summary', 'description', 'technology'] },
+  { placement: {}, inline: ['Title'], body: ['summary', 'description', 'technology'] },
+  { placement: undefined, inline: ['Title'], body: ['summary', 'description', 'technology'] },
+] as const)('P01 generator and SDK create the explicitly requested slots ($placement)', async ({ placement, inline, body }) => {
+  const options = { name: 'fresh', kind: 'service', title: 'Title', summary: 'Short', technology: 'TS', description: 'Detail', textPlacement: placement };
+  const snippet = generateElement({ ...options, indent: '  ' });
+  const api = parser.parse(placementSpec + 'model {\n' + snippet + '\n}');
+  expect(api.errors).toEqual([]);
+  const generated = api.ast.models[0].elements[0];
+  expect(generated.props).toEqual(inline);
+  expect(generated.body.props.map((property: { key: string }) => property.key)).toEqual(body);
+
+  const mutator = LikeC4Mutator.fromFiles({ 'm.c4': placementSpec + 'model {\n}\n' });
+  expect(mutator.addElement(null, options)).toBe('fresh');
+  const files = mutator.serialize();
+  expect(files['m.c4']).toContain(snippet);
+  expect(mutator.getElement('fresh')).toMatchObject({ title: 'Title', summary: 'Short', technology: 'TS', description: 'Detail' });
+  const native = await buildLikeC4Model(files);
+  expect(native.errors).toEqual([]);
+  expect(native.elements.fresh).toMatchObject({ title: 'Title', technology: 'TS' });
+  expect(plainText(native.elements.fresh?.summary)).toBe('Short');
+  expect(plainText(native.elements.fresh?.description)).toBe('Detail');
+});
+
+it.each([
+  { key: 'title', head: '', expected: ['Last'], patch: { textPlacement: { title: 'inline' } } },
+  { key: 'summary', head: " 'T'", expected: ['T', 'New'], patch: { summary: { txt: 'New' }, textPlacement: { summary: 'inline' } } },
+  { key: 'technology', head: " 'T' 'S'", expected: ['T', 'S', 'Last'], patch: { textPlacement: { technology: 'inline' } } },
+] as const)('P02 positions $key inline and retains the ordered named copies', async ({ key, head, expected, patch }) => {
+  const file = 'm.c4';
+  const properties = `    ${key} /* keep */ 'First'\n    ${key} 'Last'\r\n    description 'Detail'\n`;
+  const source = placementSpec + `model {\r\n  app = service${head} {\r\n${properties}  }\n  other = service\n}\n`;
+  const mutator = LikeC4Mutator.fromFiles({ [file]: source });
+  expect(mutator.updateElement('app', patch).changedFiles).toEqual([file]);
+  const files = mutator.serialize();
+  expect(files[file]).toContain(properties);
+  expect(files[file]).toContain('  other = service\n}\n');
+  const written = parser.parse(files[file]!).ast.models[0].elements[0];
+  expect(written.props).toEqual(expected);
+  expect(mutator.getElement('app')?.[key]).toBe(expected.at(-1));
+  const native = await buildLikeC4Model(files);
+  expect(native.errors).toEqual([]);
+  expect(plainText(native.elements.app?.[key])).toBe(expected.at(-1));
+});
+
+it('P02 composes form changes with body placement and relocation of later authored slots', async () => {
+  const file = 'm.c4';
+  const source = placementSpec + "model {\r\n  app /* header */ = service 'T' /* slots */ 'S' 'TS' {\n" +
+    "    title 'Masked'\r\n    summary 'Named'\n    description 'Retained'\r\n  }\n  other = service\r\n}\n";
+  const mutator = LikeC4Mutator.fromFiles({ [file]: source });
+  mutator.updateElement('app', {
+    declarationForm: 'kind-first', title: { txt: 'Moved' }, textPlacement: { title: 'body' },
+  });
+  const after = mutator.serialize()[file]!;
+  expect(after).toContain('service /* header */  app');
+  expect(after).toContain('/* slots */');
+  expect(after).toContain("title 'Masked'\r\n    summary 'Named'\n    description 'Retained'\r\n");
+  expect(after).toContain("title 'Moved'");
+  expect(after).toContain("summary 'S'");
+  expect(after).toContain("technology 'TS'");
+  expect(after).toContain('  other = service\r\n}\n');
+  expect(parser.parse(after).ast.models[0].elements[0].props).toEqual([]);
+  expect(mutator.getElement('app')).toMatchObject({ title: 'Moved', summary: 'S', technology: 'TS', description: 'Retained' });
+  const native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.elements.app).toMatchObject({ title: 'Moved', technology: 'TS' });
+  expect(plainText(native.elements.app?.summary)).toBe('S');
+});
+
+it.each([
+  { patch: { textPlacement: { summary: 'remove-inline' } }, expected: 'Named', named: ['First', 'Named'] },
+  { patch: { textPlacement: { summary: 'body' } }, expected: 'Inline', named: ['First', 'Named', 'Inline'] },
+  { patch: { summary: null }, expected: 'Kind summary', named: [] },
+] as const)('P03 distinguishes exposing, moving and unsetting inline summary ($expected)', async ({ patch, expected, named }) => {
+  const file = 'm.c4';
+  const files = { [file]: placementSpec + "model { app = service 'T' 'Inline' 'TS' { summary 'First' summary 'Named' } }" };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  mutator.updateElement('app', patch);
+  const after = mutator.serialize()[file]!;
+  const element = parser.parse(after).ast.models[0].elements[0];
+  expect(element.props).toEqual(['T']);
+  expect(element.body.props.filter((prop: { key: string }) => prop.key === 'summary')
+    .map((prop: { value: { text: string } }) => prop.value.text)).toEqual(named);
+  expect(mutator.getElement('app')).toMatchObject({ summary: expected, technology: 'TS' });
+  const native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(plainText(native.elements.app?.summary)).toBe(expected);
+  expect(native.elements.app?.technology).toBe('TS');
+});
+
+it('P03 validates absent inline positions against editable, unique authored sources', async () => {
+  const files = {
+    'app/m.c4': "import remote from 'provider'\n" + placementSpec + 'model { app = service unique = service }',
+    'shared/m.c4': 'model { app = service protectedApp = service }',
+    'provider/m.c4': placementSpec + 'model { remote = service }',
+  };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: placementConfigs })).bind('app');
+  const patch = { textPlacement: { summary: 'remove-inline' } } as const;
+  for (const fqn of ['app', 'protectedApp', '@provider.remote']) {
+    expect(() => app.updateElement(fqn, patch)).toThrow(expect.objectContaining({ field: 'fqn' }));
+    expect(app.serialize()).toEqual(files);
+  }
+  expect(app.updateElement('unique', patch).changedFiles).toEqual([]);
+  expect(app.serialize()).toEqual(files);
+});
+
+it.each([
+  { patch: { technology: 'K', textPlacement: { technology: 'inline' } }, key: 'technology' },
+  { patch: { summary: { md: 'M' }, textPlacement: { summary: 'inline' } }, key: 'summary' },
+  { patch: { textPlacement: { description: 'inline' } }, key: 'description' },
+  { patch: { textPlacement: { title: 'left' } }, key: 'title' },
+  { patch: { summary: 'S', textPlacement: { summary: 'remove-inline' } }, key: 'summary' },
+  { patch: { summary: null, textPlacement: { summary: 'body' } }, key: 'summary' },
+  { patch: { textPlacement: { summary: 'body' } }, key: 'summary' },
+])('P04 rejects unrepresentable or conflicting update placement at $key', ({ patch, key }) => {
+  const files = { 'm.c4': placementSpec + "model { app = service 'T' }" };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(() => mutator.updateElement('app', patch as UpdateElementPatch)).toThrow(expect.objectContaining({ field: `textPlacement.${key}` }));
+  expect(mutator.serialize()).toEqual(files);
+  expect(mutator.updateElement('app', { summary: 'Valid', textPlacement: { summary: 'inline' } }).changedFiles).toEqual(['m.c4']);
+  expect(mutator.serialize()['m.c4']).toContain("service 'T' 'Valid'");
+});
+
+it.each([
+  { key: 'summary', opts: { summary: 'S', textPlacement: { summary: 'inline' } } },
+  { key: 'summary', opts: { title: 'T', summary: { md: 'M' }, textPlacement: { summary: 'inline' } } },
+  { key: 'description', opts: { description: 'D', textPlacement: { description: 'inline' } } },
+])('P04 generator and SDK reject the same invalid create placement at $key', ({ key, opts }) => {
+  const options = { ...opts, name: 'fresh', kind: 'service', textPlacement: opts.textPlacement as ElementTextPlacement };
+  const source = { 'm.c4': placementSpec + 'model {\n}\n' };
+  const mutator = LikeC4Mutator.fromFiles(source);
+  expect(() => generateElement({ indent: '  ', ...options })).toThrow(expect.objectContaining({ field: `textPlacement.${key}` }));
+  expect(() => mutator.addElement(null, options)).toThrow(expect.objectContaining({ field: `textPlacement.${key}` }));
+  expect(mutator.serialize()).toEqual(source);
+});
+
+it('P05 refuses opaque-slot shifts and late unproved placements at their own fields', () => {
+  const samples = [
+    { source: "model { app = service 'T' 'S' 'K' 'Opaque' }", patch: { textPlacement: { summary: 'remove-inline' } } },
+    { source: "model { app = service 'T' } views { view v of app.missing { include * } }",
+      patch: { summary: 'S', textPlacement: { summary: 'inline' } } },
+  ] as const;
+  for (const { source, patch } of samples) {
+    const files = { 'm.c4': placementSpec + source };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(() => mutator.updateElement('app', patch)).toThrow(expect.objectContaining({ field: 'textPlacement.summary' }));
+    expect(mutator.serialize()).toEqual(files);
+  }
+  const mutator = LikeC4Mutator.fromFiles({ 'm.c4': placementSpec + "model { app = service 'T' 'S' 'K' 'Opaque' }" });
+  mutator.updateElement('app', { summary: 'Retained position', textPlacement: { summary: 'inline' } });
+  expect(mutator.serialize()['m.c4']).toContain("'T' 'Retained position' 'K' 'Opaque'");
+});
+
+it('P05 preserves omission with an empty placement object and rejects deployment placement', () => {
+  const files = {
+    'a.c4': placementSpec + 'model { app = service } deployment { vm prod { replica = instanceOf app } }',
+    'b.c4': 'model { app = service }',
+  };
+  for (const patch of [{}, { title: 'Legacy' }]) {
+    const omitted = LikeC4Mutator.fromFiles(files);
+    const empty = LikeC4Mutator.fromFiles(files);
+    expect(empty.updateElement('app', { ...patch, textPlacement: {} })).toEqual(omitted.updateElement('app', patch));
+    expect(empty.serialize()).toEqual(omitted.serialize());
+    expect(empty.getElement('app')).toEqual(omitted.getElement('app'));
+  }
+  const single = { 'a.c4': files['a.c4'] };
+  const deployment = LikeC4Mutator.fromFiles(single);
+  const invalid = { title: 'Legacy', textPlacement: { title: 'inline' } };
+  expect(() => deployment.updateDeploymentNode('prod', invalid)).toThrow(expect.objectContaining({ field: 'textPlacement' }));
+  expect(() => deployment.updateDeploymentInstance('prod.replica', invalid)).toThrow(expect.objectContaining({ field: 'textPlacement' }));
+  expect(deployment.serialize()).toEqual(single);
+});
+
+it('P08 attributes staged creation syntax failures to placement and captured bindings to name', async () => {
+  const options = { name: 'fresh', kind: 'service', title: 'Title', summary: 'Summary', textPlacement: { title: 'inline', summary: 'inline' } } as const;
+  const clean = placementSpec + 'model {\n}\n';
+  const good = LikeC4Mutator.fromFiles({ 'm.c4': clean });
+  expect(generateElement({ ...options, indent: '  ' })).toBe("  fresh = service 'Title' 'Summary'");
+  expect(good.addElement(null, options)).toBe('fresh');
+  expect(good.serialize()['m.c4']).toContain("fresh = service 'Title' 'Summary'");
+  const broken = { 'm.c4': clean + '}\n' };
+  const brokenDoc = LikeC4Mutator.fromFiles(broken);
+  expect(brokenDoc.validate().length).toBeGreaterThan(0);
+  expect(() => brokenDoc.addElement(null, options)).toThrow(expect.objectContaining({ field: 'textPlacement.summary' }));
+  expect(brokenDoc.serialize()).toEqual(broken);
+
+  const provider = 'provider/m.c4';
+  const app = 'app/m.c4';
+  const files = {
+    [provider]: placementSpec + 'model { remote = service { branch = service { leaf = service } } }',
+    [app]: "import remote from 'provider'\n" + placementSpec + 'model { client = service client -> remote.leaf }',
+  };
+  const wouldBe = { ...files, [provider]: files[provider].replace('remote = service {',
+    "remote = service { leaf = service 'Title' 'Summary'") };
+  const target = async (snapshot: Record<string, string>) => (await linkedCatalogueReferences(snapshot, { projects: ['provider', 'app'] }))
+    .find(ref => ref.file === app && ref.text === 'remote.leaf')?.target;
+  expect(await target(files)).toEqual({ model: 'remote.branch.leaf' });
+  expect(await target(wouldBe)).toEqual({ model: 'remote.leaf' });
+  const bound = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: placementConfigs })).bind('provider');
+  expect(() => bound.addElement('remote', { ...options, name: 'leaf' })).toThrow(expect.objectContaining({ field: 'name' }));
+  expect(bound.serialize()).toEqual(files);
+});
 
 function readFixture(name: string): string {
   return readFileSync(resolve(import.meta.dirname, '..', 'fixtures', 'minimal', name), 'utf-8');

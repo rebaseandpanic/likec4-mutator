@@ -106,7 +106,7 @@ import { LibraryIconIndex, type LibraryIcon, type LibraryIconUse } from '../quer
 import { addLibraryIconEdit, removeLibraryIconEdit, type AddLibraryIconOptions, type LibraryIconBlock, type RemoveLibraryIconSelector } from './icon-ops.js';
 import { matchesSourceAddress } from '../workspace/source-address.js';
 import { addImportEdits, removeImportEdits, type AddImportOptions, type RemoveImportSelector } from './import-ops.js';
-import type { TextInput } from './text-values.js';
+import { elementPlacementField, readElementTextPlacement, type TextInput } from './text-values.js';
 import {
   addElementEdit,
   updateElementEdit,
@@ -1086,6 +1086,7 @@ export class LikeC4Mutator {
    * @param opts      - Properties for the new element
    */
   addElement(parentFqn: string | null, opts: AddElementOpts): string {
+    const placementField = elementPlacementField(readElementTextPlacement(opts.textPlacement, false));
     checkElementName(opts.name);
     checkKind(opts.kind, 'element', this.workspace);
     checkTags(opts.tags, this.workspace);
@@ -1121,7 +1122,9 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      this.applyEdit(filename, edit, 'name');
+      const write = () => this.applyEdit(filename, edit, 'name');
+      if (placementField) refusedOn(placementField, write);
+      else write();
       this.rejectChangedReferences(before, new Map([[filename, insertedRanges(doc.fullText, [edit])]]), fqn);
     } catch (err) {
       this.restore(snapshot);
@@ -1179,10 +1182,12 @@ export class LikeC4Mutator {
   updateElement(fqn: string, props: UpdateElementPatch): UpdateElementResult {
     const { kind, declarationForm } = props;
     const unsetField = declarationUnsetField(props);
-    const strict = kind !== undefined || declarationForm !== undefined || unsetField !== undefined;
+    const placements = readElementTextPlacement(props.textPlacement, true);
+    const placementField = elementPlacementField(placements);
+    const strict = kind !== undefined || declarationForm !== undefined || unsetField !== undefined || placementField !== undefined;
     checkDeclarationUpdateForm(declarationForm);
     if (kind !== undefined) checkKind(kind, 'element', undefined);
-    if (strict) checkDeclarationTextInputs(props);
+    if (strict) checkDeclarationTextInputs(props, placements);
     checkMetadata(props.metadata, true);
     checkTags(props.tags, this.workspace);
     checkStyle(props.style, 'element', this.workspace);
@@ -1217,7 +1222,7 @@ export class LikeC4Mutator {
     const editsByFile = new Map<string, TextEdit[]>();
     const addEdits = (file: string, edits: TextEdit[]): void => addEditGroup(editsByFile, file, edits);
     const document = this.document(filename);
-    addEdits(filename, updateElementEdit(document, fqn, props));
+    addEdits(filename, updateElementEdit(document, fqn, props, placements));
     const header = authored && declarationHeaderEdit(authored.node, document.fullText, declarationForm, kindEdit);
     if (header) addEdits(filename, [header]);
     if (crossFile) {
@@ -1232,7 +1237,7 @@ export class LikeC4Mutator {
     if (!authored) return { changedFiles: this.applyEditGroups(editsByFile) };
     const selection: DeclarationReferenceCheck = {
       receiver: 'model', id: fqn, file: filename, range: authored.node.$cstNode,
-      field: kindEdit ? 'kind' : header ? 'declarationForm' : unsetField ?? (declarationForm === undefined ? 'kind' : 'declarationForm'),
+      field: kindEdit ? 'kind' : placementField ?? (header ? 'declarationForm' : unsetField ?? (declarationForm === undefined ? 'kind' : 'declarationForm')),
       replaced: kindEdit && [{ file: filename, range: kindEdit }],
     };
     const verify: VerifyReferenceGeneration | undefined = kind === undefined ? undefined : (_snapshot, _catalogue, documents) => {
@@ -4252,6 +4257,9 @@ export class LikeC4Mutator {
    */
   updateDeploymentNode(id: string, patch: UpdateDeploymentNodePatch): UpdateDeploymentNodeResult {
     if (Object.hasOwn(patch, 'kind')) throw new InvalidWriteError('kind', 'deployment node updates do not accept kind reassignment');
+    if (Object.hasOwn(patch, 'textPlacement')) {
+      throw new InvalidWriteError('textPlacement', 'deployment node updates do not accept logical text placement');
+    }
     checkDeclarationUpdateForm(patch.declarationForm);
     const unsetField = declarationUnsetField(patch);
     if (patch.declarationForm !== undefined || unsetField) checkDeclarationTextInputs(patch);
@@ -4519,6 +4527,9 @@ export class LikeC4Mutator {
     if (Object.hasOwn(patch, 'kind')) throw new InvalidWriteError('kind', 'deployment instance updates do not accept kind reassignment');
     if (Object.hasOwn(patch, 'declarationForm')) {
       throw new InvalidWriteError('declarationForm', 'deployment instance updates do not accept declaration spelling');
+    }
+    if (Object.hasOwn(patch, 'textPlacement')) {
+      throw new InvalidWriteError('textPlacement', 'deployment instance updates do not accept logical text placement');
     }
     const unsetField = declarationUnsetField(patch);
     if (unsetField) {

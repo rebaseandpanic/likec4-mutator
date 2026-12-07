@@ -19,6 +19,30 @@ const LITERAL = 'Cost \\/ Benefit'; // Cost \/ Benefit
 const FOLDER = 'Deployment / Prod';
 const BACKSLASH = 'C:\\temp'; // C:\temp
 
+it('P06 moves an authored slash-escaped title both ways and keeps the implicit view path', async () => {
+  const files = { 'm.c4': SPEC + String.raw`model {
+  app = service 'Billing / Cost \/ Benefit' {
+    title 'Masked / Title'
+  }
+}
+` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const expected = { title: 'Cost / Benefit', folder: 'Auto/Billing' };
+  const before = await buildLikeC4Model(files, { implicitViews: true });
+  expect(before.views['__app']).toEqual(expected);
+  expect(mutator.getElement('app')?.title).toBe('Billing / Cost / Benefit');
+  expect(mutator.updateElement('app', { textPlacement: { title: 'body' } }).changedFiles).toEqual(['m.c4']);
+  const offered = mutator.serialize();
+  expect(offered['m.c4']).toContain(String.raw`title 'Billing / Cost \/ Benefit'`);
+  expect(offered['m.c4']).toContain("title 'Masked / Title'");
+  expect(offered['m.c4']).not.toContain("app = service 'Billing");
+  expect(mutator.getElement('app')?.title).toBe('Billing / Cost / Benefit');
+  expect((await buildLikeC4Model(offered, { implicitViews: true })).views['__app']).toEqual(expected);
+  expect(mutator.updateElement('app', { textPlacement: { title: 'inline' } }).changedFiles).toEqual(['m.c4']);
+  expect(mutator.serialize()['m.c4']).toContain(String.raw`app = service 'Billing / Cost \/ Benefit'`);
+  expect((await buildLikeC4Model(mutator.serialize(), { implicitViews: true })).views['__app']).toEqual(expected);
+});
+
 describe('view titles', () => {
   it.each(['\n', '\r\n'] as const)('View title AST, display and folder (%j)', async (eol) => {
     const source = `${SPEC}model {

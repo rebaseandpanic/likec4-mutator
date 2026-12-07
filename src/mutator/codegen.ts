@@ -8,7 +8,18 @@
 import { isLikeC4Id, isSingleIncludeRule, type IncludeViewType } from '../parser/grammar.js';
 import type { ViewRuleSpec } from './rule-specs.js';
 import type { LineEnding } from './text-edit.js';
-import { formatNotation, formatTextValue, formatViewText, type TextInput } from './text-values.js';
+import {
+  ELEMENT_INLINE_TEXT_KEYS,
+  formatNotation,
+  formatTextValue,
+  formatViewText,
+  inlineElementValue,
+  readElementTextPlacement,
+  readTextInput,
+  type ElementInlineTextKey,
+  type ElementTextPlacement,
+  type TextInput,
+} from './text-values.js';
 import { formatMetadataBlock, formatMetadataValue, validateMetadataInput, type MetadataInput } from './metadata-values.js';
 import { InvalidWriteError } from './write-checks.js';
 
@@ -68,6 +79,8 @@ export interface GenerateElementOpts {
   kind: string;
   /** Declaration spelling. Defaults to `name = kind`. */
   declarationForm?: DeclarationForm;
+  /** Explicit locations of ordinary title, summary and technology text. */
+  textPlacement?: ElementTextPlacement;
   /** Title, written inline when ordinary text */
   title?: TextInput;
   /** Optional short summary shown on diagrams */
@@ -101,7 +114,11 @@ export interface GenerateElementOpts {
 export function generateElement(opts: GenerateElementOpts, lineEnding: LineEnding = '\n'): string {
   const { indent, name, kind, declarationForm, tags, links, style, bodyIcon, metadata } = opts;
   const header = declarationHeader(name, kind, declarationForm);
-  const { inline, textLiterals } = declarationTexts(opts, lineEnding, name);
+  const placements = readElementTextPlacement(opts.textPlacement, false);
+  const text = Object.keys(placements).length === 0
+    ? declarationTexts(opts, lineEnding, name)
+    : placedDeclarationTexts(opts, lineEnding, placements);
+  const { inline, textLiterals } = text;
   return indent + header + inline + generateBody(indent, {
     tags,
     textLiterals,
@@ -130,6 +147,46 @@ export function formatElementText(
     ...placement, field: key, rule: 'ElementStringProperty', prefix: `${key} `,
     ...(key === 'title' && modelName !== undefined && { viewTitle: { id: modelName } }),
   });
+}
+
+export function formatInlineElementText(
+  key: ElementInlineTextKey, value: TextInput, options: { indent: string; lineEnding: LineEnding; modelName: string },
+): string {
+  const field = `textPlacement.${key}`;
+  readTextInput(value, field);
+  if (usesMarkdown(value)) throw new InvalidWriteError(field, 'inline placement requires ordinary text');
+  const { modelName, ...placement } = options;
+  const literal = formatTextValue(value, {
+    ...placement, field, rule: 'ElementStringProperty', prefix: `${key} `,
+    ...(key === 'title' && { viewTitle: { id: modelName } }),
+  });
+  inlineElementValue(key, literal);
+  return literal;
+}
+
+function placedDeclarationTexts(
+  opts: GenerateElementOpts, lineEnding: LineEnding, placements: ReturnType<typeof readElementTextPlacement>,
+): { inline: string; textLiterals: Array<[string, string]> } {
+  const inline: string[] = [];
+  const textLiterals: Array<[string, string]> = [];
+  const options = { indent: opts.indent + '  ', lineEnding, modelName: opts.name };
+  for (const key of ELEMENT_STRING_KEYS) {
+    const value = opts[key];
+    const placement = key === 'description' ? undefined : placements[key];
+    if (placement && value === undefined) {
+      throw new InvalidWriteError(`textPlacement.${key}`, 'placement requires a supplied text value');
+    }
+    if (value === undefined || (!placement && value === '' && key !== 'summary')) continue;
+    if (key !== 'description' && (placement === 'inline' || (!placement && key === 'title' && !usesMarkdown(value)))) {
+      if (ELEMENT_INLINE_TEXT_KEYS.indexOf(key) !== inline.length) {
+        throw new InvalidWriteError(`textPlacement.${key}`, 'earlier inline positions must be filled');
+      }
+      inline.push(placement ? formatInlineElementText(key, value, options) : formatElementText(key, value, options));
+    } else {
+      textLiterals.push([key, formatElementText(key, value, options)]);
+    }
+  }
+  return { inline: inline.map(literal => ' ' + literal).join(''), textLiterals };
 }
 
 function declarationTexts(

@@ -14,6 +14,55 @@ deployment {
 }
 `;
 
+it.each(['', { txt: '' }] as const)('P07 refuses explicitly empty inline summary %j while body preserves it', async summary => {
+  const files = { 'm.c4': source };
+  const opts = { name: 'fresh', kind: 'service', title: 'T', summary, textPlacement: { summary: 'inline' } } as const;
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const error = expect.objectContaining({ field: 'textPlacement.summary' });
+  expect(() => generateElement({ ...opts, indent: '  ' })).toThrow(error);
+  expect(() => mutator.addElement(null, opts)).toThrow(error);
+  expect(mutator.serialize()).toEqual(files);
+  expect(mutator.addElement(null, { ...opts, textPlacement: { summary: 'body' } })).toBe('fresh');
+  expect(generateElement({ ...opts, indent: '  ', textPlacement: { summary: 'body' } })).toContain("summary ''");
+  expect(mutator.getElement('fresh')?.summary).toBe('');
+  const created = mutator.serialize();
+  expect(() => mutator.updateElement('fresh', { summary, textPlacement: { summary: 'inline' } })).toThrow(error);
+  expect(mutator.serialize()).toEqual(created);
+  expect(mutator.updateElement('target', { summary, textPlacement: { summary: 'body' } }).changedFiles).toEqual(['m.c4']);
+  const updated = mutator.serialize();
+  expect(mutator.getElement('target')?.summary).toBe('');
+  expect(updated['m.c4']?.match(/summary ''/g)).toHaveLength(2);
+  const native = await buildLikeC4Model(updated);
+  expect(native.errors).toEqual([]);
+  expect(plainText(native.elements.fresh?.summary)).toBe('');
+  expect(plainText(native.elements.target?.summary)).toBe('');
+});
+
+it('P07 distinguishes inactive empty inline summary with and without an effective named value', async () => {
+  const files = { 'm.c4': source + `model {
+  none = service 'Title' ''
+  named = service 'Title' '' {
+    summary 'First'
+    summary 'Winning'
+  }
+}
+` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const patch = { textPlacement: { summary: 'body' } } as const;
+  expect(mutator.getElement('none')?.summary).toBe('Inherited element');
+  expect(() => mutator.updateElement('none', patch)).toThrow(expect.objectContaining({ field: 'textPlacement.summary' }));
+  expect(mutator.serialize()).toEqual(files);
+  expect(mutator.getElement('named')?.summary).toBe('Winning');
+  expect(mutator.updateElement('named', patch).changedFiles).toEqual(['m.c4']);
+  const written = mutator.serialize();
+  expect(written['m.c4']).toContain("named = service 'Title' {\n    summary 'First'\n    summary 'Winning'");
+  expect(written['m.c4']).toContain("none = service 'Title' ''");
+  expect(mutator.getElement('named')?.summary).toBe('Winning');
+  const native = await buildLikeC4Model(written);
+  expect(native.errors).toEqual([]);
+  expect(plainText(native.elements.named?.summary)).toBe('Winning');
+});
+
 const summaries: Array<{ name: string; summary: TextInput | undefined; authored: boolean }> = [
   { name: 'omitted', summary: undefined, authored: false },
   { name: 'plain empty', summary: '', authored: true },

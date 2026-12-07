@@ -7,6 +7,58 @@ import { InvalidWriteError } from './write-checks.js';
 /** A string that selects its source form automatically, or an explicit text form. */
 export type TextInput = string | { md: string; txt?: never } | { txt: string; md?: never };
 
+export const ELEMENT_INLINE_TEXT_KEYS = ['title', 'summary', 'technology'] as const;
+export type ElementInlineTextKey = (typeof ELEMENT_INLINE_TEXT_KEYS)[number];
+export type ElementTextPlacement = Partial<Record<ElementInlineTextKey, 'inline' | 'body'>>;
+export type UpdateElementTextPlacement = Partial<Record<ElementInlineTextKey, 'inline' | 'body' | 'remove-inline'>>;
+
+export function readElementTextPlacement(value: unknown, update: boolean): UpdateElementTextPlacement {
+  if (value === undefined) return {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidWriteError('textPlacement', 'expected an object of element text placements');
+  }
+  const placements: UpdateElementTextPlacement = {};
+  for (const key of Reflect.ownKeys(value)) {
+    const field = `textPlacement.${String(key)}`;
+    if (!ELEMENT_INLINE_TEXT_KEYS.includes(key as ElementInlineTextKey)) {
+      throw new InvalidWriteError(field, 'only title, summary and technology support placement');
+    }
+    const placement = (value as Record<PropertyKey, unknown>)[key];
+    if (placement !== 'inline' && placement !== 'body' && !(update && placement === 'remove-inline')) {
+      const choices = update ? "'inline', 'body' or 'remove-inline'" : "'inline' or 'body'";
+      throw new InvalidWriteError(field, `expected ${choices}`);
+    }
+    placements[key as ElementInlineTextKey] = placement;
+  }
+  return placements;
+}
+
+/** The last requested position is the most specific field for a late parser refusal. */
+export function elementPlacementField(placements: UpdateElementTextPlacement): string | undefined {
+  const last = ELEMENT_INLINE_TEXT_KEYS.filter(key => placements[key] !== undefined).at(-1);
+  return last && `textPlacement.${last}`;
+}
+
+/** Verify that an authored literal occupies the requested positional slot. */
+export function inlineElementValue(key: ElementInlineTextKey, literal: string): string {
+  const field = `textPlacement.${key}`;
+  if (MARKDOWN_DELIMITERS.some(delimiter => literal.startsWith(delimiter))) {
+    throw new InvalidWriteError(field, 'inline placement requires ordinary text');
+  }
+  const position = ELEMENT_INLINE_TEXT_KEYS.indexOf(key);
+  const prefix = 'fixture = sample' + " 'prior'".repeat(position) + ' ';
+  const parser = getServices().likec4.parser.LangiumParser;
+  const result = parser.parse<AstNode & { props?: string[] }>(prefix + literal, { rule: 'Element' });
+  const decoded = result.value.props?.[position];
+  if (result.lexerErrors.length || result.parserErrors.length || result.value.props?.length !== position + 1 || decoded === undefined) {
+    throw new InvalidWriteError(field, 'the literal cannot be represented in this inline position');
+  }
+  if (key === 'summary' && decoded === '') {
+    throw new InvalidWriteError(field, 'an empty inline summary cannot suppress the fallback');
+  }
+  return decoded;
+}
+
 interface TextPlacement {
   indent: string;
   lineEnding?: LineEnding;
