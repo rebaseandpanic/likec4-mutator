@@ -17,6 +17,7 @@ import { C4Parser } from '../../src/parser/parser.js';
 import { DeploymentIndex } from '../../src/query/deployment-index.js';
 import { buildReferenceCatalogue } from '../../src/query/reference-catalogue.js';
 import {
+  changedRequiredReference,
   compareReferenceSnapshots,
   pairReferenceSnapshots,
   takeReferenceSnapshot,
@@ -223,6 +224,30 @@ deployment {
       ['a.x', 'element:a.x'],
       ['x', undefined],
     ]);
+  });
+
+  it.each([
+    { duplicate: 'root', after: 'vm p { vm zone { vm leaf } } vm p' },
+    { duplicate: 'intermediate node', after: 'vm p { vm zone { vm leaf } vm zone }' },
+  ])('refuses a physical deployment binding with a duplicate $duplicate', ({ after }) => {
+    const site = 'deployment { extend p.zone.leaf {} }';
+    const generation = (declarations: string) => {
+      const documents = parse({ 'nodes.c4': `${SPEC}deployment { ${declarations} }`, 'site.c4': site });
+      const deployments = new DeploymentIndex(documents);
+      const catalogue = buildReferenceCatalogue(new WorkspaceIndex(documents), deployments, new ViewIndex(documents));
+      return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments) };
+    };
+    const original = generation('vm p { vm zone { vm leaf } }');
+    const changed = generation(after);
+    const [oldSite] = recordsOf(original.snapshot, 'deployment extend target', 'p.zone.leaf');
+    const [newSite] = recordsOf(changed.snapshot, 'deployment extend target', 'p.zone.leaf');
+    expect(oldSite!.target?.key).toBe('deployment:p.zone.leaf');
+    expect(newSite!.target?.key).toBe(oldSite!.target?.key);
+    expect(original.catalogue.physicalBinding(oldSite!.entry)).toHaveLength(3);
+    expect(changed.catalogue.physicalBinding(newSite!.entry)).toBeUndefined();
+    const required = (entry: ReferenceRecord['entry']) => entry === oldSite!.entry;
+    expect(changedRequiredReference(original, original, location => location, required)).toBeUndefined();
+    expect(changedRequiredReference(original, changed, location => location, required)).toBe(oldSite);
   });
 });
 
