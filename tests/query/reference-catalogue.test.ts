@@ -129,6 +129,72 @@ function catalogue(files: Record<string, string>): readonly CatalogueEntry[] {
   return standaloneCatalogue(files).entries();
 }
 
+describe('physical evidence for authored deployment endpoints', () => {
+  const file = 'deployment.c4';
+  const source = 'specification { element service deploymentNode zone }\n'
+    + 'model { app = service { leaf = service } }\n'
+    + 'deployment {\n  zone prod {\n    zone eu {\n      replica = instanceOf app\n'
+    + '      replica.leaf -> sink\n      replica.missing -> sink\n    }\n  }\n  zone sink\n}\n';
+  const extra = 'extra.c4';
+  const extension = 'deployment { extend prod.eu { replica = instanceOf app } }\n';
+  const at = (path: string, contents: string, spelling: string, prefix = '', suffix = '') => {
+    const offset = contents.indexOf(prefix + spelling + suffix) + prefix.length;
+    expect(offset).toBeGreaterThanOrEqual(prefix.length);
+    return { file: path, range: { offset, end: offset + spelling.length } };
+  };
+  const prod = at(file, source, 'prod', 'zone ');
+  const eu = at(file, source, 'eu', 'zone ');
+  const replica = at(file, source, 'replica', '', ' = instanceOf');
+  const instanceOf = at(file, source, 'app', 'instanceOf ');
+  const app = at(file, source, 'app', '', ' = service');
+  const leaf = at(file, source, 'leaf', '', ' = service');
+  const lexical = { deployment: 'prod.eu.replica', element: 'app.leaf' };
+
+  it('distinguishes the short authored route from the complete canonical deployment path', async () => {
+    const files = { [file]: source };
+    const oracle = await linkedCatalogueReferences(files, { declarationLocations: true, deploymentPathLocations: true });
+    expect(oracle.find(entry => entry.text === 'replica.leaf')).toMatchObject({
+      file, target: lexical, declaration: { file, offset: leaf.range.offset },
+      deploymentPath: [{ file, offset: replica.range.offset }, { file, offset: leaf.range.offset }],
+    });
+    const built = standaloneCatalogue(files);
+    const entry = built.entries().find(candidate => candidate.text === 'replica.leaf')!;
+    expect(built.physicalBinding(entry)).toEqual([replica, leaf]);
+    expect(built.physicalBinding(entry, false)).toEqual([replica, leaf]);
+    expect(built.physicalBinding(entry, true)).toEqual([prod, eu, replica, leaf]);
+    expect(built.deploymentTargetBinding(lexical)).toEqual([prod, eu, replica, leaf]);
+    expect(built.deploymentEndpointEvidence(built.entries().find(candidate => candidate.text === 'replica.missing')!)).toBeUndefined();
+  });
+
+  it('reports the locally resolved hop and each candidate of the complete deployment path', () => {
+    const built = standaloneCatalogue({ [file]: source, [extra]: extension });
+    const entry = built.entries().find(candidate => candidate.text === 'replica.leaf')!;
+    expect(entry.target).toMatchObject(lexical);
+    expect(built.deploymentEndpointEvidence(entry)).toEqual([
+      ['lexical:prod.eu.replica', replica],
+      ['logical:app.leaf', leaf],
+      ['node:prod', prod],
+      ['node:prod.eu', eu],
+      ['instance:prod.eu.replica', replica],
+      ['instance-of:app', instanceOf],
+      ['logical:app', app],
+      ['instance:prod.eu.replica', at(extra, extension, 'replica', '', ' = instanceOf')],
+      ['instance-of:app', at(extra, extension, 'app', 'instanceOf ')],
+      ['logical:app', app],
+    ]);
+    const header = built.entries().find(candidate => candidate.role === 'extend-node-target')!;
+    expect(header.target).toMatchObject({ deployment: 'prod.eu' });
+    expect(built.deploymentEndpointEvidence(header)).toBeUndefined();
+  });
+
+  it('does not prove a path when a second candidate has an unresolved instanceOf', () => {
+    const built = standaloneCatalogue({ [file]: source, [extra]: extension.replace('instanceOf app', 'instanceOf absent') });
+    const entry = built.entries().find(candidate => candidate.text === 'replica.leaf')!;
+    expect(entry.target).toMatchObject(lexical);
+    expect(built.deploymentEndpointEvidence(entry)).toBeUndefined();
+  });
+});
+
 /** The compared tuple of a reference, `null` for an unresolved target. */
 function tuple(reference: Pick<LinkedCatalogueReference, 'file' | 'offset' | 'role' | 'text' | 'unmodelled'> & { target?: unknown }): string {
   return JSON.stringify([reference.file, reference.offset, reference.role, reference.text, reference.target ?? null, reference.unmodelled]);
