@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const host = vi.hoisted(() => ({ separator: undefined as string | undefined }));
 vi.mock('../../src/cli/encoding.js', async importOriginal => {
@@ -68,6 +68,20 @@ it.each(['standalone', 'apply'])('A03 exposes reusable addresses and marks read-
   expect(windows.files[file]).toContain("description 'first'");
   expect(windows.files[file]).toContain("description 'third'");
   expect(windows.files[shared]).toBe(files[shared]);
+});
+
+it.each(['standalone', 'apply'])('A03 preserves the deployment metadata field on a rejected %s write', async route => {
+  const address = { file, occurrence: 2 };
+  const metadata = { owner: [false] };
+  const mutation = { op: 'updateDeploymentRelationship', ...query, address, metadata };
+  expectDeploymentDecodeError(mutation, 'metadata.owner[0]');
+  const result = await runDeploymentWrite(files, route === 'standalone' ? {
+    command: 'update-deployment-relationship', flags: [...flags, '--address', JSON.stringify(address), '--metadata', JSON.stringify(metadata)], output: 'existing',
+  } : { mutations: [mutation], output: 'existing' }, project);
+  expect([result.code, result.stdout]).toEqual([1, '']);
+  expect(result.stderr).toContain(`${route === 'standalone' ? '--' : 'mutations[0].'}metadata.owner[0]:`);
+  expect(result.files).toEqual(files);
+  expect(result.output).toEqual({ 'sentinel.txt': 'keep' });
 });
 
 it('A04 recalculates staged occurrences and rolls back a stale late ordinal', async () => {

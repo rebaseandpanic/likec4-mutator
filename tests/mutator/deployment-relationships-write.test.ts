@@ -31,6 +31,7 @@ import {
   expectDeploymentRelationshipsAgreeWithLikeC4,
   expectValidLikeC4,
   linkedCatalogueReferences,
+  nativeDeploymentRelation,
   validateLikeC4,
 } from '../helpers/likec4-model.js';
 
@@ -774,6 +775,16 @@ deployment {
   'shared/extra.c4': "deployment { a -[one]<-> b { description 'shared' } }\n",
 };
 const addressSelectors = { source: { id: 'b' }, target: { id: 'a' }, kind: 'one', title: 'Inherited' };
+
+it('A01 reports an endpoint with a visible physical declaration and a same-name unknown-kind declaration', async () => {
+  const flatKey = 'deployment.c4';
+  const text = "specification { deploymentNode vm }\ndeployment { vm a vm b a -> b 'visible' }\ndeployment { ghost b }\n";
+  const files = { [flatKey]: text };
+  const model = LikeC4Mutator.fromFiles(files);
+  expect(model.listDeploymentRelationships()).toMatchObject([{ source: { id: 'a' }, target: { id: 'b' }, title: 'visible' }]);
+  const native = await nativeDeploymentRelation(files, flatKey, text.indexOf('a -> b'));
+  expect(native.target).toMatchObject({ binding: { deployment: 'b' }, declaration: { file: flatKey, offset: text.indexOf('vm b') } });
+});
 
 it.each([
   [1, 'nested'], [2, 'root'], [3, 'extended'],
