@@ -536,6 +536,14 @@ deployment {
     expectRejected(m, 'name', 'prod.eu.host', () => add(m));
   });
 
+  it.each([
+    { parent: 'prod.missing', file: 'selection.c4', field: 'parent' },
+    { parent: 'prod.eu', file: 'missing.c4', field: 'extend.file' },
+  ])('reports $field when the deployment placement cannot be found', ({ parent, file, field }) => {
+    const m = LikeC4Mutator.fromFiles(files);
+    expectRejected(m, field, parent + '.host', () => m.addDeploymentNode(parent, { name: 'host', kind: 'vm', extend: { file } }));
+  });
+
   it('refuses a new node that takes an existing short reference from a unique descendant', async () => {
     const source = { ...files, 'root.c4': root.replace('vm local', 'vm local { vm host }'),
       'consumer.c4': 'deployment { prod.eu.host -> sink }\n' };
