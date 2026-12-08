@@ -55,10 +55,13 @@ it('I01 keeps an implicit source when the same owner is explicitly requested', a
   expect(edited[file]).toContain("extend a { -> b 'reads'");
   expect(edited[owner]).toBe(files[owner]);
   const native = (await linkedCatalogueReferences(edited, { declarationLocations: true })).filter(ref => ref.file === file);
-  expect(native.map(({ text, declaration }) => [text, declaration])).toEqual([
-    ['a', { file: owner, offset: files[owner].indexOf('a = sys') }],
-    ['b', { file: owner, offset: files[owner].indexOf('b = sys') }],
+  expect(native).toMatchObject([
+    { role: 'extend-element-target', text: 'a', target: { model: 'a' } },
+    { role: 'relationship-endpoint', text: 'b', target: { model: 'b' }, declaration: { file: owner, offset: files[owner].indexOf('b = sys') } },
   ]);
+  const computed = await buildLikeC4Model(edited);
+  expect(computed.errors).toEqual([]);
+  expect(computed.relations).toMatchObject([{ source: { model: 'a' }, target: { model: 'b' } }]);
   expect(m.getRelationships()).toMatchObject([{ sourceFqn: 'a', targetFqn: 'b', description: 'Same owner' }]);
 });
 
@@ -519,6 +522,27 @@ model {
   const refs = await linkedCatalogueReferences(after, { declarationLocations: true });
   expect(refs.find(ref => ref.file === ext && ref.role === 'extend-relationship-endpoint' && ref.text === 'localTarget'))
     .toMatchObject({ target: { model: 'work.localTarget' }, declaration: { file: ext, offset: files[ext].lastIndexOf('localTarget = sys') } });
+});
+
+it.each(['source', 'target'] as const)('I02 preserves the other qualified endpoint while rewriting %s through a shadowed suffix', async role => {
+  const ext = 'extension.c4';
+  const old = "scope.client -[one]-> scope.observer 'reads'";
+  const files = {
+    [file]: spec + `model { scope = sys { client = sys observer = sys } asked = sys { leaf = sys } ${old} }\n`,
+    [ext]: `model { shadow = sys { leaf = sys } extend ${old} { metadata { owner 'ops' } } }\n`,
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  const selector = { source: 'scope.client', target: 'scope.observer' };
+  const previous = selector[role];
+  const replacement = old.replace(previous, 'asked.leaf');
+  expect(m.updateRelationship(selector, { identity: { [role]: 'asked.leaf' } }).changedFiles.toSorted()).toEqual([ext, file]);
+  const after = m.serialize();
+  expect(after).toEqual({ [file]: files[file].replace(old, replacement), [ext]: files[ext].replace(old, replacement) });
+  const refs = (await linkedCatalogueReferences(after, { declarationLocations: true })).filter(ref => ref.role === 'extend-relationship-endpoint');
+  const expected = { ...selector, [role]: 'asked.leaf' };
+  expect(refs.map(ref => [ref.text, ref.target, ref.declaration])).toEqual(Object.values(expected).map(name => [
+    name, { model: name }, { file, offset: files[file].indexOf(`${name.split('.').at(-1)} = sys`) },
+  ]));
 });
 
 it.each([
