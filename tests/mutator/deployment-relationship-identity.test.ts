@@ -147,7 +147,7 @@ it('U01 retains the physical instance and imported descendant in the original ne
   const next = await nativeDeploymentRelation(updated, main, updated[main]!.indexOf(".calls west.db.second 'Nested'"), ['provider', 'other', 'app']);
   expect(next.source).toEqual(rel.source);
   expect(next.target.declaration).toEqual({ file: provider, offset: imported[provider].indexOf('service second') });
-  expect(next.target.path).toContainEqual({ file: main, offset: text.indexOf('db = instanceOf remote') });
+  expect(next.target.path).toContainEqual({ file: main, offset: updated[main]!.indexOf('db = instanceOf remote') });
   expect(model.listDeploymentRelationships({ source: 'east.unit' })).toMatchObject([{ target: second, kind: 'calls', title: 'Nested' }]);
 });
 
@@ -198,7 +198,7 @@ it('U02 rejects unprovable identity fields and selected occurrences without chan
     expect(model.listDeploymentRelationships()).toEqual(originalReads);
   }
   for (const [identity, field] of [[{ source: [] }, 'identity.source'], [{ target: { id: 'spare', extra: true } }, 'identity.target.extra']] as const) {
-    expectDeploymentDecodeError({ op: 'updateDeploymentRelationship', ...old, identity }, field);
+    expectDeploymentDecodeError({ op: 'updateDeploymentRelationship', source, target, matchKind: old.kind, matchTitle: old.title, identity }, field);
   }
 
   const legacy = LikeC4Mutator.fromFiles({ [file]: spec + nodes + "  east .unknown west 'Legacy'\n}\n" });
