@@ -173,6 +173,8 @@ Use `add-relationship-extend --kind-form dot` to create a logical extension with
 
 Use `update-relationship --unset-label` or `update-deployment-relationship --unset-title` to remove the relationship's own title. Both commands accept `--unset-description` and `--unset-technology`. Select by the original title with `--match-title`.
 
+For a deployment identity edit use `update-deployment-relationship --identity '{"target":{"id":"prod.logs"},"kind":"streams","kindForm":"dot"}'`. Supply the original `--source`, `--target` and any needed `--match-kind`, `--match-title` and `--address` flags. Use JSON `null` inside `--identity` to clear the kind. [Deployment identity and property edits](deployment-writes.md#updating-deployment-relationships)
+
 For logical relationships, pass a JSON object with `--identity`, for example `--identity '{"target":"db","kind":null}'`. Supply the original selector separately.
 
 Use `update-relationship --navigate-to checkout` to choose one uniquely declared dynamic view, or `--unset-navigate-to` to clear all authored navigation. `get-relationships --json` includes the written reference and its resolved target.

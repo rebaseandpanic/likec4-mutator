@@ -265,7 +265,8 @@ export function relationshipHeaderEdits(
   const source = node.source?.$cstNode;
   const target = node.target?.$cstNode;
   if (!node.$cstNode || !target) throw new InvalidWriteError(field, 'cannot locate the relationship header');
-  const tokens = collectLeaves(node.$cstNode).filter(token => token.offset >= (source?.end ?? node.$cstNode!.offset) && token.end <= target.offset);
+  const tokens = collectLeaves(node.$cstNode).filter(token => token.offset >= (source?.end ?? node.$cstNode!.offset) &&
+    token.end <= target.offset && !token.text.startsWith('//') && !token.text.startsWith('/*'));
   const first = tokens[0];
   if (!first) throw new InvalidWriteError(field, 'cannot locate the relationship connector');
   const previous = relationshipConnector(relationKind(node), node.dotKind ? 'dot' : 'bracket', node.isBidirectional);

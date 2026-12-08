@@ -263,6 +263,8 @@ Select an authored deployment extension with `node`, `file` and optional `occurr
 
 `addDeploymentRelationship` accepts `"placement": "top"` with an optional `file`, or `"placement": "nested"` with a canonical deployment `source.id`. Nested placement takes its file from the source declaration and resolves the target in its body. To select an extension, omit `placement`. `"kindForm": "dot"` requests `.kind` for a directed relationship of a declared kind. [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships)
 
+`updateDeploymentRelationship` accepts `identity` with optional `source`, `target`, `kind`, `kindForm` and `bidirectional`. The endpoint objects in `identity` resolve in the selected declaration's original scope. Use `"kind": null` inside `identity` to clear the kind. The top-level endpoints, `matchKind`, `matchTitle` and `address` select the original relationship in the state produced by earlier operations. [Updating deployment relationships](deployment-writes.md#updating-deployment-relationships)
+
 ### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
 
 `updateKind` link replacements preserve matched separators and keep comments

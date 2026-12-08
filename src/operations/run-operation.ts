@@ -541,6 +541,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(
         mutator.updateDeploymentRelationship(deploymentRelationshipSelector(m), {
+          identity: m.identity,
           title: m.title,
           description: m.description,
           technology: m.technology,

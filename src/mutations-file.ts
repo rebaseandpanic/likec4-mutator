@@ -20,7 +20,7 @@ import {
   type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
 } from './mutator/text-values.js';
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
-import { checkDeploymentExtendPlacement, checkDeploymentRelationshipPlacement, checkDeploymentMoveTarget, checkEndpointForm, checkSelectorForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector, type MoveDeploymentInstanceTarget, type MoveDeploymentNodeTarget } from './mutator/deployment-ops.js';
+import { checkDeploymentExtendPlacement, checkDeploymentRelationshipIdentity, checkDeploymentRelationshipPlacement, checkDeploymentMoveTarget, checkEndpointForm, checkSelectorForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector, type MoveDeploymentInstanceTarget, type MoveDeploymentNodeTarget } from './mutator/deployment-ops.js';
 import { checkLogicalRelationshipEndpoint, checkRelationshipExtendPlacement, checkRelationshipIdentity, type RelationshipIdentityPatch } from './mutator/relationship-ops.js';
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
@@ -690,6 +690,7 @@ export interface UpdateDeploymentRelationshipMutation {
   matchKind?: string;
   matchTitle?: string;
   address?: DeploymentRelationshipSelector['address'];
+  identity?: RelationshipIdentityPatch<DeploymentEndpoint>;
   title?: TextInput | null;
   description?: TextInput | null;
   technology?: TextInput | null;
@@ -1751,6 +1752,7 @@ export const MUTATION_FIELDS = {
     matchKind: str,
     matchTitle: str,
     address: json,
+    identity: json,
     title: nullText,
     description: nullText,
     technology: nullText,
@@ -2406,10 +2408,11 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalMetadata(m, path, true);
       formChecks('updateDeploymentRelationship', path, () => {
         checkSelectorForm(deploymentRelationshipSelector(m));
+        if (m.identity !== undefined) checkDeploymentRelationshipIdentity(m.identity);
         checkTags(m.tags as string[] | undefined, undefined);
         checkDeclarationStylePatch(m.style, 'relationship');
       });
-      requirePatchField(m, path, ['title', 'description', 'technology', 'tags', 'links', 'metadata', 'style']);
+      requirePatchField(m, path, ['identity', 'title', 'description', 'technology', 'tags', 'links', 'metadata', 'style']);
       return;
     case 'removeDeploymentRelationship':
       requireEndpoint(m, 'source', path);

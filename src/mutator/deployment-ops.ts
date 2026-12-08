@@ -27,6 +27,7 @@ import type { DeclarationForm, ElementStyle, RelationshipStyle } from './codegen
 import type { RelationshipStylePatch } from './style-ops.js';
 import type { DeclarationPropertyPatch } from './element-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
+import { checkRelationshipIdentity, type RelationshipIdentityPatch } from './relationship-ops.js';
 import { AuthoredExtendError, checkFile, checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
 
 /** Options of `LikeC4Mutator.addDeploymentNode`. */
@@ -220,6 +221,8 @@ export class DeploymentRelationshipAmbiguityError extends InvalidWriteError {
  * per field.
  */
 export interface UpdateDeploymentRelationshipPatch {
+  /** Change authored endpoint roles, kind, connector spelling or direction in the original container. */
+  identity?: RelationshipIdentityPatch<DeploymentEndpoint>;
   /** Title, or null to remove its authored assignments. */
   title?: TextInput | null;
   /** Description, or null to remove its authored assignments. */
@@ -234,6 +237,16 @@ export interface UpdateDeploymentRelationshipPatch {
   metadata?: MetadataPatch;
   /** Style fields to set or clear with null. */
   style?: RelationshipStylePatch;
+}
+
+export function checkDeploymentRelationshipIdentity(identity: unknown): void {
+  checkRelationshipIdentity(identity, (endpoint, field) => {
+    if (Array.isArray(endpoint)) throw new InvalidWriteError(field, 'expected an endpoint { id, element? }');
+    checkEndpointForm(endpoint as DeploymentEndpoint, field);
+    for (const key of Object.keys(endpoint as object)) {
+      if (key !== 'id' && key !== 'element') throw new InvalidWriteError(field + '.' + key, 'unknown endpoint field');
+    }
+  });
 }
 
 /** Options of `LikeC4Mutator.addDeploymentExtend`. */

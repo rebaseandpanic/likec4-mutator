@@ -58,7 +58,7 @@ import {
   type ExtendRelationBlockRef,
   type ResolvedRelation,
 } from '../query/workspace-index.js';
-import { buildRemovalEdit, composeEdits, removalEditsForRanges } from './cst-helpers.js';
+import { buildRemovalEdit, collectLeaves, composeEdits, removalEditsForRanges } from './cst-helpers.js';
 import {
   carryRewrittenReference,
   declarationText,
@@ -154,6 +154,7 @@ import {
 import {
   checkEndpointForm,
   checkDeploymentExtendPlacement,
+  checkDeploymentRelationshipIdentity,
   checkDeploymentRelationshipPlacement,
   checkDeploymentMoveTarget,
   type MoveDeploymentNodeTarget,
@@ -5784,8 +5785,8 @@ export class LikeC4Mutator {
     const to = endpointText(this.deployments, resolver, target, resolver.declarationBody(owner), 'target', `the body of '${owner.id}'`, true);
     checkDeploymentRelationshipHierarchy(from, to.target, to.text, 'target');
 
-    const expectedSource = deploymentEndpointBinding(this.referenceCatalogue(), from, 'source');
-    const expectedTarget = deploymentEndpointBinding(this.referenceCatalogue(), to.target, 'target');
+    const expectedSource = deploymentEndpointBinding(this.referenceCatalogue(), this.deployments, from, 'source');
+    const expectedTarget = deploymentEndpointBinding(this.referenceCatalogue(), this.deployments, to.target, 'target');
     const doc = this.document(file);
     const edit = declarationBodyInsertEdit(doc, owner.node, indent =>
       generateDeploymentRelationship({ ...opts, indent, source: '', target: to.text }, lineEndingOf(doc.fullText)));
@@ -5798,8 +5799,8 @@ export class LikeC4Mutator {
       if (!written || written.node.source !== undefined || !sameReferenceLocation(site, deploymentDeclarationSite(writtenOwner), carry)) {
         throw new InvalidWriteError('source.id', 'the relationship could not be located in the source declaration body');
       }
-      verifyDeploymentRelationshipEndpoint(after, written.node, 'source', from, expectedSource, carry, 'source', true);
-      verifyDeploymentRelationshipEndpoint(after, written.node, 'target', to.target, expectedTarget, carry);
+      verifyDeploymentRelationshipEndpoint(after, index, written.node, 'source', from, expectedSource, carry, 'source', true);
+      verifyDeploymentRelationshipEndpoint(after, index, written.node, 'target', to.target, expectedTarget, carry);
       if (!deploymentRelationshipReportedEndpoints(written, index, workspace, new DeploymentResolver(index, workspace))) {
         throw new InvalidWriteError('target.id', 'the target is not part of the deployment model');
       }
@@ -5826,7 +5827,10 @@ export class LikeC4Mutator {
    *  - `metadata`: MERGE with `null` deleting a key.
    *  - `style`: MERGE per field.
    *
-   * The endpoints, kind and direction are not changed.  A `tags`, `links`
+   *  - `identity`: changes the authored endpoints, kind, connector or direction
+   *    in place. The selector still refers to the original relationship.
+   *
+   * A `tags`, `links`
    * or `metadata` update is rejected while any loaded file has syntax errors
    * ({@link validate}).  The operation is atomic in memory.
    *
@@ -5844,6 +5848,7 @@ export class LikeC4Mutator {
     patch: UpdateDeploymentRelationshipPatch,
   ): UpdateDeploymentRelationshipResult {
     checkSelectorForm(selector);
+    if (patch.identity !== undefined) checkDeploymentRelationshipIdentity(patch.identity);
     checkTags(patch.tags, this.workspace);
     checkDeclarationStylePatch(patch.style, 'relationship', this.workspace);
     checkMetadata(patch.metadata, true);
@@ -5861,14 +5866,83 @@ export class LikeC4Mutator {
       );
     }
 
-    const { title, ...rest } = patch;
+    const { title, identity, ...rest } = patch;
     const edits = relationPatchEdits(
       relation.node as Parameters<typeof relationPatchEdits>[0],
       this.document(relation.file).fullText,
       { ...rest, ...(title !== undefined && { label: title }) },
       { inlineStrings: 'body-only' },
     );
+    if (identity !== undefined) return { changedFiles: this.updateDeploymentRelationshipIdentity(relation.file, relation, identity, edits) };
     return { changedFiles: this.applyEditGroups(new Map(edits.length > 0 ? [[relation.file, edits]] : [])) };
+  }
+
+  private updateDeploymentRelationshipIdentity(
+    file: string, relation: DeploymentRelationRef, identity: RelationshipIdentityPatch<DeploymentEndpoint>, propertyEdits: TextEdit[],
+  ): string[] {
+    const node = relation.node as RelationAstNode;
+    const container = relation.node.$container as DeploymentAstNode | undefined;
+    const site = deploymentContainerSite(file, container);
+    const original = this.deployments.relations().filter(candidate => candidate.file === file);
+    const ordinal = original.indexOf(relation);
+    if (!container || !site || ordinal < 0) throw new InvalidWriteError('identity', 'cannot identify the original deployment container');
+
+    const doc = this.document(file);
+    const resolver = new DeploymentResolver(this.deployments, this.workspace);
+    const previous = resolver.relationEndpoints(relation);
+    if (!previous) throw new InvalidWriteError('identity', 'the original deployment endpoints do not resolve');
+    const catalogue = this.referenceCatalogue();
+    const removed: ReferenceLocation[] = [];
+    const endpoint = (role: 'source' | 'target') => {
+      const field = `identity.${role}`;
+      const requested = identity[role];
+      const resolved = requested === undefined ? undefined : endpointText(this.deployments, resolver, requested, container, field, 'the original relationship body', true);
+      const target = resolved?.target ?? previous[role];
+      const binding = deploymentEndpointBinding(catalogue, this.deployments, target, field);
+      const declaration = this.deployments.declarations(target.deployment)[0]!;
+      if (!deploymentDeclarationReported(declaration, this.deployments, this.workspace, resolver)) {
+        throw new InvalidWriteError(field + '.id', 'the endpoint is not part of the deployment model');
+      }
+      const changed = target.deployment !== previous[role].deployment || target.element !== previous[role].element;
+      const spelling = changed ? resolved?.text : undefined;
+      const old = node[role]?.$cstNode;
+      if (spelling !== undefined && old) removed.push({ file, range: old });
+      return { target, binding, spelling };
+    };
+    const source = endpoint('source');
+    const target = endpoint('target');
+    checkDeploymentRelationshipHierarchy(source.target, target.target, target.spelling ?? target.target.deployment, 'identity.target');
+    const connector = patchedRelationshipConnector(node, identity, this.workspace);
+    const keepImplicit = node.source === undefined && source.spelling === undefined;
+    const edits = [...relationshipHeaderEdits(node, { source: source.spelling, target: target.spelling, connector: connector.connector },
+      edit => withReferenceComments(doc.fullText, edit), 'identity'), ...propertyEdits];
+    if (edits.length === 0) return [];
+    const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]), true);
+
+    return this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'identity', (_snapshot, after, _documents, workspace, index) => {
+      const candidates = index.relations().filter(candidate => candidate.file === file);
+      const written = candidates[ordinal];
+      const nextContainer = written?.node.$container as DeploymentAstNode | undefined;
+      if (!written || candidates.length !== original.length || container.$type !== nextContainer?.$type ||
+          !sameReferenceLocation(site, deploymentContainerSite(file, nextContainer), carry)) {
+        throw new InvalidWriteError('identity', 'the staged relationship is outside its original deployment container');
+      }
+      const applied = written.node as RelationAstNode;
+      const stagedConnector = patchedRelationshipConnector(applied, {}, workspace);
+      if (stagedConnector.connector !== connector.connector) {
+        throw new InvalidWriteError('identity.kindForm', 'the staged relationship has a different connector');
+      }
+      const stagedResolver = new DeploymentResolver(index, workspace);
+      if ((applied.source === undefined) !== keepImplicit ||
+          (keepImplicit && stagedResolver.relationEndpointBindings(written).source?.deployment !== source.target.deployment)) {
+        throw new InvalidWriteError('identity.source.id', 'the staged relationship has a different implicit owner');
+      }
+      verifyDeploymentRelationshipEndpoint(after, index, written.node, 'source', source.target, source.binding, carry, 'identity.source', keepImplicit);
+      verifyDeploymentRelationshipEndpoint(after, index, written.node, 'target', target.target, target.binding, carry, 'identity.target');
+      if (!deploymentRelationshipReportedEndpoints(written, index, workspace, stagedResolver)) {
+        throw new InvalidWriteError('identity.target.id', 'the staged relationship is not part of the deployment reader');
+      }
+    }, { removed });
   }
 
   /**
@@ -5964,7 +6038,7 @@ export class LikeC4Mutator {
   private stagedDeploymentExtend(
     documents: ReadonlyMap<string, ParsedDocument>, selected: SelectedAuthoredExtend<DeploymentExtendRef>,
   ) {
-    const index = new DeploymentIndex([...documents].map(([file, doc]) => ({ file, ast: doc.ast })));
+    const index = new DeploymentIndex([...documents].map(([file, doc]) => ({ file, ast: doc.ast })), this.workspace.fileKey);
     const { file, occurrence } = selected.address;
     const block = extendOccurrences(index.extendBlocks(selected.block.target)).find(candidate =>
       candidate.address?.file === file && candidate.address.occurrence === occurrence)?.block;
@@ -5992,19 +6066,19 @@ export class LikeC4Mutator {
   ): void {
     const { doc, address: { file }, inserts } = selected;
     const catalogue = this.referenceCatalogue();
-    const expectedSource = deploymentEndpointBinding(catalogue, source, 'source');
-    const expectedTarget = deploymentEndpointBinding(catalogue, target, 'target');
+    const expectedSource = deploymentEndpointBinding(catalogue, this.deployments, source, 'source');
+    const expectedTarget = deploymentEndpointBinding(catalogue, this.deployments, target, 'target');
     inserts.append(snippet(inserts.innerIndent) + '\n');
     const edits = inserts.apply([]);
     const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]), true);
     this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'source', (_snapshot, after, documents) => {
-      const { block } = this.stagedDeploymentExtend(documents, selected);
+      const { block, index } = this.stagedDeploymentExtend(documents, selected);
       const relation = block?.node.body?.elements?.at(-1) as DeploymentAstNode | undefined;
       if (relation?.$type !== 'DeploymentRelation') {
         throw new InvalidWriteError('source', 'the relationship could not be located in the selected deployment extension');
       }
-      verifyDeploymentRelationshipEndpoint(after, relation, 'source', source, expectedSource, carry);
-      verifyDeploymentRelationshipEndpoint(after, relation, 'target', target, expectedTarget, carry);
+      verifyDeploymentRelationshipEndpoint(after, index, relation, 'source', source, expectedSource, carry);
+      verifyDeploymentRelationshipEndpoint(after, index, relation, 'target', target, expectedTarget, carry);
     });
   }
 
@@ -7901,26 +7975,40 @@ function checkDeploymentRelationshipHierarchy(source: DeploymentTarget, target: 
   throw new InvalidWriteError(field, `${detail}: LikeC4 rejects such a relationship (Invalid parent-child relationship)`);
 }
 
-function deploymentEndpointBinding(catalogue: ReferenceCatalogue, endpoint: DeploymentTarget, field: string) {
+function deploymentContainerSite(file: string, container: DeploymentAstNode | undefined): ReferenceLocation | undefined {
+  const region = container?.$cstNode;
+  const brace = region && collectLeaves(region).find(token => token.text === '{');
+  return brace && { file, range: { offset: brace.offset, end: brace.end } };
+}
+
+function deploymentEndpointBinding(catalogue: ReferenceCatalogue, index: DeploymentIndex, endpoint: DeploymentTarget, field: string) {
   const deployment = catalogue.deploymentTargetBinding({ deployment: endpoint.deployment });
   if (!deployment) throw new InvalidWriteError(field + '.id', 'the endpoint deployment path has no unique physical declaration');
   const full = endpoint.element === undefined ? deployment : catalogue.deploymentTargetBinding(endpoint);
-  if (!full) throw new InvalidWriteError(field + '.element', 'the endpoint element has no unique physical declaration');
-  return { deployment, full };
+  if (endpoint.element === undefined) return { deployment, logical: [] };
+  const instance = index.declarations(endpoint.deployment)[0];
+  const declaredTarget = catalogue.entries().find(entry => entry.role === 'instance-of' && entry.node.$container?.$container === instance?.node);
+  const provider = declaredTarget && catalogue.physicalBinding(declaredTarget);
+  if (!full || !provider) throw new InvalidWriteError(field + '.element', 'the endpoint element has no unique physical provider or declaration');
+  return { deployment, logical: [...provider, ...full.slice(deployment.length)] };
 }
 
 function verifyDeploymentRelationshipEndpoint(
-  catalogue: ReferenceCatalogue, relation: DeploymentAstNode, role: 'source' | 'target', endpoint: DeploymentTarget,
+  catalogue: ReferenceCatalogue, index: DeploymentIndex, relation: DeploymentAstNode, role: 'source' | 'target', endpoint: DeploymentTarget,
   expected: ReturnType<typeof deploymentEndpointBinding>, carry: CarryReferenceLocation, field: string = role, implicit = false,
 ): void {
   const entry = implicit ? undefined : catalogue.entries().find(candidate =>
     candidate.node === relation[role] && candidate.role === 'deployment-relationship-endpoint');
   const actual = implicit ? endpoint : entry?.target;
-  if (!actual || !('deployment' in actual) || actual.deployment !== endpoint.deployment ||
-      !sameDeploymentBindings(expected.deployment, catalogue.deploymentTargetBinding({ deployment: actual.deployment }), carry)) {
+  if (!actual || !('deployment' in actual) || actual.deployment !== endpoint.deployment) {
     throw new InvalidWriteError(field + '.id', 'the staged endpoint does not retain its physical deployment binding');
   }
-  if (actual.element !== endpoint.element || (entry && !sameDeploymentBindings(expected.full, catalogue.physicalBinding(entry, true), carry))) {
+  if (actual.element !== endpoint.element) throw new InvalidWriteError(field + '.element', 'the staged endpoint resolves to a different element');
+  const binding = deploymentEndpointBinding(catalogue, index, actual, field);
+  if (!sameDeploymentBindings(expected.deployment, binding.deployment, carry)) {
+    throw new InvalidWriteError(field + '.id', 'the staged endpoint does not retain its physical deployment binding');
+  }
+  if (!sameDeploymentBindings(expected.logical, binding.logical, carry)) {
     throw new InvalidWriteError(field + '.element', 'the staged endpoint does not retain its physical element binding');
   }
 }

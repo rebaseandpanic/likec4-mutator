@@ -284,7 +284,9 @@ mutator.updateDeploymentRelationship(
 - **`null`** on `title`, `description` or `technology` removes every authored assignment of that field. When the removed field occupies a positional slot, any trailing ignored slots are removed with it. Earlier positions and unrelated body properties remain in place. Cleared fields fall back to the kind. Omitting a field keeps it as written, and an explicit empty string remains an assignment.
 - **`tags`** replace the tags where LikeC4 reads them: on the relationship line when the line has tags, otherwise in the body. **`links`** replace the links; `[]` clears either. The kind's tags and links keep applying as LikeC4 reads them.
 - **`metadata`** merges, with `null` deleting a key. **`style`** merges per field. `null` clears a field from the first authored block and lets kind and arrow defaults apply.
-- The endpoints, kind and direction are never changed.
+- **`identity`** optionally changes `source`, `target`, `kind`, `kindForm` or `bidirectional` in the selected declaration. The selector still addresses the original relationship. The patch follows the authored source and target roles even if a bidirectional selector lists them in reverse.
+
+Supply changed endpoints as `{ id, element? }` references valid in the declaration's original scope. An unchanged implicit source stays implicit. A changed source becomes explicit in the same body. Set `kind: null` to clear the kind. Choose `kindForm: 'dot'` for a directed relationship with a declared kind. Omitted `kindForm` keeps the authored spelling when compatible, and a dot connector that becomes bidirectional uses brackets. Property edits such as `title: null` can accompany `identity` and use the final kind's defaults.
 
 In an `apply` update, use `title` for the patch and `matchTitle` for the selector. The standalone command accepts Markdown through `--title-text`.
 
@@ -298,6 +300,9 @@ Rejected, with nothing changed:
 
 - no relationship matches, or several do without an address — `source`. An unavailable or read-only addressed file fails on `address.file`. A missing or unavailable ordinal fails on `address.occurrence`;
 - a malformed endpoint — `source.id`, `source.element`, `target.id`, `target.element`;
+- an unprovable new or preserved deployment path or logical descendant — `identity.source.id`, `identity.source.element`, `identity.target.id` or `identity.target.element`;
+- a completed pair with equal or ancestor-related deployment IDs — `identity.target`;
+- an undeclared final kind or an incompatible requested connector — `identity.kind` or `identity.kindForm`;
 - an undeclared tag, an invalid style value, metadata LikeC4 cannot hold — `tags[i]`, `style.<field>`, `metadata.<key>`;
 - a `tags`, `links` or `metadata` update while a loaded file has syntax errors (`validate()` is not empty) — that field. A title, description, technology or style update is still accepted.
 
