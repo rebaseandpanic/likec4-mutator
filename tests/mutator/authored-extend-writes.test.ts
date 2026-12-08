@@ -407,7 +407,8 @@ const removeSelector = { fqn: 'app', file: 'ext.c4', occurrence: 2 };
 describe('removing one authored element extension', () => {
   it('cuts only the selected block with its child and implicit edge and shifts the survivor ordinal', () => {
     const direct = '  app = service {\n    #direct\n    child = service\n  }\n';
-    const source = removeSource.replace('model {\n', 'model {\n' + direct);
+    const selected = removable.replace("    -> ext 'owned'\n", "    -> ext 'owned'\n    -> missing 'unresolved'\n");
+    const source = removeSource.replace('model {\n', 'model {\n' + direct).replace(removable, selected);
     const files = {
       'base.c4': BASE.replace(direct, ''),
       'ext.c4': source,
@@ -419,10 +420,12 @@ describe('removing one authored element extension', () => {
     const external = { sourceFqn: 'other', targetFqn: 'app.child', title: 'uses direct child' };
     expect(mutator.validate()).not.toEqual([]);
     expect(mutator.getElement('app.worker')?.name).toBe('worker');
-    expect(mutator.getRelationships()).toMatchObject([{ sourceFqn: 'app', targetFqn: 'ext', title: 'owned' }, external]);
+    expect(mutator.getRelationships()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceFqn: 'app', targetFqn: 'ext', title: 'owned' }), expect.objectContaining(external),
+    ]));
     expect(mutator.getElement('app')!.extendedBy[2]!.address).toEqual({ file: 'ext.c4', occurrence: 3 });
     expect(mutator.removeElementExtend(removeSelector)).toEqual({ changedFiles: ['ext.c4'] });
-    expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': source.replace(removable, '') });
+    expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': source.replace(selected, '') });
     expect(mutator.getElement('app.worker')).toBeNull();
     expect(mutator.getElementSource('app.child')).toBe('child = service');
     expect(mutator.getRelationships()).toMatchObject([external]);
