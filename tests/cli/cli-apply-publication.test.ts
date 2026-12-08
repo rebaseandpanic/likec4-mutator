@@ -1,10 +1,120 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { parseMutationsFile } from '../../src/mutations-file.js';
+import { LikeC4Mutator } from '../../src/index.js';
+import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { expectValidLikeC4, linkedCatalogueReferences } from '../helpers/likec4-model.js';
+
+it('P01 stages identity, navigation and remapped occurrences before any publication', { timeout: 120_000 }, async () => {
+  const file = 'model with spaces.c4';
+  const text = `specification {
+  element service
+  deploymentNode zone
+  relationship calls { title 'Inherited title' }
+}
+model { service a service b a -> b 'Logical' }
+views { }
+deployment {
+  zone east
+  zone west
+  zone spare
+  east -[calls]-> west { description 'First' }
+  east -> spare 'Interleaved'
+  east -[calls]-> west { description 'Second' }
+  east -[calls]-> west { description 'Third' }
+}
+`;
+  const files = { [file]: text };
+  const selector = {
+    op: 'updateDeploymentRelationship', source: { id: 'east' }, target: { id: 'west' },
+    matchKind: 'calls', matchTitle: 'Inherited title',
+  };
+  const prefix = [
+    { op: 'addKind', type: 'relationship', name: 'streams', title: 'New kind', file },
+    { ...selector, address: { file, occurrence: 1 }, identity: { kind: 'streams', kindForm: 'dot' } },
+    { op: 'addView', id: 'flow', type: 'dynamic', file, autoLayout: null },
+    { op: 'addViewStep', id: 'flow', step: { source: 'a', target: 'b', title: 'One step' } },
+    { op: 'updateRelationship', source: 'a', target: 'b', matchTitle: 'Logical', navigateTo: 'flow' },
+    { ...selector, address: { file, occurrence: 2 }, description: 'Remapped third' },
+  ];
+  const late = { ...selector, address: { file, occurrence: 3 }, description: 'Old ordinal alone' };
+  const original = await runDeploymentWrite(files, { mutations: [late] });
+  expect([original.code, original.stderr]).toEqual([0, '']);
+  expect(original.files).toEqual({ [file]: text.replace("description 'Third'", "description 'Old ordinal alone'") });
+
+  const accepted = await runDeploymentWrite(files, { mutations: prefix, output: 'new' });
+  expect([accepted.code, accepted.stderr]).toEqual([0, '']);
+  expect(accepted.stdout).toContain('Applied 6 mutation(s) successfully\n');
+  expect(accepted.files).toEqual(files);
+  const updated = accepted.output?.[file];
+  expect(updated).toBeDefined();
+  for (const literal of [
+    'relationship streams', "title 'New kind'", 'dynamic view flow', "a -> b 'One step'", 'navigateTo flow',
+    "east .streams west { description 'First' }", "east -> spare 'Interleaved'",
+    "east -[calls]-> west { description 'Second' }", "east -[calls]-> west { description 'Remapped third' }",
+  ]) expect(updated).toContain(literal);
+  const model = LikeC4Mutator.fromFiles({ [file]: updated! });
+  expect(model.getRelationships()).toMatchObject([{ navigateTo: { text: 'flow', target: 'flow' } }]);
+  expect(model.listDeploymentRelationships().map(r => [r.kind, r.title, r.description])).toEqual([
+    ['streams', 'New kind', 'First'], [undefined, 'Interleaved', undefined],
+    ['calls', 'Inherited title', 'Second'], ['calls', 'Inherited title', 'Remapped third'],
+  ]);
+
+  for (const output of [undefined, 'existing', 'new'] as const) {
+    const denied = await runDeploymentWrite(files, { mutations: [...prefix, late], output });
+    expect([denied.code, denied.stdout]).toEqual([1, '']);
+    expect(denied.stderr).toContain('mutations[6].address.occurrence:');
+    expect(denied.files).toEqual(files);
+    expect(denied.output).toEqual(output === 'existing' ? { 'sentinel.txt': 'keep' } : undefined);
+  }
+});
+
+it('P02 checks every output path before publishing an earlier safe relationship file', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'likec4-relationship-output-'));
+  const input = join(root, 'input');
+  const preview = join(root, 'preview');
+  const blocked = join(root, 'blocked');
+  const outside = join(root, 'outside');
+  const mutationFile = join(root, 'mutations.json');
+  const earlyFile = 'a-safe/model.c4';
+  const lateFile = 'z-late/deployment.c4';
+  const first = 'specification { deploymentNode zone relationship calls }\ndeployment { zone east }\n';
+  const last = 'deployment {\n  zone west\n}\n';
+  const mutate = { op: 'addDeploymentRelationship', source: { id: 'east' }, target: { id: 'west' },
+    placement: 'top', file: lateFile, kind: 'calls', kindForm: 'dot' };
+  const apply = (output: string) => runDeploymentCli(['apply', '--dir', input, '--mutations', mutationFile, '--output', output]);
+  const read = (dir: string, file: string) => readFileSync(join(dir, file), 'utf8');
+  try {
+    mkdirSync(join(input, 'a-safe'), { recursive: true });
+    mkdirSync(join(input, 'z-late'));
+    mkdirSync(blocked);
+    mkdirSync(outside);
+    writeFileSync(join(input, earlyFile), first);
+    writeFileSync(join(input, lateFile), last);
+    writeFileSync(join(blocked, 'sentinel.txt'), 'keep previous output');
+    writeFileSync(join(outside, 'deployment.c4'), 'keep outside target');
+    symlinkSync(outside, join(blocked, 'z-late'), 'junction');
+    writeFileSync(mutationFile, JSON.stringify({ mutations: [mutate] }));
+
+    const accepted = await apply(preview);
+    expect([accepted.code, accepted.stderr]).toEqual([0, '']);
+    expect(read(preview, earlyFile)).toBe(first);
+    expect(read(preview, lateFile)).toBe('deployment {\n  zone west\n  east .calls west\n}\n');
+    const denied = await apply(blocked);
+    expect([denied.code, denied.stdout]).toEqual([1, '']);
+    expect(read(input, earlyFile)).toBe(first);
+    expect(read(input, lateFile)).toBe(last);
+    expect(read(blocked, 'sentinel.txt')).toBe('keep previous output');
+    expect(read(outside, 'deployment.c4')).toBe('keep outside target');
+    expect(readdirSync(blocked).sort()).toEqual(['sentinel.txt', 'z-late']);
+    expect(existsSync(join(blocked, 'a-safe'))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it('resolves ordinals after an earlier removal and publishes no prefix when a formerly valid ordinal fails', async () => {
   const first = '  extend app { #one }\r\n';

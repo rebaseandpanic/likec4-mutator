@@ -15,6 +15,7 @@
 
 ### Changed
 
+- Cover staged relationship changes and output preflight in the batch publication tests. (lc4m-15.55, lc4m-15.63, lc4m-15.82, lc4m-58.2.4.4)
 - Use the same connector formatter for logical relationships, deployment relationships and logical relationship extensions. (lc4m-58, lc4m-58.2.2.1)
 
 ## [0.20.0] - 2026-12-08
