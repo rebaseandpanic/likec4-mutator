@@ -45,6 +45,23 @@ it('I01 returns an exact identity no-op before parsing unrelated damage', () => 
   expect(m.serialize()).toEqual(files);
 });
 
+it('I01 keeps an implicit source when the same owner is explicitly requested', async () => {
+  const owner = 'elements.c4';
+  const text = "model { extend a { -> b 'reads' } }\n";
+  const files = { [owner]: model(''), [file]: text };
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.updateRelationship(ends, { identity: { source: 'a' }, description: 'Same owner' })).toEqual({ changedFiles: [file] });
+  const edited = m.serialize();
+  expect(edited[file]).toContain("extend a { -> b 'reads'");
+  expect(edited[owner]).toBe(files[owner]);
+  const native = (await linkedCatalogueReferences(edited, { declarationLocations: true })).filter(ref => ref.file === file);
+  expect(native.map(({ text, declaration }) => [text, declaration])).toEqual([
+    ['a', { file: owner, offset: files[owner].indexOf('a = sys') }],
+    ['b', { file: owner, offset: files[owner].indexOf('b = sys') }],
+  ]);
+  expect(m.getRelationships()).toMatchObject([{ sourceFqn: 'a', targetFqn: 'b', description: 'Same owner' }]);
+});
+
 it.each([
   { container: 'root', text: `model { ${declarations} a <-> b 'reads' }`, middle: 'a -> c', final: 'd -> c' },
   { container: 'declaration', text: `model { a = sys { <-> b 'reads' } b = sys c = sys d = sys }`, middle: '-> c', final: 'd -> c' },
@@ -261,8 +278,9 @@ it.each([
   ];
   expect(before.app.bindings).toMatchObject(expectedBindings);
   expect(before.guest.bindings).toMatchObject(expectedBindings);
-  expect(before.app.warnings).toEqual([]);
-  expect(before.guest.warnings).toEqual(guestReceiver ? [] : [{ file: shared, offset: files[shared].indexOf('extend ') }]);
+  const sharedWarnings = guestReceiver ? [] : [{ file: shared, offset: files[shared].indexOf('extend ') }];
+  expect(before.app.warnings).toEqual(sharedWarnings);
+  expect(before.guest.warnings).toEqual(sharedWarnings);
   expect(before.guest.relations).toHaveLength(guestReceiver ? 1 : 0);
   expect(app.updateRelationship({ source: 'b', target: 'a', matchKind: kind }, { identity: { source: 'b', target: 'a' } }))
     .toEqual({ changedFiles: [owner] });
@@ -275,13 +293,38 @@ it.each([
   const after = await nativeLogicalProjects({ ...files, ...edited }, projects);
   expect(after.guest).toEqual(before.guest);
   expect(after.app.bindings).toEqual(before.app.bindings);
-  expect(after.app.warnings).toEqual([]);
+  expect(after.app.warnings).toEqual(before.app.warnings);
   expect(after.app.relations).toMatchObject([{ file: owner, source: { model: 'b' }, target: { model: 'a' }, metadata: { owner: 'ops' } }]);
 
   expect(() => app.updateRelationship({ source: 'a', target: 'b', matchKind: kind }, {
     identity: { source: 'a', target: 'b', kind: 'two' }, label: null, metadata: { owner: null },
   })).toThrow(expect.objectContaining({ field: 'identity' }));
   expect(app.serialize()).toEqual(edited);
+});
+
+it('I03 isolates a spelling-only edit from guest recovery and refuses an unproven retained swap', async () => {
+  const owner = 'app/model.c4';
+  const guest = 'guest/model.c4';
+  const shared = 'shared/model.c4';
+  const files = {
+    [owner]: "model { a -[one]<-> b 'reads' a -[one]-> c 'other' }\n",
+    [guest]: "model {}\na -[one]<-> b 'reads'\n",
+    [shared]: model("extend a -[one]<-> b 'reads' { metadata { owner 'ops' } } extend a -[one]-> c 'other' { metadata { owner 'oncall' } }"),
+  };
+  const projects = ['app', 'guest'].map(name => ({ root: name, config: { name, include: { paths: ['../shared'] } } }));
+  const configs = Object.fromEntries(projects.map(({ root, config }) => [root + '/likec4.config.json', JSON.stringify(config)]));
+  expect(new C4Parser().parse(files[guest]).errors.length).toBeGreaterThan(0);
+  const before = await nativeLogicalProjects(files, projects);
+  expect(before.guest.relations).toEqual([]);
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(m.updateRelationship({ source: 'a', target: 'c' }, { identity: { kindForm: 'dot' } })).toEqual({ changedFiles: [owner] });
+  const written = m.serialize();
+  expect(written).toEqual({ ...files, [owner]: files[owner].replace("a -[one]-> c 'other'", "a .one c 'other'") });
+  expect((await nativeLogicalProjects(written, projects)).guest).toEqual(before.guest);
+  const read = m.getRelationships();
+  expect(() => m.updateRelationship(ends, { identity: { source: 'b', target: 'a' } })).toThrow(expect.objectContaining({ field: 'identity' }));
+  expect(m.serialize()).toEqual(written);
+  expect(m.getRelationships()).toEqual(read);
 });
 
 it.each(['swap', 'dot'] as const)('I03 preserves both physical receivers of a retained shared header (%s)', async mode => {
@@ -442,7 +485,8 @@ it.each(['visible', 'hidden', 'keep title'] as const)('I02 resolves a rewritten 
     [ext]: files[ext].replace(`remote.first ${title}`, `remote.second ${writtenTitle}`) });
   const { app } = await nativeLogicalProjects(written, projects);
   expect(app.warnings).toEqual([]);
-  expect(app.relations).toMatchObject([{ file: owner, source: { model: 'scope.client' }, target: { model: '@provider.remote.second' }, metadata: { owner: 'ops' } }]);
+  expect(app.relations).toMatchObject([{ file: owner, source: { model: 'scope.client' }, target: { model: 'remote.second' }, metadata: { owner: 'ops' } }]);
+  expect(m.getRelationships()).toMatchObject([{ sourceFqn: 'scope.client', targetFqn: '@provider.remote.second', metadata: { owner: 'ops' } }]);
   expect(app.bindings).toMatchObject([
     { file: ext, text: 'scope.client', declaration: { file: owner, offset: written[owner]!.indexOf('client = sys') } },
     { file: ext, text: 'remote.second', declaration: { file: provider, offset: files[provider].indexOf('second = sys') } },
@@ -478,7 +522,7 @@ model {
 });
 
 it.each([
-  { identity: 42, field: 'identity' },
+  { identity: 'x', field: 'identity' },
   { identity: { bidirectional: 'false' }, field: 'identity.bidirectional' },
   { identity: { source: 1 }, field: 'identity.source' },
   { identity: { target: false }, field: 'identity.target' },
