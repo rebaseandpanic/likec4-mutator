@@ -667,7 +667,7 @@ describe('moving into selected authored extensions', () => {
     const damaged = owner.replace('      handler = service\n', '      handler = service\n      missing =\n');
     const m = LikeC4Mutator.fromFiles({ 'owner.c4': damaged, 'ext.c4': extensions });
     expect(m.validate()).not.toEqual([]);
-    expect(m.getElement('app.api.handler')?.file).toBe('owner.c4');
+    expect(m.getElementSource('app.api.handler')).toBe('handler = service');
     expectRejected(m, () => m.moveElement('app.api', selected(2)), 'fqn');
   });
 
