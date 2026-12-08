@@ -281,13 +281,16 @@ it.each(colorSurfaces)('TC-041 keeps an empty style only when needed for $name',
   for (const [body, expected] of [
     ['{ style { color blue } style { color red; } }', /\{ style \{\s*\} style \{ color red; \} \}/],
     ['{ style { /* shade */ color blue } }', /\{ style \{ \/\* shade \*\/\s*\} \}/],
-    ['{ style { color blue } }', /\{\s*\}/],
+    ['{\n  style { color blue } // outside style\n}', /\{\s*\/\/ outside style\n\}/],
   ] as const) {
     const mutator = LikeC4Mutator.fromFiles({ 'm.c4': clearSpec + surface.declaration(body) + marker });
     expect(surface.update(mutator, { color: null })).toEqual({ changedFiles: ['m.c4'] });
     const files = mutator.serialize();
     expect(files['m.c4']?.slice(clearSpec.length)).toMatch(expected);
     expect(files['m.c4']?.slice(clearSpec.length)).not.toContain('color blue');
+    if (body.includes('// outside style')) {
+      expect(files['m.c4']).toBe(clearSpec + surface.declaration('{\n  // outside style\n}') + marker);
+    }
     expect(surface.report(mutator)?.color).toBe('green');
     if (body.includes('color red')) {
       const native = await buildLikeC4Model(files);
@@ -328,6 +331,17 @@ it('TC-042 retains field comments in the original block in CRLF and inline sourc
   const inlineMutator = LikeC4Mutator.fromFiles({ 'spec.c4': clearSpec, 'm.c4': inline });
   inlineMutator.updateElement('a', { style: { color: null } });
   expect(inlineMutator.serialize()['m.c4']).toBe(inline.replace('color /* keep */ blue;', ' /* keep */ '));
+
+  const original = [
+    'model {', '  service a { style { color blue }', '      // standalone', '    icon: /* icon note */ tech:go;', '  }', '}', '',
+  ].join('\r\n');
+  const mixed = LikeC4Mutator.fromFiles({ 'spec.c4': clearSpec, 'm.c4': original });
+  expect(mixed.updateElement('a', { style: { color: null }, bodyIcon: null, metadata: { owner: 'ops' } }))
+    .toEqual({ changedFiles: ['m.c4'] });
+  expect(mixed.serialize()['m.c4']).toBe([
+    'model {', '  service a {', '      // standalone', '     /* icon note */',
+    '    metadata {', "      owner 'ops'", '    }', '  }', '}', '',
+  ].join('\r\n'));
 });
 
 it.each(relationTargets)('TC-045 clears overrides and preserves directional defaults for $name', async surface => {
