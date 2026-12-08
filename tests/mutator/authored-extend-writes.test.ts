@@ -370,14 +370,21 @@ describe('authored relationship extensions', () => {
     }
   });
 
-  it('edits a complete recipient set despite an unrelated diagnostic', () => {
+  const unrelatedDiagnostic = 'model { unrelated = }\n';
+  it.each([
+    { position: 'in another file', declarations: rels, extra: { 'diagnostic.c4': unrelatedDiagnostic }, line: 2 },
+    { position: 'before the header', declarations: unrelatedDiagnostic + rels, extra: {}, line: 3 },
+    { position: 'after the header', declarations: rels + unrelatedDiagnostic, extra: {}, line: 2 },
+  ])('edits a complete recipient set despite an unrelated diagnostic $position', ({ declarations, extra, line }) => {
     const extension = 'model {\n' + relationFirst + '}\n';
-    const diagnostic = 'model { unrelated = }\n';
-    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'rels.c4': rels, 'ext.c4': extension, 'diagnostic.c4': diagnostic });
+    const files = { 'base.c4': BASE, 'rels.c4': declarations, 'ext.c4': extension, ...extra };
+    const mutator = LikeC4Mutator.fromFiles(files);
     expect(mutator.validate()).not.toEqual([]);
-    expect(mutator.updateRelationshipExtend({ ...relSelector, occurrence: 1, shared: true }, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(mutator.updateRelationshipExtend({
+      ...relSelector, occurrence: 1, shared: true, position: { file: 'rels.c4', line, column: 3 },
+    }, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
     expect(mutator.getRelationships().map(({ tags }) => tags)).toEqual([['fresh'], ['fresh']]);
-    expect(mutator.serialize()['diagnostic.c4']).toBe(diagnostic);
+    expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': extension.replace('#keep', '#fresh') });
   });
 
   it.each([
