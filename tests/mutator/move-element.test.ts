@@ -603,7 +603,7 @@ describe('moving into selected authored extensions', () => {
       + "      -> spare.\n         endpoint 'Calls'\n";
     const plain = '      handler = service\n';
     const declaration = detailed ? direct.replace(plain, contents) : direct;
-    const rendered = declaration.replace('\n          \n', '\n\n');
+    const rendered = declaration.replace('\n          \n', '\n\n').replace('spare.\n         endpoint', 'spare.endpoint');
     const ownerSource = owner.replace(direct, declaration);
     const unrelated = detailed ? 'model { spare = system { endpoint = service } }\n' : other;
     const m = LikeC4Mutator.fromFiles({ 'owner.c4': ownerSource, 'ext.c4': extensions, 'other.c4': unrelated });
