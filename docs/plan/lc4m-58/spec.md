@@ -1,6 +1,6 @@
 # Authored relationship writes
 
-**Task** lc4m-58 · **Base** 0.20.0 · **Status** In review · **Date** 2026-12-08
+**Task** lc4m-58 · **Base** 0.20.0 · **Status** Ready for planning at the configured review limit · **Date** 2026-12-08
 
 ## Problem and goal
 
@@ -52,7 +52,7 @@ Given an existing authored deployment relationship, its selector picks the origi
 
 ### US-9 · Create a matching logical extension in dot form · lc4m-15.83
 
-Given a selected directed logical relationship of a resolved kind, a dot option creates a logical relationship extension in dot spelling. Its endpoints, kind, direction and title continue to address the same declaration or existing consented set. The endpoint spelling must resolve to the same physical model declarations in the destination. Reject an unsupported direction, absent resolved kind or unprovable destination endpoint before choosing creation or merge. A new dot block must match in the native builder and pass native validation of its applicability. The default remains the canonical bracket form. If an existing extension in the destination is eligible for the released merge, merge the contribution and retain its header spelling. Existing shared and contribution conflict rules apply.
+Given a selected directed logical relationship of a resolved kind, a dot option creates a logical relationship extension in dot spelling. Its endpoints, kind, direction and title continue to address the same declaration or existing consented set. The endpoint spelling must resolve to the same physical model declarations in the destination. Reject an unsupported direction, absent resolved kind or unprovable destination endpoint before choosing creation or merge. An explicit dot request that adds a contribution, through creation or through a merge into an existing block, must prove the staged block's native builder match to that declaration or consented set and absence of an applicability warning in every affected project. An unprovable match fails atomically on `source`. If an existing extension in the destination is eligible for the released merge and passes these checks, merge the contribution and retain its header spelling. Existing shared and contribution conflict rules apply. Requests without a connector option retain the released canonical bracket creation and merge behavior.
 
 ## Contract and invariants
 
@@ -65,7 +65,7 @@ Given a selected directed logical relationship of a resolved kind, a dot option 
 | Deployment creation | Optional `placement` with `top` or `nested`. An omitted placement chooses a selected extension when supplied and the released root selection otherwise. Explicit top allows `file` and rejects an extension on `extend`. Nested rejects `file` on `file` and `extend` on `extend`, checking a conflicting file first. With placement omitted, the released conflict of a selected extension and top-level file still fails on `file`. A selected extension continues to use explicit endpoints. Optional `kindForm` follows the directed-kind rule. |
 | Deployment selection | Optional `address` with `file` and `occurrence` on both update and remove. Bound files use the released workspace-relative key and host path rules. Flat keys use the released virtual document path normalization for the address only. Reject collisions after normalization. Existing read file fields retain their released form. Without an address one exact match is required, including read-only matches in that count. |
 | Logical navigation | `navigateTo` read is an optional reference with `text` and `target`. Logical update takes `navigateTo: string \| null`. |
-| Logical extension creation | Optional `kindForm` with `bracket` and `dot`, with the selected identity's kind and direction. |
+| Logical extension creation | Optional `kindForm` with `bracket` and `dot`, with the selected identity's kind and direction. US-9 checks native applicability for both explicit dot creation and dot merge. |
 | CLI and apply | The same named fields. Object flags accept JSON. `--unset-<field>` passes null for nullable scalar fields. `source`, `target`, `matchKind` and `matchTitle` remain selection filters where already available, including when a patch contains `title` or `identity.kind`. Batch reports rejection paths with `mutations[i].` prefix. Standalone JSON reads surface the additive structured data, and existing success results retain their shape. |
 
 - **INV-1** An operation selects exactly one authored declaration except explicit existing relationship-extension sharing. Selection and validation take place at the project's current state. Batch operations observe prior successful mutations on their private working state.
@@ -93,7 +93,7 @@ The pinned grammar distinguishes root and deployment extension bodies with expli
 | SC-006 · US-6 | An ambiguity spanning editable and read-only files preserves reader order and identifies both candidates. Reusing the editable address with the same filters selects the intended declaration for update and removal, keeping its neighbors. Reusing a read-only address fails on `address.file` without fallthrough. Normalization and field errors follow the same address rules across all transports. |
 | SC-007 · US-7 | With an element view and one dynamic view sharing an ID, a navigation to that ID can be read and setting it fails. A duplicate dynamic ID or unresolved assignment yields to a later unique dynamic reference. A valid set leaves one authored value and clear removes all. Cascade of a newly set navigation leaves no revived prior assignment. |
 | SC-008 · US-8 | Deployment identity patches preserve physical bindings in all supported contexts and refuse ambiguous, invalid, equal or ancestor-related final endpoints and read-only operations atomically. |
-| SC-009 · US-9 | Dot and bracket extensions resolve identical target relationships. Dot validity, destination resolution and no reformatting on merge are checked. |
+| SC-009 · US-9 | Dot and bracket extensions resolve identical target relationships. A valid dot create or dot merge yields native applicability without a warning. Dot merge retains the existing header. A relationship visible to the authored selector whose native element is omitted gives an atomic refusal on dot merge. Dot validity and destination resolution are checked before either branch. |
 | SC-010 · INV-1, INV-2, INV-3, INV-4, INV-5, INV-6 | Every new public surface has unit coverage for behavior and refusal. SDK, standalone and batch agree on the supported mutation or field path. A late batch rejection after an earlier relation, view or kind change leaves each requested destination untouched. The user guides and grammar coverage matrix describe the shipped contract. |
 
 ## Clarifications
@@ -104,7 +104,7 @@ The pinned grammar distinguishes root and deployment extension bodies with expli
 - Deployment declaration placement → Use the node or instance as implicit source. Selected deployment extension placement retains its explicit source.
 - Deployment occurrence address → Count original matches from one in the normalized file. For bound workspaces, `./d.c4` and `a/../d.c4` identify `d.c4`. Absolute and workspace-escaping paths such as `../d.c4` fail on `address.file`. Backslash is a bound input separator on Windows and a literal on POSIX. Emitted bound keys use slash for path boundaries. For flat projects, both slash and backslash are virtual separators. Leading separators are rooted at the virtual workspace, so `/d.c4`, `./d.c4`, `a/../d.c4` and `../d.c4` all normalize to `d.c4`. Thus `dir\\d.c4` normalizes to `dir/d.c4` in flat mode. A collision fails before selection.
 - Repeated navigation and cascade → Set one authored target, clear all, preserve comments and read the first assignment with exactly one available dynamic target. Set requires uniqueness among all view declarations.
-- Inherited title for new logical rewrites → Refuse a necessary creation or rewrite when warning-free native applicability cannot be proved. A rewritten empty block retains its authored match with no builder contribution. Allow an independent write when the existing attachment remains provable without rewriting a block.
+- Native applicability for new logical writes → Apply the US-3 checks on necessary rewrites and the US-9 checks on explicit dot creation and merge. A rewritten empty block retains its authored match with no builder contribution. An independent identity or unset write may proceed without rewriting when the existing attachment remains provable.
 
 ### Testing
 
@@ -114,11 +114,17 @@ The repository uses Progon unit tests in Docker on test VMs, StrykerJS on the fi
 
 None.
 
+## Known residuals
+
+- ОСТ-2-1 · MAJOR · лимит владельца · этап 2, круг 3 · Exact native applicability must cover a dot merge even when the existing header stays unchanged. The check must distinguish authored visibility from native builder participation. → носитель: критика плана
+- ОСТ-2-2 · MAJOR · лимит владельца · этап 2, круг 3 · правка последнего круга без критики · US-9 and SC-009 require the same native proof for dot creation and merge. → носитель: критика плана
+
 ## FOR-PLAN backlog
 
 - Compare staged attachment membership against the selected and contributing project scopes. File-wide reference stability alone cannot prove membership. Cover both retained and newly conflicting fingerprints when an authored `default` or another kind is cleared.
 - Count filtered deployment candidates against the reader's current declaration order and apply one consistent policy per workspace mode to the address object in all transports. Check stderr for paths with spaces and reuse the emitted key in a JSON address.
 - Test full physical bindings for implicit owners and imported descendant endpoints, including a declaration created in a deployment extension.
+- Keep the write API synchronous. Establish applicability and computed-model participation against the pinned builder and warning diagnostics. The public semantic validation result omits warnings. Use a staged batch address for the second matching declaration interleaved with a nonmatching declaration, then test a late refusal after a changed match set.
 
 ## Work breakdown preview
 
