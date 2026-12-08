@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Workspace } from '../../src/index.js';
-import { expectDeploymentCommandFlags, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { parseMutationsFile } from '../../src/mutations-file.js';
+import { expectDeploymentCommandFlags, expectDeploymentDecodeError, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const command = 'move-deployment-instance';
 const op = 'moveDeploymentInstance';
@@ -31,13 +32,19 @@ it('TC-039 registers instance move, selects the extension and exports an exact-b
 });
 
 it.each([
-  [null, { file: 'ext.c4', occurrence: 0 }, [], 'parent'],
-  ['dest', { file: 'missing.c4' }, ['--parent', 'dest'], 'extend.file'],
-  ['dest', { file: 'ext.c4' }, ['--parent', 'dest'], 'extend.occurrence'],
-] as const)('TC-039 rejects parent or extension selector %j %j in both CLI paths', async (parent, address, flags, field) => {
+  [null, { file: 'ext.c4', occurrence: 0 }, [], 'parent', true],
+  ['dest..bad', { file: 'ext.c4' }, ['--parent', 'dest..bad'], 'parent', true],
+  ['dest', { file: 'ext.c4', occurrence: 0 }, ['--parent', 'dest'], 'extend.occurrence', true],
+  ['dest', { file: 'missing.c4' }, ['--parent', 'dest'], 'extend.file', false],
+  ['dest', { file: 'ext.c4' }, ['--parent', 'dest'], 'extend.occurrence', false],
+  ['dest', extend, ['--parent', 'dest'], 'id', true, 'origin..api'],
+] as const)('TC-039 checks parent %j and extension selector %j in both CLI paths', async (parent, address, flags, field, rejectsAtDecode, id = 'origin.api') => {
+  const mutation = { op, id, parent, extend: address };
+  if (rejectsAtDecode) expectDeploymentDecodeError(mutation, field);
+  else expect(parseMutationsFile({ mutations: [mutation] }).mutations).toEqual([mutation]);
   const [standalone, batch] = await Promise.all([
-    runDeploymentWrite(files, { command, flags: ['--id', 'origin.api', ...flags, '--extend', JSON.stringify(address)] }),
-    runDeploymentWrite(files, { mutations: [{ op, id: 'origin.api', parent, extend: address }] }),
+    runDeploymentWrite(files, { command, flags: ['--id', id, ...flags, '--extend', JSON.stringify(address)] }),
+    runDeploymentWrite(files, { mutations: [mutation] }),
   ]);
   expect([standalone.code, batch.code]).toEqual([1, 1]);
   expect(standalone.stderr).toContain(`--${field}`);
