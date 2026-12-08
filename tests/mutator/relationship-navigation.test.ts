@@ -89,7 +89,9 @@ it('N01 reads the later view after an incomplete navigation property', () => {
 });
 
 it('N02 leaves identical navigation bytes and rejects a numeric view before applying', () => {
-  const files = relation("    navigateTo /* keep */ later\n    technology 'SQL'", validViews);
+  const original = relation("    navigateTo /* keep */ later\n    technology 'SQL'", validViews);
+  const files = { ...original, [file]: original[file] + 'views {\n' };
+  expect(new C4Parser().parse(files[file]).errors.length).toBeGreaterThan(0);
   const m = LikeC4Mutator.fromFiles(files);
   expect(m.updateRelationship(selector, { navigateTo: 'later' })).toEqual({ changedFiles: [] });
   expect(m.serialize()).toEqual(files);
