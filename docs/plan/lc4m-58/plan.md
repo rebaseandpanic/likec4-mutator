@@ -107,7 +107,7 @@ Use the connector contract from T001 for all deployment add placements. Forward 
 
 Use T007 to select the original declaration. The shared adapter forwards `identity` separately from the original endpoint, kind, title and address filters. Resolve endpoint edits using the existing resolver and the proof pattern from T008. Check both completed endpoint roles and the final declaration’s reader visibility, including the declared instance target and its physical logical descendant. Keep an unchanged implicit owner implicit. A changed source only becomes explicit if the original body admits it and the new spelling is provable. Compose connector and text edits with the existing property editor, applying the specification’s validation paths to identity fields while keeping the existing property-only validation. Deployment edits stay in the original deployment container and concern only the selected relation.
 
-**Gate** Authored orientation, scope, unchanged references and exact occurrence survive in root, declaration and extension bodies. Reject equal or ancestor-related deployment paths even when their logical descendants differ. Invalid, ambiguous or read-only operations make no changes. A late apply failure verifies that a staged relation identity or occurrence change stays private.
+**Gate** Authored orientation, scope, unchanged references and exact occurrence survive in root, declaration and extension bodies. Reject equal or ancestor-related deployment paths even when their logical descendants differ. Invalid, ambiguous or read-only operations make no changes. U01, U02 and U03 verify T009’s own behavior and atomic refusals.
 
 ## Streams and groups
 
@@ -123,7 +123,7 @@ One executor owns the stream. Complete the groups and tasks in the table’s ord
 
 - After G1, verify the common editors against the pinned native diagnostics and builder with both empty and contributing logical extensions. Run the relevant unit selection through the project’s testing section and check build and lint.
 - After G2, verify that composed logical edits preserve physical source and extension membership, including another project’s interpretation. Confirm the logical usage guides and DSL coverage matrix describe the released behaviors, including changes to support under unchanged syntax.
-- After G3, verify the complete transport contract through Progon unit tests. Include a candidate file with spaces, an ordinal after an interleaved nonmatch, and a staged operation that changes the next selection. Check destination files and success output after a deliberate late apply rejection. Use the project’s testing section for the final unit and mutation commands.
+- After G3, verify the complete transport contract through Progon unit tests. Include a candidate file with spaces, an ordinal after an interleaved nonmatch, and a staged operation that changes the next selection. T006, T007 and T009 are prerequisites of the single publication test owner. P01 in `tests/cli/cli-apply-publication.test.ts` checks that a deliberate late apply rejection keeps staged identity and occurrence changes private, preserves destination files and produces no success output. Use the project’s testing section for the final unit and mutation commands.
 
 ## Risks and rollback
 
