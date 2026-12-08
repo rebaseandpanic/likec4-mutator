@@ -208,6 +208,36 @@ it('U02 rejects unprovable identity fields and selected occurrences without chan
     .toThrow(expect.objectContaining({ field: 'identity.kind' }));
 });
 
+it('U02 rejects an identity target with an undeclared deployment kind', async () => {
+  const text = spec + `deployment {
+  zone east
+  zone west
+  ghost hidden
+  east -[calls]-> west 'Owned'
+}\n`;
+  const files = { [file]: text };
+  expect(new C4Parser().parse(text).errors).toEqual([]);
+  const native = await buildLikeC4Model(files);
+  expect(native.deployments.elements).not.toHaveProperty('hidden');
+  expect(native.deployments.relations).toMatchObject([{ kind: 'calls', source: { deployment: 'east' }, target: { deployment: 'west' } }]);
+
+  const proposed = text.replace("west 'Owned'", "hidden 'Owned'");
+  const linked = await nativeDeploymentRelation({ [file]: proposed }, file, proposed.indexOf('east -[calls]'));
+  expect(linked.target).toMatchObject({
+    text: 'hidden', binding: { deployment: 'hidden' }, declaration: { file, offset: proposed.indexOf('ghost hidden') },
+  });
+
+  const m = LikeC4Mutator.fromFiles(files);
+  const before = m.listDeploymentRelationships();
+  expect(before).toMatchObject([{ source, target, kind: 'calls', title: 'Owned' }]);
+  expect(m.getDeploymentNode('hidden')).toBeNull();
+  expect(() => m.updateDeploymentRelationship({ source, target, kind: 'calls', title: 'Owned' }, {
+    identity: { target: { id: 'hidden' } },
+  })).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'identity.target.id' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.listDeploymentRelationships()).toEqual(before);
+});
+
 it('U02 refuses a uniquely named child whose deployment parent has two physical declarations', async () => {
   const text = spec + nodes + "  east -> west 'Owned'\n  zone duplicate { zone only }\n}\ndeployment { zone duplicate }\n";
   const files = { [file]: text };
