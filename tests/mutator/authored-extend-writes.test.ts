@@ -256,6 +256,34 @@ describe('authored relationship extensions', () => {
     }
   });
 
+  it.each(['source', 'target'] as const)('separates equal-offset $0 declarations in different files', side => {
+    const duplicate = side === 'source' ? 'app' : 'ext';
+    const declaration = '  ' + duplicate + ' = service\n';
+    const statement = "  app -[calls]-> ext 'reads'\n";
+    const model = 'model {\n' + declaration + statement;
+    const files = {
+      'base.c4': BASE.replace('  app = service {\n    #direct\n    child = service\n  }\n', side === 'source' ? '' : '  app = service\n')
+        .replace('  ext = service\n', side === 'target' ? '' : '  ext = service\n'),
+      'left.c4': model + relationFirst + '}\n', 'right.c4': model + '}\n',
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.getRelationships().map(({ tags }) => tags)).toEqual([['keep'], ['keep']]);
+    const selector = { ...match, file: 'left.c4', position: { file: 'left.c4', line: 3, column: 3 }, shared: true };
+    for (const write of [
+      () => m.updateRelationshipExtend(selector, { tags: ['fresh'] }),
+      () => m.removeRelationshipExtend(selector),
+    ]) {
+      const error = reject(m, 'source', write);
+      expect(error).toMatchObject({
+        reason: 'indeterminate-extend-set',
+        related: [
+          { file: 'left.c4', line: 3, column: 3, construct: 'relationship' },
+          { file: 'right.c4', line: 3, column: 3, construct: 'relationship' },
+        ],
+      });
+    }
+  });
+
   it.each([
     {
       layout: 'one contribution file',
