@@ -8,6 +8,7 @@ const spec = 'specification { deploymentNode zone element service }\n';
 function refuse(m: LikeC4Mutator, id: string, target: MoveDeploymentNodeTarget, field: string, relation?: { file: string; text: string }) {
   const files = m.serialize();
   const nodes = m.listDeploymentNodes();
+  const instances = m.listDeploymentInstances();
   const relationships = m.listDeploymentRelationships();
   const revisions = deploymentMoveRevisions(m);
   const related = relation && [{ file: relation.file, construct: 'relationship', range: expect.objectContaining({
@@ -18,6 +19,7 @@ function refuse(m: LikeC4Mutator, id: string, target: MoveDeploymentNodeTarget, 
   }));
   expect(m.serialize()).toEqual(files);
   expect(m.listDeploymentNodes()).toEqual(nodes);
+  expect(m.listDeploymentInstances()).toEqual(instances);
   expect(m.listDeploymentRelationships()).toEqual(relationships);
   expect(deploymentMoveRevisions(m)).toEqual(revisions);
 }
@@ -284,8 +286,8 @@ it.each(['implicit', 'explicit'])('TC-024 checks ancestry for %s sources through
   expect(m.listDeploymentRelationships()).toContainEqual(expect.objectContaining({
     source: { id: 'a' }, target: { id: 'c.b.api', element: 'api.leaf' },
   }));
-  const allowed = await expectAuthoredDeploymentRelation(m.serialize(), file, `${writtenSource}-> c.b.api.leaf`, sourceRole,
-    ['c.b.api.leaf', { deployment: 'c.b.api', element: 'api.leaf' }]);
+  const allowed = await expectAuthoredDeploymentRelation(m.serialize(), file, `${writtenSource}-> b.api.leaf`, sourceRole,
+    ['b.api.leaf', { deployment: 'c.b.api', element: 'api.leaf' }]);
   expect(allowed.target.declaration).toEqual(before.target.declaration);
   expect((await buildLikeC4Model(m.serialize())).errors).toEqual([]);
 });

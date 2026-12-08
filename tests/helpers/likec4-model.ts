@@ -1704,8 +1704,9 @@ export async function nativeDeploymentRelation(files: Record<string, string>, fi
     range: null, text: null, binding: owner ? { deployment: services.likec4.FqnIndex.resolve(owner as Parameters<typeof services.likec4.FqnIndex.resolve>[0]) } : null,
     declaration: owner?.$cstNode && { file: fileName(AstUtils.getDocument(owner)), offset: owner.$cstNode.offset },
   };
-  const diagnostics = (document.diagnostics ?? []).filter(diagnostic => diagnostic.severity === 1).map(({ code, range }) => ({
-    code, offset: document.textDocument.offsetAt(range.start), end: document.textDocument.offsetAt(range.end),
+  const diagnostics = (document.diagnostics ?? []).filter(diagnostic => diagnostic.severity === 1).map(({ code, data, range }) => ({
+    code: code ?? (data as { code?: string } | undefined)?.code,
+    offset: document.textDocument.offsetAt(range.start), end: document.textDocument.offsetAt(range.end),
   }));
   return { range: { offset, end: relation.$cstNode.end }, text: relation.$cstNode.text, source, target: endpoint(relation.target), diagnostics };
 }

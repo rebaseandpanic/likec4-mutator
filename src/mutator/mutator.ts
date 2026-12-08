@@ -4974,8 +4974,9 @@ export class LikeC4Mutator {
       for (const entry of strict) {
         const path = referencePath(entry);
         const next = ids.get(path);
-        if (next === undefined || next === path) continue;
+        if (next === undefined) continue;
         if (!resolver.proveExtensionReceiver(path)) throw projectReferenceError(project, field, entry, 'has an unproved strict receiver');
+        if (next === path) continue;
         const now = at(entry, current.catalogue);
         const segments = writtenSegments(now.node);
         const parts = next.split('.');
