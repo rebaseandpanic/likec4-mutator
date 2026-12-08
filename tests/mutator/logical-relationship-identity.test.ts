@@ -529,22 +529,27 @@ it.each(['source', 'target'] as const)('I02 preserves the other short endpoint w
   const old = "scope.client -[one]-> scope.observer 'reads'";
   const originalHeader = "client -[one]-> observer 'reads'";
   const files = {
-    [file]: spec + `model { scope = sys { client = sys observer = sys } asked = sys { leaf = sys } ${old} }\n`,
-    [ext]: `model { shadow = sys { leaf = sys } extend ${originalHeader} { metadata { owner 'ops' } } }\n`,
+    [file]: spec + `model { asked = sys { leaf = sys } ${old} }\n`,
+    [ext]: `model { scope = sys { client = sys observer = sys } shadow = sys { leaf = sys } extend ${originalHeader} { metadata { owner 'ops' } } }\n`,
   };
   const m = LikeC4Mutator.fromFiles(files);
   const selector = { source: 'scope.client', target: 'scope.observer' };
   const spelling = { source: 'client', target: 'observer' };
   const replacement = old.replace(selector[role], 'asked.leaf');
   const expectedHeader = originalHeader.replace(spelling[role], 'asked.leaf');
+  const bindings = async (sources: Record<string, string>) => (await linkedCatalogueReferences(sources, { declarationLocations: true }))
+    .filter(ref => ref.role === 'extend-relationship-endpoint').map(ref => [ref.text, ref.target, ref.declaration]);
+  expect(await bindings(files)).toEqual((['source', 'target'] as const).map(side => [
+    spelling[side], { model: selector[side] }, { file: ext, offset: files[ext].indexOf(`${spelling[side]} = sys`) },
+  ]));
   expect(m.updateRelationship(selector, { identity: { [role]: 'asked.leaf' } }).changedFiles.toSorted()).toEqual([ext, file]);
   const after = m.serialize();
   expect(after).toEqual({ [file]: files[file].replace(old, replacement), [ext]: files[ext].replace(originalHeader, expectedHeader) });
-  const refs = (await linkedCatalogueReferences(after, { declarationLocations: true })).filter(ref => ref.role === 'extend-relationship-endpoint');
   const expected = { ...selector, [role]: 'asked.leaf' };
-  expect(refs.map(ref => [ref.text, ref.target, ref.declaration])).toEqual((['source', 'target'] as const).map(side => {
+  expect(await bindings(after)).toEqual((['source', 'target'] as const).map(side => {
     const name = expected[side];
-    return [side === role ? name : spelling[side], { model: name }, { file, offset: files[file].indexOf(`${name.split('.').at(-1)} = sys`) }];
+    const declaration = side === role ? file : ext;
+    return [side === role ? name : spelling[side], { model: name }, { file: declaration, offset: files[declaration].indexOf(`${name.split('.').at(-1)} = sys`) }];
   }));
 });
 
