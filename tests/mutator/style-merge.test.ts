@@ -299,12 +299,24 @@ it.each(colorSurfaces)('TC-041 keeps an empty style only when needed for $name',
     expect(mutator.serialize()).toEqual(files);
     expect(styleRevision(mutator)).toEqual(revision);
   }
-  const absent = LikeC4Mutator.fromFiles({ 'm.c4': clearSpec + surface.declaration('') + marker });
-  const before = absent.serialize();
-  const revision = styleRevision(absent);
-  expect(surface.update(absent, { color: null })).toEqual({ changedFiles: [] });
-  expect(absent.serialize()).toEqual(before);
-  expect(styleRevision(absent)).toEqual(revision);
+  const ordinaryBody = "{\n  description 'Unchanged'\n}";
+  for (const [body, withColor] of [
+    ['', undefined],
+    ['{ style {} }', '{ style { color blue } }'],
+    [ordinaryBody, "{\n  description 'Unchanged'\n  style {\n    color blue\n  }\n}"],
+  ] as const) {
+    const before = { 'm.c4': clearSpec + surface.declaration(body) + marker };
+    const absent = LikeC4Mutator.fromFiles(before);
+    const revision = styleRevision(absent);
+    expect(surface.update(absent, { color: null })).toEqual({ changedFiles: [] });
+    expect(absent.serialize()).toEqual(before);
+    expect(styleRevision(absent)).toEqual(revision);
+    if (withColor !== undefined) {
+      expect(surface.update(absent, { color: 'blue' })).toEqual({ changedFiles: ['m.c4'] });
+      expect(absent.serialize()).toEqual({ 'm.c4': clearSpec + surface.declaration(withColor) + marker });
+      expect(surface.report(absent)?.color).toBe('blue');
+    }
+  }
 });
 
 it('TC-042 retains field comments in the original block in CRLF and inline source', () => {
@@ -369,6 +381,14 @@ deployment { zone west { instanceOf a } zone east west -> east }` };
   expect(() => bound.updateDeploymentNode('west', { style: { color: null } }))
     .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'id' }));
   expect(bound.serialize()).toEqual(before);
+
+  const ownColor = { 'm.c4': files['m.c4'].replace('instanceOf a', 'style { color blue } instanceOf a') };
+  const plain = LikeC4Mutator.fromFiles(ownColor);
+  expect(plain.getDeploymentNode('west')?.style?.color).toBe('blue');
+  const style = Object.assign(Object.create(null) as ElementStylePatch, { color: null });
+  expect(plain.updateDeploymentNode('west', { style })).toEqual({ changedFiles: ['m.c4'] });
+  expect(plain.serialize()).toEqual(files);
+  expect(plain.getDeploymentNode('west')?.style?.color).toBe('green');
 });
 
 it('TC-048 keeps add style values non-null and preserves other nullable updates', () => {

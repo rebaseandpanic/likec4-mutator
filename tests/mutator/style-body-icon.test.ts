@@ -117,7 +117,8 @@ it('Body icon lifecycle and fallback', SLOW, async () => {
 it.each(['style first', 'body first'])('TC-043 clears logical icon layers in either order: %s', SLOW, async order => {
   const body = '    icon: /* own icon */ tech:go; // body note\r\n';
   const nested = '    style { icon tech:java; color blue; }\r\n';
-  const source = `${INHERITED_ICONS.replaceAll('\n', '\r\n')}model {\r\n  system a {\r\n${body}${nested}  }\r\n}\r\n`;
+  const source = `${INHERITED_ICONS.replaceAll('\n', '\r\n')}model {\r\n  system a {\r\n${body}${nested}  }\r\n}\r\n` +
+    'likec4lib { icons { tech:body-icon-revision } }\r\n';
   const mutator = LikeC4Mutator.fromFiles({ 'm.c4': source });
   mutator.updateElement('a', { style: { icon: 'tech:rust' } });
   expect(mutator.serialize()['m.c4']).toBe(source.replace('icon tech:java', 'icon tech:rust'));
@@ -144,6 +145,13 @@ it.each(['style first', 'body first'])('TC-043 clears logical icon layers in eit
   expect(mutator.serialize()['m.c4']).toBe(source.replace('icon: /* own icon */ tech:go;', ' /* own icon */ ')
     .replace('icon tech:java; ', ''));
   await expectEffective('tech:postgresql');
+
+  const cleared = mutator.serialize();
+  const revision = mutator.getLibraryIcon('tech:body-icon-revision');
+  expect(revision).toMatchObject({ kind: 'custom', address: { revision: { version: 3 } } });
+  expect(mutator.updateElement('a', { bodyIcon: null })).toEqual({ changedFiles: [] });
+  expect(mutator.serialize()).toEqual(cleared);
+  expect(mutator.getLibraryIcon('tech:body-icon-revision')).toEqual(revision);
 });
 
 it.each(['node', 'instance'])('TC-044 clears all own deployment icon layers on a %s', SLOW, async kind => {
