@@ -411,11 +411,15 @@ deployment {
     await expectValidLikeC4(after);
   });
 
-  it('refuses a path with two physical declarations of the reported instance id', () => {
+  it.each([
+    { source: sender, target: worker, field: 'target.id' },
+    { source: sender, target: { id: 'worker', element: 'other.leaf' }, field: 'target.id' },
+    { source: { id: 'worker', element: 'other.leaf' }, target: sender, field: 'source.id' },
+  ])('refuses a duplicated $field before checking the logical element', ({ source, target, field }) => {
     const files = { ...base, 'base.c4': declared.replace('  vm worker\n', ''),
       'dup.c4': 'deployment { extend prod.eu { worker = instanceOf app } }\n' };
     const m = LikeC4Mutator.fromFiles(files);
-    expectRejected(m, 'target.id', () => m.addDeploymentRelationship(sender, worker, opts));
+    expectRejected(m, field, () => m.addDeploymentRelationship(source, target, opts));
   });
 
   it.each([
@@ -430,6 +434,14 @@ deployment {
   ])('refuses $reason without editing either body', ({ source, target, field }) => {
     const m = LikeC4Mutator.fromFiles(base);
     expectRejected(m, field, () => m.addDeploymentRelationship(source, target, opts));
+  });
+
+  it.each([
+    { node: 'prod.missing', file: 'ext.c4', field: 'extend.node' },
+    { node: 'prod.eu', file: 'missing.c4', field: 'extend.file' },
+  ])('reports $field when the deployment extension cannot be selected', ({ node, file, field }) => {
+    const m = LikeC4Mutator.fromFiles(base);
+    expectRejected(m, field, () => m.addDeploymentRelationship(sender, worker, { extend: { node, file } }));
   });
 });
 
