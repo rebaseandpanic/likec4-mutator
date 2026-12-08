@@ -302,6 +302,7 @@ export class WorkspaceIndex {
   constructor(
     documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>,
     readonly hasCustomLibraryIcon?: (name: string) => boolean,
+    readonly fileKey: (file: string) => string = virtualDocumentKey,
   ) {
     const docs = documents.map(toWorkspaceDocument);
     for (const { ast, file } of docs) {
@@ -329,7 +330,7 @@ export class WorkspaceIndex {
         }
       });
     }
-    this.ordered = mergeOrder(docs);
+    this.ordered = mergeOrder(docs, fileKey);
     this.specificationDocuments = docs.map((doc) => {
       const source = readSpecificationSource(doc.ast, doc.file);
       return { doc, source, winners: specificationWinners(source) };
@@ -1194,11 +1195,11 @@ const compareByPath = compareNaturalHierarchically('/');
  *
  * @throws When two file names denote the same path.
  */
-export function mergeOrder(docs: IndexedDocument[]): IndexedDocument[] {
+export function mergeOrder(docs: IndexedDocument[], fileKey = virtualDocumentKey): IndexedDocument[] {
   if (docs.some((d) => d.file === undefined)) return docs;
   const byPath = new Map<string, string>();
   const keyed = docs.map((doc) => {
-    const path = normalizePath(doc.file!);
+    const path = fileKey(doc.file!);
     const other = byPath.get(path);
     if (other !== undefined) {
       throw new Error(`Files '${other}' and '${doc.file}' denote the same path '${path}'`);
@@ -1215,7 +1216,7 @@ export function mergeOrder(docs: IndexedDocument[]): IndexedDocument[] {
  * document URI: `\` and `/` separate segments, `.` segments are dropped and
  * `..` removes the preceding segment (never above the root).
  */
-function normalizePath(file: string): string {
+export function virtualDocumentKey(file: string): string {
   const segments: string[] = [];
   for (const segment of file.split(/[\\/]/)) {
     if (segment === '' || segment === '.') continue;

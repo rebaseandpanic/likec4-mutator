@@ -758,3 +758,82 @@ describe('unsafe endpoint input (row 89)', () => {
     expectRejected(m, `target.${part}`, () => m.removeDeploymentRelationship({ source: VALID, target: endpoint }));
   });
 });
+import { DeploymentRelationshipAmbiguityError, LikeC4Workspace } from '../../src/index.js';
+
+const addressFiles = {
+  'app/writes.c4': `specification { deploymentNode vm relationship one { title 'Inherited' } }
+deployment {
+  vm a { -[one]<-> b { description 'nested' } }
+  vm b
+  vm c
+  a -> c 'neighbor'
+  a -[one]<-> b { description 'root' }
+  extend a { a -[one]<-> b { description 'extended' } }
+}\n`,
+  'shared/extra.c4': "deployment { a -[one]<-> b { description 'shared' } }\n",
+};
+const addressSelectors = { source: { id: 'b' }, target: { id: 'a' }, kind: 'one', title: 'Inherited' };
+
+it.each([
+  [1, 'nested'], [2, 'root'], [3, 'extended'],
+] as const)('A01 selects and removes occurrence %s from its physical %s container', async (occurrence, description) => {
+  const files = addressFiles;
+  const model = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': '{name:"app",include:{paths:["../shared"]}}',
+  } })).bind('app');
+  const original = model.serialize();
+  const ambiguity = (() => {
+    try { model.updateDeploymentRelationship(addressSelectors, { description: 'wrong' }); }
+    catch (error) { return error; }
+  })();
+  expect(ambiguity).toBeInstanceOf(DeploymentRelationshipAmbiguityError);
+  const { candidates } = ambiguity as DeploymentRelationshipAmbiguityError;
+  expect(candidates).toEqual([
+    { file: 'app/writes.c4', occurrence: 1 }, { file: 'app/writes.c4', occurrence: 2 },
+    { file: 'app/writes.c4', occurrence: 3 }, { file: 'shared/extra.c4', occurrence: 1 },
+  ].map(address => ({ address, editable: address.file === 'app/writes.c4', source: { id: 'a' }, target: { id: 'b' },
+    kind: 'one', title: 'Inherited', bidirectional: true })));
+  expect(() => model.removeDeploymentRelationship({ ...addressSelectors, address: candidates[3]!.address }))
+    .toThrow(expect.objectContaining({ field: 'address.file' }));
+  expect(model.serialize()).toEqual(original);
+  const selector = { ...addressSelectors, address: candidates[occurrence - 1]!.address };
+  expect(model.updateDeploymentRelationship(selector, { description: 'changed' })).toEqual({ changedFiles: ['app/writes.c4'] });
+  expect(model.serialize()['app/writes.c4']).toBe(files['app/writes.c4'].replace(`description '${description}'`, "description 'changed'"));
+  expect(model.removeDeploymentRelationship(selector).removedRelationships).toEqual([{ source: { id: 'a' }, target: { id: 'b' }, title: 'Inherited' }]);
+  expect(model.serialize()['app/writes.c4']).not.toContain("description 'changed'");
+  for (const neighbor of ['nested', 'root', 'extended'].filter(value => value !== description)) {
+    expect(model.serialize()['app/writes.c4']).toContain(`description '${neighbor}'`);
+  }
+  expect(model.serialize()['app/writes.c4']).toContain("a -> c 'neighbor'");
+  expect(model.serialize()['shared/extra.c4']).toBe(files['shared/extra.c4']);
+});
+
+const flatSelector = { source: { id: 'a' }, target: { id: 'b' } };
+const flatSource = "specification { deploymentNode vm }\ndeployment { vm a vm b a -> b 'old' }\n";
+
+it.each(['/dir/d.c4', './dir/d.c4', 'dir\\d.c4', '../dir/a/../d.c4'])('A02 resolves the flat virtual spelling %s', file => {
+  const key = '/dir/d.c4';
+  const mutator = LikeC4Mutator.fromFiles({ [key]: flatSource });
+  expect(mutator.updateDeploymentRelationship({ ...flatSelector, address: { file, occurrence: 1 } }, { title: 'new' }))
+    .toEqual({ changedFiles: [key] });
+  expect(mutator.listDeploymentRelationships()).toMatchObject([{ file: key, title: 'new' }]);
+});
+
+it('A02 separates unusable files from unusable ordinals and rejects flat collisions', async () => {
+  expect(() => LikeC4Mutator.fromFiles({ 'dir/d.c4': flatSource, 'dir\\d.c4': flatSource })).toThrow();
+  const source = { 'app/dir/d.c4': flatSource, 'app/zero.c4': 'deployment { }\n' };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: source, configs: {
+    'app/likec4.config.json': '{name:"app"}',
+  } })).bind('app');
+  for (const [file, occurrence, field] of [
+    ['app/missing.c4', 1, 'address.file'], ['/app/dir/d.c4', 1, 'address.file'], ['../app/dir/d.c4', 1, 'address.file'],
+    ['app/dir\\d.c4', 1, 'address.file'], ['app/zero.c4', 1, 'address.occurrence'], ['app/dir/d.c4', 2, 'address.occurrence'],
+    ['app/dir/d.c4', undefined, 'address.occurrence'], ['app/dir/d.c4', 0, 'address.occurrence'],
+  ] as const) {
+    expect(() => app.removeDeploymentRelationship({ ...flatSelector, address: { file, occurrence: occurrence as number } }))
+      .toThrow(expect.objectContaining({ field }));
+  }
+  expect(app.serialize()).toEqual(source);
+  expect(app.updateDeploymentRelationship({ ...flatSelector, address: { file: './app/dir/temp/../d.c4', occurrence: 1 } }, { title: 'new' }))
+    .toEqual({ changedFiles: ['app/dir/d.c4'] });
+});

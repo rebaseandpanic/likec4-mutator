@@ -255,6 +255,8 @@ Rejected, with nothing changed:
 
 ## Updating deployment relationships
 
+Both update and remove accept `address: { file, occurrence }`. Pass it with the original selector. The one-based occurrence counts only matching relationships in that file, in source order. An ambiguous selector reports ordered candidates with their endpoint data, address and editability. A read-only candidate counts toward ambiguity and cannot be written. Re-read addresses after changing the matching set.
+
 `updateDeploymentRelationship(selector, patch)` changes one deployment relationship and returns `{ changedFiles }`. The selector is `{ source, target, kind?, title? }`: the endpoints exactly as `listDeploymentRelationships` reports them (`{ id, element? }`, the element part being the FQN), narrowed when needed by the reported kind and title (the own title, else the kind's). A bidirectional relationship matches its endpoints in either order.
 
 ```typescript
@@ -284,7 +286,7 @@ likec4-mutator update-deployment-relationship --dir ./c4 \
 
 Rejected, with nothing changed:
 
-- no relationship matches, or several do — `source`; the error names the candidates. Relationships with the same endpoints, kind and title cannot be told apart by a selector: change one of them by other means first;
+- no relationship matches, or several do without an address — `source`. An unavailable or read-only addressed file fails on `address.file`. A missing or unavailable ordinal fails on `address.occurrence`;
 - a malformed endpoint — `source.id`, `source.element`, `target.id`, `target.element`;
 - an undeclared tag, an invalid style value, metadata LikeC4 cannot hold — `tags[i]`, `style.<field>`, `metadata.<key>`;
 - a `tags`, `links` or `metadata` update while a loaded file has syntax errors (`validate()` is not empty) — that field. A title, description, technology or style update is still accepted.

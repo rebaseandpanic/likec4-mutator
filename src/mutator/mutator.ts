@@ -76,6 +76,7 @@ import {
 } from './rename-ops.js';
 import { AuthoredRelationshipIndex, authoredRelationshipLocation, relationshipSite, relationFingerprint, relationIdentity, relationTitle, type AuthoredRelationshipMember, type ExtendRelationNode, type RelationIdentity } from '../query/relation-extends.js';
 import { removeIndent } from '../query/likec4-text.js';
+import { workspaceKey } from '../workspace/paths.js';
 import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
   DeploymentEndpoint,
@@ -5813,11 +5814,7 @@ export class LikeC4Mutator {
     checkTags(patch.tags, this.workspace);
     checkDeclarationStylePatch(patch.style, 'relationship', this.workspace);
     checkMetadata(patch.metadata, true);
-    const { relation } = selectDeploymentRelationship(
-      this.deployments.relations(),
-      this.listDeploymentRelationships(),
-      selector,
-    );
+    const { relation } = this.selectDeploymentRelationship(selector);
     if (relation.file === undefined) throw new Error('Internal error: a deployment relationship without a file name');
     this.requireEditable(relation.file, 'source');
 
@@ -5859,14 +5856,15 @@ export class LikeC4Mutator {
    */
   removeDeploymentRelationship(selector: DeploymentRelationshipSelector): RemoveDeploymentRelationshipResult {
     checkSelectorForm(selector);
-    const { relation, info } = selectDeploymentRelationship(
-      this.deployments.relations(),
-      this.listDeploymentRelationships(),
-      selector,
-    );
+    const { relation, info } = this.selectDeploymentRelationship(selector);
     this.removeDeploymentConstruct(relation.file, relation.node);
     const { source, target, title } = info;
     return { removedRelationships: [{ source, target, ...(title !== undefined && { title }) }] };
+  }
+
+  private selectDeploymentRelationship(selector: DeploymentRelationshipSelector) {
+    return selectDeploymentRelationship(this.deployments.relations(), this.listDeploymentRelationships(), selector,
+      this.workspace.fileKey, this.documents.keys(), file => this.editableFiles?.has(file) ?? true);
   }
 
   /**
@@ -6149,11 +6147,11 @@ export class LikeC4Mutator {
    */
   private rebuildQueries(): void {
     const documents = [...this.documents].map(([file, doc]) => ({ file, ast: doc.ast }));
-    this.workspace = new WorkspaceIndex(documents, name => this.libraryIcons().hasCustom(name));
+    this.workspace = new WorkspaceIndex(documents, name => this.libraryIcons().hasCustom(name), this.boundProject && workspaceKey);
     this.projectIndexes = this.buildProjectIndexes(this.documents, this.workspace);
-    this.deployments = new DeploymentIndex(documents);
-    this.views = new ViewIndex(documents);
-    this.globals = new GlobalsIndex(documents);
+    this.deployments = new DeploymentIndex(documents, this.workspace.fileKey);
+    this.views = new ViewIndex(documents, this.workspace.fileKey);
+    this.globals = new GlobalsIndex(documents, this.workspace.fileKey);
     this.viewReferenceResolver = undefined;
     this.catalogue = undefined;
     this.unmodelled = undefined;
@@ -6220,7 +6218,7 @@ export class LikeC4Mutator {
         : new WorkspaceIndex(project.files.map(file => ({
           file,
           ast: loaded(file).ast,
-        })), name => this.libraryIcons().hasCustom(name));
+        })), name => this.libraryIcons().hasCustom(name), workspaceKey);
       return [project.id, index];
     }));
     for (const { id, files } of this.projectInventory) {
@@ -6419,7 +6417,7 @@ export class LikeC4Mutator {
     verifyProjects?: VerifyProjectEdit,
   ): void {
     const documents = new Map([...this.documents, ...staged]);
-    const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
+    const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })), undefined, workspaceKey);
     const indexes = this.buildProjectIndexes(documents, workspace)!;
     const carryDeclaration = carryMovedDeclarations(carry, moved);
     for (const project of this.projectInventory!) {
@@ -8076,8 +8074,8 @@ function planGeneration(
   project?: string,
 ): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot; workspace: WorkspaceIndex; deployments: DeploymentIndex } {
   const docs = [...documents].map(([file, doc]) => ({ file, ast: doc.ast }));
-  const deployments = new DeploymentIndex(docs);
-  const catalogue = buildReferenceCatalogue(workspace, deployments, new ViewIndex(docs), project);
+  const deployments = new DeploymentIndex(docs, workspace.fileKey);
+  const catalogue = buildReferenceCatalogue(workspace, deployments, new ViewIndex(docs, workspace.fileKey), project);
   return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments), workspace, deployments };
 }
 

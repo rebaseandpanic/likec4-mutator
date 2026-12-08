@@ -186,3 +186,4 @@ export type {
   GenerateRelationshipOpts,
   GenerateViewOpts,
 } from './mutator/codegen.js';
+export { DeploymentRelationshipAmbiguityError, type DeploymentRelationshipAddress, type DeploymentRelationshipCandidate } from './mutator/deployment-ops.js';

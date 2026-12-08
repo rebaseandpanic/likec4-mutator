@@ -122,8 +122,8 @@ export class DeploymentIndex {
    *                    walked in LikeC4's document order).
    * @throws When two file names denote the same path.
    */
-  constructor(documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>) {
-    this.documents = mergeOrder(documents.map(toWorkspaceDocument));
+  constructor(documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>, fileKey?: (file: string) => string) {
+    this.documents = mergeOrder(documents.map(toWorkspaceDocument), fileKey);
     this.documents.forEach((doc, index) => this.indexDocument(doc, index));
   }
 

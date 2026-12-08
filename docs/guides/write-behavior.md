@@ -203,6 +203,8 @@ Rejected, with nothing changed (`InvalidWriteError`):
 
 An identity edit of a logical relationship preserves its physical container and extension membership. A required extension rewrite that is shared, read-only or unprovable fails before publication. Endpoint rejections refer to `identity.source` or `identity.target`.
 
+Deployment relationship addresses use workspace-relative file keys in a bound project. Flat input normalizes virtual separators and dot segments for matching. The reader preserves the loaded filename.
+
 Every write call checks the values it introduces before anything changes. A rejected call throws an `InvalidWriteError` (exported): `field` names the offending option in the terms of the call (`name`, `kind`, `id`, `target`, `source`, `autoLayout`, `tags[1]`, `style.color`, `includes[0]`), `detail` says what is wrong, and no file changes. `apply` reports the same as `mutations[i].<field>` (the element name of `addElement` is its `id`) with exit code 1 and writes nothing; the CLI commands report it with the flag in place of the mutation path (`--id`, `--tags[1]`, `--style.color`).
 
 | Value | Accepted |

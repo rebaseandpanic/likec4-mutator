@@ -425,6 +425,8 @@ The whole file is checked before any file is touched. Unknown fields, wrong valu
 
 ### Deployment operations
 
+Deployment relationship update and remove accept `"address": { "file": "deploy/production east.c4", "occurrence": 2 }` alongside the original match fields. An occurrence is counted against the current staged match set in that file.
+
 Deployment operations use the deployment ids or selectors described below.
 The SDK also exposes changes to an instance's `element` through
 `updateDeploymentInstance`. [Deployment writes](deployment-writes.md#deployment-writes)

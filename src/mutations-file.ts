@@ -20,7 +20,7 @@ import {
   type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
 } from './mutator/text-values.js';
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
-import { checkDeploymentExtendPlacement, checkDeploymentMoveTarget, checkEndpointForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector, type MoveDeploymentInstanceTarget, type MoveDeploymentNodeTarget } from './mutator/deployment-ops.js';
+import { checkDeploymentExtendPlacement, checkDeploymentMoveTarget, checkEndpointForm, checkSelectorForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector, type MoveDeploymentInstanceTarget, type MoveDeploymentNodeTarget } from './mutator/deployment-ops.js';
 import { checkLogicalRelationshipEndpoint, checkRelationshipExtendPlacement, checkRelationshipIdentity, type RelationshipIdentityPatch } from './mutator/relationship-ops.js';
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
@@ -687,6 +687,7 @@ export interface UpdateDeploymentRelationshipMutation {
   target: DeploymentEndpoint;
   matchKind?: string;
   matchTitle?: string;
+  address?: DeploymentRelationshipSelector['address'];
   title?: TextInput | null;
   description?: TextInput | null;
   technology?: TextInput | null;
@@ -703,6 +704,7 @@ export interface RemoveDeploymentRelationshipMutation {
   target: DeploymentEndpoint;
   matchKind?: string;
   matchTitle?: string;
+  address?: DeploymentRelationshipSelector['address'];
 }
 
 /** `addDeploymentExtend`: an `extend <node>` block in `file`. */
@@ -1744,6 +1746,7 @@ export const MUTATION_FIELDS = {
     target: reqJson,
     matchKind: str,
     matchTitle: str,
+    address: json,
     title: nullText,
     description: nullText,
     technology: nullText,
@@ -1752,7 +1755,7 @@ export const MUTATION_FIELDS = {
     metadata: json,
     style: json,
   },
-  removeDeploymentRelationship: { source: reqJson, target: reqJson, matchKind: str, matchTitle: str },
+  removeDeploymentRelationship: { source: reqJson, target: reqJson, matchKind: str, matchTitle: str, address: json },
   addDeploymentExtend: { node: reqStr, file: reqStr, tags: tagList, links: json, metadata: json },
   updateDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num, ...extendPatchFields },
   removeDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num },
@@ -1830,6 +1833,7 @@ export function deploymentRelationshipSelector(
     target: m.target as DeploymentEndpoint,
     ...(m.matchKind !== undefined && { kind: m.matchKind as string }),
     ...(m.matchTitle !== undefined && { title: m.matchTitle as string }),
+    ...(m.address !== undefined && { address: m.address as DeploymentRelationshipSelector['address'] }),
   };
 }
 
@@ -2400,8 +2404,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStyle(m, path, 'relationship', true);
       optionalMetadata(m, path, true);
       formChecks('updateDeploymentRelationship', path, () => {
-        checkEndpointForm(m.source as DeploymentEndpoint, 'source');
-        checkEndpointForm(m.target as DeploymentEndpoint, 'target');
+        checkSelectorForm(deploymentRelationshipSelector(m));
         checkTags(m.tags as string[] | undefined, undefined);
         checkDeclarationStylePatch(m.style, 'relationship');
       });
@@ -2413,8 +2416,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalString(m, 'matchKind', path);
       optionalString(m, 'matchTitle', path);
       formChecks('removeDeploymentRelationship', path, () => {
-        checkEndpointForm(m.source as DeploymentEndpoint, 'source');
-        checkEndpointForm(m.target as DeploymentEndpoint, 'target');
+        checkSelectorForm(deploymentRelationshipSelector(m));
       });
       return;
     case 'addDeploymentExtend': {

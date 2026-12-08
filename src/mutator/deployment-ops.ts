@@ -160,6 +160,30 @@ export interface DeploymentRelationshipSelector {
   kind?: string;
   /** Title, as reported (own, else the kind's); narrows the match */
   title?: string;
+  /** One-based occurrence among the original matches in the given file. */
+  address?: DeploymentRelationshipAddress;
+}
+
+export interface DeploymentRelationshipAddress {
+  file: string;
+  occurrence: number;
+}
+
+export interface DeploymentRelationshipCandidate {
+  source: DeploymentEndpoint;
+  target: DeploymentEndpoint;
+  bidirectional: boolean;
+  kind?: string;
+  title?: string;
+  address: DeploymentRelationshipAddress;
+  editable: boolean;
+}
+
+export class DeploymentRelationshipAmbiguityError extends InvalidWriteError {
+  constructor(readonly candidates: readonly DeploymentRelationshipCandidate[], detail: string) {
+    super('source', detail);
+    this.name = 'DeploymentRelationshipAmbiguityError';
+  }
 }
 
 /**
@@ -442,6 +466,18 @@ export function checkSelectorForm(selector: DeploymentRelationshipSelector): voi
       throw new InvalidWriteError(field, `expected a string, got ${JSON.stringify(selector[field])}`);
     }
   }
+  const address = selector.address;
+  if (address === undefined) return;
+  if (address === null || typeof address !== 'object' || Array.isArray(address)) {
+    throw new InvalidWriteError('address', 'expected a file and one-based occurrence');
+  }
+  for (const key of Object.keys(address)) {
+    if (key !== 'file' && key !== 'occurrence') throw new InvalidWriteError('address.' + key, 'unknown address field');
+  }
+  if (typeof address.file !== 'string' || address.file === '') throw new InvalidWriteError('address.file', 'expected a non-empty file');
+  if (!Number.isSafeInteger(address.occurrence) || address.occurrence < 1) {
+    throw new InvalidWriteError('address.occurrence', 'expected a positive safe integer');
+  }
 }
 
 /**
@@ -458,6 +494,9 @@ export function selectDeploymentRelationship(
   relations: readonly DeploymentRelationRef[],
   reported: readonly DeploymentRelationshipInfo[],
   selector: DeploymentRelationshipSelector,
+  fileKey: (file: string) => string,
+  files: Iterable<string>,
+  editable: (file: string) => boolean,
 ): { relation: DeploymentRelationRef; info: DeploymentRelationshipInfo } {
   const matches = reported.filter((info) => {
     if (selector.kind !== undefined && info.kind !== selector.kind) return false;
@@ -467,6 +506,21 @@ export function selectDeploymentRelationship(
       info.bidirectional && sameEndpoint(info.source, selector.target) && sameEndpoint(info.target, selector.source);
     return forward || backward;
   });
+  if (selector.address) {
+    let key: string;
+    try {
+      key = fileKey(selector.address.file);
+    } catch {
+      throw new InvalidWriteError('address.file', 'expected a file below the workspace root');
+    }
+    const documents = [...files].filter(file => fileKey(file) === key);
+    if (documents.length !== 1 || !editable(documents[0]!)) {
+      throw new InvalidWriteError('address.file', `file ${JSON.stringify(selector.address.file)} must identify one loaded editable document`);
+    }
+    const addressed = matches.filter(info => info.file === documents[0])[selector.address.occurrence - 1];
+    if (!addressed) throw new InvalidWriteError('address.occurrence', 'no deployment relationship matches this occurrence in the addressed file');
+    return selectedDeploymentRelation(relations, addressed);
+  }
   const [match] = matches;
   if (!match) {
     throw new InvalidWriteError(
@@ -475,16 +529,29 @@ export function selectDeploymentRelationship(
     );
   }
   if (matches.length > 1) {
-    throw new InvalidWriteError(
-      'source',
+    const counts = new Map<string, number>();
+    const candidates = matches.map(({ file, source, target, bidirectional, kind, title }): DeploymentRelationshipCandidate => {
+      if (file === undefined) throw new Error('internal: a deployment relationship without a file name');
+      const key = fileKey(file);
+      const occurrence = (counts.get(key) ?? 0) + 1;
+      counts.set(key, occurrence);
+      return { source, target, bidirectional, ...(kind !== undefined && { kind }), ...(title !== undefined && { title }),
+        address: { file: key, occurrence }, editable: editable(file) };
+    });
+    throw new DeploymentRelationshipAmbiguityError(candidates,
       `${matches.length} deployment relationships match ${describeSelector(selector)} (` +
-        matches.map(describeRelationship).join('; ') +
+        matches.map((info, i) => describeRelationship(info) + ` address ${JSON.stringify(candidates[i]!.address)}` +
+          (candidates[i]!.editable ? '' : ' (read-only)')).join('; ') +
         `); narrow the selector by kind or title` +
         (matches.every((m) => m.kind === match.kind && m.title === match.title)
-          ? ', or tell them apart by an edit first: they have the same endpoints, kind and title'
+          ? ', or use an address: they have the same endpoints, kind and title'
           : ''),
     );
   }
+  return selectedDeploymentRelation(relations, match);
+}
+
+function selectedDeploymentRelation(relations: readonly DeploymentRelationRef[], match: DeploymentRelationshipInfo) {
   const relation = relations.find(
     (r) => r.file === match.file && (r.node.$cstNode as { offset?: number } | undefined)?.offset === match.sourceRange.offset,
   );

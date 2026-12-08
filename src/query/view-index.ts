@@ -235,8 +235,8 @@ export class ViewIndex {
    *                    root ASTs, or documents carrying file names (then
    *                    walked in LikeC4's document order).
    */
-  constructor(documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>) {
-    this.documents = mergeOrder(documents.map(toWorkspaceDocument));
+  constructor(documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>, fileKey?: (file: string) => string) {
+    this.documents = mergeOrder(documents.map(toWorkspaceDocument), fileKey);
     this.documents.forEach(({ file, ast }, document) => {
       ((ast.views ?? []) as ViewsBlockNode[]).forEach((block, ordinal) => {
         const entry = readBlock(block, file, document, ordinal);

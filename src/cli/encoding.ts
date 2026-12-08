@@ -267,7 +267,8 @@ export function normalizeWriteFileSelectors(mutation: Mutation, separator: strin
   if ('position' in normalized && normalized.position) {
     normalized.position = { ...normalized.position, file: canonical(normalized.position.file) };
   }
-  if ((normalized.op === 'removeImport' || normalized.op === 'removeLibraryIcon') && normalized.address) {
+  if ((normalized.op === 'removeImport' || normalized.op === 'removeLibraryIcon' ||
+       normalized.op === 'updateDeploymentRelationship' || normalized.op === 'removeDeploymentRelationship') && normalized.address) {
     normalized.address = { ...normalized.address, file: canonical(normalized.address.file) };
   }
   return normalized;
