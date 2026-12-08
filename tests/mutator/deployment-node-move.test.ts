@@ -231,7 +231,7 @@ it('TC-019 rejects a recovered destination body even when it already owns the no
   expect(m.validate()).not.toEqual([]);
   const offset = files['m.c4'].indexOf('zone dest');
   expect(() => m.moveDeploymentNode('dest.worker', { parent: 'dest' })).toThrow(expect.objectContaining({
-    field: 'parent', related: [expect.objectContaining({ file: 'm.c4', range: expect.objectContaining({ offset }) })],
+    field: 'parent', related: [expect.objectContaining({ file: 'm.c4', construct: 'deployment-path', range: expect.objectContaining({ offset }) })],
   }));
   expect(m.serialize()).toEqual(files);
 });
