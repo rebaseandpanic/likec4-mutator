@@ -27,6 +27,7 @@ import {
   usesMarkdown,
   type RelationStringKey,
   type RelationshipStyle,
+  type RelationshipPlacements,
 } from './codegen.js';
 import { BodyInsertions } from './body-layout.js';
 import { blockInsertEdit, firstModelBlock, type BlockPlacement } from './block-placement.js';
@@ -87,7 +88,7 @@ export function addRelationshipEdit(
   source: string,
   target: string,
   label?: TextInput,
-  opts?: {
+  opts?: RelationshipPlacements & {
     description?: TextInput;
     technology?: TextInput;
     tags?: string[];
@@ -109,6 +110,8 @@ export function addRelationshipEdit(
       kindForm: opts?.kindForm,
       bidirectional: opts?.bidirectional,
       label,
+      textPlacement: opts?.textPlacement,
+      tagsPlacement: opts?.tagsPlacement,
       description: opts?.description,
       technology: opts?.technology,
       tags: opts?.tags,

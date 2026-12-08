@@ -9,7 +9,7 @@
  * misspelled field would otherwise be silently ignored) and reports the first
  * violation with its JSON path, e.g. `mutations[2].links[0].url`.
  */
-import { DECLARATION_FORMS, type DeclarationForm, type ElementStyle, type RelationshipStyle } from './mutator/codegen.js';
+import { checkRelationshipPlacements, DECLARATION_FORMS, type DeclarationForm, type ElementStyle, type RelationshipPlacements, type RelationshipStyle } from './mutator/codegen.js';
 import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
 import type { ElementStylePatch, RelationshipStylePatch } from './mutator/style-ops.js';
 import type { AddImportOptions, RemoveImportSelector } from './mutator/import-ops.js';
@@ -80,7 +80,7 @@ export interface AddElementMutation {
   bodyIcon?: string;
 }
 
-export interface AddRelationshipMutation {
+export interface AddRelationshipMutation extends RelationshipPlacements {
   op: 'addRelationship';
   source: string;
   target: string;
@@ -1612,6 +1612,8 @@ export const MUTATION_FIELDS = {
     label: text,
     description: text,
     technology: text,
+    textPlacement: json,
+    tagsPlacement: str,
     tags: tagList,
     links: json,
     metadata: json,
@@ -2008,6 +2010,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalString(m, 'file', path);
       optionalBoolean(m, 'shared', path);
       formChecks('addRelationship', path, () => {
+        checkRelationshipPlacements(m.label as TextInput | undefined, m as unknown as AddRelationshipMutation);
         if (m.extend !== undefined) checkRelationshipExtendPlacement(m.extend, m.source, m.target, m.placement, m.file);
         else {
           checkReferenceForm(m.source as string, 'source');

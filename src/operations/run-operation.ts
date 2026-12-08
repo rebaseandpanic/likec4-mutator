@@ -101,6 +101,8 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       return done(
         mutator.addRelationship(m.source, m.target, m.label, {
           extend: m.extend,
+          textPlacement: m.textPlacement,
+          tagsPlacement: m.tagsPlacement,
           description: m.description,
           technology: m.technology,
           tags: m.tags,

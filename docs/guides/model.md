@@ -139,6 +139,7 @@ mutator.addRelationship('app', 'ext', 'uses', { file: 'model/app.c4' });        
 
 - **`kind`.** A declared relationship kind, written `-[kind]->` by default or `.kind` with `kindForm: 'dot'`. The dot form has no bidirectional spelling, so `bidirectional` with `kindForm: 'dot'` is rejected.
 - **`bidirectional`.** Writes `<->`, or `-[kind]<->` with a kind.
+- **`textPlacement` and `tagsPlacement`.** Set `description` or `technology` in `textPlacement` to `'inline'` or `'body'`. Supply an ordinary label for inline description and an inline description for inline technology. An explicitly supplied empty string can fill a slot. Set `tagsPlacement: 'header'` to put supplied tags after the positional text, including on a line without text.
 - **`placement: 'nested'`.** Writes the relationship without a source inside the body of the source element's declaration: `-> target`, `<-> target`, `-[kind]-> target`, `-[kind]<-> target` or `.kind target`.
   - A source without a body is given one, keeping its declaration form.
   - A local target is written in the shortest form that resolves there to the requested element, such as its name or a longer tail of its FQN (`other.api`). An imported target uses a written reference visible there or a spelling resolved from its canonical identity.

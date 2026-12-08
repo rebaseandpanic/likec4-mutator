@@ -283,7 +283,12 @@ export interface RelationshipStyle {
   tail?: string;
 }
 
-export interface GenerateRelationshipOpts {
+export interface RelationshipPlacements {
+  textPlacement?: { description?: 'inline' | 'body'; technology?: 'inline' | 'body' };
+  tagsPlacement?: 'header' | 'body';
+}
+
+export interface GenerateRelationshipOpts extends RelationshipPlacements {
   /** Leading whitespace for the relationship line */
   indent: string;
   /** Source element identifier (local name or FQN); `''` for a relationship written without a source inside its source's body */
@@ -344,17 +349,50 @@ export function generateRelationship(opts: GenerateRelationshipOpts, lineEnding:
 
   const connector = relationshipConnector(opts.kind, opts.kindForm, opts.bidirectional);
   let result = `${indent}${source === '' ? '' : `${source} `}${connector} ${target}`;
-  const values = { title: label === '' ? undefined : label, description, technology };
-  const { inline, textLiterals } = relationshipTexts(indent, lineEnding, values, 'label');
+  checkRelationshipPlacements(label, opts);
+  const placements = opts.textPlacement;
+  const values = { title: label === '' && placements?.description !== 'inline' ? undefined : label, description, technology };
+  const { inline, textLiterals } = relationshipTexts(indent, lineEnding, values, 'label', placements);
   result += inline;
+  const headerTags = opts.tagsPlacement === 'header';
+  if (headerTags && tags?.length) result += ' ' + tags.map(formatTag).join(' ');
   result += generateBody(indent, {
-    tags,
+    tags: headerTags ? undefined : tags,
     textLiterals,
     links,
     style: style && Object.keys(style).length > 0 ? generateRelationshipStyleBlock(style, indent + '  ') : '',
     metadata,
   });
   return result;
+}
+
+export function checkRelationshipPlacements(
+  label: TextInput | undefined,
+  options: RelationshipPlacements & { description?: TextInput; technology?: TextInput; tags?: string[] },
+): void {
+  const { textPlacement, tagsPlacement, tags } = options;
+  if (textPlacement !== undefined) {
+    if (typeof textPlacement !== 'object' || textPlacement === null || Array.isArray(textPlacement)) {
+      throw new InvalidWriteError('textPlacement', "expected an object with 'description' or 'technology' placement");
+    }
+    for (const [key, placement] of Object.entries(textPlacement)) {
+      const field = `textPlacement.${key}`;
+      if (key !== 'description' && key !== 'technology') throw new InvalidWriteError(field, 'unknown relationship text placement');
+      if (placement !== 'inline' && placement !== 'body') throw new InvalidWriteError(field, "expected 'inline' or 'body'");
+      const value = options[key];
+      if (value === undefined) throw new InvalidWriteError(field, 'placement requires a supplied text value');
+      if (placement === 'body') continue;
+      if (usesMarkdown(value)) throw new InvalidWriteError(field, 'an inline value must be an ordinary string');
+      if (label === undefined || usesMarkdown(label)) throw new InvalidWriteError(field, 'an inline value requires an ordinary label');
+      if (key === 'technology' && textPlacement.description !== 'inline') {
+        throw new InvalidWriteError(field, 'inline technology requires inline description');
+      }
+    }
+  }
+  if (tagsPlacement !== undefined) {
+    if (tagsPlacement !== 'header' && tagsPlacement !== 'body') throw new InvalidWriteError('tagsPlacement', "expected 'header' or 'body'");
+    if (tags === undefined) throw new InvalidWriteError('tagsPlacement', 'placement requires supplied tags');
+  }
 }
 
 export const RELATION_STRING_KEYS = ['title', 'description', 'technology'] as const;
@@ -376,14 +414,16 @@ function relationshipTexts(
   lineEnding: LineEnding,
   values: Partial<Record<RelationStringKey, TextInput | undefined>>,
   titleField: 'title' | 'label',
+  placements?: RelationshipPlacements['textPlacement'],
 ): { inline: string; textLiterals: Array<[string, string]> } {
   const textLiterals: Array<[string, string]> = [];
   let inline = '';
   for (const key of RELATION_STRING_KEYS) {
     const value = values[key];
-    if (value === undefined || (value === '' && key !== 'title')) continue;
+    const placement = key === 'title' ? undefined : placements?.[key];
+    if (value === undefined || (value === '' && key !== 'title' && placement === undefined)) continue;
     const literal = formatRelationText(key, value, { indent: indent + '  ', lineEnding }, titleField);
-    if (key === 'title' && !usesMarkdown(value)) inline = ` ${literal}`;
+    if (placement === 'inline' || (key === 'title' && !usesMarkdown(value))) inline += ` ${literal}`;
     else textLiterals.push([key, literal]);
   }
   return { inline, textLiterals };

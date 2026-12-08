@@ -288,6 +288,8 @@ Rename or remove a kind or a tag, as the library's `renameKind(type, name, newNa
 
 ### addRelationship
 
+Use `"textPlacement": { "description": "inline", "technology": "body" }` to place supplied text and `"tagsPlacement": "header"` to place supplied tags on the line. Inline fields require an ordinary positional prefix. [Relationship forms](model.md#relationship-forms-and-placement)
+
 For implicit-source placement in an existing extension of `source`, supply `"extend": { "file": "ext/ops.c4", "occurrence": 2 }`. Omit `placement` or use `"placement": "nested"`. Use the file inside `extend`. The target can be a canonical imported identity visible in that file. An existing contribution requires `"shared": true`. A set whose membership cannot be established fails on `mutations[i].source`. [Relationship placement](model.md#relationship-forms-and-placement)
 
 Adds a relationship between two elements. All fields except `op`, `source`, `target` are optional. It is written at the end of the first `model` block of the first file, in LikeC4's document order, that has one; else in a new `model` block at the end of the first file. The fields `kind`, `kindForm` (`bracket` or `dot`), `bidirectional`, `placement` (`top` or `nested`), `file` and `shared` are those of the library (see [Relationship forms and placement](model.md#relationship-forms-and-placement)); a rejection fails on `mutations[i].<field>` and nothing is written.

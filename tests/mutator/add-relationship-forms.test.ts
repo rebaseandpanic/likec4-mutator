@@ -16,7 +16,8 @@
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { AuthoredExtendError, InvalidWriteError } from '../../src/mutator/write-checks.js';
-import { buildLikeC4Model, expectAcceptedWrite, expectRelationshipsAgreeWithLikeC4 } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, expectAcceptedWrite, expectRelationshipsAgreeWithLikeC4, plainText } from '../helpers/likec4-model.js';
+import { runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const SLOW = { timeout: 120_000 };
 
@@ -41,6 +42,108 @@ views {
 }
 `;
 const FILES: Files = { 'spec.c4': SPEC, 'model.c4': MODEL };
+
+const relationPlacementFiles = {
+  'model.c4': SPEC + 'model {\n  a = sys\n  b = sys\n}\n',
+  'ext.c4': 'model {\n  extend a { }\n}\n',
+};
+
+it.each([
+  { name: 'root', options: { file: 'model.c4' }, title: '', description: { txt: '' }, line: "a -> b '' '' 'SQL' #t" },
+  { name: 'declaration', options: { placement: 'nested' }, title: { txt: '' }, description: '', line: "-> b '' '' 'SQL' #t" },
+  { name: 'extension', options: { extend: { file: 'ext.c4' } }, title: 'Reads', description: 'Rows', line: "-> b 'Reads' 'Rows' 'SQL' #t" },
+] as const)('L01 writes the complete positional prefix and header tags in the $name', async row => {
+  const mutator = LikeC4Mutator.fromFiles(relationPlacementFiles);
+  mutator.addRelationship('a', 'b', row.title, {
+    ...row.options, description: row.description, technology: 'SQL', tags: ['t'],
+    textPlacement: { description: 'inline', technology: 'inline' }, tagsPlacement: 'header',
+  });
+  const edited = mutator.serialize();
+  const file = row.name === 'extension' ? 'ext.c4' : 'model.c4';
+  const unaffected = file === 'ext.c4' ? 'model.c4' : 'ext.c4';
+  expect(edited[unaffected]).toBe(relationPlacementFiles[unaffected]);
+  expect(edited[file]).toContain(row.line);
+  expect(edited[file]).not.toMatch(/(?:description|technology)\s+'/);
+  const native = await buildLikeC4Model(edited);
+  expect(native.relations).toHaveLength(1);
+  const [relation] = native.relations;
+  expect(relation).toMatchObject({ source: { model: 'a' }, target: { model: 'b' }, technology: 'SQL', tags: ['t'] });
+  expect(plainText(relation?.description)).toBe(row.name === 'extension' ? 'Rows' : undefined);
+});
+
+it('L01 preserves explicit empty body values and permits a tags-only header', async () => {
+  const mutator = LikeC4Mutator.fromFiles(relationPlacementFiles);
+  mutator.addRelationship('a', 'b', undefined, { file: 'model.c4', tags: ['t'], tagsPlacement: 'header' });
+  mutator.addRelationship('b', 'a', 'Title', {
+    file: 'model.c4', description: 'Inline', technology: '', tags: ['u'],
+    textPlacement: { description: 'inline', technology: 'body' }, tagsPlacement: 'body',
+  });
+  const files = mutator.serialize();
+  expect(files['model.c4']).toMatch(/a -> b #t\n/);
+  expect(files['model.c4']).toMatch(/b -> a 'Title' 'Inline' \{\s*#u\s*technology ''\s*\}/);
+  const native = await buildLikeC4Model(files);
+  expect(native.relations.map(r => [r.tags, plainText(r.description), r.technology])).toEqual([
+    [['t'], undefined, undefined], [['u'], 'Inline', ''],
+  ]);
+});
+
+it.each([
+  { title: undefined, opts: { description: 'x', textPlacement: { description: 'inline' } }, field: 'textPlacement.description' },
+  { title: 'title', opts: { technology: 'x', textPlacement: { technology: 'inline' } }, field: 'textPlacement.technology' },
+  { title: 'title', opts: { description: 'body', technology: 'x', textPlacement: { description: 'body', technology: 'inline' } }, field: 'textPlacement.technology' },
+  { title: { md: '**title**' }, opts: { description: 'x', textPlacement: { description: 'inline' } }, field: 'textPlacement.description' },
+  { title: 'title', opts: { textPlacement: { description: 'body' } }, field: 'textPlacement.description' },
+  { title: 'title', opts: { description: 'x', textPlacement: { description: 'elsewhere' } }, field: 'textPlacement.description' },
+  { title: 'title', opts: { tags: ['t'], tagsPlacement: 'elsewhere' }, field: 'tagsPlacement' },
+])('L02 rejects invalid placement on $field through SDK, standalone and apply ($title, $opts)', async ({ title, opts, field }) => {
+  const mutator = LikeC4Mutator.fromFiles(relationPlacementFiles);
+  expect(() => mutator.addRelationship('a', 'b', title, opts as Opts)).toThrow(expect.objectContaining({ field }));
+  expect(mutator.serialize()).toEqual(relationPlacementFiles);
+  const mutation = { op: 'addRelationship', source: 'a', target: 'b', label: title, ...opts };
+  const flags = ['--source', 'a', '--target', 'b'];
+  if (typeof title === 'string') flags.push('--label', title);
+  else if (title) flags.push('--label-text', JSON.stringify(title));
+  if ('description' in opts && opts.description) flags.push('--description', opts.description);
+  if ('technology' in opts && opts.technology) flags.push('--technology', opts.technology);
+  if ('textPlacement' in opts && opts.textPlacement) flags.push('--text-placement', JSON.stringify(opts.textPlacement));
+  if ('tagsPlacement' in opts && opts.tagsPlacement) flags.push('--tags-placement', opts.tagsPlacement, '--tags', 't');
+  const standalone = await runDeploymentWrite(relationPlacementFiles, { command: 'add-relationship', flags, output: 'existing' });
+  const applied = await runDeploymentWrite(relationPlacementFiles, { mutations: [mutation], output: 'existing' });
+  expect(standalone.stderr).toContain('--' + field.replace('Placement', '-placement') + ':');
+  expect(applied.stderr).toContain('mutations[0].' + field + ':');
+  for (const result of [standalone, applied]) {
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    expect(result.files).toEqual(relationPlacementFiles);
+    expect(result.output).toEqual({ 'sentinel.txt': 'keep' });
+  }
+});
+
+it('L02 forwards both placement fields through standalone and apply while requiring extension consent', async () => {
+  const files = { ...relationPlacementFiles, 'ext.c4': "model { extend a -> b 'Reads' { metadata { owner 'ops' } } }\n" };
+  const options = { file: 'model.c4', description: 'Rows', tags: ['t'], textPlacement: { description: 'inline' }, tagsPlacement: 'header' } as const;
+  const sdk = LikeC4Mutator.fromFiles(files);
+  expect(() => sdk.addRelationship('a', 'b', 'Reads', { ...options, tags: ['t'] })).toThrow(expect.objectContaining({ field: 'shared' }));
+  expect(sdk.serialize()).toEqual(files);
+  const flags = ['--source', 'a', '--target', 'b', '--file', 'model.c4', '--label', 'Reads', '--description', 'Rows',
+    '--tags', 't', '--text-placement', '{"description":"inline"}', '--tags-placement', 'header'];
+  const m = { op: 'addRelationship', source: 'a', target: 'b', label: 'Reads', ...options };
+  const denied = await runDeploymentWrite(files, { mutations: [m], output: 'existing' });
+  expect(denied.stderr).toContain('mutations[0].shared:');
+  expect(denied.files).toEqual(files);
+  expect(denied.output).toEqual({ 'sentinel.txt': 'keep' });
+  for (const result of [
+    await runDeploymentWrite(files, { command: 'add-relationship', flags: [...flags, '--shared'] }),
+    await runDeploymentWrite(files, { mutations: [{ ...m, shared: true }] }),
+  ]) {
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.files['model.c4']).toContain("a -> b 'Reads' 'Rows' #t");
+    expect(result.files['ext.c4']).toBe(files['ext.c4']);
+    expect((await buildLikeC4Model(result.files)).relations[0]?.metadata?.owner).toBe('ops');
+  }
+  const legacy = LikeC4Mutator.fromFiles(relationPlacementFiles);
+  legacy.addRelationship('a', 'b', '', { file: 'model.c4', description: '', technology: '', tags: ['t'] });
+  expect(legacy.serialize()['model.c4']).toContain('a -> b {\n    #t\n  }');
+});
 
 const SELECTED_RELATION_BODY = "model {\n  extend app {\n    #t\n  }\n}\nmodel {\n  west = sys { worker = sys }\n"
   + "  shadow = sys\n  extend app {\n    shadow = sys\n  }\n}\n";

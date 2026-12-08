@@ -141,6 +141,8 @@ import {
   generateParallel,
   generateRule,
   generateRelationship,
+  checkRelationshipPlacements,
+  type RelationshipPlacements,
   viewIncludeExpression,
   type ElementStyle,
   type RelationshipStyle,
@@ -2658,7 +2660,7 @@ export class LikeC4Mutator {
     source: string,
     target: string,
     label?: TextInput,
-    opts?: {
+    opts?: RelationshipPlacements & {
       description?: TextInput;
       technology?: TextInput;
       tags?: string[];
@@ -2681,6 +2683,7 @@ export class LikeC4Mutator {
       shared?: boolean;
     },
   ): void {
+    checkRelationshipPlacements(label, opts ?? {});
     const address = opts?.extend;
     if (address !== undefined) checkRelationshipExtendPlacement(address, source, target, opts?.placement, opts?.file);
     else {
