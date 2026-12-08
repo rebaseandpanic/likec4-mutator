@@ -162,6 +162,22 @@ describe('local contribution patches', () => {
     expect(mutator.getElement('app')!.metadata).toEqual(metadata);
   });
 
+  it('clears local tags without moving their comment and then inserts the first new tag', () => {
+    const header = 'model {\n' + first + '  extend app {\n';
+    const tail = '    worker = service\n  }\n}\n';
+    const comment = '    // Keep these notes.\n';
+    const source = header + '    #old // Keep these notes.\n' + tail;
+    const m = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': source });
+    expect(m.updateElementExtend(address, { tags: [] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(m.serialize()).toEqual({ 'base.c4': BASE, 'ext.c4': header + comment + tail });
+    expect(m.getElement('app')?.tags).toEqual(['direct', 'keep']);
+    expect(m.updateElementExtend(address, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(m.serialize()).toEqual({ 'base.c4': BASE, 'ext.c4': header + '    #fresh\n' + comment + tail });
+    expect(m.getElement('app')?.extendedBy[1]).toMatchObject({
+      address: { file: 'ext.c4', occurrence: 2 }, tags: ['fresh'],
+    });
+  });
+
   it('refuses element patch and removal in a read-only file even for an empty metadata map', async () => {
     const mutator = await withReadOnlyExtension(BASE, authored);
     const selector = { ...address, file: 'shared/ext.c4' };
