@@ -140,7 +140,8 @@ describe('physical evidence for authored deployment endpoints', () => {
   const at = (path: string, contents: string, spelling: string, prefix = '', suffix = '') => {
     const offset = contents.indexOf(prefix + spelling + suffix) + prefix.length;
     expect(offset).toBeGreaterThanOrEqual(prefix.length);
-    return { file: path, range: { offset, end: offset + spelling.length } };
+    const preceding = contents.slice(0, offset).split('\n');
+    return { file: path, range: { offset, end: offset + spelling.length, line: preceding.length - 1, column: preceding.at(-1)!.length } };
   };
   const prod = at(file, source, 'prod', 'zone ');
   const eu = at(file, source, 'eu', 'zone ');
