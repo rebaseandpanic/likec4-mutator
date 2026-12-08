@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentCommandFlags, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const command = 'rename-deployment-instance';
 const op = 'renameDeploymentInstance';
@@ -17,9 +17,7 @@ it.each(['instanceOf api', 'api = instanceOf api'])('TC-033 exposes instance ren
   ]);
   expect([root.code, help.code, standalone.code, batch.code, same.code]).toEqual([0, 0, 0, 0, 0]);
   expect(root.stdout).toMatch(/^  rename-deployment-instance\b/m);
-  expect(help.stdout).toContain('--id');
-  expect(help.stdout).toContain('--new-name');
-  expect(help.stdout).not.toContain('--element');
+  expectDeploymentCommandFlags(help.stdout, ['--id', '--new-name']);
   expect(JSON.parse(standalone.stdout)).toEqual({ operation: op, result: { id: 'prod.gateway', changedFiles: ['model.c4'] } });
   expect(standalone.files).toEqual(files('gateway = instanceOf api'));
   expect(batch.files).toEqual(files("gateway = instanceOf api 'Gateway'"));
