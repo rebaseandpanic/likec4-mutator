@@ -604,9 +604,18 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
     { mutation: { op: 'addElement', id: 'fresh', kind: 'service', summary: 'S', textPlacement: { summary: 'remove-inline' } }, path: 'textPlacement.summary' },
     { mutation: { op: 'addElement', id: 'fresh', kind: 'service', description: null }, path: 'description' },
     { mutation: { op: 'updateDeploymentNode', id: 'prod', title: false }, path: 'title' },
+    { mutation: { op: 'addRelationship', source: 'app..bad', target: 'other', extend: { file: 'ext.c4' } }, path: 'source' },
+    { mutation: { op: 'addRelationship', source: 'app', target: 'other..bad', extend: { file: 'ext.c4' } }, path: 'target' },
+    { mutation: { op: 'addRelationship', source: 'app', target: 'other', file: 'model.c4', extend: { file: 'ext.c4' } }, path: 'file' },
+    {
+      mutation: { op: 'addDeploymentRelationship', source: { id: 'prod' }, target: { id: 'sink' }, extend: { node: 'prod..bad', file: 'ext.c4' } },
+      path: 'extend.node',
+    },
   ])('C03 reports invalid $mutation.op batch fields at $path', ({ mutation, path }) => {
     const input = { mutations: [{ op: 'updateElement', fqn: 'app' }, mutation] };
-    expect(() => parseMutationsFile(input)).toThrow(expect.objectContaining({ path: `mutations[1].${path}` }));
+    const parse = () => parseMutationsFile(input);
+    expect(parse).toThrow(MutationsFileError);
+    expect(parse).toThrow(expect.objectContaining({ path: `mutations[1].${path}` }));
   });
 });
 
