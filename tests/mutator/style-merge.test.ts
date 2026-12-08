@@ -379,7 +379,7 @@ it('TC-048 keeps add style values non-null and preserves other nullable updates'
     () => mutator.addElement(null, { kind: 'service', name: 'newElement', style }),
     () => mutator.addDeploymentNode(null, { kind: 'zone', name: 'newZone', style }),
     () => mutator.addDeploymentInstance('west', { element: 'a', style }),
-    () => mutator.addRelationship('a', 'b', { style }),
+    () => mutator.addRelationship('a', 'b', undefined, { style }),
     () => mutator.addDeploymentRelationship(source, target, { style }),
   ];
   for (const add of additions) {

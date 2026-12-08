@@ -34,7 +34,7 @@ export function declarationStyleContracts(mutator: LikeC4Mutator): void {
   // @ts-expect-error Creation takes a concrete style value.
   mutator.addDeploymentInstance('west', { element: 'a', style: { icon: null } });
   // @ts-expect-error Creation takes a concrete style value.
-  mutator.addRelationship('a', 'b', { style: { line: null } });
+  mutator.addRelationship('a', 'b', undefined, { style: { line: null } });
   // @ts-expect-error Creation takes a concrete style value.
   mutator.addDeploymentRelationship(deployment.source, deployment.target, { style: { head: null } });
 
