@@ -284,7 +284,12 @@ describe('authored relationship extensions', () => {
     }
   });
 
-  it.each([
+  it.each<{
+    layout: string;
+    contributions: Record<string, string>;
+    addresses: Array<{ file: string; occurrence: number }>;
+    related: Array<{ file: string; line: number; column: number }>;
+  }>([
     {
       layout: 'one contribution file',
       contributions: { 'ext.c4': relExt },
@@ -399,7 +404,7 @@ describe('authored relationship extensions', () => {
   });
 
   const unrelatedDiagnostic = 'model { unrelated = }\n';
-  it.each([
+  it.each<{ position: string; declarations: string; extra: Record<string, string>; line: number }>([
     { position: 'in another file', declarations: rels, extra: { 'diagnostic.c4': unrelatedDiagnostic }, line: 2 },
     { position: 'before the header', declarations: unrelatedDiagnostic + rels, extra: {}, line: 3 },
     { position: 'after the header', declarations: rels + unrelatedDiagnostic, extra: {}, line: 2 },
