@@ -235,6 +235,27 @@ it.each([
   expectRejected(mutator, 'kind', 'host', () => mutator.updateDeploymentNode('host', { kind }));
 });
 
+it('TC-005 refuses declared reserved kind self and retains the host and descendant in LikeC4', async () => {
+  const iconName = 'tech:reserved-kind-revision';
+  const files = { 'model.c4': `specification { deploymentNode vm deploymentNode self }
+deployment { host = vm { vm leaf } }
+likec4lib { icons { ${iconName} } }
+` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const revision = () => {
+    const icon = mutator.getLibraryIcon(iconName);
+    return icon?.kind === 'custom' ? icon.address.revision : undefined;
+  };
+  const before = revision();
+  expect(before).toEqual({ version: 0, issuer: expect.any(String) });
+  expectRejected(mutator, 'kind', 'host', () => mutator.updateDeploymentNode('host', { kind: 'self' }));
+  expect(mutator.serialize()).toEqual(files);
+  expect(revision()).toEqual(before);
+  const native = await buildLikeC4Model(mutator.serialize());
+  expect(native.deployments.specification).not.toHaveProperty('self');
+  expect(native.deployments.elements).toMatchObject({ host: { kind: 'vm' }, 'host.leaf': { kind: 'vm' } });
+});
+
 it('TC-005 can replace a duplicated previous kind and no-ops with a unique current kind', () => {
   const source = deploymentKinds + 'specification { deploymentNode vm }\ndeployment { host = vm }\n';
   const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });

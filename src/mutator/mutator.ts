@@ -4654,6 +4654,9 @@ export class LikeC4Mutator {
 
   private checkDeploymentKindAssignment(kind: string): void {
     checkKind(kind, 'deploymentNode', this.workspace);
+    if (!isSpecificationName('deploymentNode', kind)) {
+      throw new InvalidWriteError('kind', `${JSON.stringify(kind)} is not accepted by LikeC4 as the name of a deployment node kind`);
+    }
     const declarations = this.specificationDeclarations('deploymentNode', kind);
     if (declarations.length === 1) return;
     const sites = declarations.flatMap(({ file, node }) => {
