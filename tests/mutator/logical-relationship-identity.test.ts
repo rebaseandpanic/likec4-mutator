@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, sep } from 'node:path';
 import { expect, it } from 'vitest';
 import { LikeC4Mutator, LikeC4Workspace, type UpdateRelationshipPatch } from '../../src/index.js';
 import { runDeploymentWrite } from '../helpers/deployment-cli.js';
@@ -48,6 +51,40 @@ it('I01 keeps the physical imported target when editing its other endpoint', asy
   const refs = await linkedCatalogueReferences(app.serialize(), { configuredProjects: projects, declarationLocations: true });
   expect(refs.filter(ref => ref.file === owner && ref.role === 'relationship-endpoint').map(ref => ref.declaration?.file))
     .toEqual([owner, 'alpha/model.c4']);
+});
+
+it.skipIf(sep === '\\')('I01 keeps literal backslash and directory paths distinct during a bound identity edit', async () => {
+  const selected = 'app/dir/d.c4';
+  const neighbor = 'app/dir\\d.c4';
+  const files = {
+    [selected]: spec + "model { a = sys b = sys a -> b 'Picked' }\n",
+    [neighbor]: "model { c = sys d = sys c -> d 'Neighbor' }\n",
+  };
+  const root = mkdtempSync(join(tmpdir(), 'lc4m-identity-paths-'));
+  try {
+    mkdirSync(dirname(join(root, selected)), { recursive: true });
+    writeFileSync(join(root, 'app/likec4.config.json'), '{"name":"app"}');
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+    const workspace = await LikeC4Workspace.fromDirectory(root);
+    expect(workspace.select('app').editableFiles.toSorted()).toEqual([selected, neighbor].toSorted());
+    const mutator = workspace.bind('app');
+    const recorded = (sources: Record<string, string>) => linkedCatalogueReferences(sources, { projects: ['app'], declarationLocations: true });
+    const before = await recorded(files);
+    expect(mutator.updateRelationship({ source: 'a', target: 'b', matchTitle: 'Picked' }, { identity: { target: 'd' } }))
+      .toEqual({ changedFiles: [selected] });
+    const after = mutator.serialize();
+    expect(after).toEqual({ ...files, [selected]: files[selected].replace('a -> b', 'a -> d') });
+    const references = await recorded(after);
+    const inSelected = (entries: typeof references) => entries.filter(ref => ref.file === selected && ref.role === 'relationship-endpoint')
+      .map(({ text, target, declaration }) => [text, target, declaration]);
+    const a = ['a', { model: 'a' }, { file: selected, offset: files[selected].indexOf('a = sys') }];
+    expect(inSelected(before)).toEqual([a, ['b', { model: 'b' }, { file: selected, offset: files[selected].indexOf('b = sys') }]]);
+    expect(inSelected(references)).toEqual([a, ['d', { model: 'd' }, { file: neighbor, offset: files[neighbor].indexOf('d = sys') }]]);
+    expect(references.filter(ref => ref.file === neighbor)).toEqual(before.filter(ref => ref.file === neighbor));
+    expect(() => LikeC4Mutator.fromFiles(files)).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it('I02 rewrites two applicable headers and keeps the block emptied by the same patch', async () => {

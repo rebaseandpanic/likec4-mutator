@@ -3079,7 +3079,7 @@ export class LikeC4Mutator {
     if (!proof.complete) throw new InvalidWriteError(field, 'cannot establish the original authored extension membership', proof.related);
     const staged = refusedOn(field, () => this.parseEdited(file, applyEdits(doc.fullText, withLineEnding(relationEdits, lineEndingOf(doc.fullText)))));
     const documents = new Map(this.documents).set(file, staged);
-    const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
+    const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })), undefined, this.workspace.fileKey);
     this.buildProjectIndexes(documents, workspace);
     const edited = this.logicalRelationshipCounterpart(file, site, index, this.authoredRelationshipIndex(workspace, documents));
     const finalIdentity = workspace.effectiveIdentity(relationIdentity({ sourceFqn: source.fqn, targetFqn: target.fqn, node: edited.node }));
