@@ -751,6 +751,9 @@ describe('SDK extension placement input', () => {
     } },
     { title: 'logical relationship with a malformed source', field: 'source', run: m => m.addRelationship('app..child', 'ext', undefined, { extend }) },
     { title: 'logical relationship with a malformed target', field: 'target', run: m => m.addRelationship('app', 'ext..target', undefined, { extend }) },
+    { title: 'logical relationship with an unloaded file', field: 'extend.file', run: m => m.addRelationship('app', 'ext', 'New relationship', {
+      extend: { file: 'missing.c4' },
+    }) },
     { title: 'deployment root with extend', field: 'parent', run: m => m.addDeploymentNode(null, { ...options, kind: 'zone' }) },
     { title: 'deployment child with file', field: 'file', run: m => m.addDeploymentNode('prod', { ...options, kind: 'zone', file: 'base.c4' }) },
     { title: 'deployment child with a redundant owner', field: 'extend.node', run: m => m.addDeploymentNode('prod', { ...options, kind: 'zone', extend: deploymentAddress }) },
