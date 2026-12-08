@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { expectDeploymentCommandFlags, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentCommandFlags, expectDeploymentDecodeError, expectDeploymentRelatedRefusal, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const command = 'rename-deployment-instance';
 const op = 'renameDeploymentInstance';
@@ -28,9 +28,11 @@ it.each(['instanceOf api', 'api = instanceOf api'])('TC-033 exposes instance ren
 it.each([['prod..api', 'gateway', 'id', 'id'], ['prod.api', 'x.y', 'newName', 'new-name']])(
   'TC-033 refuses malformed instance rename input %s to %s', async (id, newName, field, flag) => {
     const source = files('instanceOf api');
+    const mutation = { op, id, newName };
+    expectDeploymentDecodeError(mutation, field);
     const [standalone, batch] = await Promise.all([
       runDeploymentWrite(source, { command, flags: ['--id', id, '--new-name', newName] }),
-      runDeploymentWrite(source, { mutations: [{ op, id, newName }] }),
+      runDeploymentWrite(source, { mutations: [mutation] }),
     ]);
     expect([standalone.code, batch.code]).toEqual([1, 1]);
     expect(standalone.stderr).toContain(`--${flag}:`);
@@ -39,3 +41,12 @@ it.each([['prod..api', 'gateway', 'id', 'id'], ['prod.api', 'x.y', 'newName', 'n
     expect(batch.files).toEqual(source);
   },
 );
+
+it('TC-033 renders the unproved instance receiver location through both CLI paths', async () => {
+  const id = 'missing.api';
+  const text = 'extend missing { instanceOf api }';
+  const file = 'app/extension.c4';
+  await expectDeploymentRelatedRefusal({ 'app/model.c4': model, [file]: `deployment {\n  ${text}\n}\n` },
+    { command, flags: ['--id', id, '--new-name', 'gateway'] }, { op, id, newName: 'gateway' },
+    mutator => mutator.renameDeploymentInstance(id, 'gateway'), { field: 'id', file, text, construct: 'extend-block' });
+});
