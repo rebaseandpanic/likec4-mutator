@@ -373,18 +373,27 @@ describe('removing one authored element extension', () => {
   });
 
   it.each([false, true])('checks the last relationship match independently of endpoint survival (%s)', survivor => {
-    const matches = "model {\n  extend app -> ext 'owned' { #keep }\n  extend app -> ext 'unused' { #old }\n}\n";
-    const files = { 'base.c4': BASE, 'ext.c4': removeSource, 'matches.c4': matches,
+    const matching = "  extend app -> ext 'owned' { #keep }\n";
+    const unused = "  extend app -> ext 'unused' { #old }\n";
+    const source = removeSource.slice(0, -2) + matching + unused + '}\n';
+    const files = { 'base.c4': BASE, 'ext.c4': source,
       'survivor.c4': survivor ? "model {\n  app -> ext 'owned'\n}\n" : 'model {}\n' };
     const mutator = LikeC4Mutator.fromFiles(files);
     if (!survivor) {
       const error = reject(mutator, 'fqn', () => mutator.removeElementExtend(removeSelector));
-      expect(error).toMatchObject({ references: [expect.objectContaining({ file: 'matches.c4', line: 2, column: 3 })] });
+      const line = source.slice(0, source.indexOf(matching)).split('\n').length;
+      expect(error).toMatchObject({
+        references: [{ file: 'ext.c4', line, column: 3, role: 'extend-relationship-endpoint', cascadable: false }],
+      });
       return;
     }
     expect(mutator.removeElementExtend(removeSelector)).toEqual({ changedFiles: ['ext.c4'] });
-    expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': removeSource.replace(removable, '') });
-    expect(mutator.getRelationships()).toMatchObject([{ title: 'owned', tags: ['keep'] }]);
+    const expected = source.replace(removable, '');
+    expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': expected });
+    expect(mutator.getRelationships()).toMatchObject([{ title: 'owned', tags: ['keep'], extendedBy: [{
+      address: { file: 'ext.c4', occurrence: 1 },
+      sourceRange: { offset: expected.indexOf(matching.trim()) },
+    }] }]);
   });
 
   it.each([false, true])('checks newly resolved relationships against surviving extensions (match: %s)', async matching => {
