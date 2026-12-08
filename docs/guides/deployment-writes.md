@@ -185,6 +185,10 @@ Rejected, with nothing changed: an `id` no instance has, that is a node or that 
 
 `renameDeploymentInstance('prod.api', 'gateway')` returns the new ID and changed files. The instance remains in its authored body and deploys its original logical element. A changed name on an implicit `instanceOf` declaration adds an explicit name. A same-name request validates the source and leaves its spelling and bytes intact.
 
+## Moving instances
+
+`moveDeploymentInstance('prod.api', { parent: 'staging' })` moves the declaration under a node. Supply `extend` with `file` and an `occurrence` when needed to select an authored extension. The move keeps the local instance name and logical provider and can use another import occurrence of that provider. It keeps an unnamed instance implicit when the new target spelling yields the same name. The result contains the new ID and changed files.
+
 ## Removing instances
 
 `removeDeploymentInstance(id, { cascade? })` removes an instance with the relationships declared in its body, and every deployment relationship in any file whose source or target is the instance or an element stepped into through it (`prod.eu.vm1.api.handler`). The element it deploys is not touched. It returns `{ removedRelationships }`, listed as for [removing nodes](#removing-nodes), and with `cascade: true` also `cascaded`, the references the cascade removed.

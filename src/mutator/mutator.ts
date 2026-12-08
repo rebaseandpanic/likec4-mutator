@@ -150,6 +150,7 @@ import {
   checkDeploymentExtendPlacement,
   checkDeploymentMoveTarget,
   type MoveDeploymentNodeTarget,
+  type MoveDeploymentInstanceTarget,
   checkSelectorForm,
   chooseDeploymentPlacement,
   declarationBodyInsertEdit,
@@ -362,7 +363,7 @@ import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './rule-specs.js
 
 export type { AddElementOpts, UpdateElementPatch };
 export type { AddDeploymentNodeOpts, UpdateDeploymentNodePatch };
-export type { MoveDeploymentNodeTarget };
+export type { MoveDeploymentNodeTarget, MoveDeploymentInstanceTarget };
 export type { AddDeploymentInstanceOpts, UpdateDeploymentInstancePatch };
 export type { AddDeploymentRelationshipOpts, DeploymentRelationshipSelector, UpdateDeploymentRelationshipPatch };
 export type { AddDeploymentExtendOpts, DeploymentExtendSelector };
@@ -4700,6 +4701,13 @@ export class LikeC4Mutator {
     return this.moveDeploymentDeclaration(declaration, target);
   }
 
+  /** Move a deployed instance under an authored node body, retaining its name and logical provider. */
+  moveDeploymentInstance(id: string, target: MoveDeploymentInstanceTarget): DeploymentIdentityResult {
+    checkDeploymentMoveTarget(target, false);
+    const { declaration } = this.deploymentInstanceIdentitySource(id);
+    return this.moveDeploymentDeclaration(declaration, target);
+  }
+
   private moveDeploymentDeclaration(declaration: DeploymentDeclaration, target: MoveDeploymentNodeTarget): DeploymentIdentityResult {
     const from = declaration.file!;
     const { parent, extend } = target;
@@ -4874,19 +4882,19 @@ export class LikeC4Mutator {
         }
       }
     }
-    const stage = (groups: Map<string, TextEdit[]>, cutting = false) => {
+    const stage = (groups: Map<string, TextEdit[]>, cutting = false, rewrittenTargets?: ReadonlySet<CatalogueEntry>) => {
       for (const [path, edits] of groups) {
         this.requireEditable(path, field);
         const source = parsed.get(path)!.fullText;
         const written = withLineEnding(edits, lineEndingOf(source));
         const copies = sourceCopies(source, 0, source.length, written);
-        const follow = (site: ReferenceLocation): ReferenceLocation | undefined => {
+        const follow = (site: ReferenceLocation, followExplicitEdit = false): ReferenceLocation | undefined => {
           if (site.file !== path || (cutting && carried(site))) return site;
-          const range = carryRewrittenReference(site.range, written, copies);
+          const range = carryRewrittenReference(site.range, written, followExplicitEdit ? [] : copies);
           return range && { file: path, range };
         };
         for (const [entry, site] of sites) {
-          const next = follow(site);
+          const next = follow(site, rewrittenTargets?.has(entry));
           if (!next) throw projectReferenceError(project, field, entry, 'has no identifiable authored site after this edit');
           sites.set(entry, next);
         }
@@ -4914,9 +4922,7 @@ export class LikeC4Mutator {
         throw projectReferenceError(project, field, entry, 'needs a rewrite outside the editable sources');
       }
       const source = parsed.get(entry.file)!.fullText;
-      addEditGroup(groups, entry.file, edits.map(edit => ({
-        ...edit, newText: withReferenceComments(source, edit),
-      })));
+      addEditGroup(groups, entry.file, edits.map(edit => withReferenceComments(source, edit)));
     };
     const strict = records.filter(entry => entry.role === 'extend-node-target');
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
@@ -4977,6 +4983,7 @@ export class LikeC4Mutator {
         return now!;
       };
       const reconnected = new Map<string, TextEdit[]>();
+      const rewrittenTargets = new Set<CatalogueEntry>();
       for (const entry of movedSites) {
         if (entry.role !== 'instance-of') continue;
         const now = at(entry, current.catalogue);
@@ -4990,9 +4997,12 @@ export class LikeC4Mutator {
         if (!rebound || rebound.fqn !== entry.target.model) {
           throw projectReferenceError(project, field, entry, 'cannot reach its original logical provider in the destination');
         }
-        addRewrite(reconnected, now, [{ offset: now.offset, end: now.end, newText: rebound.spelling }]);
+        const candidate = [...ids.values()].flatMap(id => current.deployments.declarations(id)).find(d => d.node === container);
+        if (!candidate) throw projectReferenceError(project, field, entry, 'has no identifiable moved instance');
+        addRewrite(reconnected, now, instanceTargetEdits(candidate, rebound.spelling, true));
+        rewrittenTargets.add(entry);
       }
-      if (reconnected.size > 0) current = stage(reconnected);
+      if (reconnected.size > 0) current = stage(reconnected, false, rewrittenTargets);
       const nextResolver = new DeploymentResolver(current.deployments, current.workspace);
       for (const entry of strict) {
         const wasBound = resolver.proveExtensionReceiver(referencePath(entry));
@@ -7516,13 +7526,14 @@ function deploymentInstanceTargetSite(declaration: DeploymentDeclaration): Refer
   return declaration.file !== undefined && range ? { file: declaration.file, range } : undefined;
 }
 
-function withReferenceComments(source: string, edit: TextEdit): string {
+function withReferenceComments(source: string, edit: TextEdit): TextEdit {
   const old = source.slice(edit.offset, edit.end);
   const comments = commentRanges(old).map(({ offset, end }) => old.slice(offset, end));
-  if (comments.length === 0) return edit.newText;
+  if (comments.length === 0) return edit;
   const split = edit.newText.lastIndexOf('.') + 1 || edit.newText.length;
   const trivia = comments.map(comment => ` ${comment}${comment.startsWith('//') ? '\n' : ' '}`).join('');
-  return edit.newText.slice(0, split) + trivia + edit.newText.slice(split);
+  return { ...edit, newText: edit.newText.slice(0, split) + trivia + edit.newText.slice(split),
+    ...(edit.copies && { copies: edit.copies.map(copy => copy.at < split ? copy : { ...copy, at: copy.at + trivia.length }) }) };
 }
 
 /** Compare the same surviving relationship sites in one selected or consumer project. */

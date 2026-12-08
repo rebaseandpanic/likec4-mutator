@@ -8,6 +8,7 @@
 - Rename a deployment node through the SDK, CLI or batch while carrying descendant IDs and preserving authored deployment references. (lc4m-15.53, lc4m-15.85.2.3.1)
 - Move deployment nodes between authored bodies and files, carrying their declarations, references and provider bindings. (lc4m-15.53, lc4m-15.85.2.3.2)
 - Rename named or implicit deployed instances while keeping their logical targets and inherited values. (lc4m-15.54, lc4m-15.85.2.3.3)
+- Move deployed instances under a node or into an authored extension while preserving provider bindings and relationship endpoints. (lc4m-15.54, lc4m-15.85.2.3.4)
 
 ## [0.19.0] - 2026-12-08
 

@@ -389,6 +389,8 @@ likec4-mutator update-element --dir ./c4 --fqn app.api \
 
 `rename-deployment-instance --id prod.api --new-name gateway` renames the instance and keeps its logical target. The `--json` result includes `id` and `changedFiles`. [Renaming instances](deployment-writes.md#renaming-instances)
 
+`move-deployment-instance --id prod.api --parent staging` moves the instance to a node. Pass `--extend` with a file and optional occurrence to choose the parent's extension. [Moving instances](deployment-writes.md#moving-instances)
+
 `update-deployment-node --id <id> --declaration-form kind-first` converts
 the existing header. Omit the form flag to preserve the spelling. Use
 `--kind <kind>` to reassign a node to a uniquely declared deployment kind in

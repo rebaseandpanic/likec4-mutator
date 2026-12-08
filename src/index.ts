@@ -136,6 +136,7 @@ export type {
   DeploymentExtendSelector,
   DeploymentIdentityResult,
   MoveDeploymentNodeTarget,
+  MoveDeploymentInstanceTarget,
   DeploymentRelationshipSelector,
   RemoveDeploymentExtendResult,
   RemoveDeploymentInstanceResult,

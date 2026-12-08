@@ -239,6 +239,9 @@ export interface MoveDeploymentNodeTarget {
   extend?: ExtendAddress;
 }
 
+/** Move an instance under a node, optionally into one of its authored extensions. */
+export type MoveDeploymentInstanceTarget = Omit<MoveDeploymentNodeTarget, 'parent' | 'file'> & { parent: string };
+
 /** Validate destination fields in the same order for SDK and decoded requests. */
 export function checkDeploymentMoveTarget(target: MoveDeploymentNodeTarget, allowRoot: boolean): void {
   const parent = target?.parent;

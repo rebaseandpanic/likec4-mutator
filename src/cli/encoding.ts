@@ -310,7 +310,7 @@ function includesLocation(detail: string, location: string): boolean {
 export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, extendPlacement = false): string {
   const selected = error instanceof AuthoredExtendError || extendPlacement || AUTHORED_EXTEND_OPERATIONS.has(op);
   if (!selected && op !== 'removeLibraryIcon' && op !== 'updateDeploymentNode' && op !== 'renameDeploymentNode' &&
-      op !== 'moveDeploymentNode' && op !== 'renameDeploymentInstance') return error.detail;
+      op !== 'moveDeploymentNode' && op !== 'renameDeploymentInstance' && op !== 'moveDeploymentInstance') return error.detail;
   const detail = error instanceof AuthoredExtendError ? '[' + error.reason + '] ' + error.detail : error.detail;
   const locations = [...(error.related ?? []), ...(selected && error instanceof ReferencedRemovalError ? error.references : [])];
   const seen = new Set<string>();
