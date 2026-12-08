@@ -203,6 +203,17 @@ describe('which relationships an extend block applies to', () => {
       ['app.api', 'db', ['b']],
     ]);
     await expectRelationshipsAgreeWithLikeC4(files, m.getRelationships());
+    const contributions = m.getRelationships()[0]!.extendedBy;
+    const address = contributions[0]!.address!;
+    expect(m.updateRelationshipExtend({
+      ...address, source: 'app.api', target: 'app.db', matchTitle: '',
+    }, { tags: ['b'] })).toEqual({ changedFiles: [address.file] });
+    expect(m.serialize()).toEqual({
+      ...files, [address.file]: files[address.file]!.replace('extend app.api -> app.db { #a }', 'extend app.api -> app.db { #b }'),
+    });
+    expect(m.getRelationships().map(r => [r.sourceFqn, r.targetFqn, r.tags])).toEqual([
+      ['app.api', 'app.db', ['b']], ['app.api', 'app.db', ['c']], ['app.api', 'db', ['b']],
+    ]);
   });
 
   it('applies a block to every relationship it matches; an extend link already present is dropped', async () => {
@@ -288,6 +299,18 @@ describe('relationship kind the specification does not declare', () => {
     const reference = await buildLikeC4Model(files);
     expect(reference.errors.every((e) => /Could not resolve reference to RelationshipKind/.test(e))).toBe(true);
     expect(reference.relations.map((r) => r.tags)).toEqual([['a']]);
+  });
+
+  it.each(['', " 'T'"])('patches the known default-kind contribution with title %j', title => {
+    const body = "  x -[unknown]-> y" + title + "\n  extend x -> y" + title + " { #a }\n";
+    const diagnostic = 'model { unrelated = }\n';
+    const files = { ...model(body), 'diagnostic.c4': diagnostic };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.validate()).not.toEqual([]);
+    expect(m.updateRelationshipExtend({ source: 'x', target: 'y', file: 'model.c4' }, { tags: ['b'] }))
+      .toEqual({ changedFiles: ['model.c4'] });
+    expect(m.serialize()).toEqual({ ...files, 'model.c4': files['model.c4'].replace('#a', '#b') });
+    expect(m.getRelationships()).toMatchObject([{ kind: 'unknown', tags: ['b'] }]);
   });
 
   it('a kind declared in another file still matches only that kind', async () => {
