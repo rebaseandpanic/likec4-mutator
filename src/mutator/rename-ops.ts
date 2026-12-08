@@ -227,6 +227,7 @@ export function writtenForm(
   sigma: Substitution,
   fullOf: (target: CatalogueTarget) => string,
   matchesDeclaration?: (location: ReferenceLocation | undefined) => boolean,
+  keepScopedDeploymentPrefix = false,
 ): WrittenForm | undefined {
   const expected = targetKey(sigma.target(before.target!));
   const resolves = (text: string): boolean => {
@@ -264,10 +265,25 @@ export function writtenForm(
       // A move: the first segment whose prefix σ changes is written, with those before it, as its new path.
       const moved = prefixes.findIndex((prefix) => prefix !== undefined && sigma.changes(prefix));
       if (moved !== -1) {
-        const head = fullOf(prefixes[moved]!);
+        const prefix = prefixes[moved]!;
+        const head = fullOf(prefix);
         const text = [head, ...names.slice(moved + 1)].join('.');
         if (resolves(text)) {
           return { text, edits: [{ offset: written[0]!.offset, end: written[moved]!.end, newText: head }] };
+        }
+        if (keepScopedDeploymentPrefix && 'deployment' in prefix && prefix.element !== undefined) {
+          const instance = prefixes.findIndex(hop => hop && 'deployment' in hop &&
+            hop.deployment === prefix.deployment && hop.element === undefined);
+          const fullInstance = sigma.deployment(prefix.deployment) + '.';
+          if (instance >= 0 && instance < moved && head.startsWith(fullInstance)) {
+            // Keep the written route to the instance in the authored scope.
+            // The staged write still has to prove the full physical path.
+            const suffix = head.slice(fullInstance.length);
+            const scoped = [...names.slice(0, instance + 1), suffix, ...names.slice(moved + 1)].join('.');
+            if (resolves(scoped)) {
+              return { text: scoped, edits: [{ offset: written[instance + 1]!.offset, end: written[moved]!.end, newText: suffix }] };
+            }
+          }
         }
       }
     }

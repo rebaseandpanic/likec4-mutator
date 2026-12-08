@@ -6497,7 +6497,7 @@ export class LikeC4Mutator {
           if (target === undefined || (!sigma.changes(target) && !carried.has(old)) || texts.has(old) || passOf(old.entry) !== pass) continue;
           const original = originalDeclarations.get(old);
           const form = writtenForm(old.entry, catalogue, now.entry, current, sigma, (t) => fullText(t, sigma, instanceElement),
-            original && (candidate => sameReferenceLocation(original, candidate, carryDeclaration!)));
+            original && (candidate => sameReferenceLocation(original, candidate, carryDeclaration!)), authored !== undefined);
           if (!form) {
             if (original) throw projectReferenceError(this.boundProject!.id, write.field, old.entry);
             throw new InvalidWriteError(
