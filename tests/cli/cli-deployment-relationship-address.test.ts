@@ -58,7 +58,11 @@ it.each(['standalone', 'apply'])('A03 exposes reusable addresses and marks read-
   expect(edited.code, edited.stderr).toBe(0);
   expect(edited.files[file]).toBe(files[file].replace("description 'second'", "description 'changed'"));
   host.separator = '\\';
-  const windows = await write('remove', { ...candidates[1], file: candidates[1].file.replaceAll('/', '\\') });
+  const windowsAddress = { ...candidates[1], file: candidates[1].file.replaceAll('/', '\\') };
+  const windowsUpdate = await write('update', windowsAddress);
+  expect(windowsUpdate.code, windowsUpdate.stderr).toBe(0);
+  expect(windowsUpdate.files).toEqual({ ...files, [file]: files[file].replace("description 'second'", "description 'changed'") });
+  const windows = await write('remove', windowsAddress);
   expect(windows.code, windows.stderr).toBe(0);
   expect(windows.files[file]).not.toContain("description 'second'");
   expect(windows.files[file]).toContain("description 'first'");

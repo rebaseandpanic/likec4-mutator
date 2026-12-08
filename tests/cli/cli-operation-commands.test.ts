@@ -25,9 +25,9 @@ import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import { LikeC4Workspace } from '../../src/index.js';
-import type { MetadataInput, MetadataMap, ViewFlowAddress, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch, ViewStepAddress, ViewStepPatch } from '../../src/index.js';
+import type { DeploymentRelationshipSelector, MetadataInput, MetadataMap, ViewFlowAddress, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch, ViewStepAddress, ViewStepPatch } from '../../src/index.js';
 import { MutationsFileError, parseMutationsFile, type Mutation } from '../../src/mutations-file.js';
-import { expectDeploymentRelatedRefusal } from '../helpers/deployment-cli.js';
+import { expectDeploymentRelatedRefusal, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, computedViews, expectValidLikeC4, parsedGlobals, plainText } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 300_000 };
@@ -765,6 +765,59 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
   it('C03 requires an actual patch on deployment instance updates', () => {
     expect(() => parseMutationsFile({ mutations: [{ op: 'updateDeploymentInstance', id: 'prod.unit' }] }))
       .toThrow(expect.objectContaining({ name: MutationsFileError.name, path: 'mutations[0]' }));
+  });
+});
+
+describe('A03 deployment relationship address preflight', () => {
+  const file = 'd.c4';
+  const files = { [file]: `specification { deploymentNode vm }
+deployment {
+  vm a
+  vm b
+  a -> b { description 'first' }
+  a -> b { description 'second' }
+}\n` };
+  const endpoints = { source: { id: 'a' }, target: { id: 'b' } };
+  const patch = { description: 'changed' };
+  const valid = { op: 'updateDeploymentRelationship', ...endpoints, ...patch, address: { file, occurrence: 2 } };
+
+  it.each([
+    ['null', null, 'address'], ['scalar', 42, 'address'], ['array', [], 'address'],
+    ['extra key', { file, occurrence: 2, extra: true }, 'address.extra'],
+    ['non-string file', { file: 17, occurrence: 2 }, 'address.file'], ['empty file', { file: '', occurrence: 2 }, 'address.file'],
+    ['string occurrence', { file, occurrence: '2' }, 'address.occurrence'], ['fractional occurrence', { file, occurrence: 1.5 }, 'address.occurrence'],
+    ['unsafe occurrence', { file, occurrence: Number.MAX_SAFE_INTEGER + 1 }, 'address.occurrence'], ['zero occurrence', { file, occurrence: 0 }, 'address.occurrence'],
+  ] as const)('rejects a malformed %s address for update and remove', async (_shape, address, field) => {
+    const model = LikeC4Mutator.fromFiles(files);
+    const before = model.listDeploymentRelationships();
+    const selector = { ...endpoints, address: address as DeploymentRelationshipSelector['address'] };
+    for (const [mutation, write] of [
+      [{ ...valid, address }, () => model.updateDeploymentRelationship(selector, patch)],
+      [{ op: 'removeDeploymentRelationship', ...endpoints, address }, () => model.removeDeploymentRelationship(selector)],
+    ] as const) {
+      expect(write).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field }));
+      expect(model.serialize()).toEqual(files);
+      expect(model.listDeploymentRelationships()).toEqual(before);
+      const input = { mutations: [valid, mutation] };
+      expect(() => parseMutationsFile(input)).toThrow(expect.objectContaining({ name: MutationsFileError.name, path: `mutations[1].${field}` }));
+      const denied = await runDeploymentWrite(files, { ...input, output: 'existing' });
+      expect([denied.code, denied.stdout]).toEqual([1, '']);
+      expect(denied.stderr).toContain(`mutations[1].${field}:`);
+      expect(denied.files).toEqual(files);
+      expect(denied.output).toEqual({ 'sentinel.txt': 'keep' });
+    }
+  });
+
+  it('accepts a valid address for update and remove and applies both to the selected occurrence', async () => {
+    const removal = { op: 'removeDeploymentRelationship', ...endpoints, address: valid.address };
+    const input = { mutations: [valid, removal] };
+    expect(parseMutationsFile(input).mutations).toStrictEqual(input.mutations);
+    const changed = await runDeploymentWrite(files, { mutations: [valid] });
+    expect(changed.code, changed.stderr).toBe(0);
+    expect(changed.files[file]).toBe(files[file].replace("description 'second'", "description 'changed'"));
+    const removed = await runDeploymentWrite(files, input);
+    expect(removed.code, removed.stderr).toBe(0);
+    expect(removed.files[file]).toBe(files[file].replace("  a -> b { description 'second' }\n", ''));
   });
 });
 

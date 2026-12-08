@@ -769,6 +769,7 @@ deployment {
   a -> c 'neighbor'
   a -[one]<-> b { description 'root' }
   extend a { a -[one]<-> b { description 'extended' } }
+  a -> b { description 'untitled' }
 }\n`,
   'shared/extra.c4': "deployment { a -[one]<-> b { description 'shared' } }\n",
 };
@@ -787,12 +788,22 @@ it.each([
     catch (error) { return error; }
   })();
   expect(ambiguity).toBeInstanceOf(DeploymentRelationshipAmbiguityError);
+  expect(ambiguity).toHaveProperty('name', 'DeploymentRelationshipAmbiguityError');
   const { candidates } = ambiguity as DeploymentRelationshipAmbiguityError;
   expect(candidates).toEqual([
     { file: 'app/writes.c4', occurrence: 1 }, { file: 'app/writes.c4', occurrence: 2 },
     { file: 'app/writes.c4', occurrence: 3 }, { file: 'shared/extra.c4', occurrence: 1 },
   ].map(address => ({ address, editable: address.file === 'app/writes.c4', source: { id: 'a' }, target: { id: 'b' },
     kind: 'one', title: 'Inherited', bidirectional: true })));
+  const unfiltered = (() => {
+    try { model.removeDeploymentRelationship({ source: { id: 'a' }, target: { id: 'b' } }); }
+    catch (error) { return error; }
+  })();
+  expect(unfiltered).toBeInstanceOf(DeploymentRelationshipAmbiguityError);
+  expect((unfiltered as DeploymentRelationshipAmbiguityError).candidates[3]).toStrictEqual({
+    address: { file: 'app/writes.c4', occurrence: 4 }, editable: true,
+    source: { id: 'a' }, target: { id: 'b' }, bidirectional: false,
+  });
   expect(() => model.removeDeploymentRelationship({ ...addressSelectors, address: candidates[3]!.address }))
     .toThrow(expect.objectContaining({ field: 'address.file' }));
   expect(model.serialize()).toEqual(original);
@@ -821,6 +832,13 @@ it.each(['/dir/d.c4', './dir/d.c4', 'dir\\d.c4', '../dir/a/../d.c4'])('A02 resol
 
 it('A02 separates unusable files from unusable ordinals and rejects flat collisions', async () => {
   expect(() => LikeC4Mutator.fromFiles({ 'dir/d.c4': flatSource, 'dir\\d.c4': flatSource })).toThrow();
+  const flatFiles = { '/dir/d.c4': flatSource };
+  const flat = LikeC4Mutator.fromFiles(flatFiles);
+  const relationships = flat.listDeploymentRelationships();
+  expect(() => flat.updateDeploymentRelationship({ ...flatSelector, address: { file: './dir/missing.c4', occurrence: 1 } }, { title: 'no' }))
+    .toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'address.file' }));
+  expect(flat.serialize()).toEqual(flatFiles);
+  expect(flat.listDeploymentRelationships()).toEqual(relationships);
   const source = { 'app/dir/d.c4': flatSource, 'app/zero.c4': 'deployment { }\n' };
   const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: source, configs: {
     'app/likec4.config.json': '{name:"app"}',
