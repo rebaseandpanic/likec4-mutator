@@ -27,6 +27,7 @@ import { LikeC4Workspace } from '../../src/index.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import {
   buildLikeC4Model,
+  computedViews,
   expectDeploymentInstancesAgreeWithLikeC4,
   expectDeploymentNodesAgreeWithLikeC4,
   expectDeploymentRelationshipsAgreeWithLikeC4,
@@ -39,6 +40,248 @@ import {
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
 
 const nodeTextDefaults = "specification { deploymentNode vm { title 'Kind title' summary 'Kind summary' description 'Kind description' technology 'Kind tech' } }\n";
+
+const deploymentKinds = `specification {
+  element service
+  tag oldKind
+  tag newKind
+  tag own
+  tag extended
+  deploymentNode zone
+  deploymentNode vm {
+    #oldKind
+    title 'VM default'
+    technology 'Hypervisor'
+    style { color red }
+  }
+  deploymentNode rack {
+    #newKind
+    title 'Rack default'
+    technology 'Bare metal'
+    style { color green }
+  }
+}
+`;
+
+it.each([
+  ['name-first', 'host = vm', 'host = rack'],
+  ['kind-first', 'vm host', 'rack host'],
+])('TC-001 reassigns an extension child in its %s header and retains native bindings', async (_, header, replacement) => {
+  const files = {
+    'model.c4': deploymentKinds + 'model { app = service }\ndeployment { zone region { zone cell } zone peer }\n',
+    'extension.c4': `deployment {
+  extend region.cell {
+    ${header} {
+      description 'Own description'
+      // Keep beside the instance.
+      unit = instanceOf app
+    }
+  }
+}
+`,
+    'references.c4': `deployment {
+  extend region.cell.host {
+    zone child
+  }
+  region.cell.host.unit -> peer
+}
+views { deployment view hosts { include region.cell.host } }
+`,
+  };
+  const id = 'region.cell.host';
+  const checkBindings = async (sources: Record<string, string>) => {
+    expect(await linkedCatalogueReferences(sources)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ file: 'extension.c4', role: 'extend-node-target', target: { deployment: 'region.cell' } }),
+      expect.objectContaining({ file: 'references.c4', role: 'extend-node-target', target: { deployment: id } }),
+      expect.objectContaining({ file: 'references.c4', role: 'predicate-item', target: { deployment: id } }),
+    ]));
+    const native = await buildLikeC4Model(sources);
+    expect(native.errors).toEqual([]);
+    expect(native.deployments.elements).toMatchObject({
+      [`${id}.unit`]: { element: 'app' }, [`${id}.child`]: { kind: 'zone' },
+    });
+    expect(native.deployments.relations).toMatchObject([{ source: { deployment: `${id}.unit` }, target: { deployment: 'peer' } }]);
+    return native.deployments;
+  };
+  expect((await checkBindings(files)).getters[id]).toMatchObject({ title: 'VM default', technology: 'Hypervisor', tags: ['oldKind'] });
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateDeploymentNode(id, { kind: 'rack' }).changedFiles).toEqual(['extension.c4']);
+  const written = mutator.serialize();
+  expect(written).toEqual(edited(files, 'extension.c4', header, replacement));
+  const native = await checkBindings(written);
+  expect(native.elements[id]).toMatchObject({ kind: 'rack', style: { color: 'green' } });
+  expect(native.getters[id]).toMatchObject({
+    title: 'Rack default', technology: 'Bare metal', tags: ['newKind'], description: 'Own description',
+  });
+});
+
+it('TC-002 recomputes deployment node and directional endpoint kind and tag predicates', async () => {
+  const outgoing = [{ source: 'host', target: 'right' }];
+  const incoming = [{ source: 'left', target: 'host' }];
+  const nodeViews = [
+    ['oldKindNodes', 'kind is vm', ['host', 'steady'], ['steady']],
+    ['newKindNodes', 'kind is rack', ['steady'], ['host', 'steady']],
+    ['oldTagNodes', 'tag is #oldKind', ['host', 'steady'], ['steady']],
+    ['newTagNodes', 'tag is #newKind', ['steady'], ['host', 'steady']],
+    ['ownTagNodes', 'tag is #own', ['host', 'steady'], ['host', 'steady']],
+    ['extensionTagNodes', 'tag is #extended', ['host', 'steady'], ['host', 'steady']],
+  ] as const;
+  const edgeViews = [
+    ['oldSourceKind', 'source.kind is vm', outgoing, []],
+    ['newSourceKind', 'source.kind is rack', [], outgoing],
+    ['oldTargetKind', 'target.kind is vm', incoming, []],
+    ['newTargetKind', 'target.kind is rack', [], incoming],
+    ['oldSourceTag', 'source.tag is #oldKind', outgoing, []],
+    ['newSourceTag', 'source.tag is #newKind', [], outgoing],
+    ['oldTargetTag', 'target.tag is #oldKind', incoming, []],
+    ['newTargetTag', 'target.tag is #newKind', [], incoming],
+  ] as const;
+  const viewRules = [
+    ...nodeViews.map(([id, filter]) => `deployment view ${id} { include steady\n include * where ${filter} }`),
+    ...edgeViews.map(([id, filter]) => `deployment view ${id} { include steady\n include * -> * where ${filter} }`),
+  ];
+  const files = {
+    'model.c4': deploymentKinds + `deployment {
+  host = vm { #own }
+  extend host { #extended }
+  zone steady
+  zone left
+  zone right
+  left -> host
+  host -> right
+}
+`,
+    'views.c4': `views {\n${viewRules.join('\n')}\n}\n`,
+  };
+  const before = await computedViews(files);
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateDeploymentNode('host', { kind: 'rack' }).changedFiles).toEqual(['model.c4']);
+  const written = mutator.serialize();
+  expect(written).toEqual(edited(files, 'model.c4', 'host = vm', 'host = rack'));
+  const after = await computedViews(written);
+  for (const [id, , oldNodes, newNodes] of nodeViews) {
+    expect(before[id]?.nodes.toSorted(), id).toEqual(oldNodes);
+    expect(after[id]?.nodes.toSorted(), id).toEqual(newNodes);
+  }
+  for (const [id, , oldEdges, newEdges] of edgeViews) {
+    expect(before[id]?.edges, id).toEqual(oldEdges);
+    expect(after[id]?.edges, id).toEqual(newEdges);
+  }
+  const native = await buildLikeC4Model(written);
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.getters.host?.tags.toSorted()).toEqual(['extended', 'newKind', 'own']);
+});
+
+it('TC-003 composes spelling, text removal and writable extension tag clearing with the kind', () => {
+  const files = {
+    'model.c4': deploymentKinds + "deployment { host = vm 'Own title' { #own } }\n",
+    'ext.c4': 'deployment { extend host { #extended } }\n',
+  };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateDeploymentNode('host', { kind: 'rack', declarationForm: 'kind-first', title: null, tags: [] }))
+    .toEqual({ changedFiles: ['model.c4', 'ext.c4'] });
+  const written = mutator.serialize();
+  expect(written['model.c4']).toMatch(/deployment \{ rack host\s*\{\s*\}/);
+  expect(written['ext.c4']).toMatch(/extend host\s*\{\s*\}/);
+  expect(mutator.getDeploymentNode('host')).toMatchObject({ kind: 'rack', title: 'Rack default', tags: ['newKind'] });
+});
+
+it('TC-003 leaves the old kind, tags and revisions on a read-only extension refusal', async () => {
+  const files = {
+    'app/model.c4': deploymentKinds + "deployment { host = vm 'Own title' { #own } }\nlikec4lib { icons { tech:kind-source } }\n",
+    'shared/ext.c4': 'deployment { extend host { #extended } }\nlikec4lib { icons { tech:kind-contribution } }\n',
+  };
+  const mutator = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+  } })).bind('app');
+  const revisions = () => mutator.listLibraryIcons({ kind: 'custom' }).flatMap(icon =>
+    icon.kind === 'custom' ? [{ file: icon.file, revision: icon.address.revision }] : []);
+  const before = revisions();
+  expect(before).toEqual(expect.arrayContaining([
+    { file: 'app/model.c4', revision: { version: 0, issuer: expect.any(String) } },
+    { file: 'shared/ext.c4', revision: { version: 0, issuer: expect.any(String) } },
+  ]));
+  expectRejected(mutator, 'file', 'host', () =>
+    mutator.updateDeploymentNode('host', { kind: 'rack', declarationForm: 'kind-first', title: null, tags: [] }));
+  expect(revisions()).toEqual(before);
+  expect(mutator.getDeploymentNode('host')).toMatchObject({ kind: 'vm', title: 'Own title' });
+  expect(mutator.getDeploymentNode('host')?.tags?.toSorted()).toEqual(['extended', 'oldKind', 'own']);
+});
+
+it.each([
+  ['orphan receiver', 'missing', 'zone peer'],
+  ['ambiguous intermediate receiver', 'root.branch.leaf', 'zone root { zone branch { zone leaf } zone branch }'],
+])('TC-004 requires full source proof for an %s even for a same-kind request', (_, receiver, roots) => {
+  const id = `${receiver}.host`;
+  const source = deploymentKinds + `deployment { ${roots}\n extend ${receiver} { host = vm 'Own' } }\n`;
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
+  expectRejected(mutator, 'id', id, () => mutator.updateDeploymentNode(id, { kind: 'rack', title: null }));
+  expectRejected(mutator, 'id', id, () => mutator.updateDeploymentNode(id, { kind: 'vm' }));
+  expect(mutator.updateDeploymentNode(id, { title: 'Legacy' }).changedFiles).toEqual(['model.c4']);
+  expect(mutator.serialize()['model.c4']).toBe(source.replace("host = vm 'Own'", "host = vm 'Legacy'"));
+});
+
+it.each([
+  ['bad.kind', ''], ['missing', ''], ['service', ''],
+  ['rack', 'specification { deploymentNode rack }\n'], ['vm', 'specification { deploymentNode vm }\n'],
+])('TC-005 refuses an invalid, missing or ambiguous requested kind %s', (kind, otherSpec) => {
+  const mutator = LikeC4Mutator.fromFiles({
+    'model.c4': deploymentKinds + otherSpec + 'deployment { host = vm }\n',
+  });
+  expectRejected(mutator, 'kind', 'host', () => mutator.updateDeploymentNode('host', { kind }));
+});
+
+it('TC-005 can replace a duplicated previous kind and no-ops with a unique current kind', () => {
+  const source = deploymentKinds + 'specification { deploymentNode vm }\ndeployment { host = vm }\n';
+  const mutator = LikeC4Mutator.fromFiles({ 'model.c4': source });
+  expect(mutator.updateDeploymentNode('host', { kind: 'rack' }).changedFiles).toEqual(['model.c4']);
+  expect(mutator.updateDeploymentNode('host', { kind: 'rack' }).changedFiles).toEqual([]);
+  expect(mutator.serialize()['model.c4']).toBe(source.replace('host = vm', 'host = rack'));
+});
+
+it('TC-005 deployment kind uniqueness is scoped to the bound project', async () => {
+  const files = {
+    'app/model.c4': deploymentKinds + 'deployment { host = vm }\n',
+    'peer/model.c4': 'specification { deploymentNode rack }\ndeployment { host = rack }\n',
+  };
+  const mutator = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': '{"name":"app"}', 'peer/likec4.config.json': '{"name":"peer"}',
+  } })).bind('app');
+  expect(mutator.updateDeploymentNode('host', { kind: 'rack' }).changedFiles).toEqual(['app/model.c4']);
+  expect(mutator.serialize()).toEqual(edited(files, 'app/model.c4', 'host = vm', 'host = rack'));
+});
+
+it.each([
+  ['unknown host', 'absent', 'deployment { host = vm }'],
+  ['duplicate host', 'host', 'deployment { host = vm host = vm }'],
+  ['instance', 'host.unit', 'model { app = service } deployment { host = vm { unit = instanceOf app } }'],
+  ['recovered host body', 'host', 'deployment { host = vm { title } }'],
+])('TC-006 refuses a kind write on an %s without changing the other reads', (_, id, source) => {
+  const mutator = LikeC4Mutator.fromFiles({
+    'spec.c4': deploymentKinds + 'deployment { zone peer }\n', 'model.c4': source,
+  });
+  if (id === 'host' && source.includes('title')) expect(mutator.validate()).not.toEqual([]);
+  expectRejected(mutator, 'id', id, () => mutator.updateDeploymentNode(id, { kind: 'rack' }));
+  expect(mutator.getDeploymentNode('peer')).toMatchObject({ kind: 'zone' });
+});
+
+it('TC-006 refuses a kind write on a read-only host', async () => {
+  const files = { 'app/spec.c4': deploymentKinds, 'shared/model.c4': 'deployment { host = vm }\n' };
+  const mutator = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+  } })).bind('app');
+  expect(mutator.getDeploymentNode('host')).toMatchObject({ kind: 'vm' });
+  expectRejected(mutator, 'id', 'host', () => mutator.updateDeploymentNode('host', { kind: 'rack' }));
+});
+
+it('TC-006 retains the old kind when an affected deployment view binding is unproved', () => {
+  const mutator = LikeC4Mutator.fromFiles({
+    'model.c4': deploymentKinds + 'deployment { host = vm }\n',
+    'views.c4': 'views { deployment view links { include host.missing } }\n',
+  });
+  expectRejected(mutator, 'kind', 'host', () => mutator.updateDeploymentNode('host', { kind: 'rack' }));
+  expect(mutator.getDeploymentNode('host')).toMatchObject({ kind: 'vm' });
+});
 
 it('R4 rejects unsupported receiver fields on strict patches and retains legacy updates', () => {
   const source = {

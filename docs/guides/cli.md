@@ -384,18 +384,22 @@ likec4-mutator update-element --dir ./c4 --fqn app.api \
 ## Updating deployment declarations
 
 `update-deployment-node --id <id> --declaration-form kind-first` converts
-the existing header. Omit the form flag to preserve the spelling. Both
-`update-deployment-node` and `update-deployment-instance` accept the four
+the existing header. Omit the form flag to preserve the spelling. Use
+`--kind <kind>` to reassign a node to a uniquely declared deployment kind in
+the selected project. The node keeps its id and inherits the new kind's defaults.
+Both `update-deployment-node` and `update-deployment-instance` accept the four
 `--unset-<field>` flags. Each command uses the existing deployment id.
 
 ```bash
-likec4-mutator update-deployment-node --dir ./c4 --id prod.eu --declaration-form kind-first
+likec4-mutator update-deployment-node --dir ./c4 --id prod.eu --kind container --declaration-form kind-first
 likec4-mutator update-deployment-instance --dir ./c4 --id prod.eu.api --unset-summary
 ```
 
 Syntax and binding refusals identify the responsible option, such as
 `--kind`, `--unset-title` or `--text-placement.summary`. The command
 prepares the complete write before publishing to the selected destination.
+An unproved source receiver reports `--id`. A compound patch that needs to
+clear tags in a read-only extension reports `--file` as its diagnostic field.
 
 ## remove-element
 

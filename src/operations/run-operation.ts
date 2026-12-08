@@ -472,7 +472,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       };
       return done(
         m.op === 'updateDeploymentNode'
-          ? mutator.updateDeploymentNode(m.id, { ...patch, declarationForm: m.declarationForm })
+          ? mutator.updateDeploymentNode(m.id, { ...patch, declarationForm: m.declarationForm, kind: m.kind })
           : mutator.updateDeploymentInstance(m.id, patch),
       );
     }

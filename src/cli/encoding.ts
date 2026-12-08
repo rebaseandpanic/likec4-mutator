@@ -309,7 +309,7 @@ function includesLocation(detail: string, location: string): boolean {
 /** Include the authored locations carried by selected writes and icon removal. */
 export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, extendPlacement = false): string {
   const selected = error instanceof AuthoredExtendError || extendPlacement || AUTHORED_EXTEND_OPERATIONS.has(op);
-  if (!selected && op !== 'removeLibraryIcon') return error.detail;
+  if (!selected && op !== 'removeLibraryIcon' && op !== 'updateDeploymentNode') return error.detail;
   const detail = error instanceof AuthoredExtendError ? '[' + error.reason + '] ' + error.detail : error.detail;
   const locations = [...(error.related ?? []), ...(selected && error instanceof ReferencedRemovalError ? error.references : [])];
   const seen = new Set<string>();

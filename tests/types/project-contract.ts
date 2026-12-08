@@ -50,15 +50,13 @@ export function declarationEditContract(mutator: LikeC4Mutator): void {
   mutator.updateElement('api', {
     kind: 'worker', declarationForm: 'kind-first', description: null, textPlacement: { summary: 'remove-inline' },
   });
-  mutator.updateDeploymentNode('prod', { declarationForm: 'name-first', title: null });
+  mutator.updateDeploymentNode('prod', { kind: 'worker', declarationForm: 'name-first', title: null });
   mutator.updateDeploymentInstance('prod.api', { element: 'other', summary: null });
 
   // @ts-expect-error Creation accepts only inline and body choices.
   mutator.addElement(null, { name: 'api', kind: 'service', textPlacement: { title: 'remove-inline' } });
   // @ts-expect-error Description has only a named body assignment.
   mutator.updateElement('api', { textPlacement: { description: 'body' } });
-  // @ts-expect-error Deployment node updates do not reassign kinds.
-  mutator.updateDeploymentNode('prod', { kind: 'worker' });
   // @ts-expect-error Deployment node updates have no logical placement fields.
   mutator.updateDeploymentNode('prod', { textPlacement: { title: 'inline' } });
   // @ts-expect-error Instances use the instanceOf spelling.

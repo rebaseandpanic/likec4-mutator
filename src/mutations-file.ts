@@ -586,6 +586,7 @@ export interface AddDeploymentNodeMutation {
 export interface UpdateDeploymentNodeMutation {
   op: 'updateDeploymentNode';
   id: string;
+  kind?: string;
   declarationForm?: DeclarationForm;
   title?: TextInput | null;
   summary?: TextInput | null;
@@ -1656,6 +1657,7 @@ export const MUTATION_FIELDS = {
   },
   updateDeploymentNode: {
     id: reqStr,
+    kind: str,
     declarationForm: str,
     title: nullText,
     summary: nullText,
@@ -2272,19 +2274,23 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'updateDeploymentNode':
     case 'updateDeploymentInstance':
       requireString(m, 'id', path);
-      if (m.op === 'updateDeploymentNode') optionalEnum(m, 'declarationForm', path, DECLARATION_FORMS);
+      if (m.op === 'updateDeploymentNode') {
+        optionalString(m, 'kind', path);
+        optionalEnum(m, 'declarationForm', path, DECLARATION_FORMS);
+      }
       for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path, true);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'element');
       optionalMetadata(m, path, true);
       formChecks(m.op, path, () => {
+        if (m.op === 'updateDeploymentNode' && m.kind !== undefined) checkKind(m.kind as string, 'deploymentNode', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
       });
       requirePatchField(m, path, [
         'title', 'summary', 'description', 'technology', 'tags', 'links', 'style', 'metadata',
-        ...(m.op === 'updateDeploymentNode' ? ['declarationForm'] : []),
+        ...(m.op === 'updateDeploymentNode' ? ['declarationForm', 'kind'] : []),
       ]);
       return;
     case 'removeDeploymentNode':

@@ -195,6 +195,7 @@ const MODELS = {
   element service
   element storage { summary 'Storage default' }
   deploymentNode vm
+  deploymentNode rack
 }
 model {
   app = service 'App' 'Own summary' 'TS' { description 'Old description' }
@@ -512,13 +513,28 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
     expect(add.files['model.c4']).toContain("service app 'App' 'Own summary' 'Legacy set'");
   });
 
+  it('TC-008 writes a new deployment kind and ordinary property through both command paths', async () => {
+    const [standalone, batch] = await Promise.all([
+      runCommand('declarationUpdates', ['update-deployment-node', '--id', 'prod', '--kind', 'rack', '--title', 'Rack host', '--json']),
+      runApply('declarationUpdates', { op: 'updateDeploymentNode', id: 'prod', kind: 'rack', title: 'Rack host' }),
+    ]);
+    expect([standalone.code, standalone.stderr, batch.code, batch.stderr]).toEqual([0, '', 0, '']);
+    expect(JSON.parse(standalone.stdout)).toEqual({ operation: 'updateDeploymentNode', result: { changedFiles: ['model.c4'] } });
+    expect(batch.stdout).toContain(SUMMARY);
+    for (const { files } of [standalone, batch]) {
+      expect(files['model.c4']).toContain("  prod = rack 'Rack host' {\n    unit = instanceOf app");
+      expect(files['model.c4']).not.toContain('prod = vm');
+    }
+    expect(standalone.files).toEqual(batch.files);
+  });
+
   it.each([
     { args: ['update-element', '--fqn', 'app', '--kind', 'absentKind'], field: '--kind:' },
     { args: ['update-element', '--fqn', 'app', '--declaration-form', 'mixed'], field: '--declaration-form:' },
     { args: ['update-deployment-node', '--id', 'prod', '--summary', 'new', '--unset-summary'], field: '--unset-summary' },
     { args: ['update-deployment-instance', '--id', 'prod.unit', '--summary-text', '{"txt":"new"}', '--unset-summary'], field: '--unset-summary' },
     { args: ['update-element', '--fqn', 'app', '--text-placement', '{"summary":"left"}'], field: '--text-placement.summary:' },
-    { args: ['update-deployment-node', '--id', 'prod', '--kind', 'vm'], field: '--kind' },
+    { args: ['update-deployment-node', '--id', 'prod', '--kind', 'absentKind'], field: '--kind:' },
     { args: ['update-deployment-instance', '--id', 'prod.unit', '--declaration-form', 'kind-first'], field: '--declaration-form' },
     { args: ['update-deployment-instance', '--id', 'prod.unit', '--element', 'app'], field: '--element' },
     { args: ['update-deployment-node', '--id', 'prod', '--text-placement', '{"title":"inline"}'], field: '--text-placement' },
@@ -559,6 +575,7 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
       { op: 'addElement', id: 'fresh', kind: 'service', title: { txt: 'T' }, textPlacement: { title: 'body' } },
       { op: 'updateElement', fqn: 'app', kind: 'storage', summary: null, textPlacement: { technology: 'remove-inline' } },
       { op: 'updateDeploymentNode', id: 'prod', declarationForm: 'kind-first' },
+      { op: 'updateDeploymentNode', id: 'prod', kind: 'vm' },
       { op: 'updateDeploymentNode', id: 'prod', description: null },
       { op: 'updateDeploymentNode', id: 'prod', technology: null },
       { op: 'updateDeploymentNode', id: 'prod', metadata: { team: 'ops' } },
@@ -572,6 +589,51 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
       },
     ];
     expect(parseMutationsFile({ mutations: structuredClone(accepted) }).mutations).toEqual(accepted);
+  });
+
+  it('TC-009 rejects a well-formed undeclared deployment kind during apply', async () => {
+    const result = await runApply('declarationUpdates', { op: 'updateDeploymentNode', id: 'prod', kind: 'absentKind' });
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    expect(result.stderr).toContain('mutations[0].kind:');
+    expect(result.files).toEqual(modelFiles('declarationUpdates'));
+  });
+
+  it('TC-009 reports a read-only tag contribution and refuses the complete write through both CLI paths', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'likec4-deployment-kind-'));
+    const input = join(root, 'input');
+    const output = join(root, 'output');
+    const mutations = join(root, 'mutations.json');
+    const files = {
+      'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+      'app/model.c4': 'specification { deploymentNode vm deploymentNode rack tag ops }\ndeployment { prod = vm other = vm }\n',
+      'shared/ext.c4': 'deployment { extend prod { #ops } }\n',
+    };
+    try {
+      for (const [file, content] of Object.entries(files)) {
+        mkdirSync(join(input, file, '..'), { recursive: true });
+        writeFileSync(join(input, file), content, 'utf-8');
+      }
+      mkdirSync(output);
+      writeFileSync(join(output, 'keep.txt'), 'sentinel', 'utf-8');
+      const selection = ['--dir', input, '--project', 'app', '--output', output];
+      const standalone = await run(['update-deployment-node', ...selection, '--id', 'prod', '--kind', 'rack', '--tags', '[]']);
+      expect([standalone.code, standalone.stdout]).toEqual([1, '']);
+      expect(standalone.stderr).toContain('--file:');
+      expect(readTree(input)).toEqual(files);
+      expect(readTree(output)).toEqual({ 'keep.txt': 'sentinel' });
+
+      writeFileSync(mutations, JSON.stringify({ mutations: [
+        { op: 'updateDeploymentNode', id: 'other', title: 'Would change' },
+        { op: 'updateDeploymentNode', id: 'prod', kind: 'rack', tags: [] },
+      ] }), 'utf-8');
+      const batch = await run(['apply', ...selection, '--mutations', mutations]);
+      expect([batch.code, batch.stdout]).toEqual([1, '']);
+      expect(batch.stderr).toContain('mutations[1].file:');
+      expect(readTree(input)).toEqual(files);
+      expect(readTree(output)).toEqual({ 'keep.txt': 'sentinel' });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it.each([
@@ -593,7 +655,7 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
       mutation: { op: 'updateElement', fqn: 'app', tags: ['ops'], [path]: false },
       path,
     })),
-    { mutation: { op: 'updateDeploymentNode', id: 'prod', kind: 'vm' }, path: 'kind' },
+    { mutation: { op: 'updateDeploymentNode', id: 'prod', kind: 'bad.kind' }, path: 'kind' },
     { mutation: { op: 'updateDeploymentNode', id: 'prod', declarationForm: 'mixed' }, path: 'declarationForm' },
     ...['summary', 'description', 'technology'].map(path => ({
       mutation: { op: 'updateDeploymentNode', id: 'prod', tags: ['ops'], [path]: false },
@@ -1682,7 +1744,7 @@ const commandOf = (c: Case) => once(`command ${JSON.stringify(c.args)}`, () => r
 // ---------------------------------------------------------------------------
 
 describe('row 8: each generated command writes what apply writes for the same mutation', SLOW, () => {
-  it('the case table covers exactly the generated commands', async () => {
+  it('TC-051 the case table covers exactly the legacy generated commands', async () => {
     const help = await run(['--help']);
     expect(help.code).toBe(0);
     const commands = help.stdout
@@ -1690,9 +1752,10 @@ describe('row 8: each generated command writes what apply writes for the same mu
       .split('\n')
       .map((line) => /^ {2}([a-z][a-z-]*)/.exec(line)?.[1])
       .filter((name): name is string => name !== undefined);
-    // Without the kept, read, validate, apply and help commands.
+    const separatelyTested = ['rename-deployment-node', 'move-deployment-node', 'rename-deployment-instance', 'move-deployment-instance'];
     const generated = commands.filter(
-      (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name),
+      (name) => !KEPT_COMMANDS.includes(name) && !/^(get|list)-/.test(name) && !['validate', 'apply', 'help'].includes(name) &&
+        !separatelyTested.includes(name),
     );
     expect(new Set(CASES.map((c) => c.args[0]))).toEqual(new Set(generated));
 
@@ -3046,7 +3109,7 @@ const REJECTIONS: Rejection[] = [
 ];
 
 describe("row 11: a rejected generated command names the flag with apply's detail and writes nothing", SLOW, () => {
-  it('every generated command has a rejection case', () => {
+  it('TC-051 every legacy generated command has a rejection case', () => {
     expect(new Set(REJECTIONS.map((r) => r.args[0]))).toEqual(new Set(CASES.map((c) => c.args[0])));
   });
 

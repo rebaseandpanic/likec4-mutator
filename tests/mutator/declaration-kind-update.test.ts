@@ -535,12 +535,15 @@ it.each([
   expect(await linkedCatalogueReferences(mutator.serialize())).toContainEqual(diagnostic);
 });
 
-it('K07 both deployment receivers reject kind before applying another valid change', () => {
-  const files = { 'model.c4': spec + 'model { app = service } deployment { zone host { replica = instanceOf app } }' };
+it('K07 reassigns deployment node kinds and retains instance and namespace validation', () => {
+  const files = { 'model.c4': spec + 'specification { deploymentNode vm }\n' +
+    'model { app = service } deployment { zone host { replica = instanceOf app } }' };
   const mutator = LikeC4Mutator.fromFiles(files);
-  const patch = { kind: 'storage', title: 'Changed' };
-  expectRefusal(mutator, () => mutator.updateDeploymentNode('host', patch), 'kind');
+  expectRefusal(mutator, () => mutator.updateDeploymentNode('host', { kind: 'storage', title: 'Refused' }), 'kind');
+  const patch = { kind: 'vm', title: 'Reassigned' };
   expectRefusal(mutator, () => mutator.updateDeploymentInstance('host.replica', patch), 'kind');
+  expect(mutator.updateDeploymentNode('host', patch).changedFiles).toEqual(['model.c4']);
+  expect(mutator.getDeploymentNode('host')).toMatchObject({ kind: 'vm', title: 'Reassigned' });
   mutator.updateDeploymentNode('host', { title: 'Changed' });
   mutator.updateDeploymentInstance('host.replica', { title: 'Changed' });
   expect(mutator.getDeploymentNode('host')?.title).toBe('Changed');

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Reassign an existing deployment node's kind through the SDK, standalone CLI or batch. Keep its authored identity and resolve inherited defaults and view filters against the new kind. (lc4m-15.40, lc4m-15.85.2.2.1)
+
 ## [0.19.0] - 2026-12-08
 
 ### Added

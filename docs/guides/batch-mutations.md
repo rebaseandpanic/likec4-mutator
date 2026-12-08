@@ -434,7 +434,8 @@ The SDK also exposes changes to an instance's `element` through
 - `source` and `target` are endpoint objects `{ "id": ..., "element": ... }`: `id` is the deployment id of a node or instance, `element` (optional) the FQN of an element inside the instance's element. Other keys of an endpoint are rejected (`mutations[i].source.x`).
 - The selector of a deployment relationship names its kind and title `matchKind` and `matchTitle`, as in `updateRelationship`, because `title` of `updateDeploymentRelationship` is the new title. Both ops use the same selector.
 - An update needs at least one patch field; `addDeploymentExtend` needs at least one tag, link or metadata key. Otherwise the op is rejected at `mutations[i]`.
-- `updateDeploymentNode` accepts `declarationForm` as its sole patch field. Both node and instance updates accept `null` for `title`, `summary`, `description` and `technology`.
+- `updateDeploymentNode` accepts `kind` and `declarationForm` independently or together with other patch fields. The requested kind must be uniquely declared in the selected deployment namespace. The node keeps its id and inherits the new kind's defaults. Both node and instance updates accept `null` for `title`, `summary`, `description` and `technology`.
+- A kind request rejects an unproved enclosing `extend` receiver at `mutations[i].id` and an invalid kind at `mutations[i].kind`. Ordinary patch errors keep their own path, such as `mutations[i].file` for a required edit in a read-only extension. The whole batch is published only after every mutation succeeds.
 - `occurrence` is a whole number from 1; `bidirectional` is a boolean. `addDeploymentInstance` has no `file` field (an instance is written in its node).
 - A value the library rejects is reported at the same path as its option: `mutations[i].metadata.<key>`, `mutations[i].file`, `mutations[i].source.id`, `mutations[i].target.element`, `mutations[i].occurrence`; a selector that matches no relationship or several at `mutations[i].source`.
 
@@ -443,7 +444,7 @@ The SDK also exposes changes to an instance's `element` through
   "mutations": [
     { "op": "addDeploymentNode", "parent": "prod", "name": "vm3", "kind": "vm", "title": "VM 3" },
     { "op": "addDeploymentInstance", "node": "prod.vm3", "element": "app.api", "name": "api" },
-    { "op": "updateDeploymentNode", "id": "prod.vm3", "declarationForm": "kind-first" },
+    { "op": "updateDeploymentNode", "id": "prod.vm3", "kind": "container", "declarationForm": "kind-first" },
     { "op": "updateDeploymentInstance", "id": "prod.vm3.api", "summary": null },
     {
       "op": "addDeploymentRelationship",

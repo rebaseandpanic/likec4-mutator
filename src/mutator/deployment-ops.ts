@@ -227,6 +227,8 @@ export type DeploymentPlacement = BlockPlacement<DeploymentBlockNode>;
  * merges per field, metadata merges with `null` deleting a key).
  */
 export type UpdateDeploymentNodePatch = Omit<DeclarationPropertyPatch, 'bodyIcon'> & {
+  /** A uniquely declared deployment node kind in the selected project. */
+  kind?: string;
   declarationForm?: DeclarationForm;
 };
 

@@ -189,6 +189,22 @@ export class DeploymentResolver {
     return this.strictTarget(ref);
   }
 
+  /** Prove every prefix of an authored extension receiver in this project. */
+  proveExtensionReceiver(path: string): DeploymentDeclaration | undefined {
+    let prefix = '';
+    let receiver: DeploymentDeclaration | undefined;
+    for (const segment of path.split('.')) {
+      prefix = prefix ? `${prefix}.${segment}` : segment;
+      const declarations = this.index.declarations(prefix);
+      const candidate = declarations[0];
+      if (declarations.length !== 1 || candidate?.type !== 'node' || candidate.parentId !== receiver?.id) {
+        return undefined;
+      }
+      receiver = candidate;
+    }
+    return receiver;
+  }
+
   /**
    * Every topmost reference in the rules of the deployment views of one
    * document (by its position in document order), with its target.

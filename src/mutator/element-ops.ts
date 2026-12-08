@@ -307,7 +307,7 @@ export function updateElementEdit(
 }
 
 /** Replace only the kind token, preserving either header spelling. */
-export function elementKindEdit(node: AstElementNode, kind: string): TextEdit | undefined {
+export function elementKindEdit(node: AstElementNode | AstDeploymentNode, kind: string): TextEdit | undefined {
   const token = node.kind?.$refNode;
   if (!token) throw new InvalidWriteError('kind', 'the current kind has no identifiable token');
   if (kind === node.kind?.$refText) return undefined;

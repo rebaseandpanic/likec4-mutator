@@ -8,7 +8,7 @@
  */
 import { C4Parser } from '../parser/parser.js';
 import { C4Query } from '../query/query.js';
-import { DeploymentIndex, type DeploymentAstNode, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
+import { DeploymentIndex, type DeploymentAstNode, type DeploymentDeclaration, type DeploymentExtendRef, type DeploymentRelationRef } from '../query/deployment-index.js';
 import { GLOBAL_AST_TYPES, GLOBAL_NAMESPACE, GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
 import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepBlockPart, type ViewStepParent, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
@@ -4524,6 +4524,8 @@ export class LikeC4Mutator {
    *
    * Semantics apply to the node's effective values, as for
    * {@link updateElement}:
+   *  - `kind`: REASSIGN to a uniquely declared deployment node kind. The
+   *    declaration keeps its identity and inherits defaults from the new kind.
    *  - `title`, `summary`, `description`, `technology`: REPLACE every
    *    declaration LikeC4 reads, inline and in the body.  A new title is
    *    written inline; summary, description and technology go into the body
@@ -4537,8 +4539,9 @@ export class LikeC4Mutator {
    * When the patch sets `tags` or `links`, those are removed from every
    * `extend <node>` block whose path is exactly `id`, in every loaded file;
    * every metadata key of the patch is removed from those blocks too.
-   * Blocks of other nodes (descendants included) are not touched.  The kind
-   * is not changed, and its defaults keep applying as LikeC4 reads them.
+   * Blocks of other nodes (descendants included) are not touched. A kind
+   * request also requires a provable path for the declaration's enclosing
+   * extension, including when the requested kind is already written.
    *
    * A `tags`, `links` or `metadata` update is rejected while any loaded file
    * has syntax errors ({@link validate}): an `extend` block could hide in it.
@@ -4548,27 +4551,36 @@ export class LikeC4Mutator {
    * @param patch - Properties to change (undefined = keep existing)
    * @returns The files that changed.
    * @throws {InvalidWriteError} on `id` when no node has the id, it is an
-   *   instance or it is declared more than once; on `tags[i]` / `style.<field>`
+   *   instance, is read-only, is declared more than once, or a kind request
+   *   cannot prove its authored source; on `kind` when the requested kind is
+   *   invalid or ambiguous, or the result cannot retain affected bindings;
+   *   on `tags[i]` / `style.<field>`
    *   for an invalid value; on `tags`, `links` or `metadata` while a file has
    *   syntax errors
    */
   updateDeploymentNode(id: string, patch: UpdateDeploymentNodePatch): UpdateDeploymentNodeResult {
-    if (Object.hasOwn(patch, 'kind')) throw new InvalidWriteError('kind', 'deployment node updates do not accept kind reassignment');
+    const { kind, declarationForm } = patch;
     if (Object.hasOwn(patch, 'textPlacement')) {
       throw new InvalidWriteError('textPlacement', 'deployment node updates do not accept logical text placement');
     }
-    checkDeclarationUpdateForm(patch.declarationForm);
+    checkDeclarationUpdateForm(declarationForm);
     const unsetField = declarationUnsetField(patch);
-    if (patch.declarationForm !== undefined || unsetField) {
-      checkDeclarationPatchFields(patch, 'deployment node', ['declarationForm']);
+    if (kind !== undefined || declarationForm !== undefined || unsetField) {
+      checkDeclarationPatchFields(patch, 'deployment node', ['kind', 'declarationForm']);
       checkDeclarationTextInputs(patch);
     }
     checkTags(patch.tags, this.workspace);
     checkStyle(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
     const declaration = nodeDeclaration(this.deployments, id, 'id');
-    if (declaration.file === undefined) throw new Error(`Internal error: declaration of '${id}' has no file name`);
-    this.requireEditable(declaration.file, 'id');
+    const { file } = declaration;
+    if (file === undefined) throw new Error(`Internal error: declaration of '${id}' has no file name`);
+    this.requireEditable(file, 'id');
+    const node = declaration.node as Parameters<typeof deploymentNodeInlineAnchor>[0];
+    const document = this.document(file);
+    const name = kind === undefined ? undefined : this.proveDeploymentKindSource(declaration, file, node, document);
+    if (kind !== undefined) this.checkDeploymentKindAssignment(kind);
+    const kindEdit = kind === undefined ? undefined : elementKindEdit(node, kind);
 
     const clearing = {
       tags: patch.tags !== undefined,
@@ -4579,17 +4591,15 @@ export class LikeC4Mutator {
     if (crossField !== undefined) this.rejectFieldWhileSyntaxErrors(crossField, `'${id}'`);
 
     const editsByFile = new Map<string, TextEdit[]>();
-    const node = declaration.node as Parameters<typeof deploymentNodeInlineAnchor>[0];
-    const document = this.document(declaration.file);
-    const header = declarationHeaderEdit(node, document.fullText, patch.declarationForm);
+    const header = declarationHeaderEdit(node, document.fullText, declarationForm, kindEdit);
     addEditGroup(
       editsByFile,
-      declaration.file,
+      file,
       updateDeclarationEdits(node, document, patch, deploymentNodeInlineAnchor(node), {
         styleIconInBodyIcon: true,
       }),
     );
-    if (header) addEditGroup(editsByFile, declaration.file, [header]);
+    if (header) addEditGroup(editsByFile, file, [header]);
     if (crossField !== undefined) {
       for (const block of this.deployments.extendBlocks(id)) {
         if (block.file === undefined) throw new Error(`Internal error: extend block of '${id}' has no file name`);
@@ -4597,11 +4607,66 @@ export class LikeC4Mutator {
         addEditGroup(editsByFile, block.file, clearExtendContributionsEdits(this.document(block.file), extend, clearing));
       }
     }
-    if (patch.declarationForm === undefined && !unsetField) return { changedFiles: this.applyEditGroups(editsByFile) };
+    if (kind === undefined && declarationForm === undefined && !unsetField) return { changedFiles: this.applyEditGroups(editsByFile) };
+    const verify: VerifyReferenceGeneration | undefined = name && ((_snapshot, _catalogue, documents) => {
+      const edited = documents.get(file)!;
+      const [candidate, ...others] = new DeploymentIndex([{ file, ast: edited.ast }]).declarations(id);
+      const editedNode = candidate?.node as typeof node | undefined;
+      const editedName = GrammarUtils.findNodeForProperty(editedNode?.$cstNode as CstNode | undefined, 'name');
+      const carriedName = carryReferenceRange(name, copiedFileRanges(document.fullText, editsByFile.get(file) ?? []));
+      if (others.length > 0 || candidate?.type !== 'node' || editedNode?.kind?.$refText !== kind ||
+          !editedName || !carriedName || editedName.offset !== carriedName.offset || editedName.end !== carriedName.end) {
+        throw new InvalidWriteError('kind', 'the edited declaration cannot be proved to retain its identity with the requested kind');
+      }
+    });
     return { changedFiles: this.applyAuthoredDeclarationUpdate(editsByFile, {
-      receiver: 'deployment', id, file: declaration.file, range: node.$cstNode,
-      field: header ? 'declarationForm' : unsetField ?? 'declarationForm',
-    }) };
+      receiver: 'deployment', id, file, range: node.$cstNode,
+      enclosingExtend: kind === undefined ? undefined : declaration.frames.find(frame => frame.type === 'extend')?.node.$cstNode,
+      field: kind !== undefined ? 'kind' : header ? 'declarationForm' : unsetField ?? 'declarationForm',
+      replaced: kindEdit && [{ file, range: kindEdit }],
+    }, verify) };
+  }
+
+  private proveDeploymentKindSource(
+    declaration: DeploymentDeclaration,
+    file: string,
+    node: Parameters<typeof deploymentNodeInlineAnchor>[0],
+    document: ParsedDocument,
+  ): CstNode {
+    const range = node.$cstNode as CstNode | undefined;
+    const name = GrammarUtils.findNodeForProperty(range, 'name');
+    const token = node.kind?.$refNode;
+    if (!range || !name || name.text !== declaration.name || !token ||
+        document.fullText.slice(token.offset, token.end) !== node.kind?.$refText ||
+        document.errors.some(({ offset, length }) => offset + length > range.offset && offset <= range.end) ||
+        checkBraceBalance(document.fullText.slice(range.offset, range.end)) !== null) {
+      throw new InvalidWriteError('id', `'${declaration.id}' has no safely editable deployment declaration`,
+        range && [this.deploymentWriteSite(file, range, 'deployment-path')]);
+    }
+    const receiver = declaration.frames.find(frame => frame.type === 'extend');
+    if (receiver && !new DeploymentResolver(this.deployments, this.workspace).proveExtensionReceiver(receiver.target)) {
+      const range = receiver.node.$cstNode;
+      throw new InvalidWriteError('id', `cannot prove the enclosing deployment receiver '${receiver.target}' of '${declaration.id}'`,
+        range && [this.deploymentWriteSite(file, range, 'extend-block')]);
+    }
+    return name;
+  }
+
+  private checkDeploymentKindAssignment(kind: string): void {
+    checkKind(kind, 'deploymentNode', this.workspace);
+    const declarations = this.specificationDeclarations('deploymentNode', kind);
+    if (declarations.length === 1) return;
+    const sites = declarations.flatMap(({ file, node }) => {
+      const range = node.kind?.$cstNode ?? node.$cstNode;
+      return range ? [this.deploymentWriteSite(file, range, 'kind-declaration')] : [];
+    });
+    throw new InvalidWriteError('kind', `'${kind}' must identify one declared deployment node kind in the selected scope`, sites);
+  }
+
+  private deploymentWriteSite(file: string, cst: TextRange, construct: RelatedConstruct['construct']): RelatedConstruct {
+    const { line, column } = this.position(file, cst.offset);
+    return { project: this.boundProject?.id ?? 'default', file, line, column,
+      range: { offset: cst.offset, end: cst.end, line: line - 1, column: column - 1 }, construct };
   }
 
   /**
@@ -5739,7 +5804,8 @@ export class LikeC4Mutator {
     const shortNames = new Set(candidates.map(fqn => fqn.slice(fqn.lastIndexOf('.') + 1)));
     const required = (entry: CatalogueEntry): boolean => {
       if (entry.file === subject.file && (within(subject.range, entry.offset, entry.end) ||
-        (entry.role === 'extend-element-target' && within(subject.enclosingExtend, entry.offset, entry.end)))) return true;
+        ((entry.role === 'extend-element-target' || entry.role === 'extend-node-target') &&
+          within(subject.enclosingExtend, entry.offset, entry.end)))) return true;
       if (entry.target) return affectsTarget(entry.target);
       if (entry.role === 'import-item' && subject.receiver === 'model') {
         let parent = entry.node.$container;

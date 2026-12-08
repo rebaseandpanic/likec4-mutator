@@ -49,25 +49,32 @@ getters treat that value as absent.
 
 `updateDeploymentNode(id, patch)` patches a node with the semantics of `updateElement`, on the node's effective values, and returns `{ changedFiles }`:
 
+- `kind` selects a uniquely declared deployment node kind in the selected project. The declaration, deployment id, descendants and extension targets keep their identity. Explicit values and extension contributions stay in place unless the patch changes them. Inherited values and deployment view filtering use the new kind and its tags. The written view predicates stay the same.
 - `title`, `summary`, `description` and `technology` accept `TextInput` or `null`. A new plain title goes inline, and Markdown uses the body. The default update preserves existing body placement. Passing `null` removes the node's own assignments for that field and lets the kind's defaults apply.
 - `tags` and `links` replace; `metadata` merges, `null` deletes a key; `style` merges per field. `style.icon` is written into the body-level `icon` when the node has one (it overrides `style { icon ... }`), else into the style block.
 - The kind's defaults keep applying, as LikeC4 reads them: `tags: []` clears the node's own tags and those of its `extend` blocks, but the kind's tags stay; `links: []` clears own and `extend` links, and the kind's links apply again. A `title` equal to the node's name reads as the kind's title when the kind has one; an empty `title` (`''`) reads as `''`.
 - Patched tags, links and metadata keys are removed from every `extend <node>` block whose path is exactly `id`, in every file, so that the patched value is the effective one. Blocks of other nodes, descendants included, are not touched. An extension's former trailing link comments keep their slots and line endings. New links inherit separators only from the direct declaration. If any required extension edit is in a read-only file, the write fails before changing the declaration or another extension.
-- `declarationForm` selects `'name-first'` or `'kind-first'` and keeps the node's kind and deployment id. Omitting it preserves the authored spelling. Use the ordinary deployment id to update a node declared in an `extend` block.
+- `declarationForm` selects `'name-first'` or `'kind-first'`. Omitting it preserves the authored spelling, including during a kind change. Use the ordinary deployment id to update a node declared in an `extend` block.
 
 ```typescript
 mutator.updateDeploymentNode('prod.eu', { title: 'Europe', tags: ['primary'], metadata: { owner: null } });
 // { changedFiles: ['deployment.c4', 'ext/eu-extra.c4', 'ext/eu.c4'] }
 // the tags of both extend blocks of prod.eu and the owner key of ext/eu.c4 are removed
 
-mutator.updateDeploymentNode('prod.eu.vm1', { declarationForm: 'kind-first', title: null });
+mutator.updateDeploymentNode('prod.eu.vm1', { kind: 'container', declarationForm: 'kind-first', title: null });
 ```
 
 A node update rejects a missing or duplicate declaration, an instance id, or a
 read-only declaration on `id`. Invalid tags and style values identify their
 own fields. Tags, links and metadata edits also require enough syntax to locate
 extension contributions in every loaded file. Spelling changes and text unsets
-check syntax in changed files and require provable surviving bindings.
+check syntax in changed files and require provable surviving bindings. A kind
+request checks that the full path of an enclosing `extend` resolves uniquely,
+even when the requested kind is already written. An unproved source reports
+`id`. An invalid or ambiguous requested kind or an unproved affected binding
+reports `kind`. Ordinary property failures keep their own field, such as
+`file` for a required edit in a read-only extension. All requested changes
+publish together.
 
 ## Removing nodes
 
