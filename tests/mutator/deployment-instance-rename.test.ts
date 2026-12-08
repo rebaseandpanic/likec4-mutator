@@ -59,6 +59,25 @@ likec4lib { icons { tech:rename-instance-revision } }
   expect(m.getLibraryIcon('tech:rename-instance-revision')).toEqual(icon);
 });
 
+it('TC-031 refuses a recovered instance with a valid original logical target before a same-name no-op', async () => {
+  const file = 'owner.c4';
+  const statement = 'api = instanceOf api { ☃ }';
+  const files = { [file]: spec + model + `deployment { zone prod { ${statement} } }\n` };
+  const m = LikeC4Mutator.fromFiles(files);
+  const offset = files[file].indexOf(statement);
+  const column = offset - files[file].lastIndexOf('\n', offset);
+  expect(m.validate()).not.toEqual([]);
+  expect(m.getDeploymentInstance('prod.api')).toMatchObject({ element: 'api' });
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({
+    file, role: 'instance-of', text: 'api', target: { model: 'api' },
+  }));
+  expect(() => m.renameDeploymentInstance('prod.api', 'api')).toThrow(expect.objectContaining({ field: 'id', related: [{
+    project: 'default', file, line: 3, column, construct: 'deployment-path',
+    range: { offset, end: offset + statement.length, line: 2, column: column - 1 },
+  }] }));
+  expect(m.serialize()).toEqual(files);
+});
+
 it.each(['zone gateway', 'gateway = instanceOf api'])('TC-032 refuses a collision against %s', other => {
   const files = { 'owner.c4': spec + model + `deployment { zone prod { instanceOf api ${other} } }\n` };
   const m = LikeC4Mutator.fromFiles(files);
