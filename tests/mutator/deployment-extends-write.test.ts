@@ -18,7 +18,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { LikeC4Workspace } from '../../src/index.js';
+import { AuthoredExtendError, LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import type { AddDeploymentExtendOpts } from '../../src/mutator/deployment-ops.js';
@@ -180,9 +180,20 @@ deployment {
   });
 
   it('requires one authored node identity before editing the extension', () => {
-    const files = { 'node.c4': base, 'ext.c4': extension, 'other.c4': 'deployment { zone prod }\n' };
+    const files = { 'node.c4': base, 'ext.c4': extension, 'other.c4': 'deployment { zone prod extend prod { #old } }\n' };
     const m = LikeC4Mutator.fromFiles(files);
-    expectRejected(m, 'node', () => m.updateDeploymentExtend(selector, { tags: ['fresh'] }));
+    const patch = { tags: ['fresh'] };
+    const invalid = expectRejected(m, 'node', () => m.updateDeploymentExtend({ ...selector, node: 'prod..bad' }, patch));
+    expect(invalid.constructor).toBe(InvalidWriteError);
+    const duplicate = expectRejected(m, 'node', () => m.updateDeploymentExtend(selector, patch));
+    expect(duplicate).toBeInstanceOf(AuthoredExtendError);
+    expect(duplicate).toMatchObject({
+      reason: 'indeterminate-extend-set',
+      related: [
+        { file: 'ext.c4', line: 2, column: 3, construct: 'extend-block' },
+        { file: 'ext.c4', line: 3, column: 3, construct: 'extend-block' },
+      ],
+    });
   });
 
   it.each([
