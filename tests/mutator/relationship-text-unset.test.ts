@@ -287,6 +287,20 @@ it('C04 refuses a required rewrite of a read-only block', async () => {
   expect(mutator.getRelationships()).toEqual(before);
 });
 
+it.each([false, true])('C04 refuses removing read-only metadata with an unchanged title fingerprint (clear title=%s)', async clearTitle => {
+  const root = 'app/model.c4';
+  const shared = 'shared/extension.c4';
+  const files = { [root]: model("'Kind title'"), [shared]: attachment('calls', 'Kind title') };
+  const configs = { 'app/likec4.config.json': '{name:"app",include:{paths:["../shared"]}}' };
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const before = m.getRelationships();
+  expect(before).toMatchObject([{ title: 'Kind title', metadata: { owner: 'ops' }, extendedBy: [{ address: { file: shared } }] }]);
+  expect(() => m.updateRelationship(selector, { metadata: { owner: null }, ...(clearTitle && { label: null }) }))
+    .toThrow(expect.objectContaining({ field: clearTitle ? 'label' : 'source' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.getRelationships()).toEqual(before);
+});
+
 it.each(baseFields)('C05 applies logical $field removal through SDK, CLI and batch', async ({ field, key }) => {
   const original = { [file]: model(populated) };
   const sdk = LikeC4Mutator.fromFiles(original);
