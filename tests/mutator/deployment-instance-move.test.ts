@@ -79,19 +79,49 @@ it('TC-035 allows an editable extension of a shared parent while enforcing sourc
 });
 
 it('TC-035 refuses null, unavailable, ambiguous and colliding destinations and relative resources', () => {
-  const m = LikeC4Mutator.fromFiles({
+  const files = {
     'owner.c4': spec + model + `deployment { zone origin { instanceOf api { link ./near.html } }
       zone duplicate zone duplicate missing ineffective zone dest { zone api }
       zone parent { zone branch { zone leaf } zone branch }
       extend parent.branch.leaf { instanceOf api } }
 `,
     'other.c4': 'deployment { zone outside }\n',
-  });
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  for (const target of [null, undefined, { parent: null }]) {
+    refuse(m, 'absent.api', target as unknown as MoveDeploymentInstanceTarget, 'parent');
+  }
   for (const parent of [null, 'origin.api', 'duplicate', 'ineffective', 'dest', 'outside']) {
     refuse(m, 'origin.api', { parent } as MoveDeploymentInstanceTarget, 'parent');
   }
   refuse(m, 'origin.api', { parent: 'parent.branch.leaf', extend: { file: 'owner.c4' } }, 'parent');
   refuse(m, 'parent.branch.leaf.api', { parent: 'origin' }, 'id');
+  const file = 'owner.c4';
+  const offset = files[file].indexOf('link ./near.html');
+  const line = files[file].slice(0, offset).split('\n').length;
+  const column = offset - files[file].lastIndexOf('\n', offset);
+  expect(() => m.moveDeploymentInstance('origin.api', { parent: 'outside' })).toThrow(expect.objectContaining({ field: 'parent', related: [{
+    project: 'default', file, line, column, construct: 'deployment-path',
+    range: { offset, end: offset + './near.html'.length, line: line - 1, column: column - 1 },
+  }] }));
+  expect(m.serialize()).toEqual(files);
+  const clean = LikeC4Mutator.fromFiles({ ...files, [file]: files[file].replace('link ./near.html', '') });
+  expect(clean.moveDeploymentInstance('origin.api', { parent: 'outside' }).id).toBe('outside.api');
+});
+
+it('TC-035 refuses a recovered instance even when moved to its present body', async () => {
+  const file = 'model.c4';
+  const declaration = 'instanceOf api { ☃ }';
+  const files = { [file]: spec + model + `deployment { zone origin { ${declaration} } }\n` };
+  const m = LikeC4Mutator.fromFiles(files);
+  const offset = files[file].indexOf(declaration);
+  expect(m.validate()).not.toEqual([]);
+  expect(m.getDeploymentInstance('origin.api')).toMatchObject({ element: 'api' });
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({ role: 'instance-of', target: { model: 'api' } }));
+  expect(() => m.moveDeploymentInstance('origin.api', { parent: 'origin' })).toThrow(expect.objectContaining({ field: 'id',
+    related: [expect.objectContaining({ file, construct: 'deployment-path', range: expect.objectContaining({ offset, end: offset + declaration.length }) })],
+  }));
+  expect(m.serialize()).toEqual(files);
 });
 
 it.each(['instanceOf remote', 'remote = instanceOf remote'])('TC-036 moves %s between distinct imports of the same native provider', async header => {
@@ -176,6 +206,19 @@ it.each(['origin.api -> missing', 'missing -> origin.api'])('TC-037 refuses a st
   await verify(candidate, candidateStatement, 'dest.api');
   expect((await buildLikeC4Model(candidate)).deployments.elements['dest.api']).toMatchObject({ element: 'api' });
   refuse(LikeC4Mutator.fromFiles(files), 'origin.api', { parent: 'dest' }, 'parent', statement);
+});
+
+it('TC-037 refuses a carried ancestry violation when changing to an extension with the same ID', async () => {
+  const file = 'model.c4';
+  const declaration = 'instanceOf api { -> origin }';
+  const files = { [file]: spec + model + `deployment { zone origin { ${declaration} } extend origin {} }\n` + revisionIcon };
+  const candidate = { [file]: spec + model + `deployment { zone origin extend origin { ${declaration} } }\n` };
+  for (const input of [files, candidate]) {
+    await expectAuthoredDeploymentRelation(input, file, '-> origin', { deployment: 'origin.api', declaration: 'instanceOf api' },
+      ['origin', { deployment: 'origin' }], 'ancestry');
+  }
+  const m = LikeC4Mutator.fromFiles(files);
+  refuse(m, 'origin.api', { parent: 'origin', extend: { file } }, 'extend.file', '-> origin');
 });
 
 it('TC-037 leaves shifted baseline diagnostics on unrelated authored relationships', async () => {
