@@ -449,8 +449,17 @@ describe('removing one authored element extension', () => {
 describe('SDK extension placement input', () => {
   const extend = { file: 'ext.c4', occurrence: 2 };
   const options = { name: 'added', kind: 'service', extend };
+  const nullAddress = null as unknown as typeof extend;
+  const unexpected = { ...extend, unexpected: true };
+  const invalidParent = 'app..child';
   const endpoints = [{ id: 'prod' }, { id: 'other' }] as const;
   const placements: Array<{ title: string; field: string; run: (mutator: LikeC4Mutator) => unknown }> = [
+    { title: 'logical add with a null address', field: 'extend', run: m => m.addElement('app', { ...options, extend: nullAddress }) },
+    { title: 'logical move with a null address', field: 'extend', run: m => m.moveElement('app.child', { parent: 'app', extend: nullAddress }) },
+    { title: 'logical add with an unknown address key', field: 'extend.unexpected', run: m => m.addElement('app', { ...options, extend: unexpected }) },
+    { title: 'logical move with an unknown address key', field: 'extend.unexpected', run: m => m.moveElement('app.child', { parent: 'app', extend: unexpected }) },
+    { title: 'logical add with a malformed parent', field: 'parent', run: m => m.addElement(invalidParent, options) },
+    { title: 'logical move with a malformed parent', field: 'parent', run: m => m.moveElement('app.child', { parent: invalidParent, extend }) },
     { title: 'logical add without parent', field: 'parent', run: m => m.addElement(null, options) },
     { title: 'logical add with file', field: 'file', run: m => m.addElement('app', { ...options, file: 'base.c4' }) },
     { title: 'logical move with file', field: 'file', run: m => m.moveElement('app.child', { parent: 'app', extend, file: 'base.c4' }) },
