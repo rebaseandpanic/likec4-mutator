@@ -176,23 +176,39 @@ describe('authored relationship extensions', () => {
     }
   });
 
-  it('applies a unique relationship contribution despite a duplicate unrelated declaration', () => {
+  it.each([
+    {
+      layout: 'one contribution file',
+      contributions: { 'ext.c4': relExt },
+      addresses: [{ file: 'ext.c4', occurrence: 1 }, { file: 'ext.c4', occurrence: 2 }],
+      related: [{ file: 'ext.c4', line: 2, column: 3 }, { file: 'ext.c4', line: 3, column: 3 }],
+    },
+    {
+      layout: 'two contribution files supplied in reverse merge order',
+      contributions: { 'z-extend.c4': 'model {\n' + relationSecond + '}\n', 'a-extend.c4': 'model {\n' + relationFirst + '}\n' },
+      addresses: [{ file: 'a-extend.c4', occurrence: 1 }, { file: 'z-extend.c4', occurrence: 1 }],
+      related: [{ file: 'z-extend.c4', line: 2, column: 3 }, { file: 'a-extend.c4', line: 2, column: 3 }],
+    },
+  ])('applies proven relationship contributions despite an unrelated duplicate ($layout)', ({ contributions, addresses, related }) => {
     const duplicate = 'model { unrelated = service }\n';
-    const placement = 'model { extend app {} }\n';
-    const files = { 'base.c4': BASE, 'rels.c4': rels, 'ext.c4': relExt, 'placement.c4': placement, 'z1.c4': duplicate, 'z2.c4': duplicate };
+    const placement = 'model {\n  extend app {\n  }\n}\n';
+    const files = { 'base.c4': BASE, 'rels.c4': rels, ...contributions, 'placement.c4': placement, 'z1.c4': duplicate, 'z2.c4': duplicate };
     const m = LikeC4Mutator.fromFiles(files);
-    expect(m.updateRelationshipExtend({ ...relSelector, shared: true }, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    const addressToUpdate = addresses[1]!;
+    expect(m.updateRelationshipExtend({ ...relSelector, ...addressToUpdate, shared: true }, { tags: ['fresh'] }))
+      .toEqual({ changedFiles: [addressToUpdate.file] });
     expect(m.getRelationships().map(({ tags }) => tags)).toEqual([['keep', 'fresh'], ['keep', 'fresh']]);
-    expect(m.serialize()['z1.c4']).toBe(duplicate);
-    expect(m.serialize()['z2.c4']).toBe(duplicate);
+    const beforeAdd = { ...files, [addressToUpdate.file]: m.serialize()[addressToUpdate.file] };
+    expect(m.serialize()).toEqual(beforeAdd);
 
     const options = { kind: 'calls', extend: { file: 'placement.c4' } };
-    const error = reject(m, 'shared', () => m.addRelationship('app', 'ext', 'reads', options));
-    expect(error.related).toMatchObject([{ file: 'ext.c4', line: 2, column: 3 }, { file: 'ext.c4', line: 3, column: 3 }]);
     m.addRelationship('app', 'ext', 'reads', { ...options, shared: true });
+    expect(m.serialize()).toEqual({ ...beforeAdd, 'placement.c4': "model {\n  extend app {\n    -[calls]-> ext 'reads'\n  }\n}\n" });
     expect(m.getRelationships().map(({ tags, extendedBy }) => [tags, extendedBy.map(({ address }) => address)])).toEqual(
-      Array.from({ length: 3 }, () => [['keep', 'fresh'], [{ file: 'ext.c4', occurrence: 1 }, { file: 'ext.c4', occurrence: 2 }]]),
+      Array.from({ length: 3 }, () => [['keep', 'fresh'], addresses]),
     );
+    const error = reject(m, 'shared', () => m.addRelationship('app', 'ext', 'reads', options));
+    expect(error.related).toMatchObject(related);
   });
 
   it('requires consent for both recipients and patches or removes just the addressed shared block', () => {
