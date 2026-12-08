@@ -196,7 +196,10 @@ describe('physical evidence for authored deployment endpoints', () => {
 });
 
 /** The compared tuple of a reference, `null` for an unresolved target. */
-function tuple(reference: Pick<LinkedCatalogueReference, 'file' | 'offset' | 'role' | 'text' | 'unmodelled'> & { target?: unknown }): string {
+function tuple(reference: Pick<LinkedCatalogueReference, 'file' | 'offset' | 'text' | 'unmodelled'> & {
+  role: LinkedCatalogueReference['role'] | CatalogueEntry['role'];
+  target?: unknown;
+}): string {
   return JSON.stringify([reference.file, reference.offset, reference.role, reference.text, reference.target ?? null, reference.unmodelled]);
 }
 
