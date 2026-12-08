@@ -102,6 +102,7 @@ it('U01 applies a new kind and text fallback in one edit while preserving author
   const files = model.serialize();
   expect(files[file]).toBe(text.replace(".calls west 'Owned'", '.streams west'));
   expect(model.listDeploymentRelationships()).toMatchObject([
+    { source: { id: 'east.unit' }, target, title: 'Nested' },
     { kind: 'streams', title: 'New default', technology: 'gRPC' }, { title: 'Neighbor title' },
   ]);
   const native = await buildLikeC4Model(files);
