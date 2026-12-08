@@ -149,12 +149,18 @@ export class DeploymentResolver {
    * written without a source starts at the enclosing node or instance.
    */
   relationEndpoints(relation: DeploymentRelationRef): { source: DeploymentTarget; target: DeploymentTarget } | undefined {
+    const { source, target } = this.relationEndpointBindings(relation);
+    return source && target ? { source, target } : undefined;
+  }
+
+  /** Resolve both authored endpoint roles independently, including an implicit owner. */
+  relationEndpointBindings(relation: DeploymentRelationRef): { source?: DeploymentTarget; target?: DeploymentTarget } {
     const node = relation.node as AstLike;
     const source = node['source']
       ? this.endpoint(node['source'] as RefLike)
       : this.enclosingOwner(node);
     const target = this.endpoint(node['target'] as RefLike | undefined);
-    return source && target ? { source, target } : undefined;
+    return { source, target };
   }
 
   /**

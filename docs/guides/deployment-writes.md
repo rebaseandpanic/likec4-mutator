@@ -87,6 +87,12 @@ mutator.renameDeploymentNode('prod.eu', 'central');
 
 Read-only and unproved source declarations report `id`. Name errors, collisions and edits that cannot preserve the affected bindings report `newName` and leave every file untouched.
 
+## Moving nodes
+
+`moveDeploymentNode(id, target)` carries the declaration and its attached comments and returns `{ id, changedFiles }`. Use `{ parent: 'prod' }` for the direct body, `{ parent: 'prod', extend: { file: 'ext/prod.c4', occurrence: 2 } }` for an authored extension, or `{ parent: null, file: 'deployment.c4' }` for the first root deployment block there. Omit `file` for a root move within the source file. A move to the same physical body returns an empty file list. Distinct bodies can share the same deployment ID.
+
+The destination must preserve authored references and the effective presence of the original nodes and instances. Two affected relationship ends must be distinct and neither may be an ancestor of the other. Cross-file moves reject carried relative links and icons. File or extension placement errors identify the corresponding destination field.
+
 ## Removing nodes
 
 `removeDeploymentNode(id, { cascade? })` removes a node with its whole subtree — child nodes, instances and the relationships declared in them — and returns `{ removedRelationships }` (with `cascade: true` also `cascaded`). Removed with it, in every file:

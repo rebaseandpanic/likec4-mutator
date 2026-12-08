@@ -19,7 +19,7 @@ import {
   type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
 } from './mutator/text-values.js';
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
-import { checkDeploymentExtendPlacement, checkEndpointForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector } from './mutator/deployment-ops.js';
+import { checkDeploymentExtendPlacement, checkDeploymentMoveTarget, checkEndpointForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector, type MoveDeploymentNodeTarget } from './mutator/deployment-ops.js';
 import { checkRelationshipExtendPlacement } from './mutator/relationship-ops.js';
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
@@ -604,6 +604,8 @@ export interface RenameDeploymentNodeMutation {
   newName: string;
 }
 
+export type MoveDeploymentNodeMutation = MoveDeploymentNodeTarget & { op: 'moveDeploymentNode'; id: string };
+
 export interface RemoveDeploymentNodeMutation {
   op: 'removeDeploymentNode';
   id: string;
@@ -748,6 +750,7 @@ export type Mutation =
   | AddDeploymentNodeMutation
   | UpdateDeploymentNodeMutation
   | RenameDeploymentNodeMutation
+  | MoveDeploymentNodeMutation
   | RemoveDeploymentNodeMutation
   | AddDeploymentInstanceMutation
   | UpdateDeploymentInstanceMutation
@@ -1677,6 +1680,7 @@ export const MUTATION_FIELDS = {
   },
   removeDeploymentNode: { id: reqStr, cascade: presence },
   renameDeploymentNode: { id: reqStr, newName: reqStr },
+  moveDeploymentNode: { id: reqStr, parent: reqNullStr, file: str, extend: json },
   addDeploymentInstance: {
     node: reqStr,
     element: reqStr,
@@ -2313,6 +2317,14 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkReferenceForm(m.id as string, 'id');
         checkElementName(m.newName as string, 'newName');
       });
+      return;
+    case 'moveDeploymentNode':
+      requireString(m, 'id', path);
+      formChecks(m.op, path, () => {
+        checkDeploymentMoveTarget(m as unknown as MoveDeploymentNodeTarget, true);
+        checkReferenceForm(m.id as string, 'id');
+      });
+      optionalString(m, 'file', path);
       return;
     case 'addDeploymentInstance':
       requireString(m, 'node', path);

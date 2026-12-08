@@ -100,6 +100,7 @@ interface RequiredReferenceOptions {
   expectedElement?: (fqn: string) => string;
   fullDeploymentPath?: boolean;
   retainsUnprovenBinding?: (old: ReferenceRecord, current: ReferenceRecord) => boolean;
+  sameAuthoredBinding?: (old: ReferenceRecord, current: ReferenceRecord, before: readonly ReferenceLocation[], after: readonly ReferenceLocation[]) => boolean | undefined;
 }
 
 /** Find the first required site whose exact surviving binding cannot be established. */
@@ -136,6 +137,11 @@ export function changedRequiredReference(
     if (!initial || !next) {
       if (!initial && !next && options.retainsUnprovenBinding?.(old, current)) continue;
       return old;
+    }
+    const proven = options.sameAuthoredBinding?.(old, current, initial, next);
+    if (proven !== undefined) {
+      if (!proven) return old;
+      continue;
     }
     if (options.expectedElement && old.target.key !== expected && old.entry.node.$type === 'StrictFqnElementRef') {
       // Ancestors outside the moved subtree can change which path spells its target.

@@ -16,6 +16,7 @@ import { buildGlobalsInfo } from '../query/globals-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
 import {
   DeploymentQuery,
+  deploymentDeclarationReported,
   type DeploymentElementSource,
   type DeploymentInstanceFilter,
   type DeploymentNodeFilter,
@@ -147,6 +148,8 @@ import {
 import {
   checkEndpointForm,
   checkDeploymentExtendPlacement,
+  checkDeploymentMoveTarget,
+  type MoveDeploymentNodeTarget,
   checkSelectorForm,
   chooseDeploymentPlacement,
   declarationBodyInsertEdit,
@@ -359,6 +362,7 @@ import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './rule-specs.js
 
 export type { AddElementOpts, UpdateElementPatch };
 export type { AddDeploymentNodeOpts, UpdateDeploymentNodePatch };
+export type { MoveDeploymentNodeTarget };
 export type { AddDeploymentInstanceOpts, UpdateDeploymentInstancePatch };
 export type { AddDeploymentRelationshipOpts, DeploymentRelationshipSelector, UpdateDeploymentRelationshipPatch };
 export type { AddDeploymentExtendOpts, DeploymentExtendSelector };
@@ -4645,7 +4649,82 @@ export class LikeC4Mutator {
     checkElementName(newName, 'newName');
     if (newName === declaration.name) return { id, changedFiles: [] };
     const next = declaration.parentId === undefined ? newName : `${declaration.parentId}.${newName}`;
-    return { id: next, changedFiles: this.rewriteDeploymentIdentity(declaration, next, name, newName, 'newName') };
+    return { id: next, changedFiles: this.rewriteDeploymentIdentity(declaration, next, {
+      edits: new Map([[file, [{ offset: name.offset, end: name.end, newText: newName }]]]),
+      rename: { range: name, name: newName },
+    }, 'newName') };
+  }
+
+  /** Move a deployment node to the requested authored body or root block. */
+  moveDeploymentNode(id: string, target: MoveDeploymentNodeTarget): DeploymentIdentityResult {
+    checkDeploymentMoveTarget(target, true);
+    checkReferenceForm(id, 'id');
+    const declaration = nodeDeclaration(this.deployments, id, 'id');
+    this.requireEditable(declaration.file!, 'id');
+    this.proveDeploymentKindSource(declaration, declaration.file!,
+      declaration.node as Parameters<typeof deploymentNodeInlineAnchor>[0], this.document(declaration.file!));
+    return this.moveDeploymentDeclaration(declaration, target);
+  }
+
+  private moveDeploymentDeclaration(declaration: DeploymentDeclaration, target: MoveDeploymentNodeTarget): DeploymentIdentityResult {
+    const from = declaration.file!;
+    const { parent, extend } = target;
+    const field = parent === null && target.file !== undefined ? 'file' : 'parent';
+    if (parent !== null && isSameOrDescendant(parent, declaration.id)) {
+      throw new InvalidWriteError('parent', 'the destination is the moved declaration or one of its descendants');
+    }
+    const owner = parent === null ? undefined : nodeDeclaration(this.deployments, parent, 'parent');
+    if (owner) this.proveDeploymentKindSource(owner, owner.file!,
+      owner.node as Parameters<typeof deploymentNodeInlineAnchor>[0], this.document(owner.file!), 'parent');
+    const selected = extend && this.deploymentExtendPlacement(parent!, extend, 'parent', 'extend');
+    if (selected) {
+      const chain = new DeploymentResolver(this.deployments, this.workspace).proveExtensionReceiver(parent!);
+      if (!chain) throw new InvalidWriteError('parent', `cannot prove the destination extension receiver '${parent}'`);
+      for (const ancestor of chain) this.proveDeploymentDeclarationReceiver(ancestor, 'parent');
+      this.proveDeploymentExtensionHeader(selected.address.file, selected.block, 'extend.file');
+    }
+    if (target.file !== undefined) checkFile(target.file, this.editableFiles ?? this.documents.keys());
+    const destination = selected?.address.file ?? owner?.file ?? target.file ?? from;
+    const ownerField = selected ? 'extend.file' : field;
+    this.requireEditable(destination, ownerField);
+    const doc = this.document(destination);
+    const root = parent === null ? chooseDeploymentPlacement(this.editableDocuments(), destination).block : undefined;
+    const body = selected?.block.node.body ?? owner?.node.body ?? root;
+    const container = (declaration.node as { $container?: object }).$container;
+    if (destination === from && body && container === body) return { id: declaration.id, changedFiles: [] };
+
+    if (destination !== from) {
+      const [relative] = relativeValues(declaration.node);
+      if (relative) throw new InvalidWriteError(ownerField, `moving the declaration would change its relative ${relative.kind} '${relative.value}'`,
+        [this.deploymentWriteSite(from, { offset: relative.offset, end: relative.offset + relative.value.length }, 'deployment-path')]);
+    }
+    const id = parent === null ? declaration.name : `${parent}.${declaration.name}`;
+    const range = declaration.node.$cstNode!;
+    const source = this.document(from).fullText;
+    const text = declarationText(source, range.offset, range.end);
+    const cut = buildRemovalEdit(source, text.offset, text.end);
+    const cutEdit = { offset: cut.offset, end: cut.end, newText: cut.newText };
+    const lineEnding = lineEndingOf(doc.fullText);
+    let inserts = selected?.inserts;
+    if (!inserts && owner) {
+      const node = owner.node as Parameters<typeof BodyInsertions.forDeclaration>[0];
+      inserts = BodyInsertions.forDeclaration(node, doc.fullText, getNodeIndent(node, doc.fullText));
+    }
+    if (root?.$cstNode) inserts = BodyInsertions.forBlock(root.$cstNode, doc.fullText, getNodeIndent(root, doc.fullText));
+    const moved = renderMovedDeclaration(text, inserts?.innerIndent ?? '  ', lineEnding);
+    const edits = new Map<string, TextEdit[]>();
+    let insertions: TextEdit[];
+    if (inserts) {
+      inserts.append(moved.text + '\n');
+      insertions = inserts.apply(destination === from ? [cutEdit] : []);
+    } else {
+      insertions = [blockInsertEdit('deployment', doc, {}, () => moved.text)];
+      if (destination === from) insertions.push(cutEdit);
+    }
+    edits.set(destination, insertions);
+    if (destination !== from) edits.set(from, [cutEdit]);
+    const changedFiles = this.rewriteDeploymentIdentity(declaration, id, { edits, move: { range, destination, carry: moved.carry } }, ownerField);
+    return { id, changedFiles };
   }
 
   private proveDeploymentKindSource(
@@ -4653,6 +4732,7 @@ export class LikeC4Mutator {
     file: string,
     node: Parameters<typeof deploymentNodeInlineAnchor>[0],
     document: ParsedDocument,
+    field = 'id',
   ): CstNode {
     const range = node.$cstNode as CstNode | undefined;
     const name = GrammarUtils.findNodeForProperty(range, 'name');
@@ -4661,10 +4741,10 @@ export class LikeC4Mutator {
         document.fullText.slice(token.offset, token.end) !== node.kind?.$refText ||
         document.errors.some(({ offset, length }) => offset + length > range.offset && offset <= range.end) ||
         checkBraceBalance(document.fullText.slice(range.offset, range.end)) !== null) {
-      throw new InvalidWriteError('id', `'${declaration.id}' has no safely editable deployment declaration`,
+      throw new InvalidWriteError(field, `'${declaration.id}' has no safely editable deployment declaration`,
         range && [this.deploymentWriteSite(file, range, 'deployment-path')]);
     }
-    this.proveDeploymentDeclarationReceiver(declaration, 'id');
+    this.proveDeploymentDeclarationReceiver(declaration, field);
     return name;
   }
 
@@ -4721,7 +4801,7 @@ export class LikeC4Mutator {
   }
 
   private rewriteDeploymentIdentity(
-    declaration: DeploymentDeclaration, newId: string, name: TextRange, newName: string, field: string,
+    declaration: DeploymentDeclaration, newId: string, change: DeploymentIdentityChange, field: string,
   ): string[] {
     const oldId = declaration.id;
     const file = declaration.file!;
@@ -4729,8 +4809,8 @@ export class LikeC4Mutator {
     const ids = new Map(this.deployments.ids().filter(id => isSameOrDescendant(id, oldId))
       .map(id => [id, newId + id.slice(oldId.length)]));
     const sigma = new Substitution(new Map(), ids);
-    this.rejectAffectedNames(new Set([...ids.keys()].map(id => id.slice(id.lastIndexOf('.') + 1))), field, `renaming '${oldId}'`);
-    this.rejectCapturedName(newName, 'element', field, `the new name '${newName}'`);
+    this.rejectAffectedNames(new Set([...ids.keys()].map(id => id.slice(id.lastIndexOf('.') + 1))), field, `editing '${oldId}'`);
+    if (change.rename) this.rejectCapturedName(change.rename.name, 'element', field, `the new name '${change.rename.name}'`);
     for (const [old, next] of ids) {
       if (this.deployments.declarations(old).length !== 1 || (this.deployments.has(next) && !ids.has(next))) {
         throw new InvalidWriteError(field, `cannot map deployment declaration '${old}' uniquely to '${next}'`);
@@ -4742,17 +4822,49 @@ export class LikeC4Mutator {
     const parsed = new Map(this.documents);
     const composed = new Map<string, TextEdit[]>();
     const sites = new Map<CatalogueEntry, ReferenceLocation>(records.map(entry => [entry, { file: entry.file, range: entry.range }]));
-    const stage = (groups: Map<string, TextEdit[]>) => {
+    const move = change.move;
+    const carried = (site: ReferenceLocation): boolean => move !== undefined && site.file === file &&
+      within(move.range, site.range.offset, site.range.end);
+    const movedSites = new Set(move ? records.filter(carried) : []);
+    const nameSites = new Map<number, { original: TextRange; current: ReferenceLocation }>();
+    const relationSites = new Map<DeploymentRelationRef, ReferenceLocation>();
+    if (change.rename) nameSites.set(change.rename.range.offset, { original: change.rename.range, current: { file, range: change.rename.range } });
+    if (move) {
+      for (const id of ids.keys()) {
+        const site = deploymentDeclarationSite(this.deployments.declarations(id)[0]!);
+        if (site && carried(site)) nameSites.set(site.range.offset, { original: site.range, current: site });
+      }
+      for (const relation of this.deployments.relations()) {
+        if (relation.file !== undefined && relation.node.$cstNode) {
+          relationSites.set(relation, { file: relation.file, range: relation.node.$cstNode });
+        }
+      }
+    }
+    const stage = (groups: Map<string, TextEdit[]>, cutting = false) => {
       for (const [path, edits] of groups) {
         this.requireEditable(path, field);
         const source = parsed.get(path)!.fullText;
         const written = withLineEnding(edits, lineEndingOf(source));
         const copies = sourceCopies(source, 0, source.length, written);
-        for (const [entry, site] of sites) {
-          if (site.file !== path) continue;
+        const follow = (site: ReferenceLocation): ReferenceLocation | undefined => {
+          if (site.file !== path || (cutting && carried(site))) return site;
           const range = carryRewrittenReference(site.range, written, copies);
-          if (!range) throw projectReferenceError(project, field, entry, 'has no identifiable authored site after this edit');
-          sites.set(entry, { file: path, range });
+          return range && { file: path, range };
+        };
+        for (const [entry, site] of sites) {
+          const next = follow(site);
+          if (!next) throw projectReferenceError(project, field, entry, 'has no identifiable authored site after this edit');
+          sites.set(entry, next);
+        }
+        for (const pair of nameSites.values()) {
+          const next = follow(pair.current);
+          if (!next) throw new InvalidWriteError(field, 'cannot identify a transported declaration name');
+          pair.current = next;
+        }
+        for (const [relation, site] of relationSites) {
+          const next = follow(site);
+          if (!next) throw new InvalidWriteError(field, 'cannot identify a surviving deployment relationship');
+          relationSites.set(relation, next);
         }
         parsed.set(path, this.parseEdited(path, applyEdits(source, written)));
         composed.set(path, composeEdits(composed.get(path) ?? [], written));
@@ -4774,7 +4886,7 @@ export class LikeC4Mutator {
     };
     const strict = records.filter(entry => entry.role === 'extend-node-target');
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    const initial = new Map<string, TextEdit[]>([[file, [{ ...name, newText: newName }]]]);
+    const initial = change.edits;
     for (const entry of strict) {
       const path = referencePath(entry);
       const next = ids.get(path);
@@ -4790,7 +4902,27 @@ export class LikeC4Mutator {
     }
 
     return refusedOn(field, () => {
-      const current = stage(initial);
+      let current = stage(initial, move !== undefined);
+      if (move) {
+        const candidate = current.deployments.declarations(newId)[0];
+        const root = move.carry({ offset: move.range.offset, end: move.range.offset + 1 });
+        if (!root || !candidate?.node.$cstNode || candidate.file !== move.destination) {
+          throw new InvalidWriteError(field, 'cannot locate the moved declaration in the destination');
+        }
+        const shift = candidate.node.$cstNode.offset - root.offset;
+        const relocate = (site: ReferenceLocation): ReferenceLocation => {
+          const range = move.carry(site.range);
+          if (!range) throw new InvalidWriteError(field, 'cannot carry an authored site into the destination');
+          return { file: move.destination, range: { offset: range.offset + shift, end: range.end + shift } };
+        };
+        for (const entry of movedSites) sites.set(entry, relocate(entry));
+        for (const pair of nameSites.values()) pair.current = relocate(pair.current);
+        for (const [relation, site] of relationSites) {
+          if (relation.file === file && relation.node.$cstNode && within(move.range, relation.node.$cstNode.offset, relation.node.$cstNode.end)) {
+            relationSites.set(relation, relocate(site));
+          }
+        }
+      }
       const at = (entry: CatalogueEntry, catalogue: ReferenceCatalogue): CatalogueEntry => {
         const site = sites.get(entry)!;
         const matches = catalogue.entries().filter(candidate => candidate.role === entry.role && candidate.file === site.file &&
@@ -4800,6 +4932,23 @@ export class LikeC4Mutator {
         sites.set(entry, now!);
         return now!;
       };
+      const reconnected = new Map<string, TextEdit[]>();
+      for (const entry of movedSites) {
+        if (entry.role !== 'instance-of') continue;
+        const now = at(entry, current.catalogue);
+        if (!entry.target || !('model' in entry.target)) {
+          throw projectReferenceError(project, field, entry, 'has no provable logical provider');
+        }
+        if (targetKey(entry.target) === targetKey(now.target)) continue;
+        const container = now.node.$container?.$container as DeploymentAstNode | undefined;
+        const resolver = new DeploymentResolver(current.deployments, current.workspace);
+        const rebound = container && resolver.resolveElementInput(entry.target.model, container);
+        if (!rebound || rebound.fqn !== entry.target.model) {
+          throw projectReferenceError(project, field, entry, 'cannot reach its original logical provider in the destination');
+        }
+        addRewrite(reconnected, now, [{ offset: now.offset, end: now.end, newText: rebound.spelling }]);
+      }
+      if (reconnected.size > 0) current = stage(reconnected);
       const nextResolver = new DeploymentResolver(current.deployments, current.workspace);
       for (const entry of strict) {
         const wasBound = resolver.proveExtensionReceiver(referencePath(entry));
@@ -4826,10 +4975,9 @@ export class LikeC4Mutator {
       for (const entry of records) at(entry, final.catalogue);
       const copies = new Map([...composed].map(([path, edits]) => [path, copiedFileRanges(this.document(path).fullText, edits)]));
       const carry = carryLocations(copies, true);
-      const renamed = carryRewrittenReference(name, composed.get(file)!, copies.get(file)!);
-      if (!renamed) throw new InvalidWriteError(field, 'cannot identify the renamed declaration');
-      const names: MovedDeclarations = { from: file, names: new Map([[name.offset, { original: name, current: { file, range: renamed } }]]) };
+      const names: MovedDeclarations = { from: file, names: nameSites };
       const carryName = carryMovedDeclarations(carry, names);
+      const finalResolver = new DeploymentResolver(final.deployments, final.workspace);
       for (const [old, next] of ids) {
         const source = this.deployments.declarations(old)[0]!;
         const [candidate, ...others] = final.deployments.declarations(next);
@@ -4838,13 +4986,44 @@ export class LikeC4Mutator {
             !sameReferenceLocation(original, deploymentDeclarationSite(candidate), carryName)) {
           throw new InvalidWriteError(field, `cannot preserve the authored deployment declaration '${old}' at '${next}'`);
         }
+        if (deploymentDeclarationReported(source, this.deployments, this.workspace, resolver) &&
+            !deploymentDeclarationReported(candidate, final.deployments, final.workspace, finalResolver)) {
+          throw new InvalidWriteError(field, `the deployment declaration '${old}' would disappear from the model`,
+            [this.deploymentWriteSite(original.file, original.range, 'deployment-path')]);
+        }
       }
+      if (move) this.checkMovedDeploymentRelationships(declaration, move, sigma, final.deployments, resolver, finalResolver, relationSites, field);
       const authored: AuthoredReferenceCheck = {
         substitute: sigma,
         sites: new Map([...sites].map(([entry, site]) => [referenceSiteKey(entry), site])),
+        ...(move && { deploymentMove: { file, range: move.range } }),
       };
       return this.applyEditGroups(composed, field, names, undefined, undefined, authored);
     });
+  }
+
+  private checkMovedDeploymentRelationships(
+    declaration: DeploymentDeclaration, move: DeploymentIdentityMove, sigma: Substitution, candidate: DeploymentIndex,
+    before: DeploymentResolver, after: DeploymentResolver, sites: ReadonlyMap<DeploymentRelationRef, ReferenceLocation>, field: string,
+  ): void {
+    const bySite = new Map(candidate.relations().flatMap(relation => relation.file !== undefined && relation.node.$cstNode
+      ? [[referenceSiteKey({ file: relation.file, range: relation.node.$cstNode }), relation] as const] : []));
+    for (const [relation, site] of sites) {
+      const original = relation.node.$cstNode!;
+      const carried = relation.file === declaration.file && within(move.range, original.offset, original.end);
+      const old = before.relationEndpointBindings(relation);
+      const written = bySite.get(referenceSiteKey(site));
+      const result = written && after.relationEndpointBindings(written);
+      const changed = ([['source', old.source], ['target', old.target]] as const).some(([role, endpoint]) =>
+        (endpoint && sigma.changes(endpoint)) || targetKey(endpoint) !== targetKey(result?.[role]));
+      if (!carried && !changed) continue;
+      if (!old.source || !old.target || !result?.source || !result.target ||
+          targetKey(sigma.target(old.source)) !== targetKey(result.source) || targetKey(sigma.target(old.target)) !== targetKey(result.target) ||
+          isSameOrDescendant(result.source.deployment, result.target.deployment) || isSameOrDescendant(result.target.deployment, result.source.deployment)) {
+        throw new InvalidWriteError(field, 'the move would leave an affected deployment relationship without two proven, distinct non-ancestor endpoints',
+          [this.deploymentWriteSite(relation.file!, original, 'relationship')]);
+      }
+    }
   }
 
   /**
@@ -7262,6 +7441,20 @@ interface AuthoredReferenceCheck {
   substitute?: Substitution;
   /** Deleting declarations can resolve earlier ambiguous references to surviving extensions. */
   checksUnresolvedReceivers?: boolean;
+  /** Source span of a physically carried deployment declaration. */
+  deploymentMove?: ReferenceLocation;
+}
+
+interface DeploymentIdentityMove {
+  range: TextRange;
+  destination: string;
+  carry: (range: TextRange) => TextRange | undefined;
+}
+
+interface DeploymentIdentityChange {
+  edits: Map<string, TextEdit[]>;
+  rename?: { range: TextRange; name: string };
+  move?: DeploymentIdentityMove;
 }
 
 function referenceSiteKey({ file, range }: ReferenceLocation): string {
@@ -7349,6 +7542,33 @@ function requireAuthoredBindings(
     {
       fullDeploymentPath: true,
       carryDeclaration: carryMovedDeclarations(carry, moved),
+      ...(check.deploymentMove && check.substitute && { sameAuthoredBinding: (old, current, sources, targets) => {
+        const original = old.entry.target!;
+        const written = current.entry.target!;
+        const transported = check.deploymentMove!;
+        const physical = carryMovedDeclarations(carry, moved);
+        const insideMove = (site: ReferenceLocation): boolean => site.file === transported.file &&
+          within(transported.range, site.range.offset, site.range.end);
+        if (old.entry.role === 'instance-of' && insideMove(old.entry)) {
+          return sameReferenceLocation(sources.at(-1), targets.at(-1), physical);
+        }
+        if (!('deployment' in original) || !('deployment' in written)) return undefined;
+        const prefixes = (id: string): string[] => {
+          const segments = id.split('.');
+          return segments.map((_, index) => segments.slice(0, index + 1).join('.'));
+        };
+        const oldPath = prefixes(original.deployment);
+        const newPath = prefixes(written.deployment);
+        for (let i = 0; i < oldPath.length; i++) {
+          const index = newPath.indexOf(check.substitute!.deployment(oldPath[i]!));
+          if (index !== -1 && !sameReferenceLocation(sources[i], targets[index], physical)) return false;
+        }
+        if (!sameReferenceLocation(sources[oldPath.length - 1], targets[newPath.length - 1], physical)) return false;
+        if (!original.element) return true;
+        if (!sameReferenceLocation(sources.at(-1), targets.at(-1), physical)) return false;
+        return insideMove(sources[oldPath.length - 1]!) ||
+          sameDeploymentBindings(sources.slice(oldPath.length, -1), targets.slice(newPath.length, -1), physical);
+      } }),
       retainsUnprovenBinding: (old, current) => {
         if (old.target?.key !== current.target?.key || old.text !== current.text ||
             old.frames.length !== current.frames.length || old.frames.some((frame, i) => frame !== current.frames[i]) ||

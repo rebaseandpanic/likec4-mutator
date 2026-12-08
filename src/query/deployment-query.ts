@@ -195,11 +195,7 @@ export class DeploymentQuery {
    * and every relationship with an endpoint outside it.
    */
   private isDeclarationReported(declaration: DeploymentDeclaration): boolean {
-    if (declaration.type === 'node' && this.workspace.deploymentNodeKind(kindOf(declaration.node)) === undefined) {
-      return false;
-    }
-    if (declaration.type === 'instance' && this.resolver.instanceElement(declaration.node) === undefined) return false;
-    return declaration.parentId === undefined || this.isReported(declaration.parentId);
+    return deploymentDeclarationReported(declaration, this.index, this.workspace, this.resolver);
   }
 
   private toInstanceInfo(declaration: DeploymentDeclaration): DeploymentInstanceInfo {
@@ -350,6 +346,16 @@ export class DeploymentQuery {
   private typeOf(id: string): DeploymentDeclaration['type'] | undefined {
     return this.index.declarations(id).find((d) => this.isDeclarationReported(d))?.type;
   }
+}
+
+/** Whether the selected deployment declaration and its parent chain contribute to the model. */
+export function deploymentDeclarationReported(
+  declaration: DeploymentDeclaration, index: DeploymentIndex, workspace: WorkspaceIndex, resolver: DeploymentResolver,
+): boolean {
+  if (declaration.type === 'node' && workspace.deploymentNodeKind(kindOf(declaration.node)) === undefined) return false;
+  if (declaration.type === 'instance' && resolver.instanceElement(declaration.node) === undefined) return false;
+  return declaration.parentId === undefined || index.declarations(declaration.parentId).some(parent =>
+    deploymentDeclarationReported(parent, index, workspace, resolver));
 }
 
 /** Kind of a node declaration as written. */

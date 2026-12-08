@@ -1571,6 +1571,8 @@ export interface LinkedCatalogueReference {
   target: LinkedCatalogueTarget | null;
   /** Physical declaration selected for a model reference when locations are requested. */
   declaration?: { file: string; offset: number };
+  /** Authored native import occurrence used by the first segment. */
+  importSite?: { file: string; offset: number };
   /** LikeC4's linked declarations at each written deployment endpoint or strict receiver segment, in order. */
   deploymentPath?: ReadonlyArray<{ file: string; offset: number } | null>;
   /** The reference lies at an unmodelled place (see {@link unmodelledContainer}) */
@@ -1666,6 +1668,7 @@ export async function linkedCatalogueReferences(
     configuredProjects?: readonly ConfiguredProjectFixture[];
     globalReferences?: boolean;
     declarationLocations?: boolean;
+    importLocations?: boolean;
     deploymentPathLocations?: boolean;
     strictDeploymentPathLocations?: boolean;
     libraryIconReferences?: boolean;
@@ -1681,7 +1684,7 @@ export async function linkedCatalogueReferences(
 function catalogueEntries(
   services: Awaited<ReturnType<typeof buildWorkspace>>['services'],
   documents: LangiumDocument[],
-  options: { globalReferences?: boolean; declarationLocations?: boolean; deploymentPathLocations?: boolean; strictDeploymentPathLocations?: boolean; libraryIconReferences?: boolean } = {},
+  options: { globalReferences?: boolean; declarationLocations?: boolean; importLocations?: boolean; deploymentPathLocations?: boolean; strictDeploymentPathLocations?: boolean; libraryIconReferences?: boolean } = {},
 ): Array<{ reference: LinkedCatalogueReference; node: AstNode }> {
   const fqnIndex = services.likec4.FqnIndex;
   const fqn = (node: AstNode): string => fqnIndex.resolve(node as Parameters<typeof fqnIndex.resolve>[0]);
@@ -1721,6 +1724,11 @@ function catalogueEntries(
           : 'opaque-flow';
       const declaration = linked?.$type === 'Imported' ? (linked as AstNode & { imported: LinkedRef }).imported.ref : linked;
       const linkedSource = declaration?.$cstNode;
+      let first = node as FqnRefNode;
+      while (node.$type === 'FqnRef' && first.parent) first = first.parent;
+      const imported = options.importLocations && node.$type === 'FqnRef' ? first.value.ref : undefined;
+      const importSite = imported?.$type === 'Imported' && imported.$cstNode
+        ? { file: fileName(AstUtils.getDocument(imported)), offset: imported.$cstNode.offset } : undefined;
       const deploymentPath: Array<{ file: string; offset: number } | null> = [];
       if ((options.deploymentPathLocations && role === 'deployment-relationship-endpoint' && node.$type === 'FqnRef') ||
           (options.strictDeploymentPathLocations && role === 'extend-node-target' && node.$type === 'StrictFqnRef')) {
@@ -1740,6 +1748,7 @@ function catalogueEntries(
           text: written.text,
           target,
           ...(declaration && linkedSource && { declaration: { file: fileName(AstUtils.getDocument(declaration)), offset: linkedSource.offset } }),
+          ...(importSite && { importSite }),
           ...(deploymentPath.length > 0 && { deploymentPath }),
           unmodelled: boundary !== undefined,
         },

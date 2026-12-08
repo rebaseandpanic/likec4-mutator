@@ -232,6 +232,27 @@ export type UpdateDeploymentNodePatch = Omit<DeclarationPropertyPatch, 'bodyIcon
   declarationForm?: DeclarationForm;
 };
 
+/** Move a node to another node body, an authored extension, or a file's root deployment block. */
+export interface MoveDeploymentNodeTarget {
+  parent: string | null;
+  file?: string;
+  extend?: ExtendAddress;
+}
+
+/** Validate destination fields in the same order for SDK and decoded requests. */
+export function checkDeploymentMoveTarget(target: MoveDeploymentNodeTarget, allowRoot: boolean): void {
+  const parent = target?.parent;
+  if (parent !== null || !allowRoot) checkReferenceForm(parent as string, 'parent');
+  if (parent !== null && target.file !== undefined) {
+    throw new InvalidWriteError('file', 'only a root move accepts a destination file');
+  }
+  if (target.extend === undefined) return;
+  if (parent === null) throw new InvalidWriteError('extend', 'a deployment extension requires a destination node');
+  checkExtendAddress(target.extend, 'extend');
+  const unknown = Object.keys(target.extend).find(key => key !== 'file' && key !== 'occurrence');
+  if (unknown) throw new InvalidWriteError(`extend.${unknown}`, 'unknown extension selector field');
+}
+
 /**
  * Patch of `LikeC4Mutator.updateDeploymentInstance`: the fields of an
  * element patch.  Strings, tags and links replace the instance's own values,

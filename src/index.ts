@@ -135,6 +135,7 @@ export type {
   ViewStepSpec,
   DeploymentExtendSelector,
   DeploymentIdentityResult,
+  MoveDeploymentNodeTarget,
   DeploymentRelationshipSelector,
   RemoveDeploymentExtendResult,
   RemoveDeploymentInstanceResult,

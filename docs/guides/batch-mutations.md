@@ -422,6 +422,7 @@ The SDK also exposes changes to an instance's `element` through
 | `addDeploymentNode` | `parent` (optional: without it the node is a root node) | `addDeploymentNode(parent ?? null, opts)` |
 | `updateDeploymentNode` | `id` | `updateDeploymentNode(id, patch)` |
 | `renameDeploymentNode` | `id`, `newName` | `renameDeploymentNode(id, newName)` |
+| `moveDeploymentNode` | `id`, `parent`, optional `extend` or root `file` | `moveDeploymentNode(id, target)` |
 | `removeDeploymentNode` | `id`, `cascade` | `removeDeploymentNode(id, { cascade })` |
 | `addDeploymentInstance` | `node` | `addDeploymentInstance(node, opts)` |
 | `updateDeploymentInstance` | `id` | `updateDeploymentInstance(id, patch)` |
@@ -437,6 +438,7 @@ The SDK also exposes changes to an instance's `element` through
 - An update needs at least one patch field; `addDeploymentExtend` needs at least one tag, link or metadata key. Otherwise the op is rejected at `mutations[i]`.
 - `updateDeploymentNode` accepts `kind` and `declarationForm` independently or together with other patch fields. The requested kind must be uniquely declared in the selected deployment namespace. The node keeps its id and inherits the new kind's defaults. Both node and instance updates accept `null` for `title`, `summary`, `description` and `technology`.
 - After `renameDeploymentNode`, later mutations use the new ID. An invalid name or an unproved resulting binding reports `mutations[i].newName`.
+- For `moveDeploymentNode`, pass `parent: null` for a root move. `file` is exclusive with a nested `parent`. An `extend` selection for a nested move takes `file` and a one-based `occurrence` when needed. Later mutations use the returned ID.
 - A kind request rejects an unproved enclosing `extend` receiver at `mutations[i].id` and an invalid kind at `mutations[i].kind`. Ordinary patch errors keep their own path, such as `mutations[i].file` for a required edit in a read-only extension. The whole batch is published only after every mutation succeeds.
 - `occurrence` is a whole number from 1; `bidirectional` is a boolean. `addDeploymentInstance` has no `file` field (an instance is written in its node).
 - A value the library rejects is reported at the same path as its option: `mutations[i].metadata.<key>`, `mutations[i].file`, `mutations[i].source.id`, `mutations[i].target.element`, `mutations[i].occurrence`; a selector that matches no relationship or several at `mutations[i].source`.

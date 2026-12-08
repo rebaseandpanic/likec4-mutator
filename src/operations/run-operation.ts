@@ -478,6 +478,8 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     }
     case 'renameDeploymentNode':
       return done(mutator.renameDeploymentNode(mutation.id, mutation.newName));
+    case 'moveDeploymentNode':
+      return done(mutator.moveDeploymentNode(mutation.id, mutation));
     case 'removeDeploymentNode':
     case 'removeDeploymentInstance': {
       const m = mutation;
