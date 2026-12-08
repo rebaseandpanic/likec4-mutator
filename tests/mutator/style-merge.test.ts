@@ -332,16 +332,20 @@ it('TC-042 retains field comments in the original block in CRLF and inline sourc
   inlineMutator.updateElement('a', { style: { color: null } });
   expect(inlineMutator.serialize()['m.c4']).toBe(inline.replace('color /* keep */ blue;', ' /* keep */ '));
 
-  const original = [
-    'model {', '  service a { style { color blue }', '      // standalone', '    icon: /* icon note */ tech:go;', '  }', '}', '',
+  const tail = [
+    "    description 'Loads the saved inventory snapshot before reconciling incoming records'",
+    "    technology 'PostgreSQL and scheduled jobs' // unchanged tail",
+    '  }', '}', '',
   ].join('\r\n');
+  const original = [
+    'model {', '  service a { style { color blue }', '      // standalone', '    icon: /* icon note */ tech:go;',
+  ].join('\r\n') + '\n' + tail;
   const mixed = LikeC4Mutator.fromFiles({ 'spec.c4': clearSpec, 'm.c4': original });
   expect(mixed.updateElement('a', { style: { color: null }, bodyIcon: null, metadata: { owner: 'ops' } }))
     .toEqual({ changedFiles: ['m.c4'] });
-  expect(mixed.serialize()['m.c4']).toBe([
-    'model {', '  service a {', '      // standalone', '     /* icon note */',
-    '    metadata {', "      owner 'ops'", '    }', '  }', '}', '',
-  ].join('\r\n'));
+  const prefix = ['model {', '  service a {', '      // standalone', '     /* icon note */ '].join('\r\n');
+  const metadata = ['    metadata {', "      owner 'ops'", '    }', '  }'].join('\r\n');
+  expect(mixed.serialize()['m.c4']).toBe(prefix + '\n' + tail.replace('\r\n  }', '\r\n' + metadata));
 });
 
 it.each(relationTargets)('TC-045 clears overrides and preserves directional defaults for $name', async surface => {
@@ -369,6 +373,8 @@ it('TC-047 rejects malformed style patches atomically through all five update me
   const files = { 'm.c4': clearSpec + `model { service a service b a -> b a -> b }
 deployment { zone west { instanceOf a } zone east west -> east }` };
   const mutator = LikeC4Mutator.fromFiles(files);
+  const callable = Object.setPrototypeOf(Object.assign(() => {}, { color: null }), null);
+  expect(typeof callable).toBe('function');
   const writes = [
     { family: 'element', update: (style: never) => mutator.updateElement('a', { style, title: 'Changed' }) },
     { family: 'element', update: (style: never) => mutator.updateDeploymentNode('west', { style, title: 'Changed' }) },
@@ -378,7 +384,7 @@ deployment { zone west { instanceOf a } zone east west -> east }` };
   ];
   for (const { family, update } of writes) {
     for (const [style, field] of [
-      [null, 'style'], [[], 'style'], [false, 'style'], [new Map(), 'style'], [{ extra: null }, 'style.extra'],
+      [null, 'style'], [[], 'style'], [false, 'style'], [new Map(), 'style'], [callable, 'style'], [{ extra: null }, 'style.extra'],
       ...(family === 'element' ? [[{ head: null }, 'style.head'], [{ opacity: 0 }, 'style.opacity']]
         : [[{ shape: null }, 'style.shape'], [{ head: false }, 'style.head']]),
     ]) {
