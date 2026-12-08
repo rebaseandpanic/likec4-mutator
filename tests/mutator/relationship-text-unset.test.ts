@@ -330,7 +330,8 @@ it('C04 refuses acquiring a plausible untitled extension without the receiver im
   expect(before).toMatchObject([{ sourceFqn: 'a', targetFqn: '@provider.remote', title: 'Own title' }]);
   expect(before[0]?.extendedBy ?? []).toEqual([]);
   const links = await linkedCatalogueReferences(files, { configuredProjects: projects, declarationLocations: true });
-  expect(links.filter(r => r.text === 'remote' && r.role.endsWith('relationship-endpoint')).map(r => [r.file, r.declaration?.file ?? null]))
+  expect(links.filter(r => r.text === 'remote' && r.role.endsWith('relationship-endpoint')).toSorted((a, b) => a.file.localeCompare(b.file))
+    .map(r => [r.file, r.declaration?.file ?? null]))
     .toEqual([[extension, null], [root, provider]]);
   expect(() => m.updateRelationship({ source: 'a', target: '@provider.remote' }, { label: null }))
     .toThrow(expect.objectContaining({ field: 'label' }));
