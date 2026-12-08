@@ -2083,6 +2083,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         'links',
         'metadata',
         'style',
+        'identity',
       ];
       if (!updateFields.some((key) => m[key] !== undefined)) {
         throw new MutationsFileError(
