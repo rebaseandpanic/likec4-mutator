@@ -37,6 +37,7 @@ import {
   planBodyLinkReplacement,
   buildReplaceTagsInPlaceEdit,
   collectLeaves,
+  mergeAdjacentRemovals,
   removalEditsForRanges,
   type BodyOwnerNode,
   type CstNodeLike,
@@ -293,7 +294,7 @@ export function relationPatchEdits(
     edits.push(...buildReplaceRelationStyleEdits(rel, fullText, indent, patch.style, inserts));
   }
 
-  return inserts.apply(links?.(edits) ?? edits);
+  return inserts.apply(mergeAdjacentRemovals(fullText, links?.(edits) ?? edits));
 }
 
 // ---------------------------------------------------------------------------

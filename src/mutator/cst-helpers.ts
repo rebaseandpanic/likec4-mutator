@@ -6,7 +6,7 @@
 import { ValueConverter } from 'langium';
 import { commentRanges } from '../parser/grammar.js';
 import { toSingleLine } from '../query/likec4-text.js';
-import { applyEdits, lineEndingOf, sourceCopies, sourcePayloadStart, withLineEnding, type TextEdit } from './text-edit.js';
+import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, sourcePayloadStart, withLineEnding, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { escapeString, formatLinkUrl, formatTag } from './codegen.js';
 
@@ -220,6 +220,27 @@ export function removePropertiesKeepingComments(source: string, properties: read
     });
   }
   return [...removalEditsForRanges(source, plain, { keepLineComments: true }), ...edits];
+}
+
+/** Adjacent property removals can both take the whitespace between them. */
+export function mergeAdjacentRemovals(source: string, edits: readonly TextEdit[]): TextEdit[] {
+  const result: TextEdit[] = [];
+  for (const edit of orderedTextEdits(edits)) {
+    const previous = result.at(-1);
+    if (previous && previous.offset < edit.offset && edit.offset < previous.end && previous.end < edit.end &&
+      !previous.copies && !edit.copies && /^[ \t]*$/.test(previous.newText) && /^[ \t]*$/.test(edit.newText) &&
+      /^\s+$/.test(source.slice(edit.offset, previous.end))) {
+      result[result.length - 1] = {
+        offset: previous.offset,
+        end: edit.end,
+        newText: previous.newText || edit.newText,
+        preserveStandaloneLineComments: previous.preserveStandaloneLineComments || edit.preserveStandaloneLineComments,
+      };
+    } else {
+      result.push(edit);
+    }
+  }
+  return result;
 }
 
 /**

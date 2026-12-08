@@ -46,6 +46,7 @@ import {
   planBodyLinkReplacement,
   buildReplaceTagsInPlaceEdit,
   collectLeaves,
+  mergeAdjacentRemovals,
   removalEditsForRanges,
   removePropertiesKeepingComments,
   type BodyOwnerNode,
@@ -486,7 +487,7 @@ export function updateDeclarationEdits(
 
   addMetadata();
 
-  return inserts.apply(links?.(edits) ?? edits);
+  return inserts.apply(mergeAdjacentRemovals(fullText, links?.(edits) ?? edits));
 }
 
 /** Collect decorations for a declaration receiving its first body. */

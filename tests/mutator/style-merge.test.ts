@@ -392,6 +392,17 @@ it('TC-048 keeps add style values non-null and preserves other nullable updates'
   expect(mutator.getElement('a')).toMatchObject({ title: 'a', style: { color: 'green', icon: 'tech:go' } });
   expect(mutator.getElement('a')?.metadata?.owner).toBeUndefined();
   expect(mutator.getElement('a')?.ownStyle).toBeUndefined();
+
+  const extras = { kind: 'calls', style: { color: 'blue' }, metadata: { owner: 'ops' } };
+  mutator.addRelationship('a', 'b', undefined, extras);
+  mutator.addDeploymentRelationship(source, target, extras);
+  const clear = { style: { color: null }, metadata: { owner: null } };
+  mutator.updateRelationship(logicalEndpoints, clear);
+  mutator.updateDeploymentRelationship({ source, target }, clear);
+  for (const relation of [mutator.getRelationships()[0], mutator.listDeploymentRelationships()[0]]) {
+    expect(relation?.style?.color).toBe('green');
+    expect(relation?.metadata?.owner).toBeUndefined();
+  }
 });
 
 it('TC-049 publishes a compound kind and style edit in one revision or refuses both', () => {
