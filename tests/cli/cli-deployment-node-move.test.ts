@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type MoveDeploymentNodeTarget } from '../../src/index.js';
-import { expectDeploymentCommandFlags, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { parseMutationsFile } from '../../src/mutations-file.js';
+import { expectDeploymentCommandFlags, expectDeploymentDecodeError, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const command = 'move-deployment-node';
 const op = 'moveDeploymentNode';
@@ -13,23 +14,27 @@ const files = {
 };
 
 it.each([
-  [{ parent: 'dest', file: 'bare.c4', extend: { file: 'ext.c4', occurrence: 0 } }, ['--parent', 'dest', '--file', 'bare.c4', '--extend', '{"file":"ext.c4","occurrence":0}'], 'file'],
-  [{ parent: null, extend: { file: 'ext.c4' } }, ['--unset-parent', '--extend', '{"file":"ext.c4"}'], 'extend'],
-  [{}, [], 'parent'],
-  [{ parent: 'dest..bad' }, ['--parent', 'dest..bad'], 'parent'],
-  [{ parent: 'dest', extend: { file: 'ext.c4', unknown: true } }, ['--parent', 'dest', '--extend', '{"file":"ext.c4","unknown":true}'], 'extend.unknown'],
-  [{ parent: 'dest', extend: { file: 'absent.c4' } }, ['--parent', 'dest', '--extend', '{"file":"absent.c4"}'], 'extend.file'],
-  [{ parent: 'dest', extend: { file: 'broken.c4' } }, ['--parent', 'dest', '--extend', '{"file":"broken.c4"}'], 'extend.file'],
-  [{ parent: 'dest', extend: { file: 'bare.c4' } }, ['--parent', 'dest', '--extend', '{"file":"bare.c4"}'], 'parent'],
-  [{ parent: 'dest', extend: { file: 'ext.c4' } }, ['--parent', 'dest', '--extend', '{"file":"ext.c4"}'], 'extend.occurrence'],
-  [{ parent: 'dest', extend: { file: 'ext.c4', occurrence: 0 } }, ['--parent', 'dest', '--extend', '{"file":"ext.c4","occurrence":0}'], 'extend.occurrence'],
-] as const)('TC-027 validates %j at the same destination field in SDK, CLI and apply', async (target, flags, field) => {
+  [{ parent: 'dest', file: 'bare.c4', extend: { file: 'ext.c4', occurrence: 0 } }, ['--parent', 'dest', '--file', 'bare.c4', '--extend', '{"file":"ext.c4","occurrence":0}'], 'file', true],
+  [{ parent: null, extend: { file: 'ext.c4' } }, ['--unset-parent', '--extend', '{"file":"ext.c4"}'], 'extend', true],
+  [{}, [], 'parent', true],
+  [{ parent: 'dest..bad' }, ['--parent', 'dest..bad'], 'parent', true],
+  [{ parent: 'dest', extend: { file: 'ext.c4', unknown: true } }, ['--parent', 'dest', '--extend', '{"file":"ext.c4","unknown":true}'], 'extend.unknown', true],
+  [{ parent: 'dest', extend: { file: 'absent.c4' } }, ['--parent', 'dest', '--extend', '{"file":"absent.c4"}'], 'extend.file', false],
+  [{ parent: 'dest', extend: { file: 'broken.c4' } }, ['--parent', 'dest', '--extend', '{"file":"broken.c4"}'], 'extend.file', false],
+  [{ parent: 'dest', extend: { file: 'bare.c4' } }, ['--parent', 'dest', '--extend', '{"file":"bare.c4"}'], 'parent', false],
+  [{ parent: 'dest', extend: { file: 'ext.c4' } }, ['--parent', 'dest', '--extend', '{"file":"ext.c4"}'], 'extend.occurrence', false],
+  [{ parent: 'dest', extend: { file: 'ext.c4', occurrence: 0 } }, ['--parent', 'dest', '--extend', '{"file":"ext.c4","occurrence":0}'], 'extend.occurrence', true],
+  [{ parent: 'dest' }, ['--parent', 'dest'], 'id', true, 'root..worker'],
+] as const)('TC-027 validates %j with flags %j at %s', async (target, flags, field, rejectsAtDecode, id = 'root.worker') => {
+  const mutation = { op, id, ...target };
+  if (rejectsAtDecode) expectDeploymentDecodeError(mutation, field);
+  else expect(parseMutationsFile({ mutations: [mutation] }).mutations).toEqual([mutation]);
   const sdk = LikeC4Mutator.fromFiles(files);
-  expect(() => sdk.moveDeploymentNode('root.worker', target as MoveDeploymentNodeTarget)).toThrow(expect.objectContaining({ field }));
+  expect(() => sdk.moveDeploymentNode(id, target as MoveDeploymentNodeTarget)).toThrow(expect.objectContaining({ field }));
   expect(sdk.serialize()).toEqual(files);
   const [standalone, batch] = await Promise.all([
-    runDeploymentWrite(files, { command, flags: ['--id', 'root.worker', ...flags] }),
-    runDeploymentWrite(files, { mutations: [{ op, id: 'root.worker', ...target }] }),
+    runDeploymentWrite(files, { command, flags: ['--id', id, ...flags] }),
+    runDeploymentWrite(files, { mutations: [mutation] }),
   ]);
   expect([standalone.code, batch.code]).toEqual([1, 1]);
   expect(standalone.stderr).toContain(`--${field}`);
