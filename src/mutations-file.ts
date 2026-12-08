@@ -21,7 +21,7 @@ import {
 } from './mutator/text-values.js';
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
 import { checkDeploymentExtendPlacement, checkDeploymentMoveTarget, checkEndpointForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector, type MoveDeploymentInstanceTarget, type MoveDeploymentNodeTarget } from './mutator/deployment-ops.js';
-import { checkRelationshipExtendPlacement } from './mutator/relationship-ops.js';
+import { checkLogicalRelationshipEndpoint, checkRelationshipExtendPlacement, checkRelationshipIdentity, type RelationshipIdentityPatch } from './mutator/relationship-ops.js';
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
@@ -392,6 +392,7 @@ export interface UpdateRelationshipMutation {
   matchBidirectional?: boolean;
   /** Refers to the sources after the preceding mutations (D102) */
   position?: RelationshipPositionSpec;
+  identity?: RelationshipIdentityPatch;
   label?: TextInput | null;
   description?: TextInput | null;
   technology?: TextInput | null;
@@ -1632,6 +1633,7 @@ export const MUTATION_FIELDS = {
     matchTitle: str,
     matchBidirectional: valueBool,
     position: json,
+    identity: json,
     label: nullText,
     description: nullText,
     technology: nullText,
@@ -2056,6 +2058,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStyle(m, path, 'relationship', true);
       optionalMetadata(m, path, true);
       formChecks('updateRelationship', path, () => {
+        if (m.identity !== undefined) checkRelationshipIdentity(m.identity, checkLogicalRelationshipEndpoint);
         checkTags(m.tags as string[] | undefined, undefined);
         checkDeclarationStylePatch(m.style, 'relationship');
       });

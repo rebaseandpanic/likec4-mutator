@@ -430,6 +430,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
           },
           {
             label: m.label,
+            identity: m.identity,
             description: m.description,
             technology: m.technology,
             tags: m.tags,

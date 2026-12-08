@@ -157,6 +157,8 @@ removes only the positional summary. An invalid placement can be reported at
 
 ### updateRelationship
 
+Include an `identity` object to change the authored endpoints or connector, for example `"identity": { "target": "store", "kindForm": "dot" }`. The top-level source, target and match fields continue to select the original relationship.
+
 Use `null` for `label`, `description` or `technology` to remove every authored assignment of that field. The deployment update uses `title` instead of `label`. `matchTitle` still selects by the original title. [Logical relationships](model.md#selecting-a-relationship) · [Deployment relationships](deployment-writes.md#updating-deployment-relationships)
 
 Updates fields on an existing relationship.  Required: `op`, `source`, `target`, plus at least one update field.  The selector fields are the same as for [removeRelationship](#removerelationship): when more than one relation matches `source`/`target`, supply `matchKind`, `matchTitle`, `matchBidirectional` and, for relationships nothing else tells apart, `position`.  `label`, `tags`, `links` and `metadata` also apply to `extend a -> b { ... }` blocks of the relationship (see [Relationships](model.md#relationship-extensions)).

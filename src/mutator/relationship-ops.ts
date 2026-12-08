@@ -11,7 +11,7 @@ import { removeIndent, toSingleLine } from '../query/likec4-text.js';
 import { relationKind } from '../query/relation-node.js';
 import { lineEndingOf, type TextEdit } from './text-edit.js';
 import type { TextInput } from './text-values.js';
-import { checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
+import { checkKind, checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
 import { getNodeIndent } from './indent.js';
 import {
   generateRelationship,
@@ -23,6 +23,7 @@ import {
   formatLinkUrl,
   formatTag,
   quoteOrdinaryText,
+  relationshipConnector,
   RELATION_STRING_KEYS,
   usesMarkdown,
   type RelationStringKey,
@@ -185,6 +186,8 @@ export interface UpdateRelationshipMatcher {
 
 /** Patch payload for {@link selectedRelationshipPatchEdits}. */
 export interface UpdateRelationshipPatch {
+  /** Edit the authored roles and connector in the selected declaration. */
+  identity?: RelationshipIdentityPatch;
   /** New relationship label, or null to remove all authored title assignments. */
   label?: TextInput | null;
   /** New description, or null to remove all authored descriptions. */
@@ -203,6 +206,76 @@ export interface UpdateRelationshipPatch {
   metadata?: MetadataPatch;
   /** Style patch. Null clears a field, and omitted fields are preserved. */
   style?: RelationshipStylePatch;
+}
+
+export interface RelationshipIdentityPatch<Endpoint = string> {
+  source?: Endpoint;
+  target?: Endpoint;
+  kind?: string | null;
+  kindForm?: 'dot' | 'bracket';
+  bidirectional?: boolean;
+}
+
+export function checkRelationshipIdentity(value: unknown, checkEndpoint: (value: unknown, field: string) => void): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || Object.keys(value).length === 0) {
+    throw new InvalidWriteError('identity', 'expected a non-empty relationship identity patch');
+  }
+  for (const [key, option] of Object.entries(value)) {
+    const field = 'identity.' + key;
+    switch (key) {
+      case 'source': case 'target': checkEndpoint(option, field); break;
+      case 'kind': if (option !== null) checkKind(option as string, 'relationship', undefined, field); break;
+      case 'kindForm':
+        if (option !== 'dot' && option !== 'bracket') throw new InvalidWriteError(field, "expected 'dot' or 'bracket'");
+        break;
+      case 'bidirectional':
+        if (typeof option !== 'boolean') throw new InvalidWriteError(field, 'expected a boolean');
+        break;
+      default: throw new InvalidWriteError(field, 'unknown identity field');
+    }
+  }
+}
+
+export function checkLogicalRelationshipEndpoint(value: unknown, field: string): void {
+  checkReferenceInput(value as string, field);
+}
+
+/** The final connector after applying the shared identity rules. */
+export function patchedRelationshipConnector(
+  node: RelationAstNode, patch: RelationshipIdentityPatch<unknown>, workspace: WorkspaceIndex,
+) {
+  const writtenKind = relationKind(node);
+  const kind = patch.kind === undefined ? writtenKind : patch.kind ?? undefined;
+  if (kind !== undefined) checkKind(kind, 'relationship', workspace, 'identity.kind');
+  const bidirectional = patch.bidirectional ?? node.isBidirectional === true;
+  if (patch.kindForm === 'dot' && (kind === undefined || bidirectional)) {
+    throw new InvalidWriteError('identity.kindForm', 'the dot form needs a directed relationship of a declared kind');
+  }
+  return { kind, bidirectional, connector: relationshipConnector(kind, patch.kindForm ??
+    (!bidirectional && node.dotKind ? 'dot' : 'bracket'), bidirectional) };
+}
+
+/** Edit the written identity without rebuilding the declaration body. */
+export function relationshipHeaderEdits(
+  node: RelationAstNode, written: { source?: string; target?: string; connector: string },
+  preserveComments: (edit: TextEdit) => TextEdit, field: string,
+): TextEdit[] {
+  const source = node.source?.$cstNode;
+  const target = node.target?.$cstNode;
+  if (!node.$cstNode || !target) throw new InvalidWriteError(field, 'cannot locate the relationship header');
+  const tokens = collectLeaves(node.$cstNode).filter(token => token.offset >= (source?.end ?? node.$cstNode!.offset) && token.end <= target.offset);
+  const first = tokens[0];
+  if (!first) throw new InvalidWriteError(field, 'cannot locate the relationship connector');
+  const previous = relationshipConnector(relationKind(node), node.dotKind ? 'dot' : 'bracket', node.isBidirectional);
+  const prefix = source === undefined && written.source !== undefined ? written.source + ' ' : '';
+  const edits: TextEdit[] = [];
+  if (previous !== written.connector) {
+    edits.push({ offset: first.offset, end: first.end, newText: prefix + written.connector });
+    for (const token of tokens.slice(1)) edits.push({ offset: token.offset, end: token.end, newText: '' });
+  } else if (prefix !== '') edits.push({ offset: first.offset, end: first.offset, newText: prefix });
+  if (source && written.source !== undefined) edits.push(preserveComments({ offset: source.offset, end: source.end, newText: written.source }));
+  if (written.target !== undefined) edits.push(preserveComments({ offset: target.offset, end: target.end, newText: written.target }));
+  return edits;
 }
 
 /**
@@ -226,6 +299,7 @@ export function hasAuthoredRelationshipTitle(node: unknown): boolean {
 /** Throw `nothing to update` for a patch without any field, and for an empty metadata array. */
 function checkRelationshipPatch(patch: UpdateRelationshipPatch): void {
   const hasAny =
+    patch.identity !== undefined ||
     patch.label !== undefined ||
     patch.description !== undefined ||
     patch.technology !== undefined ||
@@ -333,6 +407,7 @@ export interface RelationAstNode {
   technology?: string;
   kind?: { $refText?: string };
   dotKind?: { kind?: { $refText?: string } };
+  isBidirectional?: boolean;
   /** Tags written on the relation line, after the title */
   tags?: { $cstNode?: { offset: number; end: number } };
   body?: {

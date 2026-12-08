@@ -173,6 +173,8 @@ Use `add-relationship-extend --kind-form dot` to create a logical extension with
 
 Use `update-relationship --unset-label` or `update-deployment-relationship --unset-title` to remove the relationship's own title. Both commands accept `--unset-description` and `--unset-technology`. Select by the original title with `--match-title`.
 
+For logical relationships, pass a JSON object with `--identity`, for example `--identity '{"target":"db","kind":null}'`. Supply the original selector separately.
+
 Nested `TextInput` values go directly into their JSON flag, for example `--metadata '{"enabled":false,"owners":[{"md":"**Ops**"}]}'` or `--rule '{"kind":"style","targets":"*","style":{"sizing":"fixed"},"notation":{"md":"**Services**"}}'`. The ordinary scalar flags remain literal, including JSON-looking text. Tagged flags are available only on eligible scalar fields. A flag given twice takes its last value. A value that does not fit its encoding (invalid JSON, a wrong shape, `yes` for `true`), a missing required field, an unknown flag, or a field the library rejects fails the command with exit code 1, the reason on stderr and nothing written. A rejected field carries the detail `apply` gives, with the flag in place of the mutation path:
 
 ```

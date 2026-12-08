@@ -193,6 +193,10 @@ export class AuthoredRelationshipIndex {
     return matches.length === 1 ? matches[0] : undefined;
   }
 
+  relationshipsInFile(file: string): AuthoredRelationshipMember[] {
+    return this.headers.filter(member => !member.extension && member.file === file);
+  }
+
   /** Validator uses parsed titles; the builder uses effective titles and drops ineligible endpoints. */
   nativeApplicability(block: AuthoredRelationshipMember) {
     const identity = this.identity(block);

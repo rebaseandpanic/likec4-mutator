@@ -5,6 +5,7 @@
 ### Added
 
 - Place logical relationship text and tags in the header or body through the SDK, CLI or batch. (lc4m-15.44, lc4m-58.2.3.1)
+- Change logical relationship endpoints, kind and direction in place while preserving verified extension attachments. (lc4m-15.50, lc4m-58.2.3.2)
 - Select directed dot-kind spelling when creating a logical relationship extension through the SDK, CLI or batch. Explicit dot requests verify native applicability for creation and merge. (lc4m-15.83, lc4m-58.2.2.2)
 - Remove authored title, description and technology from logical and deployment relationships through the SDK, CLI or batch. Clearing a logical title preserves its extension attachments or rejects the edit. (lc4m-15.49, lc4m-58.2.2.3)
 

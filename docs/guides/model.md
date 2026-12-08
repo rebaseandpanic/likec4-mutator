@@ -151,6 +151,8 @@ Top-level endpoints resolve from the chosen file's first `model` block. For `nes
 
 ### Selecting a relationship
 
+Pass `identity` to change `source`, `target`, `kind`, `kindForm` or `bidirectional` inside the original declaration. The selector still identifies the original relationship, and endpoint changes use the roles as written. Set `kind: null` to clear the kind. Endpoint bindings and required extension rewrites are verified before the edit is published.
+
 `updateRelationship(selector, patch)` and `removeRelationship(selector)` address exactly one model relationship of the workspace (`removeRelationship(source, target)` is the same as `{ source, target }`):
 
 ```typescript
