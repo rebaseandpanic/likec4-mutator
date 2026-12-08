@@ -226,6 +226,8 @@ Moves an element under `parent` (an element FQN), or with `"parent": null` to th
 
 ### addElementExtend, addRelationshipExtend
 
+For `addRelationshipExtend`, optional `kindForm: "dot"` requests a dot connector on creation for a directed relationship of a declared kind. `"bracket"` and omission use the default connector. A merge keeps the existing connector. Explicit dot requests fail on `source` when native applicability cannot be proved. [Creating blocks](model.md#creating-blocks)
+
 Contribute through an `extend` block, as the library's `addElementExtend(fqn, { file, … })` and `addRelationshipExtend(selector, { file, … })` do (see [Creating blocks](model.md#creating-blocks)). `addRelationshipExtend` takes the selector fields of `updateRelationship` (`source`, `target`, `matchKind`, `matchTitle`, `matchBidirectional`, `position`) and `shared`. A rejection fails on `mutations[i].<field>` and nothing is written.
 
 ```json

@@ -288,6 +288,7 @@ export class WorkspaceIndex {
   /** relation fingerprint → `extend a -> b` blocks, in merge order (built on first use) */
   private relationExtends: Map<string, ExtendRelationBlockRef[]> | undefined;
   private relationExtendList: Array<{ key: string; block: ExtendRelationBlockRef }> | undefined;
+  private nativeElements?: ReadonlySet<string>;
 
   /**
    * @param documents - Every document of the project: root ASTs, or
@@ -367,6 +368,28 @@ export class WorkspaceIndex {
   /** Position of a named file in the specification merge order. */
   documentOrder(file: string): number {
     return this.ordered.findIndex(document => document.file === file);
+  }
+
+  /** Local model elements that survive native kind and parent filtering. */
+  hasNativeRelationEndpoint(fqn: string): boolean {
+    // LikeC4's builder accepts global references without a local element.
+    // The relationship header still has to prove the imported declaration.
+    if (splitImportedFqn(fqn)) return true;
+    if (this.nativeElements === undefined) {
+      const candidates = new Set<string>();
+      for (const { ast } of this.ordered) {
+        forEachElementDeclaration(ast, (node, id) => {
+          if (this.elementKind(node.kind?.$refText)) candidates.add(id);
+        });
+      }
+      const included = new Set<string>();
+      for (const id of [...candidates].sort((a, b) => a.length - b.length)) {
+        const separator = id.lastIndexOf('.');
+        if (separator === -1 || included.has(id.slice(0, separator))) included.add(id);
+      }
+      this.nativeElements = included;
+    }
+    return this.nativeElements.has(fqn);
   }
 
   /**

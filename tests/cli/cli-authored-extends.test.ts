@@ -107,6 +107,54 @@ const relationshipArgs = (op: string, fields: { file: string; occurrence?: numbe
   ...(fields.shared ? ['--shared'] : []),
 ];
 
+describe.each(routes)('E04 logical extension connector via %s', route => {
+  const typedBase = base.replace('deploymentNode vm', 'deploymentNode vm relationship calls');
+  const typed = (connector: string, block?: string, kindValid = true) => ({
+    [main]: kindValid ? typedBase : typedBase.replace('other = service', 'other = unknown'),
+    [relations]: `model { app ${connector} other 'reads' }\n`,
+    [extension]: block ? `model { ${block} { metadata { old 'value' } } }\n` : 'model {}\n',
+  });
+  const args = relationshipArgs('add-relationship-extend', { file: extension });
+  const selector = { source: 'app', target: 'other', matchTitle: 'reads' };
+  const fields = { file: extension, metadata: { added: 'fresh' } };
+  const mutation = { op: 'addRelationshipExtend', ...selector, ...fields };
+  const contributionFlags = ['--metadata', JSON.stringify(fields.metadata)];
+
+  it.each([
+    { form: 'dot', merge: false, expected: '.calls' },
+    { form: 'bracket', merge: false, expected: '-[calls]->' },
+    { form: undefined, merge: false, expected: '-[calls]->' },
+    { form: 'dot', merge: true, expected: '-[calls]->' },
+  ] as const)('writes the expected connector with $form (merge=$merge)', async ({ form, merge, expected }) => {
+    const files = typed('-[calls]->', merge ? "extend app -[calls]-> other 'reads'" : undefined);
+    const box = sandbox(files);
+    const opt = form ? ['--kind-form', form] : [];
+    const result = await write(box, route, [...args, ...contributionFlags, ...opt], { ...mutation, kindForm: form });
+    expect(result.code, result.stderr).toBe(0);
+    const bytes = box.snapshot();
+    expect(bytes[extension]).toContain(`extend app ${expected} other 'reads'`);
+    const read = LikeC4Mutator.fromFiles(bytes).getRelationships({ sourceFqn: 'app', targetFqn: 'other' });
+    expect(read).toHaveLength(1);
+    expect(read[0]?.extendedBy).toHaveLength(1);
+    expect(read[0]?.metadata?.added).toBe('fresh');
+    expect(read[0]?.metadata?.old).toBe(merge ? 'value' : undefined);
+    expect(bytes[main]).toBe(files[main]);
+    expect(bytes[relations]).toBe(files[relations]);
+  });
+
+  it.each([
+    { connector: '-[calls]<->', kindValid: true, field: 'kindForm', flag: 'kind-form' },
+    { connector: '-[calls]->', kindValid: false, field: 'source', flag: 'source' },
+  ])('rejects dot merge on $field before publication', async ({ connector, kindValid, field, flag }) => {
+    const files = typed(connector, `extend app ${connector} other 'reads'`, kindValid);
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(() => mutator.addRelationshipExtend(selector, { ...fields, kindForm: 'dot' }))
+      .toThrow(expect.objectContaining({ field }));
+    expect(mutator.serialize()).toEqual(files);
+    await refusal(route, files, [...args, ...contributionFlags, '--kind-form', 'dot'], { ...mutation, kindForm: 'dot' }, field, flag);
+  });
+});
+
 describe('structured placement over both CLI routes', () => {
   const remote = '@provider.remote.leaf';
   const configured = {

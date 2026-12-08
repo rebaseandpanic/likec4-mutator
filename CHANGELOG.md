@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Select directed dot-kind spelling when creating a logical relationship extension through the SDK, CLI or batch. Explicit dot requests verify native applicability for creation and merge. (lc4m-15.83, lc4m-58.2.2.2)
+
 ### Changed
 
 - Use the same connector formatter for logical relationships, deployment relationships and logical relationship extensions. (lc4m-58, lc4m-58.2.2.1)

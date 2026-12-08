@@ -9,7 +9,7 @@ import type { MetadataMap, MetadataScalar } from '../mutator/metadata-ops.js';
  * and target FQN, kind (`default` when none), title and direction — the
  * endpoints of a bidirectional relationship are compared in either order.
  */
-import type { Decorations, LinkValue } from './extend-merge.js';
+import { readContribution, type Decorations, type LinkValue } from './extend-merge.js';
 import type { ParsedDocument, ParseError } from '../parser/types.js';
 import type { RelatedConstruct } from '../mutator/write-checks.js';
 import { splitImportedFqn } from './fqn.js';
@@ -17,6 +17,7 @@ import { markdownAsString, readMarkdownOrString, removeIndent } from './likec4-t
 import { relationKind, type RelationNodeLike } from './relation-node.js';
 import { recoveryTokens } from './unmodelled.js';
 import type { AuthoredRelationshipHeader, WorkspaceIndex } from './workspace-index.js';
+import type { ReferenceLocation } from './reference-snapshot.js';
 
 /** Source range of an AST node, as Langium's CST node exposes it. */
 interface CstRange {
@@ -180,6 +181,31 @@ export class AuthoredRelationshipIndex {
     const found = this.headers.filter(member => member.extension && member.file === file &&
       member.node.$cstNode?.offset === range.offset && member.node.$cstNode.end === range.end);
     return found.length === 1 ? found[0] : undefined;
+  }
+
+  extensionsInFile(file: string): readonly AuthoredRelationshipMember[] {
+    return this.headers.filter(member => member.extension && member.file === file);
+  }
+
+  /** Validator uses parsed titles; the builder uses effective titles and drops ineligible endpoints. */
+  nativeApplicability(block: AuthoredRelationshipMember) {
+    const identity = this.identity(block);
+    const fingerprint = relationFingerprint(identity.value);
+    const contribution = readContribution(block.node.body);
+    const contributes = Object.keys(contribution).length !== 0;
+    let warning = true;
+    const receivers: AuthoredRelationshipMember[] = [];
+    for (const candidate of this.headers) {
+      if (candidate.extension || !candidate.source || !candidate.target) continue;
+      const raw = relationIdentity({ sourceFqn: candidate.source.fqn, targetFqn: candidate.target.fqn, node: candidate.node });
+      const parsed = this.workspace.resolvedKindIdentity(raw);
+      if (relationFingerprint(parsed) === fingerprint && this.identity(candidate).related.length === 0) warning = false;
+      if (contributes && relationFingerprint(this.workspace.effectiveIdentity(raw)) === fingerprint &&
+          this.workspace.hasNativeRelationEndpoint(raw.sourceFqn) && this.workspace.hasNativeRelationEndpoint(raw.targetFqn)) {
+        receivers.push(candidate);
+      }
+    }
+    return { warning, contributes, receivers };
   }
 
   extensionsAffectedByRemoval(file: string, range: { offset: number; end: number }, owned: ReadonlySet<string>): AuthoredRelationshipMember[] {
@@ -393,6 +419,12 @@ export function authoredRelationshipLocation(member: AuthoredRelationshipMember)
     file: member.file, line: (start?.line ?? 0) + 1, column: (start?.character ?? 0) + 1,
     construct: member.extension ? 'extend-block' : 'relationship',
   };
+}
+
+/** Anchor at a token that a contribution or title edit leaves in place. */
+export function relationshipSite(file: string, node: { $cstNode?: CstRange }): ReferenceLocation | undefined {
+  const offset = node.$cstNode?.offset;
+  return offset === undefined ? undefined : { file, range: { offset, end: offset + 1 } };
 }
 
 function scopeHas(token: EvidenceToken, types: readonly string[]): boolean {

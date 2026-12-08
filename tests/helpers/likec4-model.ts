@@ -1719,6 +1719,34 @@ export async function nativeDeploymentIds(files: Record<string, string>, project
   return Object.keys(model.$data.deployments?.elements ?? {});
 }
 
+/** Logical relationships from the native builder, paired to their parser source sites. */
+export async function nativeLogicalProjects(files: Record<string, string>, projects: readonly ConfiguredProjectFixture[]) {
+  const { services, configured } = await buildWorkspace(files, undefined, [], projects);
+  const { shared } = services;
+  const { ModelBuilder, ModelParser } = services.likec4;
+  return Object.fromEntries(configured.map(({ id }) => {
+    const documents = shared.workspace.LangiumDocuments.projectDocuments(id).toArray();
+    const parsed = new Map(documents.flatMap(document => ModelParser.parse(document).c4Relations.map(relation => {
+      const node = services.workspace.AstNodeLocator.getAstNode(document.parseResult.value, relation.astPath);
+      if (!node?.$cstNode) throw new Error(`Missing native relationship site in ${fileName(document)}`);
+      return [relation.id, { file: fileName(document), offset: node.$cstNode.offset }] as const;
+    })));
+    const model = ModelBuilder.unsafeSyncComputeModel(id);
+    const relations = Object.entries(model.$data.relations).map(([id, relation]) => {
+      const site = parsed.get(id as Parameters<typeof parsed.get>[0]);
+      if (!site) throw new Error(`Missing parser relationship for native relation ${id}`);
+      return { ...site, ...relation };
+    });
+    const bindings = catalogueEntries(services, documents, { declarationLocations: true })
+      .map(entry => entry.reference)
+      .filter(entry => entry.role === 'extend-relationship-endpoint');
+    const warnings = documents.flatMap(document => (document.diagnostics ?? [])
+      .filter(diagnostic => diagnostic.severity === 2 && typeof diagnostic.message === 'string' && diagnostic.message.includes('This extend does not match any relation'))
+      .map(diagnostic => ({ file: fileName(document), offset: document.textDocument.offsetAt(diagnostic.range.start) })));
+    return [id, { files: documents.map(fileName).sort(), relations, bindings, warnings }] as const;
+  }));
+}
+
 /** The references of {@link linkedCatalogueReferences} of built `documents`, each with its AST node. */
 function catalogueEntries(
   services: Awaited<ReturnType<typeof buildWorkspace>>['services'],

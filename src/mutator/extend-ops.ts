@@ -259,6 +259,8 @@ export interface AddElementExtendOpts extends ExtendContributions {
 export interface AddRelationshipExtendOpts extends ExtendContributions {
   /** The loaded file the block is written to (required) */
   file: string;
+  /** Connector spelling for a new block. A merge keeps the existing spelling. */
+  kindForm?: 'bracket' | 'dot';
   /**
    * Accept an identity that other relationships share: the block then
    * applies to all of them, as LikeC4 matches blocks by identity (D72)
@@ -304,8 +306,8 @@ export function generateElementExtend(indent: string, fqn: string, contributions
  * `-[kind]<->`, or `->` / `<->` without a kind — and the title when there
  * is one.  LikeC4 matches the block by all of them.
  */
-function relationExtendHeader(identity: RelationIdentity, written?: { source: string; target: string; titleLiteral?: string }): string {
-  const connector = relationshipConnector(identity.kind, undefined, identity.isBidirectional);
+function relationExtendHeader(identity: RelationIdentity, written?: { source: string; target: string; titleLiteral?: string }, kindForm?: AddRelationshipExtendOpts['kindForm']): string {
+  const connector = relationshipConnector(identity.kind, kindForm, identity.isBidirectional);
   const source = written?.source ?? identity.sourceFqn;
   const target = written?.target ?? identity.targetFqn;
   const title = written?.titleLiteral ?? (identity.title === '' ? undefined : `'${escapeString(identity.title)}'`);
@@ -316,8 +318,9 @@ function relationExtendHeader(identity: RelationIdentity, written?: { source: st
 export function generateRelationExtend(
   indent: string, identity: RelationIdentity, contributions: ExtendContributions,
   written?: { source: string; target: string; titleLiteral?: string },
+  kindForm?: AddRelationshipExtendOpts['kindForm'],
 ): string {
-  return `${indent}extend ${relationExtendHeader(identity, written)}${generateBody(indent, contributions)}`;
+  return `${indent}extend ${relationExtendHeader(identity, written, kindForm)}${generateBody(indent, contributions)}`;
 }
 
 /** An `extend` block node with its body. */

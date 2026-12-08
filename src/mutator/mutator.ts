@@ -74,7 +74,7 @@ import {
   writtenSegments,
   type PairingStage,
 } from './rename-ops.js';
-import { AuthoredRelationshipIndex, authoredRelationshipLocation, relationFingerprint, relationIdentity, relationTitle, type AuthoredRelationshipMember, type RelationIdentity } from '../query/relation-extends.js';
+import { AuthoredRelationshipIndex, authoredRelationshipLocation, relationshipSite, relationFingerprint, relationIdentity, relationTitle, type AuthoredRelationshipMember, type RelationIdentity } from '../query/relation-extends.js';
 import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
   DeploymentEndpoint,
@@ -2385,9 +2385,9 @@ export class LikeC4Mutator {
    * `selector` addresses (the selector of {@link updateRelationship})
    * through an `extend a -> b { … }` block in `opts.file` (required, D103;
    * lc4m-15.30 US-10).  The block's identity is the relationship's: its
-   * endpoints as spelled in the destination file, the bracket connector with its kind and
-   * direction, and its own title — so it also applies to a relationship
-   * written in the dot form.  When the file already has a block applying to
+   * endpoints as spelled in the destination file, its kind, direction, and own title.
+   * A new block defaults to brackets and accepts `kindForm: 'dot'` for a
+   * directed relationship of a declared kind. When the file has a block applying to
    * that identity, the contributions are merged into the first one
    * (FR-050); otherwise a new block goes to the end of the file's first
    * `model` block, created when the file has none.
@@ -2415,12 +2415,19 @@ export class LikeC4Mutator {
    * @returns The changed files, and whether an existing block took the contributions.
    */
   addRelationshipExtend(selector: RelationshipSelector, opts: AddRelationshipExtendOpts): AddExtendResult {
+    if (opts.kindForm !== undefined && opts.kindForm !== 'bracket' && opts.kindForm !== 'dot') {
+      throw new InvalidWriteError('kindForm', `${JSON.stringify(opts.kindForm)} is not 'bracket' or 'dot'`);
+    }
     const selected = this.selectRelationship(selector);
+    const own = relationIdentity(selected.relation);
+    const identity = this.workspace.effectiveIdentity(own);
+    const dot = opts.kindForm === 'dot';
+    if (dot && (identity.kind === undefined || identity.isBidirectional)) {
+      throw new InvalidWriteError('kindForm', 'the dot form needs a directed relationship of a declared kind');
+    }
     this.requireEditable(selected.file, 'source');
     this.checkExtendFile(opts.file);
     this.checkContributions(opts);
-    const own = relationIdentity(selected.relation);
-    const identity = this.workspace.effectiveIdentity(own);
     if (own.title === '' && identity.title !== '') {
       throw new InvalidWriteError(
         'source',
@@ -2431,12 +2438,14 @@ export class LikeC4Mutator {
     const key = relationFingerprint(identity);
     const others: RelatedConstruct[] = [];
     const otherBodies: unknown[] = [];
+    const expected = dot ? [this.requireRelationshipSite(selected.file, selected.relation.node, 'source')] : [];
     for (const [file, doc] of this.documents) {
       for (const relation of resolveRelations(doc.ast, this.workspace)) {
         if (relation.node === selected.relation.node || !relation.resolved) continue;
         if (relationFingerprint(this.workspace.effectiveIdentity(relationIdentity(relation))) !== key) continue;
         others.push({ ...positionOf({ file, relation }), construct: 'relationship' });
         otherBodies.push((relation.node as { body?: unknown }).body);
+        if (dot) expected.push(this.requireRelationshipSite(file, relation.node, 'source'));
       }
     }
     if (others.length > 0 && opts.shared !== true) {
@@ -2451,12 +2460,21 @@ export class LikeC4Mutator {
     const relationBody = (selected.relation.node as { body?: unknown }).body;
     // With `shared`, the block also applies to the other relationships of the identity: their keys count too (D86).
     this.rejectPresentMetadata(opts.metadata, [relationBody, ...otherBodies, ...blocks.map((block) => block.node.body)], 'the relationship');
-    const target = blocks.find((block) => block.file === opts.file);
+    let target: { node: object } | undefined = blocks.find((block) => block.file === opts.file);
+    let originalBlock: ReferenceLocation | undefined;
+    if (dot) {
+      const proof = this.authoredRelationshipIndex().extensions(selected.file, selected.relation.node as object, opts.file);
+      if (!proof.complete) {
+        throw new InvalidWriteError('source', 'cannot establish the authored relationship extension in the destination', proof.related);
+      }
+      target = proof.members[0];
+      if (target) originalBlock = this.requireRelationshipSite(opts.file, target.node, 'source');
+    }
     // The kind is written only when LikeC4 resolves it; an undeclared kind is no kind in the identity.
     return this.writeExtend(opts.file, opts, target, (indent, contributions) => {
-      if (!this.boundProject) return generateRelationExtend(indent, identity, contributions);
+      if (!this.boundProject && !dot) return generateRelationExtend(indent, identity, contributions);
       if (!selected.relation.resolved) {
-        const field = selected.relation.linkedTarget === undefined ? 'target' : 'source';
+        const field = !dot && selected.relation.linkedTarget === undefined ? 'target' : 'source';
         throw new InvalidWriteError(field, 'the selected relationship has an unresolved endpoint');
       }
 
@@ -2468,7 +2486,7 @@ export class LikeC4Mutator {
         const writtenNode = visible && resolver.bindingAt(visible.spelling, position)?.node;
         const written = this.workspace.declarationName(fqn, writtenNode) ?? this.workspace.declarationName(fqn);
         if (!visible || visible.fqn !== fqn || !original || !sameReferenceLocation(original, written, location => location)) {
-          throw new InvalidWriteError(field, `no spelling of '${fqn}' resolves to the same element in '${opts.file}'`);
+          throw new InvalidWriteError(dot ? 'source' : field, `no spelling of '${fqn}' resolves to the same element in '${opts.file}'`);
         }
         return visible.spelling;
       };
@@ -2478,8 +2496,46 @@ export class LikeC4Mutator {
       if (title && relationFingerprint({ ...identity, title: title.decoded }) !== key) {
         throw new InvalidWriteError('label', 'the written title would identify a different relationship');
       }
-      return generateRelationExtend(indent, identity, contributions, { source, target: targetText, titleLiteral: title?.literal });
-    });
+      return generateRelationExtend(indent, identity, contributions, { source, target: targetText, titleLiteral: title?.literal }, opts.kindForm);
+    }, dot ? this.verifyRelationshipExtension(opts.file, expected, originalBlock, 'source', true) : undefined);
+  }
+
+  private requireRelationshipSite(file: string, node: unknown, field: string): ReferenceLocation {
+    const site = relationshipSite(file, node as Parameters<typeof relationshipSite>[1]);
+    if (!site) throw new InvalidWriteError(field, `cannot locate the authored relationship in '${file}'`);
+    return site;
+  }
+
+  private verifyRelationshipExtension(
+    file: string, expected: readonly ReferenceLocation[], original: ReferenceLocation | undefined, field: string,
+    requireContribution: boolean,
+  ): VerifyProjectEdit {
+    return (project, current, prospective, before, after, carry) => {
+      if (!prospective.has(file)) return;
+      const old = this.authoredRelationshipIndex(before, current);
+      const next = this.authoredRelationshipIndex(after, prospective);
+      const oldBlocks = old.extensionsInFile(file);
+      const blocks = next.extensionsInFile(file);
+      const site = (member: AuthoredRelationshipMember) => relationshipSite(member.file, member.node);
+      const paired = (previous: ReferenceLocation | undefined, member: AuthoredRelationshipMember) =>
+        previous !== undefined && sameReferenceLocation(previous, site(member), carry);
+      const matches = original
+        ? blocks.filter(block => paired(original, block))
+        : blocks.filter(block => !oldBlocks.some(previous => paired(site(previous), block)));
+      const intended = expected.filter(receiver => prospective.has(receiver.file));
+      const hasExactly = (members: readonly AuthoredRelationshipMember[]) => members.length === intended.length &&
+        intended.every(receiver => members.filter(member => paired(receiver, member)).length === 1);
+      const block = matches.length === 1 ? matches[0] : undefined;
+      const fail = () => new InvalidWriteError(field,
+        `cannot prove that the relationship extension in '${file}' applies to exactly the intended declarations in project '${project}'`,
+        block ? [authoredRelationshipLocation(block)] : []);
+      if (!block || (requireContribution && intended.length === 0)) throw fail();
+      const authored = next.recipients(file, block.node);
+      if (!authored.complete || !hasExactly(authored.members)) throw fail();
+      const built = next.nativeApplicability(block);
+      if (built.warning || (requireContribution && !built.contributes) ||
+          (built.contributes && !hasExactly(built.receivers))) throw fail();
+    };
   }
 
   /** Throw on `file` when the `file` of an `extend` creation is missing or not loaded. */
@@ -2523,6 +2579,7 @@ export class LikeC4Mutator {
     contributions: ExtendContributions,
     target: { node: object } | undefined,
     generate: (indent: string, contributions: ExtendContributions) => string,
+    verifyProjects?: VerifyProjectEdit,
   ): AddExtendResult {
     const added = newContributions(target ? readDeclared((target.node as { body?: unknown }).body) : undefined, contributions);
     if (!contributesAnything(added)) {
@@ -2532,7 +2589,10 @@ export class LikeC4Mutator {
     const edits = target
       ? mergeIntoExtendEdits(target.node as Parameters<typeof mergeIntoExtendEdits>[0], doc, added)
       : [blockInsertEdit('model', doc, chooseBlockPlacement('model', this.editableDocuments(), file), (indent) => generate(indent, added))];
-    const { changedFiles } = this.writeSpecification(new Map([[file, edits]]), 'file');
+    const groups = new Map([[file, edits]]);
+    const changedFiles = verifyProjects
+      ? refusedOn('source', () => this.applyEditGroups(groups, 'source', undefined, undefined, undefined, undefined, verifyProjects))
+      : this.writeSpecification(groups, 'file').changedFiles;
     return { changedFiles, merged: target !== undefined };
   }
 
@@ -6101,6 +6161,7 @@ export class LikeC4Mutator {
   private applyEditGroups(
     editsByFile: Map<string, TextEdit[]>, field = 'file', moved?: MovedDeclarations, verify?: VerifyReferenceGeneration,
     strict?: DeclarationReferenceCheck, authored?: AuthoredReferenceCheck,
+    verifyProjects?: VerifyProjectEdit,
   ): string[] {
     for (const file of editsByFile.keys()) this.requireEditable(file, field);
     const staged = new Map<string, ParsedDocument>();
@@ -6114,16 +6175,17 @@ export class LikeC4Mutator {
         if (!strict) this.checkEditedDocument(file, source, this.document(file));
       } else {
         staged.set(file, this.parseEdited(file, updated));
-        if (this.boundProject || strict || authored) copies.set(file, sourceCopies(source, 0, source.length, written));
+        if (this.boundProject || strict || authored || verifyProjects) copies.set(file, sourceCopies(source, 0, source.length, written));
       }
     }
     if (staged.size === 0) return [];
     const carry = carryLocations(copies, strict !== undefined || authored !== undefined);
-    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored);
-    else if (verify || strict || authored) {
+    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored, verifyProjects);
+    else if (verify || strict || authored || verifyProjects) {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
       verify?.(next.snapshot, next.catalogue, documents, next.workspace);
+      verifyProjects?.('default', this.documents, documents, this.workspace, next.workspace, carry);
       if (authored?.checksUnresolvedReceivers) {
         rejectNewExtensionReceivers(this.documents, documents, this.workspace, next.workspace, carry, field);
       }
@@ -6157,6 +6219,7 @@ export class LikeC4Mutator {
     verify?: VerifyReferenceGeneration,
     strict?: DeclarationReferenceCheck,
     authored?: AuthoredReferenceCheck,
+    verifyProjects?: VerifyProjectEdit,
   ): void {
     const documents = new Map([...this.documents, ...staged]);
     const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })));
@@ -6171,6 +6234,7 @@ export class LikeC4Mutator {
         : planGeneration(current, this.projectIndexes!.get(project.id), project.id);
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
       if (selected) verify?.(after.snapshot, after.catalogue, documents, after.workspace);
+      verifyProjects?.(project.id, current, prospective, before.workspace, after.workspace, carry);
       if (strict) this.rejectUnprovenDeclarationReferences(before, after, carry, strict, project.id);
       if (authored) {
         if (authored.checksUnresolvedReceivers) {
@@ -7473,6 +7537,11 @@ interface MovedDeclarations {
 
 type VerifyReferenceGeneration = (
   snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue, documents: ReadonlyMap<string, ParsedDocument>, workspace: WorkspaceIndex,
+) => void;
+
+type VerifyProjectEdit = (
+  project: string, current: ReadonlyMap<string, ParsedDocument>, prospective: ReadonlyMap<string, ParsedDocument>,
+  before: WorkspaceIndex, after: WorkspaceIndex, carry: CarryReferenceLocation,
 ) => void;
 
 interface ElementMovePlan extends TextRange {

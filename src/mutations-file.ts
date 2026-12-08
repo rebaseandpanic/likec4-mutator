@@ -429,6 +429,7 @@ export interface AddRelationshipExtendMutation {
   /** Refers to the sources after the preceding mutations (D102) */
   position?: RelationshipPositionSpec;
   file: string;
+  kindForm?: 'bracket' | 'dot';
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataInput;
@@ -1594,6 +1595,7 @@ export const MUTATION_FIELDS = {
     matchBidirectional: valueBool,
     position: json,
     file: reqStr,
+    kindForm: str,
     tags: tagList,
     links: json,
     metadata: json,
@@ -1979,6 +1981,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         optionalBoolean(m, 'matchBidirectional', path);
         optionalPosition(m, path);
         optionalBoolean(m, 'shared', path);
+        optionalEnum(m, 'kindForm', path, ['bracket', 'dot']);
       }
       requireString(m, 'file', path);
       optionalStringArray(m, 'tags', path);
