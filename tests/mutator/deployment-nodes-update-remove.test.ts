@@ -138,7 +138,11 @@ it('TC-002 recomputes deployment node and directional endpoint kind and tag pred
   ] as const;
   const viewRules = [
     ...nodeViews.map(([id, filter]) => `deployment view ${id} { include steady\n include * where ${filter} }`),
-    ...edgeViews.map(([id, filter]) => `deployment view ${id} { include steady\n include * -> * where ${filter} }`),
+    ...edgeViews.map(([id, filter]) => `deployment view ${id} {
+  include steady
+  include left -> host where ${filter}
+  include host -> right where ${filter}
+}`),
   ];
   const files = {
     'model.c4': deploymentKinds + `deployment {
