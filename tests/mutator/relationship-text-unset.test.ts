@@ -187,6 +187,38 @@ it.each([
   expect(mutator.getRelationships()).toEqual(authored);
 });
 
+it('C04 keeps an empty authored extension after clearing the title and its last contribution', async () => {
+  const bytes = model("'Own title'", 'bare', '.bare');
+  const files = { [file]: bytes, [extension]: attachment('bare', 'Own title', '.bare') };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const endpoints = async (sources: Record<string, string>) =>
+    (await linkedCatalogueReferences(sources, { declarationLocations: true }))
+      .filter(ref => ref.file === extension && ref.role === 'extend-relationship-endpoint')
+      .map(({ text, offset, declaration }) => ({ text, offset, declaration }));
+  const expected = [
+    { text: 'a', offset: files[extension].indexOf('extend a') + 'extend '.length,
+      declaration: { file, offset: bytes.indexOf('a = service') } },
+    { text: 'b', offset: files[extension].indexOf("b 'Own title'"),
+      declaration: { file, offset: bytes.indexOf('b = service') } },
+  ];
+  const address = { file: extension, occurrence: 1 };
+  expect(mutator.getRelationships()[0]?.extendedBy).toMatchObject([{ address }]);
+  expect(await endpoints(files)).toEqual(expected);
+  expect((await buildLikeC4Model(files)).relations.map(({ metadata }) => metadata?.owner)).toEqual(['ops']);
+
+  const result = mutator.updateRelationship(selector, { label: null, metadata: { owner: null } });
+  expect([...result.changedFiles].sort()).toEqual([extension, file]);
+  const edited = mutator.serialize();
+  expect(edited[extension]).toMatch(/^model \{\s*extend a \.bare b\s*\{\s*\}\s*\}\n$/);
+  expect(await endpoints(edited)).toEqual(expected);
+  expect(mutator.getRelationships()[0]?.extendedBy).toMatchObject([{ address }]);
+  expect(mutator.getRelationships()[0]?.metadata?.owner).toBeUndefined();
+  const native = await buildLikeC4Model(edited);
+  expect(native.relations.map(({ source, target, metadata }) => [source, target, metadata?.owner]))
+    .toEqual([[{ model: 'a' }, { model: 'b' }, undefined]]);
+  expect(warnings(native.diagnostics)).toEqual([]);
+});
+
 it('C04 refuses a required rewrite of a read-only block', async () => {
   const root = 'app/model.c4';
   const shared = 'shared/extension.c4';
