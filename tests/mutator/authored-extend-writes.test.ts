@@ -456,14 +456,21 @@ describe('removing one authored element extension', () => {
     reject(uncertain, 'fqn', () => uncertain.removeElementExtend(removeSelector));
   });
 
-  it.each([false, true])('checks the last relationship match independently of endpoint survival (%s)', survivor => {
+  const receivers = ['none', 'explicit', 'implicit in element', 'implicit in extension'] as const;
+  it.each(receivers)('checks the last relationship match independently of endpoint survival (%s)', survivor => {
     const matching = "  extend app -> ext 'owned' { #keep }\n";
     const unused = "  extend app -> ext 'unused' { #old }\n";
-    const source = removeSource.slice(0, -2) + matching + unused + '}\n';
-    const files = { 'base.c4': BASE, 'ext.c4': source,
-      'survivor.c4': survivor ? "model {\n  app -> ext 'owned'\n}\n" : 'model {}\n' };
+    const remaining = survivor === 'implicit in extension'
+      ? removeSource.replace('  extend app { #old }\n', "  extend app {\n    #old\n    -> ext 'owned'\n  }\n")
+      : removeSource;
+    const source = remaining.slice(0, -2) + matching + unused + '}\n';
+    const base = survivor === 'implicit in element'
+      ? BASE.replace('    child = service\n', "    child = service\n    -> ext 'owned'\n")
+      : BASE;
+    const files = { 'base.c4': base, 'ext.c4': source,
+      'survivor.c4': survivor === 'explicit' ? "model {\n  app -> ext 'owned'\n}\n" : 'model {}\n' };
     const mutator = LikeC4Mutator.fromFiles(files);
-    if (!survivor) {
+    if (survivor === 'none') {
       const error = reject(mutator, 'fqn', () => mutator.removeElementExtend(removeSelector));
       const line = source.slice(0, source.indexOf(matching)).split('\n').length;
       expect(error).toMatchObject({
@@ -474,7 +481,7 @@ describe('removing one authored element extension', () => {
     expect(mutator.removeElementExtend(removeSelector)).toEqual({ changedFiles: ['ext.c4'] });
     const expected = source.replace(removable, '');
     expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': expected });
-    expect(mutator.getRelationships()).toMatchObject([{ title: 'owned', tags: ['keep'], extendedBy: [{
+    expect(mutator.getRelationships()).toMatchObject([{ sourceFqn: 'app', targetFqn: 'ext', title: 'owned', tags: ['keep'], extendedBy: [{
       address: { file: 'ext.c4', occurrence: 1 },
       sourceRange: { offset: expected.indexOf(matching.trim()) },
     }] }]);
