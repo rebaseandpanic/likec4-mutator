@@ -130,22 +130,26 @@ deployment {
   const extension = 'deployment {\n' + first + second + '}\n';
   const selector = { node: 'prod', file: 'ext.c4', occurrence: 2 };
 
-  it('replaces and clears contributions in the second occurrence while preserving other sources', async () => {
-    const files = { 'node.c4': base, 'ext.c4': extension };
+  it.each([
+    { terminator: '\n', eol: 'LF' },
+    { terminator: '\r\n', eol: 'CRLF among LF lines' },
+  ])('replaces and clears contributions in the second occurrence with $eol while preserving other sources', async ({ terminator }) => {
+    const authored = second.replace('link https://example.com/old\n', 'link https://example.com/old' + terminator);
+    const files = { 'node.c4': base, 'ext.c4': 'deployment {\n' + first + authored + '}\n' };
     const m = LikeC4Mutator.fromFiles(files);
     const readAddress = m.getDeploymentNode('prod')!.extendedBy[1]!.address;
     expect(readAddress).toEqual({ file: 'ext.c4', occurrence: 2 });
     const selected = { node: 'prod', ...readAddress! };
     const patch = { tags: ['fresh'], links: [{ url: 'https://example.com/new' }], metadata: { owner: 'edited' } };
     expect(m.updateDeploymentExtend(selected, patch)).toEqual({ changedFiles: ['ext.c4'] });
-    const replaced = second.replace('#old', '#fresh').replace('/old', '/new')
+    const replaced = authored.replace('#old', '#fresh').replace('/old', '/new')
       .replace("owner 'one'", "owner 'edited'").replace("owner 'two' ", '');
     expect(m.serialize()).toEqual({ ...files, 'ext.c4': 'deployment {\n' + first + replaced + '}\n' });
     expect(m.getDeploymentNode('prod')).toMatchObject({ metadata: { owner: 'edited' }, links: [{ url: 'https://example.com/new' }] });
     expect(m.getDeploymentNode('prod')!.tags).toEqual(expect.arrayContaining(['fromKind', 'direct', 'sibling', 'fresh']));
     const clearing = { tags: [], links: [], metadata: { owner: null } };
     expect(m.updateDeploymentExtend(selected, clearing)).toEqual({ changedFiles: ['ext.c4'] });
-    const cleared = replaced.replace('    #fresh\n', '').replace('    link https://example.com/new\n', '')
+    const cleared = replaced.replace('    #fresh\n', '').replace('    link https://example.com/new' + terminator, '')
       .replace("metadata { owner 'edited' }", 'metadata { }');
     expect(m.serialize()).toEqual({ ...files, 'ext.c4': 'deployment {\n' + first + cleared + '}\n' });
     const node = m.getDeploymentNode('prod')!;
