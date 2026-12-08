@@ -7051,14 +7051,21 @@ function rejectNewExtensionReceivers(
   }
 }
 
-/** Reads and selected writes use the same effective extensions and source order. */
+/** Inheritance requires the same physical members; ordinal selection also requires the same order. */
 function assertEffectiveRelationshipExtensions(
   workspace: WorkspaceIndex, relation: ResolvedRelation, proven: readonly AuthoredRelationshipMember[], file?: string,
 ): void {
   const effective = relation.resolved
     ? workspace.extendRelationBlocks(relationIdentity(relation)).filter(block => file === undefined || block.file === file)
     : [];
-  if (effective.length === proven.length && effective.every((block, i) => block.node === proven[i]?.node)) return;
+  if (effective.length === proven.length) {
+    if (file === undefined) {
+      const provenNodes = new Set(proven.map(block => block.node));
+      if (effective.every(block => provenNodes.has(block.node))) return;
+    } else if (effective.every((block, i) => block.node === proven[i]?.node)) {
+      return;
+    }
+  }
   const sites = new Map([...effective, ...proven].map(block => [block.node, block]));
   throw new AuthoredExtendError('source', 'indeterminate-extend-set',
     'the effective extension addresses do not agree with the proven physical blocks', authoredExtendLocations([...sites.values()]));
