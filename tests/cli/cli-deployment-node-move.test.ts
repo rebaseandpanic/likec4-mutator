@@ -43,6 +43,10 @@ it.each([
   expect(batch.files).toEqual(files);
 });
 
+it('TC-027 rejects a non-string root destination file during decode', () => {
+  expectDeploymentDecodeError({ op, id: 'root.worker', parent: null, file: 42 }, 'file');
+});
+
 it.each([
   [{ parent: 'dest' }, ['--parent', 'dest'], 'parent'],
   [{ parent: null, file: 'app/other.c4' }, ['--unset-parent', '--file', 'app/other.c4'], 'file'],
