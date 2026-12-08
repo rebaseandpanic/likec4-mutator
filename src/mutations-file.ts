@@ -2084,6 +2084,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         'metadata',
         'style',
         'identity',
+        'navigateTo',
       ];
       if (!updateFields.some((key) => m[key] !== undefined)) {
         throw new MutationsFileError(
