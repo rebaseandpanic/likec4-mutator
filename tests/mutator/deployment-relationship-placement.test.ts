@@ -245,3 +245,16 @@ it('D04 attributes a nested deployment refusal to its source in a damaged destin
   expect(m.serialize()).toEqual(input);
   expect(m.listDeploymentRelationships()).toEqual([]);
 });
+
+it('D04 refuses a uniquely linked terminal under a duplicate parent in both proven placements', async () => {
+  const input = { ...files, [file]: files[file] + 'deployment { zone duplicate { zone only } }\ndeployment { zone duplicate }\n' };
+  const hypothetical = input[file].replace('zone worker', 'zone worker { -> only }');
+  const native = await nativeDeploymentRelation({ ...input, [file]: hypothetical }, file, hypothetical.indexOf('-> only'));
+  expect(native.target).toMatchObject({ binding: { deployment: 'duplicate.only' }, declaration: { file, offset: hypothetical.indexOf('zone only') } });
+  const m = LikeC4Mutator.fromFiles(input);
+  for (const [source, options] of [[nested, { placement: 'nested' }], [extended, { extend }]] as const) {
+    expect(() => m.addDeploymentRelationship(source, { id: 'only' }, options)).toThrow(expect.objectContaining({ field: 'target.id' }));
+    expect(m.serialize()).toEqual(input);
+    expect(m.listDeploymentRelationships()).toEqual([]);
+  }
+});
