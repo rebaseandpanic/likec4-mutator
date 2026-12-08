@@ -598,6 +598,26 @@ describe('adding instances to a selected authored deployment extension', () => {
     await expectValidLikeC4(after, { configuredProjects: projects });
   });
 
+  it('binds the selected instance to a later same-file declaration while retaining an earlier instance', async () => {
+    const earlier = 'deployment { extend prod { previous = instanceOf legacy } }\n';
+    const model = 'model { legacy = service local = service { leaf = service } }\n';
+    const sources = { ...files, [ext]: earlier + contribution + model };
+    const m = await open(sources);
+    expect(m.addDeploymentInstance('prod.eu', { name: 'replica', element: 'local.leaf', extend: select })).toBe('prod.eu.replica');
+    const after = m.serialize();
+    const inserted = second.replace('    vm existing\n', '    vm existing\n    replica = instanceOf local.leaf\n');
+    expect(after).toEqual({ ...sources, [ext]: earlier + 'deployment {\n' + first + inserted + '}\n' + model });
+    expect(m.getDeploymentInstance('prod.previous')?.element).toBe('legacy');
+    expect(m.getDeploymentInstance('prod.eu.replica')?.element).toBe('local.leaf');
+    const linked = (await linkedCatalogueReferences(after, { configuredProjects: projects, declarationLocations: true }))
+      .filter(r => r.file === ext && r.role === 'instance-of');
+    expect(linked).toMatchObject([
+      { text: 'legacy', declaration: { file: ext, offset: after[ext]!.indexOf('legacy = service') } },
+      { text: 'local.leaf', declaration: { file: ext, offset: after[ext]!.indexOf('leaf = service') } },
+    ]);
+    await expectValidLikeC4(after, { configuredProjects: projects });
+  });
+
   it.each(['', "import remote from 'peer'\n"])('refuses a selected file without the correct provider import %j', async header => {
     const m = await open({ ...files, [ext]: header + contribution });
     expectRejected(m, 'element', () => add(m));
