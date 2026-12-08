@@ -679,6 +679,10 @@ describe('SDK extension placement input', () => {
     { title: 'logical move with an unknown address key', field: 'extend.unexpected', run: m => m.moveElement('app.child', { parent: 'app', extend: unexpected }) },
     { title: 'logical add with a malformed parent', field: 'parent', run: m => m.addElement(invalidParent, options) },
     { title: 'logical move with a malformed parent', field: 'parent', run: m => m.moveElement('app.child', { parent: invalidParent, extend }) },
+    { title: 'logical move with a malformed source', field: 'fqn', run: m => m.moveElement('app.child }', { parent: 'app', extend }) },
+    { title: 'malformed move source before destination lookup', field: 'fqn', run: m => m.moveElement('app..child', {
+      parent: 'app', extend: { file: 'missing.c4' },
+    }) },
     { title: 'logical add without parent', field: 'parent', run: m => m.addElement(null, options) },
     { title: 'logical add with file', field: 'file', run: m => m.addElement('app', { ...options, file: 'base.c4' }) },
     { title: 'logical move with file', field: 'file', run: m => m.moveElement('app.child', { parent: 'app', extend, file: 'base.c4' }) },
@@ -694,7 +698,11 @@ describe('SDK extension placement input', () => {
     { title: 'deployment root with extend', field: 'parent', run: m => m.addDeploymentNode(null, { ...options, kind: 'zone' }) },
     { title: 'deployment child with file', field: 'file', run: m => m.addDeploymentNode('prod', { ...options, kind: 'zone', file: 'base.c4' }) },
     { title: 'deployment child with a redundant owner', field: 'extend.node', run: m => m.addDeploymentNode('prod', { ...options, kind: 'zone', extend: deploymentAddress }) },
+    { title: 'deployment child with an extra address key', field: 'extend.unexpected', run: m => m.addDeploymentNode('prod', { ...options, kind: 'zone', extend: unexpected }) },
     { title: 'deployment instance with a redundant owner', field: 'extend.node', run: m => m.addDeploymentInstance('prod', { element: 'app', extend: deploymentAddress }) },
+    { title: 'malformed instance owner before file conflict', field: 'node', run: m => m.addDeploymentInstance('prod..bad', {
+      extend, element: 'app', file: 'base.c4',
+    } as unknown as Parameters<LikeC4Mutator['addDeploymentInstance']>[1]) },
     { title: 'deployment instance with file', field: 'file', run: m => m.addDeploymentInstance('prod', {
       extend, element: 'app', file: 'base.c4',
     } as unknown as Parameters<LikeC4Mutator['addDeploymentInstance']>[1]) },
