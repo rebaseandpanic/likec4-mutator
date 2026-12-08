@@ -75,7 +75,7 @@ it.each(['standalone', 'apply'])('A03 updates only deployment metadata through %
   const address = { file, occurrence: 2 };
   const metadata = { owner: 'ops' };
   const mutation = { op: 'updateDeploymentRelationship', ...query, address, metadata };
-  const model = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: cfg })).bind('app');
+  const model = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files })).bind('app');
   expect(model.updateDeploymentRelationship({ ...query, address }, { metadata })).toEqual({ changedFiles: [file] });
   const result = await runDeploymentWrite(files, route === 'standalone' ? {
     command: 'update-deployment-relationship', flags: [...flags, '--address', JSON.stringify(address), '--metadata', JSON.stringify(metadata)],
