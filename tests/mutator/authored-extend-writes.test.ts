@@ -271,20 +271,31 @@ describe('authored relationship extensions', () => {
     },
   ])('applies proven relationship contributions despite an unrelated duplicate ($layout)', ({ contributions, addresses, related }) => {
     const duplicate = 'model { unrelated = service }\n';
-    const placement = 'model {\n  extend app {\n  }\n}\n';
-    const files = { 'base.c4': BASE, 'rels.c4': rels, ...contributions, 'placement.c4': placement, 'z1.c4': duplicate, 'z2.c4': duplicate };
+    const placement = "model {\n  other -> ext 'Earlier'\n  extend app {\n  }\n  ext = service\n}\n";
+    const files = {
+      'base.c4': BASE.replace('  ext = service\n', ''), 'rels.c4': rels, ...contributions,
+      'placement.c4': placement, 'z1.c4': duplicate, 'z2.c4': duplicate,
+    };
     const m = LikeC4Mutator.fromFiles(files);
     const addressToUpdate = addresses[1]!;
     expect(m.updateRelationshipExtend({ ...relSelector, ...addressToUpdate, shared: true }, { tags: ['fresh'] }))
       .toEqual({ changedFiles: [addressToUpdate.file] });
-    expect(m.getRelationships().map(({ tags }) => tags)).toEqual([['keep', 'fresh'], ['keep', 'fresh']]);
+    const reads = () => m.getRelationships().filter(r => r.title === 'reads');
+    expect(reads().map(({ tags }) => tags)).toEqual([['keep', 'fresh'], ['keep', 'fresh']]);
     const beforeAdd = { ...files, [addressToUpdate.file]: m.serialize()[addressToUpdate.file] };
     expect(m.serialize()).toEqual(beforeAdd);
 
     const options = { kind: 'calls', extend: { file: 'placement.c4' } };
     m.addRelationship('app', 'ext', 'reads', { ...options, shared: true });
-    expect(m.serialize()).toEqual({ ...beforeAdd, 'placement.c4': "model {\n  extend app {\n    -[calls]-> ext 'reads'\n  }\n}\n" });
-    expect(m.getRelationships().map(({ tags, extendedBy }) => [tags, extendedBy.map(({ address }) => address)])).toEqual(
+    expect(m.serialize()).toEqual({
+      ...beforeAdd,
+      'placement.c4': "model {\n  other -> ext 'Earlier'\n  extend app {\n    -[calls]-> ext 'reads'\n  }\n  ext = service\n}\n",
+    });
+    expect(m.getRelationships()).toHaveLength(4);
+    expect(m.getRelationships().find(r => r.title === 'Earlier')).toMatchObject({ sourceFqn: 'other', targetFqn: 'ext' });
+    expect(reads().map(({ sourceFqn, targetFqn }) => [sourceFqn, targetFqn]))
+      .toEqual([['app', 'ext'], ['app', 'ext'], ['app', 'ext']]);
+    expect(reads().map(({ tags, extendedBy }) => [tags, extendedBy.map(({ address }) => address)])).toEqual(
       Array.from({ length: 3 }, () => [['keep', 'fresh'], addresses]),
     );
     const error = reject(m, 'shared', () => m.addRelationship('app', 'ext', 'reads', options));
