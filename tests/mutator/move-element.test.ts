@@ -639,6 +639,14 @@ describe('moving into selected authored extensions', () => {
     expectRejected(m, () => m.moveElement(source, { parent, extend: { file: 'ext.c4', occurrence } }), field);
   });
 
+  it('refuses to move a recovered declaration out of a damaged source', () => {
+    const damaged = owner.replace('      handler = service\n', '      handler = service\n      missing =\n');
+    const m = LikeC4Mutator.fromFiles({ 'owner.c4': damaged, 'ext.c4': extensions });
+    expect(m.validate()).not.toEqual([]);
+    expect(m.getElement('app.api.handler')?.file).toBe('owner.c4');
+    expectRejected(m, () => m.moveElement('app.api', selected(2)), 'fqn');
+  });
+
   it.each([
     { kind: 'model relationship', relation: "\nmodel { app.api -> core 'reports' }\n" },
     { kind: 'direct step', relation: "\nviews { dynamic view d { app.api -> core 'reports' } }\n" },
