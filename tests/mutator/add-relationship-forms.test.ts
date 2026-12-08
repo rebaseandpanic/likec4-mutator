@@ -132,6 +132,15 @@ it.each([
   }
 });
 
+it('L02 rejects a null creation label without publishing a relationship', () => {
+  const m = LikeC4Mutator.fromFiles(relationPlacementFiles);
+  const before = m.getRelationships();
+  expectRejected(m, () => Reflect.apply(m.addRelationship, m, ['a', 'b', null]), 'label');
+  expectDeploymentDecodeError({ op: 'addRelationship', source: 'a', target: 'b', label: null }, 'label');
+  expect(m.serialize()).toEqual(relationPlacementFiles);
+  expect(m.getRelationships()).toEqual(before);
+});
+
 it('L02 forwards both placement fields through standalone and apply while requiring extension consent', async () => {
   const files = { ...relationPlacementFiles, 'ext.c4': "model { extend a -> b 'Reads' { metadata { owner 'ops' } } }\n" };
   const options = { file: 'model.c4', description: 'Rows', tags: ['t'], textPlacement: { description: 'inline' }, tagsPlacement: 'header' } as const;
