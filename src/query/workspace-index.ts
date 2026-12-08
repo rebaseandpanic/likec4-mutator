@@ -281,7 +281,8 @@ export class WorkspaceIndex {
   /** extended FQN → `extend` blocks targeting exactly it, in merge order */
   private readonly extendsOf = new Map<string, ExtendBlockRef[]>();
   /** Documents in merge order */
-  private readonly ordered: IndexedDocument[];
+  /** All project documents in specification merge order. */
+  readonly documents: readonly IndexedDocument[];
   /** Source occurrences and selected definitions, in the caller's load order. */
   private readonly specificationDocuments: Array<{ doc: IndexedDocument; source: SpecificationSource; winners: SpecificationWinners }>;
   private readonly specifications = specificationWinners();
@@ -330,13 +331,13 @@ export class WorkspaceIndex {
         }
       });
     }
-    this.ordered = mergeOrder(docs, fileKey);
+    this.documents = mergeOrder(docs, fileKey);
     this.specificationDocuments = docs.map((doc) => {
       const source = readSpecificationSource(doc.ast, doc.file);
       return { doc, source, winners: specificationWinners(source) };
     });
     const byDocument = new Map(this.specificationDocuments.map(({ doc, winners }) => [doc, winners]));
-    for (const doc of this.ordered) {
+    for (const doc of this.documents) {
       // Later contributing documents replace earlier winners.
       const source = byDocument.get(doc)!;
       for (const [name, spec] of source.elements) this.specifications.elements.set(name, spec);
@@ -345,7 +346,7 @@ export class WorkspaceIndex {
       for (const [name, tag] of source.tags) this.specifications.tags.set(name, tag);
       for (const [name, color] of source.colors) this.specifications.colors.set(name, color);
     }
-    for (const { file, ast } of this.ordered) {
+    for (const { file, ast } of this.documents) {
       for (const model of ast.models ?? []) {
         for (const item of (model.elements ?? []) as AstNodeLike[]) {
           if (!isExtendElement(item)) continue;
@@ -368,7 +369,7 @@ export class WorkspaceIndex {
 
   /** Position of a named file in the specification merge order. */
   documentOrder(file: string): number {
-    return this.ordered.findIndex(document => document.file === file);
+    return this.documents.findIndex(document => document.file === file);
   }
 
   /** Local model elements that survive native kind and parent filtering. */
@@ -378,7 +379,7 @@ export class WorkspaceIndex {
     if (splitImportedFqn(fqn)) return true;
     if (this.nativeElements === undefined) {
       const candidates = new Set<string>();
-      for (const { ast } of this.ordered) {
+      for (const { ast } of this.documents) {
         forEachElementDeclaration(ast, (node, id) => {
           if (this.elementKind(node.kind?.$refText)) candidates.add(id);
         });
@@ -491,7 +492,7 @@ export class WorkspaceIndex {
   extendRelationBlockList(): ReadonlyArray<{ key: string; block: ExtendRelationBlockRef }> {
     if (this.relationExtendList) return this.relationExtendList;
     const list: Array<{ key: string; block: ExtendRelationBlockRef }> = [];
-    for (const { file, ast } of this.ordered) {
+    for (const { file, ast } of this.documents) {
       for (const block of resolveExtendRelations(ast, this)) {
         // The title of a block is compared as written (no specification title).
         const key = relationFingerprint(

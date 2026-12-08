@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { LikeC4Mutator } from '../../src/index.js';
+import { C4Parser, C4Query, LikeC4Mutator, WorkspaceIndex } from '../../src/index.js';
 import { runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
@@ -18,6 +18,39 @@ const relation = (props?: string, definitions = views) => ({
   [file]: `specification { element sys }\nmodel {\n  a = sys\n  b = sys\n  a -> b 'reads'${props === undefined ? '' : ` {\n${props}\n  }`}\n}\n`,
   'views.c4': definitions,
   'extension.c4': "model { extend a -> b 'reads' { metadata { owner 'ext' } } }\n",
+});
+
+it('N01 resolves navigation across the documents of the public C4Query workspace', () => {
+  const parser = new C4Parser();
+  const model = parser.parse(`
+    specification { element sys }
+    model {
+      a = sys
+      b = sys
+      a -> b 'Only external' { navigateTo external }
+      a -> b 'Duplicate only' { navigateTo duplicate }
+      a -> b 'Fallback' { navigateTo duplicate navigateTo later }
+      a -> b 'Local' { navigateTo local }
+    }
+    views { dynamic view local { a -> b } }
+  `).ast;
+  const first = parser.parse('views { dynamic view external { a -> b } dynamic view duplicate { a -> b } }').ast;
+  const second = parser.parse('views { dynamic view duplicate { b -> a } dynamic view later { a -> b } }').ast;
+  const workspace = new WorkspaceIndex([
+    { file: 'model.c4', ast: model },
+    { file: 'views/one.c4', ast: first },
+    { file: 'views\\one.c4', ast: second },
+  ], undefined, file => file);
+  expect(new C4Query(model, workspace).getRelationships().map(r => [r.title, r.navigateTo])).toEqual([
+    ['Only external', { text: 'external', target: 'external' }],
+    ['Duplicate only', { text: 'duplicate', target: null }],
+    ['Fallback', { text: 'later', target: 'later' }],
+    ['Local', { text: 'local', target: 'local' }],
+  ]);
+  expect(new C4Query(model).getRelationships().map(r => r.navigateTo)).toEqual([
+    { text: 'external', target: null }, { text: 'duplicate', target: null },
+    { text: 'duplicate', target: null }, { text: 'local', target: 'local' },
+  ]);
 });
 
 it.each([

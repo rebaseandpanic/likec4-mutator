@@ -130,7 +130,10 @@ export class C4Query {
   getRelationships(opts?: { sourceFqn?: string; targetFqn?: string }): RelationshipInfo[] {
     const relations = resolveRelations(this.ast, this.workspace).map((r) =>
       toRelationshipInfo(r, this.workspace, text => {
-        this.views ??= new ViewIndex([this.ast]);
+        this.views ??= new ViewIndex(
+          this.workspace.documents.map(({ file, ast }) => file === undefined ? ast : { file, ast }),
+          this.workspace.fileKey,
+        );
         return this.views.declarationsOf(text).filter(view => view.type === 'dynamic').length === 1;
       }, this.presentation),
     );
