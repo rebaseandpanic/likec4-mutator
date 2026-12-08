@@ -219,6 +219,7 @@ const GLOBAL_REFERENCE_TYPES: Readonly<Record<string, { kind: GlobalReferenceKin
 
 /** The catalogue of one generation of the indices. */
 export class ReferenceCatalogue {
+  private entriesBySite?: Map<string, Map<CatalogueEntry['role'], CatalogueEntry[]>>;
   /**
    * @param documents - The documents the entries are written in, in LikeC4's document order
    * @param list      - Every entry, per document in source order
@@ -269,6 +270,37 @@ export class ReferenceCatalogue {
   /** Every entry, per document in source order, documents in LikeC4's document order. */
   entries(): readonly CatalogueEntry[] {
     return this.list;
+  }
+
+  /** Find the sole authored reference inside the given file range and role. */
+  uniqueWithin(file: string, role: CatalogueEntry['role'], range: { offset: number; end: number }): CatalogueEntry | undefined {
+    if (!this.entriesBySite) {
+      this.entriesBySite = new Map();
+      for (const entry of this.list) {
+        let roles = this.entriesBySite.get(entry.file);
+        if (!roles) this.entriesBySite.set(entry.file, roles = new Map());
+        let entries = roles.get(entry.role);
+        if (!entries) roles.set(entry.role, entries = []);
+        entries.push(entry);
+      }
+    }
+    const entries = this.entriesBySite.get(file)?.get(role);
+    if (!entries) return undefined;
+    let low = 0;
+    let high = entries.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (entries[middle]!.offset < range.offset) low = middle + 1;
+      else high = middle;
+    }
+    let match: CatalogueEntry | undefined;
+    for (let i = low; i < entries.length && entries[i]!.offset <= range.end; i++) {
+      const entry = entries[i]!;
+      if (entry.end > range.end) continue;
+      if (match) return undefined;
+      match = entry;
+    }
+    return match;
   }
 
   /** The entries whose target is the element `fqn` or lies below it, a path through an instance included. */

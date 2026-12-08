@@ -4977,12 +4977,10 @@ export class LikeC4Mutator {
       }
       const at = (entry: CatalogueEntry, catalogue: ReferenceCatalogue): CatalogueEntry => {
         const site = sites.get(entry)!;
-        const matches = catalogue.entries().filter(candidate => candidate.role === entry.role && candidate.file === site.file &&
-          within(site.range, candidate.offset, candidate.end));
-        if (matches.length !== 1) throw projectReferenceError(project, field, entry, 'has no identifiable authored site after this edit');
-        const [now] = matches;
-        sites.set(entry, now!);
-        return now!;
+        const now = catalogue.uniqueWithin(site.file, entry.role, site.range);
+        if (!now) throw projectReferenceError(project, field, entry, 'has no identifiable authored site after this edit');
+        sites.set(entry, now);
+        return now;
       };
       const reconnected = new Map<string, TextEdit[]>();
       const rewrittenTargets = new Set<CatalogueEntry>();

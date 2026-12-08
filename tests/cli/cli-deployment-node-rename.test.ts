@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentCommandFlags, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const command = 'rename-deployment-node';
 const files = {
@@ -18,9 +18,7 @@ it('TC-015 registers node rename, rewrites the strict receiver and addresses the
   ]);
   expect([root.code, help.code, standalone.code, batch.code]).toEqual([0, 0, 0, 0]);
   expect(root.stdout).toMatch(/^  rename-deployment-node\b/m);
-  expect(help.stdout).toMatch(/--id <[^>]+>/);
-  expect(help.stdout).toMatch(/--new-name <[^>]+>/);
-  expect(help.stdout).not.toContain('--fqn');
+  expectDeploymentCommandFlags(help.stdout, ['--id', '--new-name']);
   expect(JSON.parse(standalone.stdout)).toEqual({ operation: 'renameDeploymentNode', result: { id: 'west', changedFiles: ['owner.c4', 'receiver.c4'] } });
   expect(standalone.files).toEqual({
     'owner.c4': 'specification { deploymentNode zone }\ndeployment { zone west }\n',

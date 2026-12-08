@@ -2,6 +2,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildProgram } from '../../src/cli/program.js';
+import { expect } from 'vitest';
+
+export function expectDeploymentCommandFlags(help: string, fields: readonly string[]): void {
+  const flags = [...help.matchAll(/^[ \t]+(?:-[a-z],\s+)?(--[a-z][a-z-]*)\b/gm)].map(match => match[1]);
+  const shared = ['--dir', '--help', '--json', '--output', '--project'];
+  expect(flags.filter(flag => shared.includes(flag!)).sort()).toEqual(shared);
+  expect(flags.filter(flag => !shared.includes(flag!)).sort()).toEqual([...fields].sort());
+}
 
 export async function runDeploymentCli(args: readonly string[]) {
   let stdout = '';
