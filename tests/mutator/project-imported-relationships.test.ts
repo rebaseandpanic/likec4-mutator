@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { C4Parser, InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { expectDeploymentDecodeError } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, expectValidLikeC4, linkedCatalogueReferences, nativeLogicalProjects } from '../helpers/likec4-model.js';
 
@@ -255,6 +255,28 @@ it.each([false, true])('E03 rejects dot when an authored receiver is absent from
   expect(mutator.serialize()).toEqual(before);
   expect(mutator.getRelationships(filter)).toEqual(authored);
   expect(await nativeLogicalProjects({ ...files, ...mutator.serialize() }, scopedProjects)).toEqual(nativeBefore);
+});
+
+it.each(['unrecovered receiver', 'damaged destination'] as const)('E03 refuses a dot extension with a %s', async scenario => {
+  const owner = 'app/base.c4';
+  const damaged = scenario === 'damaged destination' ? scopedFile : 'app/damaged.c4';
+  const files = {
+    [owner]: relationshipSpec + "model { client = service sink = service client -[calls]-> sink 'reads' }\n",
+    [scopedFile]: 'model {}\n',
+    [damaged]: scenario === 'damaged destination' ? 'model {}\nviews {\n' : "model {}\nclient -[calls]-> sink 'reads'\n",
+  };
+  const projects = [{ root: 'app', config: { name: 'app' } }];
+  expect(new C4Parser().parse(files[damaged]).errors.length).toBeGreaterThan(0);
+  const native = await nativeLogicalProjects(files, projects);
+  expect(native.app.relations.map(r => [r.file, r.title])).toEqual([[owner, 'reads']]);
+  const configs = { 'app/likec4.config.json': '{name:"app"}' };
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const before = m.getRelationships();
+  expect(before).toMatchObject([{ sourceFqn: 'client', targetFqn: 'sink' }]);
+  expect(() => m.addRelationshipExtend(extensionSelector, { file: scopedFile, kindForm: 'dot', metadata: { proof: 'new' } }))
+    .toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'source' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.getRelationships()).toEqual(before);
 });
 
 it.each([
