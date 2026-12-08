@@ -78,6 +78,7 @@ it('Local and workspace kind and declaration selection', () => {
   const zAst = parser.parse(z).ast;
   const aAst = parser.parse(a).ast;
   const index = new WorkspaceIndex([{ ast: zAst, file: 'z.c4' }, { ast: aAst, file: 'a.c4' }]);
+  expect(['a.c4', 'z.c4', 'missing.c4'].map(name => index.documentOrder(name))).toEqual([0, 1, -1]);
   const localZ = new C4Query(zAst, index).getSpecification();
   const localA = new C4Query(aAst, index).getSpecification();
   const project = LikeC4Mutator.fromFiles({ 'z.c4': z, 'a.c4': a }).getSpecification()!;

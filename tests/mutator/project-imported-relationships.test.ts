@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { expectDeploymentDecodeError } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, expectValidLikeC4, linkedCatalogueReferences, nativeLogicalProjects } from '../helpers/likec4-model.js';
 
 const extensionSelector = { source: 'client', target: 'sink', matchKind: 'calls', matchTitle: 'reads' };
@@ -116,8 +117,44 @@ const sharedHealth = relationshipSpec + `model {
   extend monitor -[calls]-> registry 'health' { metadata { owner 'ops' } }
 }\n`;
 
+it.each(['imported', 'early child'] as const)('E01 applies a directed dot extension to the native %s receiver', async scope => {
+  const owner = 'app/z-owner.c4';
+  const earlier = 'app/a-child.c4';
+  const destination = 'app/extension.c4';
+  const provider = 'provider/model.c4';
+  const imported = scope === 'imported';
+  const target = imported ? 'remote.child' : 'parent.child';
+  const statement = `client -[calls]-> ${target} 'reads'`;
+  const directive = imported ? "import remote from 'provider'\n" : '';
+  const files = {
+    [owner]: directive + relationshipSpec + `model { client = service ${imported ? '' : 'parent = service '}${statement} }\n`,
+    [destination]: directive + 'model {}\n',
+    ...(imported ? { [provider]: 'specification { element service }\nmodel { remote = service { child = service } }\n' }
+      : { [earlier]: 'model { extend parent { child = service } }\n' }),
+  };
+  const projects = (imported ? ['app', 'provider'] : ['app']).map(name => ({ root: name, config: { name } }));
+  const configs = Object.fromEntries(projects.map(({ root, config }) => [`${root}/likec4.config.json`, JSON.stringify(config)]));
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const before = (await nativeLogicalProjects(files, projects)).app;
+  expect(before.relations).toMatchObject([{ file: owner, offset: files[owner].indexOf(statement), title: 'reads' }]);
+  expect(app.addRelationshipExtend({ ...extensionSelector, target: imported ? '@provider.remote.child' : target }, {
+    file: destination, kindForm: 'dot', metadata: { proof: scope },
+  })).toEqual({ changedFiles: [destination], merged: false });
+  const edited = app.serialize();
+  expect(edited[destination]).toContain(`extend client .calls ${target} 'reads'`);
+  const after = (await nativeLogicalProjects(edited, projects)).app;
+  expect(after.relations).toEqual(before.relations.map(relation => ({ ...relation, metadata: { proof: scope } })));
+  const sourceFile = imported ? provider : earlier;
+  expect(after.bindings.map(({ text, declaration }) => [text, declaration])).toEqual([
+    ['client', { file: owner, offset: files[owner].indexOf('client = service') }],
+    [target, { file: sourceFile, offset: files[sourceFile]!.indexOf('child = service') }],
+  ]);
+  expect(after.warnings).toEqual([]);
+});
+
 it.each(['create', 'merge'] as const)('E02 proves the physical scope and native receivers on dot %s', async mode => {
   const existingHeader = "extend client -[calls]-> worker 'reads'";
+  const neighbor = "extend monitor -[calls]-> registry 'health' { metadata { untouched 'neighbor' } }";
   const files = {
     [scopedFile]: `model {
   client = service
@@ -128,6 +165,7 @@ model {
   west = service { worker = service }
   client -[calls]-> worker 'reads'
   ${existingHeader} { metadata { old 'value' } }
+  ${neighbor}
 }\n`,
     [sharedFile]: sharedHealth,
     [guestFile]: "model { backup = service }\n",
@@ -160,6 +198,7 @@ model {
   })).toEqual({ changedFiles: [scopedFile], merged: mode === 'merge' });
   const edited = mutator.serialize();
   expect(edited[scopedFile]).toContain(mode === 'merge' ? existingHeader : "extend client .calls east.worker 'reads'");
+  expect(edited[scopedFile]).toContain(neighbor);
   expect(edited[sharedFile]).toBe(files[sharedFile]);
   const after = await nativeLogicalProjects({ ...files, ...edited }, scopedProjects);
   expect(after.app.warnings).toEqual([]);
@@ -181,13 +220,14 @@ model {
 
 it.each([false, true])('E03 rejects dot when an authored receiver is absent from the native builder (merge=%s)', async merge => {
   const owner = 'app/base.c4';
+  const target = merge ? 'parent.sink' : 'sink';
   const files = {
     [owner]: `model {
   client = service
-  sink = unknown
-  client -[calls]-> sink 'reads'
+  ${merge ? 'parent = unknown { sink = service }' : 'sink = unknown'}
+  client -[calls]-> ${target} 'reads'
 }\n`,
-    [scopedFile]: merge ? "model { extend client -[calls]-> sink 'reads' { metadata { old 'value' } } }\n" : 'model {}\n',
+    [scopedFile]: merge ? `model { extend client -[calls]-> ${target} 'reads' { metadata { old 'value' } } }\n` : 'model {}\n',
     [sharedFile]: sharedHealth,
     [guestFile]: "model { backup = service }\n",
   };
@@ -197,15 +237,23 @@ it.each([false, true])('E03 rejects dot when an authored receiver is absent from
   expect(workspace.select('app').editableFiles).not.toContain(sharedFile);
   const before = mutator.serialize();
   const nativeBefore = await nativeLogicalProjects(files, scopedProjects);
-  const authored = mutator.getRelationships({ sourceFqn: 'client', targetFqn: 'sink' });
+  const filter = { sourceFqn: 'client', targetFqn: target };
+  const authored = mutator.getRelationships(filter);
   expect(authored).toHaveLength(1);
   expect(authored[0]?.extendedBy ?? []).toHaveLength(merge ? 1 : 0);
   expect(nativeBefore.app.relations.map(({ title }) => title)).toEqual(['health']);
   expect(nativeBefore.app.warnings).toEqual([]);
-  expect(() => mutator.addRelationshipExtend(extensionSelector, { file: scopedFile, kindForm: 'dot', metadata: { new: 'value' } }))
-    .toThrow(expect.objectContaining({ field: 'source' }));
+  const links = await linkedCatalogueReferences(files, { configuredProjects: scopedProjects, declarationLocations: true });
+  expect(links.filter(ref => ref.file === owner && ref.role === 'relationship-endpoint').map(({ text, declaration }) => [text, declaration])).toEqual([
+    ['client', { file: owner, offset: files[owner].indexOf('client = service') }],
+    [target, { file: owner, offset: files[owner].indexOf(merge ? 'sink = service' : 'sink = unknown') }],
+  ]);
+  expect(() => mutator.addRelationshipExtend({ ...extensionSelector, target }, { file: scopedFile, kindForm: 'dot', metadata: { new: 'value' } }))
+    .toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'source', ...(merge && {
+      related: [expect.objectContaining({ file: scopedFile, line: 1, column: 9, construct: 'extend-block' })],
+    }) }));
   expect(mutator.serialize()).toEqual(before);
-  expect(mutator.getRelationships({ sourceFqn: 'client', targetFqn: 'sink' })).toEqual(authored);
+  expect(mutator.getRelationships(filter)).toEqual(authored);
   expect(await nativeLogicalProjects({ ...files, ...mutator.serialize() }, scopedProjects)).toEqual(nativeBefore);
 });
 
@@ -226,6 +274,49 @@ it.each([
     file: extensionFile, kindForm: form as 'dot', metadata: { new: 'value' },
   })).toThrow(expect.objectContaining({ field: 'kindForm' }));
   expect(mutator.serialize()).toEqual(files);
+  if (form === 'unknown') {
+    expectDeploymentDecodeError({ op: 'addRelationshipExtend', ...extensionSelector, file: extensionFile, kindForm: form,
+      metadata: { new: 'value' } }, 'kindForm');
+  }
+});
+
+it('E03 refuses a competing unresolved destination extension with its exact source site', () => {
+  const files = {
+    'model.c4': relationshipSpec + "model { client = service east = service { sink = service } client -[calls]-> east.sink 'reads' }\n",
+    [extensionFile]: "model { west = service { sink = service } }\nmodel { elsewhere = service { sink = service } }\nmodel {\n  extend client -[calls]-> sink 'reads' { metadata { old 'value' } }\n}\n",
+  };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const before = mutator.getRelationships();
+  expect(() => mutator.addRelationshipExtend({ ...extensionSelector, target: 'east.sink' }, {
+    file: extensionFile, kindForm: 'dot', metadata: { fresh: 'value' },
+  })).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'source',
+    related: [{ file: extensionFile, line: 4, column: 3, construct: 'extend-block' }],
+  }));
+  expect(mutator.serialize()).toEqual(files);
+  expect(mutator.getRelationships()).toEqual(before);
+});
+
+it.each(['dot missing target', 'bound missing source', 'flat unresolved'] as const)('E03 keeps the endpoint contract for %s', async mode => {
+  const owner = 'app/owner.c4';
+  const destination = 'app/extension.c4';
+  const sourceMissing = mode === 'bound missing source';
+  const source = sourceMissing ? 'missing' : 'client';
+  const target = sourceMissing ? 'sink' : 'missing';
+  const files = { [owner]: relationshipSpec + `model { ${sourceMissing ? 'sink' : 'client'} = service ${source} -[calls]-> ${target} 'reads' }\n`,
+    [destination]: 'model {}\n' };
+  const mutator = mode === 'flat unresolved' ? LikeC4Mutator.fromFiles(files)
+    : (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: { 'app/likec4.config.json': '{name:"app"}' } })).bind('app');
+  const add = () => mutator.addRelationshipExtend({ source, target }, {
+    file: destination, kindForm: mode === 'dot missing target' ? 'dot' : 'bracket', metadata: { old: 'authored' },
+  });
+  if (mode === 'flat unresolved') {
+    expect(add()).toEqual({ changedFiles: [destination], merged: false });
+    expect(mutator.serialize()[destination]).toContain(`extend ${source} -[calls]-> ${target} 'reads'`);
+    expect(mutator.serialize()[owner]).toBe(files[owner]);
+  } else {
+    expect(add).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'source' }));
+    expect(mutator.serialize()).toEqual(files);
+  }
 });
 
 it('E03 keeps shared consent and metadata conflict checks on dot merge', async () => {
