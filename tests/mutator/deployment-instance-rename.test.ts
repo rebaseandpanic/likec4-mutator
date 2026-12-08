@@ -22,7 +22,7 @@ it.each([true, false])('TC-030 renames a cross-file instance while preserving th
   const links = await linkedCatalogueReferences(written, { deploymentPathLocations: true });
   expect(links).toEqual(expect.arrayContaining([
     expect.objectContaining({ role: 'deployment-relationship-endpoint', target: { deployment: 'prod.gateway', element: 'api.leaf' },
-      deploymentPath: expect.arrayContaining([{ file: 'a-owner.c4', offset: files['a-owner.c4'].indexOf('service leaf') + 'service '.length }]) }),
+      deploymentPath: expect.arrayContaining([{ file: 'a-owner.c4', offset: files['a-owner.c4'].indexOf('service leaf') }]) }),
     expect.objectContaining({ role: 'predicate-item', target: { deployment: 'prod.gateway' } }),
   ]));
   expect((await buildLikeC4Model(written)).deployments.getters['prod.gateway']).toMatchObject({ technology: 'Node.js', description: 'Own' });
