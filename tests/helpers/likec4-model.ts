@@ -1732,8 +1732,11 @@ function catalogueEntries(
       let first = node as FqnRefNode;
       while (node.$type === 'FqnRef' && first.parent) first = first.parent;
       const imported = options.importLocations && node.$type === 'FqnRef' ? first.value.ref : undefined;
-      const importSite = imported?.$type === 'Imported' && imported.$cstNode
-        ? { file: fileName(AstUtils.getDocument(imported)), offset: imported.$cstNode.offset } : undefined;
+      const importToken = imported?.$type === 'Imported'
+        ? (imported as AstNode & { imported: LinkedRef & { $refNode?: CstNode } }).imported.$refNode
+        : undefined;
+      const importSite = imported && importToken
+        ? { file: fileName(AstUtils.getDocument(imported)), offset: importToken.offset } : undefined;
       const deploymentPath: Array<{ file: string; offset: number } | null> = [];
       if ((options.deploymentPathLocations && role === 'deployment-relationship-endpoint' && node.$type === 'FqnRef') ||
           (options.strictDeploymentPathLocations && role === 'extend-node-target' && node.$type === 'StrictFqnRef')) {
