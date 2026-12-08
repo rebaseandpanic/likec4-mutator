@@ -455,15 +455,15 @@ it('I02 refuses to clear decorations contributed to two authored receivers', () 
   expect(m.getRelationships()).toEqual(before);
 });
 
-it.each(['visible', 'hidden', 'keep title'] as const)('I02 resolves a rewritten dot extension in its own import scope (%s)', async visibility => {
+it.each(['visible', 'hidden', 'keep title', 'insert title'] as const)('I02 resolves a rewritten dot extension in its own import scope (%s)', async scenario => {
   const owner = 'app/model.c4';
   const ext = 'app/extends.c4';
   const provider = 'provider/model.c4';
-  const title = visibility === 'keep title' ? '"reads"' : "'reads'";
+  const title = scenario === 'insert title' ? '' : scenario === 'keep title' ? ' "reads"' : " 'reads'";
   const files = {
     [owner]: "import remote from 'provider'\nimport alternate from 'other'\n" + spec +
-      `model { scope = sys { client = sys client .one remote.first ${title} } }\n`,
-    [ext]: `import remote from 'provider'\nmodel { extend scope.client .one remote.first ${title} { metadata { owner 'ops' } } }\n`,
+      `model { scope = sys { client = sys client .one remote.first${title} } }\n`,
+    [ext]: `import remote from 'provider'\nmodel { extend scope.client .one remote.first${title} { metadata { owner 'ops' } } }\n`,
     [provider]: spec + 'model { remote = sys { first = sys second = sys } }\n',
     'other/model.c4': spec + 'model { alternate = sys }\n',
   };
@@ -473,9 +473,18 @@ it.each(['visible', 'hidden', 'keep title'] as const)('I02 resolves a rewritten 
   const selector = { source: 'scope.client', target: '@provider.remote.first' };
   const before = m.getRelationships();
   expect(before.map(r => r.extendedBy?.map(block => block.address?.file))).toEqual([[ext]]);
-  const patch = { identity: { target: visibility === 'hidden' ? '@other.alternate' : '@provider.remote.second' },
-    ...(visibility !== 'keep title' && { label: 'fetches' }) };
-  if (visibility === 'hidden') {
+  if (scenario === 'insert title') {
+    expect(before[0]?.title ?? '').toBe('');
+    const nativeBefore = (await nativeLogicalProjects(files, projects)).app;
+    expect(nativeBefore.warnings).toEqual([]);
+    expect(nativeBefore.relations).toMatchObject([{
+      file: owner, target: { model: 'remote.first' }, metadata: { owner: 'ops' },
+    }]);
+    expect(nativeBefore.relations[0]?.title ?? '').toBe('');
+  }
+  const patch = { identity: { target: scenario === 'hidden' ? '@other.alternate' : '@provider.remote.second' },
+    ...(scenario !== 'keep title' && { label: 'fetches' }) };
+  if (scenario === 'hidden') {
     expect(() => m.updateRelationship(selector, patch)).toThrow(expect.objectContaining({ field: 'identity.target' }));
     expect(m.serialize()).toEqual(files);
     expect(m.getRelationships()).toEqual(before);
@@ -483,13 +492,19 @@ it.each(['visible', 'hidden', 'keep title'] as const)('I02 resolves a rewritten 
   }
   expect(m.updateRelationship(selector, patch).changedFiles.toSorted()).toEqual([ext, owner]);
   const written = m.serialize();
-  const writtenTitle = visibility === 'keep title' ? title : "'fetches'";
-  expect(written).toEqual({ ...files, [owner]: files[owner].replace(`remote.first ${title}`, `remote.second ${writtenTitle}`),
-    [ext]: files[ext].replace(`remote.first ${title}`, `remote.second ${writtenTitle}`) });
+  const writtenTitle = scenario === 'keep title' ? title : " 'fetches'";
+  const expectedTitle = scenario === 'keep title' ? 'reads' : 'fetches';
+  expect(written).toEqual({ ...files, [owner]: files[owner].replace(`remote.first${title}`, `remote.second${writtenTitle}`),
+    [ext]: files[ext].replace(`remote.first${title}`, `remote.second${writtenTitle}`) });
   const { app } = await nativeLogicalProjects(written, projects);
   expect(app.warnings).toEqual([]);
-  expect(app.relations).toMatchObject([{ file: owner, source: { model: 'scope.client' }, target: { model: 'remote.second' }, metadata: { owner: 'ops' } }]);
-  expect(m.getRelationships()).toMatchObject([{ sourceFqn: 'scope.client', targetFqn: '@provider.remote.second', metadata: { owner: 'ops' } }]);
+  expect(app.relations).toMatchObject([{
+    file: owner, source: { model: 'scope.client' }, target: { model: 'remote.second' }, title: expectedTitle, metadata: { owner: 'ops' },
+  }]);
+  expect(m.getRelationships()).toMatchObject([{
+    sourceFqn: 'scope.client', targetFqn: '@provider.remote.second', title: expectedTitle, metadata: { owner: 'ops' },
+    extendedBy: [{ address: { file: ext, occurrence: 1 }, sourceRange: { offset: files[ext].indexOf('extend ') } }],
+  }]);
   expect(app.bindings).toMatchObject([
     { file: ext, text: 'scope.client', declaration: { file: owner, offset: written[owner]!.indexOf('client = sys') } },
     { file: ext, text: 'remote.second', declaration: { file: provider, offset: files[provider].indexOf('second = sys') } },
