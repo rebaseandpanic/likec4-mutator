@@ -146,16 +146,19 @@ describe('implicit relationships authored in an extension', SLOW, () => {
     expect(error).toMatchObject({ reason: 'indeterminate-extend-set', related: expect.arrayContaining([expect.objectContaining(related)]) });
   });
 
-  it('accepts a proven contribution set with an unrelated diagnostic', () => {
+  it.each([false, true])('accepts a proven contribution set with an unrelated diagnostic (same file: %s)', sameFile => {
     const damaged = 'model {\n  unrelated =\n}\n';
     const matching = "model {\n  extend app -> ext 'uses' { #t }\n}\n";
-    const mutator = LikeC4Mutator.fromFiles({
-      ...FILES, 'selected.c4': SELECTED_RELATION_BODY, 'contrib.c4': matching, 'damaged.c4': damaged,
-    });
+    const files = {
+      ...FILES, 'selected.c4': SELECTED_RELATION_BODY, 'contrib.c4': (sameFile ? damaged : '') + matching,
+      'damaged.c4': sameFile ? 'model {}\n' : damaged,
+    };
+    const mutator = LikeC4Mutator.fromFiles(files);
     expect(mutator.validate()).not.toEqual([]);
     mutator.addRelationship('app', 'ext', 'uses', { extend: EXTEND, shared: true });
     expect(mutator.getRelationships()).toMatchObject([{ title: 'uses', extendedBy: [{ file: 'contrib.c4', tags: ['t'] }] }]);
-    expect(mutator.serialize()['damaged.c4']).toBe(damaged);
+    expect(mutator.serialize()['damaged.c4']).toBe(files['damaged.c4']);
+    expect(mutator.serialize()['contrib.c4']).toBe(files['contrib.c4']);
   });
 });
 
