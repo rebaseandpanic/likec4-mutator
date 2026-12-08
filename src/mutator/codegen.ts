@@ -390,7 +390,7 @@ function relationshipTexts(
 }
 
 /**
- * The connector of a model relationship: `->`, `<->`, `-[kind]->`,
+ * The connector of a relationship: `->`, `<->`, `-[kind]->`,
  * `-[kind]<->` or `.kind` (the dot form has no bidirectional spelling).
  */
 export function relationshipConnector(kind: string | undefined, kindForm: 'bracket' | 'dot' | undefined, bidirectional: boolean | undefined): string {
@@ -514,8 +514,7 @@ export interface GenerateDeploymentRelationshipOpts {
 export function generateDeploymentRelationship(opts: GenerateDeploymentRelationshipOpts, lineEnding: LineEnding = '\n'): string {
   const { indent, source, target, kind, bidirectional, title, description, technology, tags, links, metadata, style } =
     opts;
-  const arrow = bidirectional ? '<->' : '->';
-  const connector = kind === undefined ? arrow : `-[${kind}]${arrow}`;
+  const connector = relationshipConnector(kind, undefined, bidirectional);
   let result = `${indent}${source} ${connector} ${target}`;
   const { inline, textLiterals } = relationshipTexts(indent, lineEnding, { title, description, technology }, 'title');
   result += inline;

@@ -15,7 +15,7 @@ import { extendOccurrences, type ExtendBlockRef, type WorkspaceIndex } from '../
 import { BodyInsertions } from './body-layout.js';
 import { checkBraceBalance } from './brace-balance.js';
 import { buildRemovalEdit, buildReplaceTagsInPlaceEdit, planBodyLinkReplacement, type BodyOwnerNode } from './cst-helpers.js';
-import { escapeString, formatLinkUrl, formatTag, generateBody } from './codegen.js';
+import { escapeString, formatLinkUrl, formatTag, generateBody, relationshipConnector } from './codegen.js';
 import { getNodeIndent } from './indent.js';
 import { buildReplaceMetadataEditOnNode } from './metadata-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
@@ -305,12 +305,11 @@ export function generateElementExtend(indent: string, fqn: string, contributions
  * is one.  LikeC4 matches the block by all of them.
  */
 function relationExtendHeader(identity: RelationIdentity, written?: { source: string; target: string; titleLiteral?: string }): string {
-  const kind = identity.kind;
-  const arrow = kind ? `-[${kind}]${identity.isBidirectional ? '<->' : '->'}` : identity.isBidirectional ? '<->' : '->';
+  const connector = relationshipConnector(identity.kind, undefined, identity.isBidirectional);
   const source = written?.source ?? identity.sourceFqn;
   const target = written?.target ?? identity.targetFqn;
   const title = written?.titleLiteral ?? (identity.title === '' ? undefined : `'${escapeString(identity.title)}'`);
-  return `${source} ${arrow} ${target}${title === undefined ? '' : ` ${title}`}`;
+  return `${source} ${connector} ${target}${title === undefined ? '' : ` ${title}`}`;
 }
 
 /** The text of a new `extend a -> b { … }` block on a line indented by `indent`. */

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Use the same connector formatter for logical relationships, deployment relationships and logical relationship extensions. (lc4m-58, lc4m-58.2.2.1)
+
 ## [0.20.0] - 2026-12-08
 
 ### Added
