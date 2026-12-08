@@ -587,19 +587,36 @@ describe('removing one authored element extension', () => {
     reject(uncertain, 'fqn', () => uncertain.removeElementExtend(removeSelector));
   });
 
-  const receivers = ['none', 'explicit', 'implicit in element', 'implicit in extension'] as const;
-  it.each(receivers)('checks the last relationship match independently of endpoint survival (%s)', survivor => {
+  const receivers = [
+    { survivor: 'none', placement: 'before the cut' },
+    { survivor: 'none', placement: 'after the cut' },
+    { survivor: 'explicit', placement: 'after the cut' },
+    { survivor: 'implicit in element', placement: 'after the cut' },
+    { survivor: 'implicit in extension', placement: 'after the cut' },
+  ];
+  it.each(receivers)('checks the last relationship match ($survivor, $placement)', ({ survivor, placement }) => {
     const matching = "  extend app -> ext 'owned' { #keep }\n";
     const unused = "  extend app -> ext 'unused' { #old }\n";
     const remaining = survivor === 'implicit in extension'
       ? removeSource.replace('  extend app { #old }\n', "  extend app {\n    #old\n    -> ext 'owned'\n  }\n")
       : removeSource;
-    const source = remaining.slice(0, -2) + matching + unused + '}\n';
+    const source = placement === 'before the cut'
+      ? remaining.replace(removable, matching + removable)
+      : remaining.slice(0, -2) + matching + unused + '}\n';
     const base = survivor === 'implicit in element'
       ? BASE.replace('    child = service\n', "    child = service\n    -> ext 'owned'\n")
       : BASE;
-    const files = { 'base.c4': base, 'ext.c4': source,
-      'survivor.c4': survivor === 'explicit' ? "model {\n  app -> ext 'owned'\n}\n" : 'model {}\n' };
+    const expected = source.replace(removable, '');
+    const offset = expected.indexOf(matching.trim());
+    const otherBlock = matching.trim().replace("'owned'", "'other'");
+    const otherRelation = "other -> ext 'Unrelated'";
+    const model = 'model {\n';
+    const files = {
+      'base.c4': base, 'ext.c4': source,
+      'survivor.c4': survivor === 'explicit' ? "model {\n  app -> ext 'owned'\n}\n" : 'model {}\n',
+      'collision.c4': model + ' '.repeat(offset - model.length) + otherBlock + '\n}\n',
+      'unrelated.c4': model + ' '.repeat(offset + otherBlock.length - otherRelation.length - model.length) + otherRelation + '\n}\n',
+    };
     const mutator = LikeC4Mutator.fromFiles(files);
     if (survivor === 'none') {
       const error = reject(mutator, 'fqn', () => mutator.removeElementExtend(removeSelector));
@@ -610,11 +627,10 @@ describe('removing one authored element extension', () => {
       return;
     }
     expect(mutator.removeElementExtend(removeSelector)).toEqual({ changedFiles: ['ext.c4'] });
-    const expected = source.replace(removable, '');
     expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': expected });
-    expect(mutator.getRelationships()).toMatchObject([{ sourceFqn: 'app', targetFqn: 'ext', title: 'owned', tags: ['keep'], extendedBy: [{
+    expect(mutator.getRelationships({ sourceFqn: 'app' })).toMatchObject([{ sourceFqn: 'app', targetFqn: 'ext', title: 'owned', tags: ['keep'], extendedBy: [{
       address: { file: 'ext.c4', occurrence: 1 },
-      sourceRange: { offset: expected.indexOf(matching.trim()) },
+      sourceRange: { offset },
     }] }]);
   });
 
