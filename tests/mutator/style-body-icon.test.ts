@@ -171,6 +171,12 @@ ${deployment}
   const update = (icon: string | null) => kind === 'node' ? mutator.updateDeploymentNode(id, { style: { icon } })
     : mutator.updateDeploymentInstance(id, { style: { icon } });
   const effective = () => (kind === 'node' ? mutator.getDeploymentNode(id) : mutator.getDeploymentInstance(id))?.style?.icon;
+  const clearAbsentColor = { style: { color: null } };
+  expect(kind === 'node' ? mutator.updateDeploymentNode(id, clearAbsentColor) : mutator.updateDeploymentInstance(id, clearAbsentColor))
+    .toEqual({ changedFiles: [] });
+  expect(update('')).toEqual({ changedFiles: [] });
+  expect(mutator.serialize()['m.c4']).toBe(before);
+  expect(effective()).toBe('tech:go');
   update('tech:rust');
   expect(mutator.serialize()['m.c4']).toBe(before.replaceAll('icon tech:go', 'icon tech:rust').replace('tech:go;', 'tech:rust;'));
   expect(effective()).toBe('tech:rust');
