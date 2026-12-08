@@ -226,6 +226,51 @@ it.each([
 });
 
 it.each([
+  {
+    location: 'the immediate receiver', id: 'root.host', brokenFile: 'model.c4',
+    files: { 'model.c4': deploymentKinds + "deployment { zone root extend root☃ { host = vm 'Own' } }\n" },
+  },
+  {
+    location: 'a receiver ancestor declared in another file', id: 'root.branch.host', brokenFile: 'branch.c4',
+    files: {
+      'model.c4': deploymentKinds + "deployment { zone root extend root.branch { host = vm 'Own' } }\n",
+      'branch.c4': 'deployment { extend root☃ { zone branch } }\n',
+    },
+  },
+])('TC-004 refuses a recovered extend header at $location before changing kind or ordinary fields', ({ id, brokenFile, files }) => {
+  const sources = files as Record<string, string>;
+  const mutator = LikeC4Mutator.fromFiles(sources);
+  const source = sources[brokenFile]!;
+  const offset = source.indexOf('☃');
+  const linesBefore = source.slice(0, offset).split('\n');
+  const line = linesBefore.length;
+  const column = linesBefore.at(-1)!.length + 1;
+  expect(mutator.validate()).not.toEqual([]);
+  expect(mutator.getDeploymentNode(id)).toMatchObject({ kind: 'vm', title: 'Own' });
+  for (const patch of [{ kind: 'vm' }, { kind: 'rack', title: null }]) {
+    const error = expectRejected(mutator, 'id', id, () => mutator.updateDeploymentNode(id, patch));
+    expect(error.related).toEqual([{
+      project: 'default', file: brokenFile, line, column, construct: 'syntax-diagnostic',
+      range: { offset, end: offset + 1, line: line - 1, column: column - 1 },
+    }]);
+  }
+});
+
+it('TC-004 accepts a same-kind request with an unrelated recovered extend header in the same file', () => {
+  const files = { 'model.c4': deploymentKinds + `deployment {
+  zone root
+  extend root { host = vm 'Own' }
+  zone unrelated
+  extend unrelated☃ { other = vm }
+}
+` };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.validate()).not.toEqual([]);
+  expect(mutator.updateDeploymentNode('root.host', { kind: 'vm' })).toEqual({ changedFiles: [] });
+  expect(mutator.serialize()).toEqual(files);
+});
+
+it.each([
   ['bad.kind', ''], ['missing', ''], ['service', ''],
   ['rack', 'specification { deploymentNode rack }\n'], ['vm', 'specification { deploymentNode vm }\n'],
 ])('TC-005 refuses an invalid, missing or ambiguous requested kind %s', (kind, otherSpec) => {

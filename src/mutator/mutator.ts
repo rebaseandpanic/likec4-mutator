@@ -4644,12 +4644,35 @@ export class LikeC4Mutator {
         range && [this.deploymentWriteSite(file, range, 'deployment-path')]);
     }
     const receiver = declaration.frames.find(frame => frame.type === 'extend');
-    if (receiver && !new DeploymentResolver(this.deployments, this.workspace).proveExtensionReceiver(receiver.target)) {
+    if (!receiver) return name;
+    const path = new DeploymentResolver(this.deployments, this.workspace).proveExtensionReceiver(receiver.target);
+    if (!path) {
       const range = receiver.node.$cstNode;
       throw new InvalidWriteError('id', `cannot prove the enclosing deployment receiver '${receiver.target}' of '${declaration.id}'`,
         range && [this.deploymentWriteSite(file, range, 'extend-block')]);
     }
+    for (const owner of [declaration, ...path]) {
+      const enclosing = owner.frames.find(frame => frame.type === 'extend');
+      if (enclosing) this.proveDeploymentExtensionHeader(owner.file!, enclosing);
+    }
     return name;
+  }
+
+  private proveDeploymentExtensionHeader(file: string, { node, target }: Pick<DeploymentExtendRef, 'node' | 'target'>): void {
+    const doc = this.document(file);
+    const block = node.$cstNode;
+    const opening = (node.body?.['$cstNode'] as TextRange | undefined)?.offset;
+    if (block && opening !== undefined && block.offset < opening &&
+        doc.fullText.startsWith('extend', block.offset) && doc.fullText[opening] === '{') {
+      // Lexer recovery can leave the receiver path intact even when the gap before the brace is damaged.
+      const error = doc.errors.find(({ offset, length }) => offset <= opening && offset + Math.max(1, length) > block.offset);
+      if (!error) return;
+      const range = { offset: error.offset, end: error.offset + error.length };
+      throw new InvalidWriteError('id', `the enclosing deployment receiver '${target}' has a recovered header`,
+        [this.deploymentWriteSite(file, range, 'syntax-diagnostic')]);
+    }
+    throw new InvalidWriteError('id', `the enclosing deployment receiver '${target}' has no identifiable header`,
+      block && [this.deploymentWriteSite(file, block, 'extend-block')]);
   }
 
   private checkDeploymentKindAssignment(kind: string): void {

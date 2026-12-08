@@ -189,20 +189,20 @@ export class DeploymentResolver {
     return this.strictTarget(ref);
   }
 
-  /** Prove every prefix of an authored extension receiver in this project. */
-  proveExtensionReceiver(path: string): DeploymentDeclaration | undefined {
+  /** Return the unique authored declaration of every prefix of an extension receiver. */
+  proveExtensionReceiver(path: string): readonly DeploymentDeclaration[] | undefined {
+    const receivers: DeploymentDeclaration[] = [];
     let prefix = '';
-    let receiver: DeploymentDeclaration | undefined;
     for (const segment of path.split('.')) {
       prefix = prefix ? `${prefix}.${segment}` : segment;
       const declarations = this.index.declarations(prefix);
       const candidate = declarations[0];
-      if (declarations.length !== 1 || candidate?.type !== 'node' || candidate.parentId !== receiver?.id) {
+      if (declarations.length !== 1 || candidate?.type !== 'node' || candidate.parentId !== receivers.at(-1)?.id) {
         return undefined;
       }
-      receiver = candidate;
+      receivers.push(candidate);
     }
-    return receiver;
+    return receivers;
   }
 
   /**
