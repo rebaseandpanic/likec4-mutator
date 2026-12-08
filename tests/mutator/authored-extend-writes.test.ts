@@ -63,23 +63,37 @@ describe('authored extension selectors', () => {
     const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored, 'sole.c4': 'model {\n' + first + '}\n' });
     expect(mutator.updateElementExtend({ fqn: 'app', file: 'sole.c4' }, { tags: ['fresh'] })).toEqual({ changedFiles: ['sole.c4'] });
     const error = reject(mutator, 'occurrence', () => mutator.removeElementExtend({ fqn: 'app', file: 'ext.c4' }));
-    expect(error.related?.map(({ file, line, column }) => [file, line, column])).toEqual([['ext.c4', 2, 3], ['ext.c4', 4, 3]]);
+    const candidates = [
+      { file: 'ext.c4', line: 2, column: 3, construct: 'extend-block' },
+      { file: 'ext.c4', line: 4, column: 3, construct: 'extend-block' },
+    ];
+    expect(error).toBeInstanceOf(AuthoredExtendError);
+    expect(error).toMatchObject({ reason: 'ambiguous-occurrence', related: candidates });
+    const outOfRange = reject(mutator, 'occurrence', () => mutator.removeElementExtend({ ...address, occurrence: 3 }));
+    expect(outOfRange).toMatchObject({ reason: 'occurrence-out-of-range', related: candidates });
     expect(mutator.updateElementExtend(address, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
     expect(mutator.getElement('app')!.extendedBy.filter(entry => entry.file === 'ext.c4').map(entry => entry.tags)).toEqual([['keep'], ['fresh']]);
   });
 
-  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 3])('rejects nonselectable occurrence %s', occurrence => {
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])('rejects nonselectable occurrence %s', occurrence => {
     const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
     reject(mutator, 'occurrence', () => mutator.removeElementExtend({ ...address, occurrence }));
   });
 
   it.each([
-    { fqn: 'missing', file: 'ext.c4', field: 'fqn' },
-    { fqn: 'ext', file: 'ext.c4', field: 'fqn' },
-    { fqn: 'app', file: 'absent.c4', field: 'file' },
-  ])('rejects unmatched selection $fqn in $file', ({ fqn, file, field }) => {
+    { fqn: 'missing', file: 'ext.c4', field: 'fqn', reason: 'indeterminate-extend-set' },
+    { fqn: 'ext', file: 'ext.c4', field: 'fqn', reason: 'no-applicable-extend' },
+    { fqn: 'app', file: 'absent.c4', field: 'file', reason: undefined },
+    { fqn: 'app..child', file: 'ext.c4', field: 'fqn', reason: undefined },
+  ])('rejects unmatched selection $fqn in $file', ({ fqn, file, field, reason }) => {
     const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
-    reject(mutator, field, () => mutator.removeElementExtend({ fqn, file }));
+    const error = reject(mutator, field, () => mutator.removeElementExtend({ fqn, file }));
+    expect((error as AuthoredExtendError).reason).toBe(reason);
+  });
+
+  it.each([null, Object.assign(() => {}, address)])('refuses a non-object extension selector (%s)', selector => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
+    reject(mutator, 'file', () => mutator.removeElementExtend(selector as unknown as typeof address));
   });
 });
 
