@@ -270,6 +270,26 @@ it('TC-004 accepts a same-kind request with an unrelated recovered extend header
   expect(mutator.serialize()).toEqual(files);
 });
 
+it('TC-004 rejects an extension of an instance and checks extra fields on a kind-only patch', async () => {
+  const file = 'model.c4';
+  const text = 'extend root.unit { host = vm }';
+  const source = deploymentKinds + `model { service sample }\ndeployment { zone root { unit = instanceOf sample } ${text} }\n`;
+  const files = { [file]: source };
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({
+    file, role: 'extend-node-target', text: 'root.unit', target: null,
+  }));
+  expect(m.getDeploymentInstance('root.unit')).toMatchObject({ element: 'sample' });
+  const offset = source.indexOf(text);
+  const error = expectRejected(m, 'id', 'root.unit.host', () => m.updateDeploymentNode('root.unit.host', { kind: 'rack' }));
+  expect(error.related).toEqual([expect.objectContaining({ file, construct: 'extend-block', range: expect.objectContaining({ offset, end: offset + text.length }) })]);
+  expect(m.updateDeploymentNode('root.unit.host', { title: 'Authored' })).toEqual({ changedFiles: [file] });
+  expect(m.serialize()[file]).toContain("host = vm 'Authored'");
+
+  const patch = { kind: 'rack', unknownField: true };
+  expectRejected(m, 'unknownField', 'root', () => m.updateDeploymentNode('root', patch));
+});
+
 it.each([
   ['bad.kind', ''], ['missing', ''], ['service', ''],
   ['rack', 'specification { deploymentNode rack }\n'], ['vm', 'specification { deploymentNode vm }\n'],
@@ -277,7 +297,22 @@ it.each([
   const mutator = LikeC4Mutator.fromFiles({
     'model.c4': deploymentKinds + otherSpec + 'deployment { host = vm }\n',
   });
-  expectRejected(mutator, 'kind', 'host', () => mutator.updateDeploymentNode('host', { kind }));
+  const error = expectRejected(mutator, 'kind', 'host', () => mutator.updateDeploymentNode('host', { kind }));
+  if (otherSpec !== '') {
+    const file = 'model.c4';
+    const source = mutator.serialize()[file]!;
+    const prefix = 'deploymentNode ';
+    const keyword = prefix + kind;
+    const first = source.indexOf(keyword) + prefix.length;
+    const second = source.indexOf(keyword, first) + prefix.length;
+    expect(second).toBeGreaterThan(first);
+    expect(error.related).toEqual([first, second].map(offset => {
+      const line = source.slice(0, offset).split('\n').length;
+      const column = offset - source.lastIndexOf('\n', offset);
+      return { project: 'default', file, line, column, construct: 'kind-declaration',
+        range: { offset, end: offset + kind.length, line: line - 1, column: column - 1 } };
+    }));
+  }
 });
 
 it('TC-005 refuses declared reserved kind self and retains the host and descendant in LikeC4', async () => {
