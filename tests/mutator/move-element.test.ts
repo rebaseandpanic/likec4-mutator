@@ -617,6 +617,11 @@ describe('moving into selected authored extensions', () => {
     expect(m.moveElement('app.api', selected(1))).toEqual({ fqn: 'app.api', changedFiles: [] });
     expect(m.serialize()['ext.c4']).toBe(afterFirst);
     await expectValidLikeC4(m.serialize());
+
+    const earlier = { ...m.serialize(), 'ext.c4': afterFirst.replace('    one = service\n' + direct, direct + '    one = service\n') };
+    const alreadyPlaced = LikeC4Mutator.fromFiles(earlier);
+    expect(alreadyPlaced.moveElement('app.api', selected(1))).toEqual({ fqn: 'app.api', changedFiles: [] });
+    expect(alreadyPlaced.serialize()).toEqual(earlier);
   });
 
   it('requires a unique source even if an occurrence already contains the child', () => {
