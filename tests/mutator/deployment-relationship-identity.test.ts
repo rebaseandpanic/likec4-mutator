@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 import {
-  DeploymentRelationshipAmbiguityError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace,
+  C4Parser, DeploymentRelationshipAmbiguityError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace,
   type UpdateDeploymentRelationshipPatch,
 } from '../../src/index.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, nativeDeploymentRelation } from '../helpers/likec4-model.js';
 
 const file = 'deployment.c4';
@@ -128,7 +128,7 @@ const configs = {
 };
 
 it('U01 retains the physical instance and imported descendant in the original nested scope', { timeout: 120_000 }, async () => {
-  const files = { ...imported, [shared]: '' };
+  const files = { ...imported, [shared]: '', [main]: imported[main].replace('db = instanceOf remote', 'broken = instanceOf missing db = instanceOf remote') };
   const model = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
   const id = { source: { id: 'east.unit' }, target, title: 'Nested' };
   const into = { id: 'west.db', element: '@provider.remote.first' };
@@ -140,6 +140,30 @@ it('U01 retains the physical instance and imported descendant in the original ne
   expect(rel.target.declaration).toEqual({ file: provider, offset: imported[provider].indexOf('service first') });
   expect(rel.target.path).toContainEqual({ file: main, offset: text.indexOf('db = instanceOf remote') });
   expect(model.listDeploymentRelationships({ source: 'east.unit' })).toMatchObject([{ target: into, kind: 'calls', title: 'Nested' }]);
+  const second = { id: 'west.db', element: '@provider.remote.second' };
+  expect(model.updateDeploymentRelationship({ ...id, target: into }, { identity: { target: second } })).toEqual({ changedFiles: [main] });
+  const updated = model.serialize();
+  expect(updated).toEqual({ ...written, [main]: text.replace(".calls west.db.first 'Nested'", ".calls west.db.second 'Nested'") });
+  const next = await nativeDeploymentRelation(updated, main, updated[main]!.indexOf(".calls west.db.second 'Nested'"), ['provider', 'other', 'app']);
+  expect(next.source).toEqual(rel.source);
+  expect(next.target.declaration).toEqual({ file: provider, offset: imported[provider].indexOf('service second') });
+  expect(next.target.path).toContainEqual({ file: main, offset: text.indexOf('db = instanceOf remote') });
+  expect(model.listDeploymentRelationships({ source: 'east.unit' })).toMatchObject([{ target: second, kind: 'calls', title: 'Nested' }]);
+});
+
+it('U01 keeps a no-op and refuses an actual edit with recovered trailing syntax damage', () => {
+  const text = spec + nodes + "  east .calls west 'Owned'\n}\nviews {\n";
+  const files = { [file]: text };
+  expect(new C4Parser().parse(text).errors.length).toBeGreaterThan(0);
+  const m = LikeC4Mutator.fromFiles(files);
+  const old = { source, target, title: 'Owned' };
+  const before = m.listDeploymentRelationships();
+  expect(before.some(r => r.title === 'Owned')).toBe(true);
+  expect(m.updateDeploymentRelationship(old, { identity: { source, target, kind: 'calls', kindForm: 'dot', bidirectional: false } }))
+    .toEqual({ changedFiles: [] });
+  expect(() => m.updateDeploymentRelationship(old, { identity: { kind: 'streams' } })).toThrow(expect.objectContaining({ field: 'identity' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.listDeploymentRelationships()).toEqual(before);
 });
 
 it('U02 rejects unprovable identity fields and selected occurrences without changing bytes', async () => {
@@ -173,6 +197,9 @@ it('U02 rejects unprovable identity fields and selected occurrences without chan
     expect(model.serialize()).toEqual(before);
     expect(model.listDeploymentRelationships()).toEqual(originalReads);
   }
+  for (const [identity, field] of [[{ source: [] }, 'identity.source'], [{ target: { id: 'spare', extra: true } }, 'identity.target.extra']] as const) {
+    expectDeploymentDecodeError({ op: 'updateDeploymentRelationship', ...old, identity }, field);
+  }
 
   const legacy = LikeC4Mutator.fromFiles({ [file]: spec + nodes + "  east .unknown west 'Legacy'\n}\n" });
   expect(legacy.updateDeploymentRelationship({ source, target, title: 'Legacy' }, { title: 'Property only' })).toEqual({ changedFiles: [file] });
@@ -181,9 +208,39 @@ it('U02 rejects unprovable identity fields and selected occurrences without chan
     .toThrow(expect.objectContaining({ field: 'identity.kind' }));
 });
 
+it('U02 refuses a uniquely named child whose deployment parent has two physical declarations', async () => {
+  const text = spec + nodes + "  east -> west 'Owned'\n  zone duplicate { zone only }\n}\ndeployment { zone duplicate }\n";
+  const files = { [file]: text };
+  const hypothetical = text.replace("east -> west 'Owned'", "east -> only 'Owned'");
+  const native = await nativeDeploymentRelation({ [file]: hypothetical }, file, hypothetical.indexOf('east -> only'));
+  expect(native.target).toMatchObject({ binding: { deployment: 'duplicate.only' }, declaration: { file, offset: hypothetical.indexOf('zone only') } });
+  const m = LikeC4Mutator.fromFiles(files);
+  const before = m.listDeploymentRelationships();
+  expect(() => m.updateDeploymentRelationship({ source, target, title: 'Owned' }, { identity: { target: { id: 'only' } } }))
+    .toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'identity.target.id' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.listDeploymentRelationships()).toEqual(before);
+});
+
+it('U02 refuses an element reached through an instance with duplicate physical providers', async () => {
+  const text = spec + nodes + "  east -> west 'Owned'\n}\nmodel { service api }\n";
+  const files = { [file]: text };
+  const hypothetical = text.replace("east -> west 'Owned'", "east -> west.db.first 'Owned'");
+  const native = await nativeDeploymentRelation({ [file]: hypothetical }, file, hypothetical.indexOf('east -> west.db.first'));
+  expect(native.target).toMatchObject({ binding: { deployment: 'west.db', element: 'api.first' }, declaration: { file, offset: hypothetical.indexOf('service first') } });
+  const m = LikeC4Mutator.fromFiles(files);
+  const before = m.listDeploymentRelationships();
+  expect(() => m.updateDeploymentRelationship({ source, target, title: 'Owned' }, {
+    identity: { target: { id: 'west.db', element: 'api.first' } },
+  })).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'identity.target.element' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.listDeploymentRelationships()).toEqual(before);
+});
+
 it.each(['standalone', 'apply'])('U03 carries independent identity fields and the original selector through %s', { timeout: 120_000 }, async route => {
-  const filename = 'a file.c4';
-  const selector = { source, target, matchKind: 'calls', matchTitle: 'Old default', address: { file: './a file.c4', occurrence: 2 } };
+  const filename = 'z file.c4';
+  const earlier = { 'a file.c4': "deployment { zone initial zone drain initial -> drain 'Earlier' }\n" };
+  const selector = { source, target, matchKind: 'calls', matchTitle: 'Old default', address: { file: './z file.c4', occurrence: 2 } };
   const flags = [
     '--source', JSON.stringify(source), '--target', JSON.stringify(target), '--match-kind', 'calls', '--match-title', 'Old default',
     '--address', JSON.stringify(selector.address), '--title', 'Patched title', '--json',
@@ -206,10 +263,16 @@ it.each(['standalone', 'apply'])('U03 carries independent identity fields and th
     [{ bidirectional: false }, '-[calls]<->', 'east -[calls]-> west', 'east', 'west', 'calls', false],
     [undefined, '-[calls]->', 'east -[calls]-> west', 'east', 'west', 'calls', false],
   ] as const) {
-    const input = { [filename]: spec + nodes + `  east -[calls]-> west\n  west -> spare 'Neighbor'\n  east ${current} west\n}\n` };
+    const input = { ...earlier, [filename]: spec + nodes + `  east -[calls]-> west\n  west -> spare 'Neighbor'\n  east ${current} west\n}\n` };
     const output = await run(input, identity);
     expect(output.code, output.stderr).toBe(0);
-    expect(output.files[filename]).toBe(input[filename].replace(`  east ${current} west\n}\n`, `  ${result} 'Patched title'\n}\n`));
+    const expected = input[filename].replace(`  east ${current} west\n}\n`, `  ${result} 'Patched title'\n}\n`);
+    expect(output.files).toEqual({ ...input, [filename]: expected });
+    if (identity && 'target' in identity) {
+      const native = await nativeDeploymentRelation(output.files, filename, expected.indexOf(`${result} 'Patched title'`));
+      expect(native.source.declaration).toEqual({ file: filename, offset: expected.indexOf('zone east') });
+      expect(native.target.declaration).toEqual({ file: filename, offset: expected.indexOf('zone spare') });
+    }
     const actual = LikeC4Mutator.fromFiles(output.files).listDeploymentRelationships().find(r => r.title === 'Patched title');
     expect(actual).toMatchObject({ source: { id: expectedSource }, target: { id: expectedTarget }, bidirectional });
     expect(actual?.kind).toBe(expectedKind);
