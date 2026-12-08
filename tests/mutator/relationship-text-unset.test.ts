@@ -66,6 +66,32 @@ it('C01 distinguishes an empty logical assignment from an omitted field', async 
   expect(native?.technology).toBe('original');
 });
 
+it('C01 allows local edits alongside an absent title clear with a malformed views file', () => {
+  const damaged = 'views.c4';
+  const files = { [file]: model("{ description 'old' }"), [damaged]: 'views {\n' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateRelationship(selector, { label: null })).toEqual({ changedFiles: [] });
+  expect(mutator.serialize()).toEqual(files);
+  const local = LikeC4Mutator.fromFiles(files);
+  const update = { description: 'local update' };
+  expect(local.updateRelationship(selector, update)).toEqual({ changedFiles: [file] });
+  expect(mutator.updateRelationship(selector, { ...update, label: null })).toEqual({ changedFiles: [file] });
+  expect(mutator.serialize()).toEqual(local.serialize());
+  expect(relationRegion(mutator.serialize()[file]!)).toContain("{ description 'local update' }");
+  expect(mutator.serialize()[damaged]).toBe(files[damaged]);
+});
+
+it.each([
+  { title: 'an explicitly empty inline title', authored: "''" },
+  { title: 'duplicate body titles', authored: "{ title 'one' title 'two' }" },
+])('C04 retains the authored title guard for $title with a malformed views file', ({ authored }) => {
+  const files = { [file]: model(authored), 'views.c4': 'views {\n' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(() => mutator.updateRelationship(selector, { label: null, description: 'local update' }))
+    .toThrow(expect.objectContaining({ field: 'label' }));
+  expect(mutator.serialize()).toEqual(files);
+});
+
 it.each([
   { inline: "''", bodyDescription: true, patch: {}, expectedDescription: 'body description', expectedTechnology: '' },
   { inline: "'one\\ntwo'", bodyDescription: false, patch: {}, expectedDescription: 'Kind description', expectedTechnology: 'one two' },

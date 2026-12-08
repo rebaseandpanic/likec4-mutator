@@ -213,6 +213,13 @@ export function selectedRelationshipPatchEdits(doc: ParsedDocument, node: unknow
   return relationPatchEdits(node as RelationAstNode, doc.fullText, patch, { inlineStrings: 'rewrite' });
 }
 
+/** Whether clearing the title removes a positional literal or a named assignment. */
+export function hasAuthoredRelationshipTitle(node: unknown): boolean {
+  const relation = node as RelationAstNode;
+  return relation.title !== undefined || relation.body?.props?.some(prop =>
+    prop.$type === 'RelationStringProperty' && prop.key === 'title') === true;
+}
+
 /** Throw `nothing to update` for a patch without any field, and for an empty metadata array. */
 function checkRelationshipPatch(patch: UpdateRelationshipPatch): void {
   const hasAny =

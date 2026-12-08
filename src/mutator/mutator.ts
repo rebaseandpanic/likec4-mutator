@@ -185,6 +185,7 @@ import {
   removeRelationNodeEdit,
   selectedRelationshipPatchEdits,
   buildExtendRelationTitleEdit,
+  hasAuthoredRelationshipTitle,
   removeExtendRelationTitle,
   extensionTitleLiteral,
   relationPatchEdits,
@@ -2924,6 +2925,7 @@ export class LikeC4Mutator {
     this.requireEditable(filename, selector.position === undefined ? 'source' : 'position');
     const doc = this.document(filename);
     const relationEdits = selectedRelationshipPatchEdits(doc, relation.node, patch);
+    const label = patch.label === null && !hasAuthoredRelationshipTitle(relation.node) ? undefined : patch.label;
 
     const clearing = {
       tags: patch.tags !== undefined,
@@ -2931,16 +2933,13 @@ export class LikeC4Mutator {
       metadataKeys: patch.metadata ? Object.keys(patch.metadata) : [],
     };
     const crossFile =
-      clearing.tags || clearing.links || clearing.metadataKeys.length > 0 || patch.label !== undefined;
-    const unsetTitle = patch.label === null;
-    if (unsetTitle && relationEdits.length === 0 && !clearing.tags && !clearing.links && clearing.metadataKeys.length === 0) {
-      return { changedFiles: [] };
-    }
+      clearing.tags || clearing.links || clearing.metadataKeys.length > 0 || label !== undefined;
+    const unsetTitle = label === null;
     const verify: VerifyProjectEdit[] = [];
     const relationship = unsetTitle ? this.requireRelationshipSite(filename, relation.node, 'label') : undefined;
     if (relationship) verify.push(this.verifyUnchangedRelationshipMembership(relationship));
     const name = `'${relation.sourceFqn} -> ${relation.targetFqn}'`;
-    if (patch.label !== undefined) {
+    if (label !== undefined) {
       this.rejectFieldWhileSyntaxErrors('label', `relationship ${name}`, 'the extension attachment cannot be determined');
     } else if (crossFile) this.rejectWhileSyntaxErrors(`the label, tags, links or metadata of relationship ${name}`);
 
@@ -2952,7 +2951,7 @@ export class LikeC4Mutator {
     if (crossFile && relation.resolved) {
       const identity = relationIdentity(relation);
       const oldKey = relationFingerprint(this.workspace.effectiveIdentity(identity));
-      const after = patch.label === undefined ? this.workspace.effectiveIdentity(identity)
+      const after = label === undefined ? this.workspace.effectiveIdentity(identity)
         : this.editedRelationshipIdentity(filename, doc, relation, relationEdits);
       const newKey = relationFingerprint(after);
       const retarget = newKey !== oldKey;
@@ -3016,9 +3015,9 @@ export class LikeC4Mutator {
 
     const verification: VerifyProjectEdit | undefined = verify.length === 0 ? undefined :
       (...args) => verify.forEach(check => check(...args));
-    const apply = () => this.applyEditGroups(editsByFile, patch.label === undefined ? 'source' : 'label',
+    const apply = () => this.applyEditGroups(editsByFile, label === undefined ? 'source' : 'label',
       undefined, undefined, undefined, undefined, verification);
-    return { changedFiles: patch.label === undefined ? apply() : refusedOn('label', apply) };
+    return { changedFiles: label === undefined ? apply() : refusedOn('label', apply) };
   }
 
   private verifyUnchangedRelationshipMembership(site: ReferenceLocation): VerifyProjectEdit {
