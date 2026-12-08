@@ -566,6 +566,10 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
       { op: 'updateElement', fqn: 'app' },
       { op: 'addDeploymentInstance', node: 'prod', element: 'app' },
       { op: 'addDeploymentInstance', node: 'prod', element: 'app.child', extend: { file: 'ext.c4', occurrence: 2 } },
+      {
+        op: 'removeRelationshipExtend', source: 'app', target: 'other', file: 'ext.c4',
+        position: { file: 'model.c4', line: 1, column: 1 },
+      },
     ];
     expect(parseMutationsFile({ mutations: structuredClone(accepted) }).mutations).toEqual(accepted);
   });
@@ -622,6 +626,7 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
     { mutation: { op: 'addRelationship', source: 'app', target: 'other', placement: 'top', extend: { file: 'ext.c4' } }, path: 'placement' },
     { mutation: { op: 'removeElementExtend', fqn: 'app..bad', file: 'ext.c4' }, path: 'fqn' },
     { mutation: { op: 'removeElementExtend', fqn: 'app', file: 'ext.c4', occurrence: 0 }, path: 'occurrence' },
+    ...[42, ''].map(file => ({ mutation: { op: 'removeElementExtend', fqn: 'app', file }, path: 'file' })),
     { mutation: { op: 'updateElementExtend', fqn: 'app', file: 'ext.c4', tags: 'ops' }, path: 'tags' },
     { mutation: { op: 'updateRelationshipExtend', source: 'app', target: 'other', file: 'ext.c4', tags: 'ops' }, path: 'tags' },
     {
@@ -638,6 +643,17 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
       },
       path: 'position.column',
     },
+    ...[
+      { position: null, path: 'position' },
+      { position: 42, path: 'position' },
+      { position: { file: 'model.c4', line: 1, column: 1, colum: 1 }, path: 'position.colum' },
+      { position: { file: 42, line: 1, column: 1 }, path: 'position.file' },
+      { position: { file: '', line: 1, column: 1 }, path: 'position.file' },
+      { position: { file: 'model.c4', line: 1.5, column: 1 }, path: 'position.line' },
+    ].map(({ position, path }) => ({
+      mutation: { op: 'removeRelationshipExtend', source: 'app', target: 'other', file: 'ext.c4', position },
+      path,
+    })),
     { mutation: { op: 'addDeploymentNode', name: 'worker', kind: 'zone', extend: { file: 'ext.c4' } }, path: 'parent' },
     { mutation: { op: 'addDeploymentNode', name: 'worker', kind: 'zone', parent: 'prod..bad', extend: { file: 'ext.c4' } }, path: 'parent' },
     {
