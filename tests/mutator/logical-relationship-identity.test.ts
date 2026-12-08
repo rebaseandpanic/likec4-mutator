@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { expect, it } from 'vitest';
-import { LikeC4Mutator, LikeC4Workspace, type UpdateRelationshipPatch } from '../../src/index.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { C4Parser, LikeC4Mutator, LikeC4Workspace, type UpdateRelationshipPatch } from '../../src/index.js';
+import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, linkedCatalogueReferences, nativeLogicalProjects, plainText } from '../helpers/likec4-model.js';
 
 const file = 'model.c4';
@@ -17,6 +17,33 @@ const ends = { source: 'a', target: 'b' };
 const declarations = 'a = sys { leaf = sys }\n  b = sys\n  c = sys\n  d = sys';
 const model = (relations: string) => spec + `model {\n  ${declarations}\n  ${relations}\n}\n`;
 const applicability = (lines: readonly string[]) => lines.filter(line => line.includes('This extend does not match any relation'));
+
+it('I01 changes only the second authored relationship at its exact position', async () => {
+  const first = 'first.c4';
+  const text = "model {\n  a -> b 'reads'\n  a -> b 'reads'\n}\n";
+  const files = { 'elements.c4': model(''), [first]: text, [file]: text };
+  const m = LikeC4Mutator.fromFiles(files);
+  const selected = { ...ends, position: { file, line: 3, column: 3 } };
+  expect(m.updateRelationship(selected, { identity: { target: 'c' } })).toEqual({ changedFiles: [file] });
+  const changed = "model {\n  a -> b 'reads'\n  a -> c 'reads'\n}\n";
+  expect(m.serialize()).toEqual({ ...files, [file]: changed });
+  const refs = (await linkedCatalogueReferences(m.serialize(), { declarationLocations: true }))
+    .filter(ref => ref.role === 'relationship-endpoint');
+  const physicalEnds = (file: string) => refs.filter(ref => ref.file === file).map(({ target, declaration }) => [target, declaration]);
+  const declaration = (name: string) => [{ model: name }, { file: 'elements.c4', offset: files['elements.c4'].indexOf(`${name} = sys`) }];
+  expect(physicalEnds(first)).toEqual(['a', 'b', 'a', 'b'].map(declaration));
+  expect(physicalEnds(file)).toEqual(['a', 'b', 'a', 'c'].map(declaration));
+});
+
+it('I01 returns an exact identity no-op before parsing unrelated damage', () => {
+  const text = model("a -[one]-> b 'reads'") + 'views {\n';
+  const files = { [file]: text };
+  expect(new C4Parser().parse(text).errors.length).toBeGreaterThan(0);
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.getRelationships()).toMatchObject([{ sourceFqn: 'a', targetFqn: 'b', kind: 'one', title: 'reads' }]);
+  expect(m.updateRelationship(ends, { identity: { ...ends, kind: 'one', bidirectional: false } })).toEqual({ changedFiles: [] });
+  expect(m.serialize()).toEqual(files);
+});
 
 it.each([
   { container: 'root', text: `model { ${declarations} a <-> b 'reads' }`, middle: 'a -> c', final: 'd -> c' },
@@ -209,14 +236,14 @@ it('I03 keeps a shared read-only header on a spelling-only edit and I04 refuses 
 });
 
 it.each([
-  ['one', '-[one]<->'], ['default', '<->'],
-] as const)('I03 preserves the physical read-only %s extension when both bidirectional endpoints swap', { timeout: 120_000 }, async (kind, extendedConnector) => {
+  ['one', '-[one]<->', true], ['default', '<->', false],
+] as const)('I03 preserves the physical read-only %s extension when both bidirectional endpoints swap', { timeout: 120_000 }, async (kind, extendedConnector, guestReceiver) => {
   const owner = 'app/model.c4';
   const guest = 'guest/model.c4';
   const shared = 'shared/model.c4';
   const files = {
     [owner]: `model { a -[${kind}]<-> b 'reads' }\n`,
-    [guest]: `model { b -[${kind}]<-> a 'reads' }\n`,
+    [guest]: guestReceiver ? `model { b -[${kind}]<-> a 'reads' }\n` : 'model { observer = sys }\n',
     [shared]: spec + `model { a = sys b = sys extend a /* keep header */ ${extendedConnector} b 'reads' { metadata { owner 'ops' } } }\n`,
   };
   const projects = ['app', 'guest'].map(name => ({ root: name, config: { name, include: { paths: ['../shared'] } } }));
@@ -234,7 +261,9 @@ it.each([
   ];
   expect(before.app.bindings).toMatchObject(expectedBindings);
   expect(before.guest.bindings).toMatchObject(expectedBindings);
-  expect([before.app.warnings, before.guest.warnings]).toEqual([[], []]);
+  expect(before.app.warnings).toEqual([]);
+  expect(before.guest.warnings).toEqual(guestReceiver ? [] : [{ file: shared, offset: files[shared].indexOf('extend ') }]);
+  expect(before.guest.relations).toHaveLength(guestReceiver ? 1 : 0);
   expect(app.updateRelationship({ source: 'b', target: 'a', matchKind: kind }, { identity: { source: 'b', target: 'a' } }))
     .toEqual({ changedFiles: [owner] });
   const edited = app.serialize();
@@ -253,6 +282,55 @@ it.each([
     identity: { source: 'a', target: 'b', kind: 'two' }, label: null, metadata: { owner: null },
   })).toThrow(expect.objectContaining({ field: 'identity' }));
   expect(app.serialize()).toEqual(edited);
+});
+
+it('I03 preserves both physical receivers of a retained shared header', async () => {
+  const owner = 'app/model.c4';
+  const shared = 'shared/model.c4';
+  const files = {
+    [owner]: "model {\n  a -[one]<-> b 'reads'\n  a -[one]<-> b 'reads'\n}\n",
+    [shared]: model("extend a -[one]<-> b 'reads' { metadata { owner 'ops' } }"),
+  };
+  const projects = [{ root: 'app', config: { name: 'app', include: { paths: ['../shared'] } } }];
+  const configs = { 'app/likec4.config.json': JSON.stringify(projects[0]!.config) };
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const { app: before } = await nativeLogicalProjects(files, projects);
+  expect(before.relations.map(r => [r.file, r.metadata?.owner])).toEqual([[owner, 'ops'], [owner, 'ops']]);
+  expect(m.updateRelationship({ ...ends, position: { file: owner, line: 3, column: 3 } }, { identity: { source: 'b', target: 'a' } }))
+    .toEqual({ changedFiles: [owner] });
+  const written = m.serialize();
+  expect(written).toEqual({ ...files, [owner]: "model {\n  a -[one]<-> b 'reads'\n  b -[one]<-> a 'reads'\n}\n" });
+  const { app: after } = await nativeLogicalProjects(written, projects);
+  expect(after.warnings).toEqual([]);
+  expect(after.bindings).toEqual(before.bindings);
+  expect(after.relations.map(r => [r.file, r.offset, r.source, r.target, r.metadata?.owner])).toEqual([
+    [owner, files[owner].indexOf('a -['), { model: 'a' }, { model: 'b' }, 'ops'],
+    [owner, files[owner].lastIndexOf('a -['), { model: 'b' }, { model: 'a' }, 'ops'],
+  ]);
+});
+
+it('I03 refuses a new native applicability warning on a retained inherited-title header', async () => {
+  const owner = 'app/model.c4';
+  const shared = 'shared/model.c4';
+  const files = {
+    [owner]: "model { a -[one]<-> b 'reads' }\n",
+    [shared]: model("extend a -[one]<-> b 'reads' { metadata { owner 'ops' } }").replace("description 'old kind'", "title 'reads'"),
+  };
+  const projects = [{ root: 'app', config: { name: 'app', include: { paths: ['../shared'] } } }];
+  const configs = { 'app/likec4.config.json': JSON.stringify(projects[0]!.config) };
+  const { app: before } = await nativeLogicalProjects(files, projects);
+  const { app: staged } = await nativeLogicalProjects({ ...files, [owner]: 'model { b -[one]<-> a }\n' }, projects);
+  expect(before.warnings).toEqual([]);
+  expect(staged.warnings).toEqual([{ file: shared, offset: files[shared].indexOf('extend ') }]);
+  expect(staged.bindings).toEqual(before.bindings);
+  expect(staged.relations.map(r => [r.file, r.source, r.target, r.title, r.metadata?.owner]))
+    .toEqual([[owner, { model: 'b' }, { model: 'a' }, 'reads', 'ops']]);
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const read = m.getRelationships();
+  expect(() => m.updateRelationship(ends, { identity: { source: 'b', target: 'a' }, label: null }))
+    .toThrow(expect.objectContaining({ field: 'identity' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.getRelationships()).toEqual(read);
 });
 
 it('I02 preserves a bidirectional extension orientation during a combined kind, title and metadata edit', async () => {
@@ -283,6 +361,102 @@ it('I02 preserves a bidirectional extension orientation during a combined kind, 
   expect(native.relations.map(relation => [relation.kind, relation.metadata?.retained, relation.metadata?.clear])).toEqual([['two', 'ops', undefined]]);
 });
 
+it.each(['rewrite', 'spelling'] as const)('I02 applies explicit tag and link clears during %s while retaining omitted contributions', async mode => {
+  const ext = 'extends.c4';
+  const declarations = spec.replace('  element sys', '  element sys\n  tag audit');
+  const receiver = "model { a = sys b = sys c = sys a -[one]-> b 'reads' }\n";
+  const extension = "model {\n  extend a -[one]-> b 'reads' {\n    #audit\n    link https://example.com\n    metadata { owner 'ops' }\n  }\n}\n";
+  const files = { [file]: declarations + receiver, [ext]: extension };
+  const selective = LikeC4Mutator.fromFiles(files);
+  const identity = mode === 'rewrite' ? { target: 'c' } : { kindForm: 'dot' as const };
+  const target = mode === 'rewrite' ? 'c' : 'b';
+  const connector = mode === 'rewrite' ? '-[one]->' : '.one';
+  const header = mode === 'rewrite' ? 'extend a -[one]-> c' : 'extend a -[one]-> b';
+  const appText = files[file].replace("a -[one]-> b 'reads'", `a ${connector} ${target} 'reads'`);
+  const extensionText = extension.replace('extend a -[one]-> b', header);
+  expect(selective.updateRelationship(ends, { identity }).changedFiles.toSorted())
+    .toEqual(mode === 'rewrite' ? [ext, file] : [file]);
+  expect(selective.serialize()).toEqual({ [file]: appText, [ext]: extensionText });
+  expect(selective.getRelationships()).toMatchObject([{ tags: ['audit'], links: [{ url: 'https://example.com' }], metadata: { owner: 'ops' } }]);
+
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.updateRelationship(ends, { identity, tags: [], links: [] }).changedFiles.toSorted()).toEqual([ext, file]);
+  expect(m.serialize()).toEqual({ [file]: appText, [ext]: extensionText.replace('    #audit\n    link https://example.com\n', '') });
+  expect(m.getRelationships().map(r => [r.tags, r.links, r.metadata?.owner])).toEqual([[undefined, undefined, 'ops']]);
+  const native = await buildLikeC4Model(m.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.relations.map(r => [r.tags ?? [], r.links ?? [], r.metadata?.owner])).toEqual([[[], [], 'ops']]);
+  expect(applicability(native.diagnostics)).toEqual([]);
+});
+
+it('I02 refuses to clear decorations contributed to two authored receivers', () => {
+  const ext = 'extends.c4';
+  const bytes = {
+    [file]: model("a -[one]-> b 'reads'\n  a -[one]-> b { title 'reads' }").replace('  element sys', '  element sys\n  tag audit'),
+    [ext]: "model {\n  extend a -[one]-> b 'reads' {\n    #audit\n    link https://example.com\n  }\n}\n",
+  };
+  const m = LikeC4Mutator.fromFiles(bytes);
+  const before = m.getRelationships();
+  expect(before.map(r => r.extendedBy?.map(item => item.address?.file))).toEqual([[ext], [ext]]);
+  expect(() => m.updateRelationship({ ...ends, position: { file, line: 13, column: 3 } }, {
+    identity: { kindForm: 'dot' }, tags: [], links: [],
+  })).toThrow(expect.objectContaining({ field: 'identity' }));
+  expect(m.serialize()).toEqual(bytes);
+  expect(m.getRelationships()).toEqual(before);
+});
+
+it.each(['visible', 'hidden'] as const)('I02 resolves a rewritten dot extension in its own import scope (%s)', async visibility => {
+  const owner = 'app/model.c4';
+  const ext = 'app/extends.c4';
+  const provider = 'provider/model.c4';
+  const files = {
+    [owner]: "import remote from 'provider'\nimport alternate from 'other'\n" + spec +
+      "model { scope = sys { client = sys client .one remote.first 'reads' } }\n",
+    [ext]: "import remote from 'provider'\nmodel { extend scope.client .one remote.first 'reads' { metadata { owner 'ops' } } }\n",
+    [provider]: spec + 'model { remote = sys { first = sys second = sys } }\n',
+    'other/model.c4': spec + 'model { alternate = sys }\n',
+  };
+  const projects = ['app', 'provider', 'other'].map(name => ({ root: name, config: { name } }));
+  const configs = Object.fromEntries(projects.map(({ root, config }) => [root + '/likec4.config.json', JSON.stringify(config)]));
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const selector = { source: 'scope.client', target: '@provider.remote.first' };
+  const before = m.getRelationships();
+  expect(before.map(r => r.extendedBy?.map(block => block.address?.file))).toEqual([[ext]]);
+  const patch = { identity: { target: visibility === 'visible' ? '@provider.remote.second' : '@other.alternate' }, label: 'fetches' };
+  if (visibility === 'hidden') {
+    expect(() => m.updateRelationship(selector, patch)).toThrow(expect.objectContaining({ field: 'identity.target' }));
+    expect(m.serialize()).toEqual(files);
+    expect(m.getRelationships()).toEqual(before);
+    return;
+  }
+  expect(m.updateRelationship(selector, patch).changedFiles.toSorted()).toEqual([ext, owner]);
+  const written = m.serialize();
+  expect(written).toEqual({ ...files, [owner]: files[owner].replace("remote.first 'reads'", "remote.second 'fetches'"),
+    [ext]: files[ext].replace("remote.first 'reads'", "remote.second 'fetches'") });
+  const { app } = await nativeLogicalProjects(written, projects);
+  expect(app.warnings).toEqual([]);
+  expect(app.relations).toMatchObject([{ file: owner, source: { model: 'scope.client' }, target: { model: '@provider.remote.second' }, metadata: { owner: 'ops' } }]);
+  expect(app.bindings).toMatchObject([
+    { file: ext, text: 'scope.client', declaration: { file: owner, offset: written[owner]!.indexOf('client = sys') } },
+    { file: ext, text: 'remote.second', declaration: { file: provider, offset: files[provider].indexOf('second = sys') } },
+  ]);
+});
+
+it.each([
+  { identity: 42, field: 'identity' },
+  { identity: { bidirectional: 'false' }, field: 'identity.bidirectional' },
+  { identity: { source: 1 }, field: 'identity.source' },
+  { identity: { target: false }, field: 'identity.target' },
+  { identity: { kind: 'bad..kind' }, field: 'identity.kind' },
+  { identity: { kind: null, extra: true }, field: 'identity.extra' },
+])('I05 validates malformed identity $identity before authored selection', ({ identity, field }) => {
+  const files = { [file]: model("a -[one]-> b 'reads'\n  a -[one]-> b 'reads'") };
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(() => m.updateRelationship(ends, { identity } as unknown as UpdateRelationshipPatch)).toThrow(expect.objectContaining({ field }));
+  expectDeploymentDecodeError({ op: 'updateRelationship', ...ends, identity }, field);
+  expect(m.serialize()).toEqual(files);
+});
+
 it.each([
   { encoder: 'shared', relationship: "a -> b 'reads'\n  a -> b { title 'reads' }", extension: "extend a -> b 'reads' { metadata { old 'x' } }" },
   { encoder: 'malformed', relationship: "a -> b 'reads'", extension: "extend a -> b 'reads' { metadata { old } }" },
@@ -294,6 +468,22 @@ it.each([
     .toThrow(expect.objectContaining({ field: 'identity' }));
   expect(m.serialize()).toEqual(bytes);
   expect(m.getRelationships()).toEqual(read);
+});
+
+it('I06 changes an adjacent connector and preserves a line comment inside a kinded connector', async () => {
+  const text = model("a // adjacent link\n    ->b 'Plain'\n  a -[ // selected link\n    one]->b 'Kinded'");
+  const m = LikeC4Mutator.fromFiles({ [file]: text });
+  expect(m.updateRelationship({ ...ends, matchTitle: 'Plain' }, { identity: { bidirectional: true } })).toEqual({ changedFiles: [file] });
+  const intermediate = text.replace("->b 'Plain'", "<->b 'Plain'");
+  expect(m.serialize()[file]).toBe(intermediate);
+  expect(m.updateRelationship({ ...ends, matchTitle: 'Kinded' }, { identity: { target: 'c' } })).toEqual({ changedFiles: [file] });
+  expect(m.serialize()[file]).toBe(intermediate.replace("one]->b 'Kinded'", "one]->c 'Kinded'"));
+  const native = await buildLikeC4Model(m.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.relations.map(r => [r.title, r.source, r.target, r.kind, r.isBidirectional === true])).toEqual([
+    ['Plain', { model: 'a' }, { model: 'b' }, undefined, true],
+    ['Kinded', { model: 'a' }, { model: 'c' }, 'one', false],
+  ]);
 });
 
 const adapterCases = [
