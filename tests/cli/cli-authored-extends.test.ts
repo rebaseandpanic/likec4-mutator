@@ -116,10 +116,19 @@ describe('structured placement over both CLI routes', () => {
     'app/likec4.config.json': '{"name":"app"}',
     'provider/likec4.config.json': '{"name":"provider"}',
   };
+  const later = 'app/blocks/z-extend.c4';
+  const onePerFile = {
+    ...configured,
+    [extension]: 'model {\n' + first + '}\n',
+    [later]: 'model {\n' + second + '}\n',
+  };
   const cases = [
     { op: 'addElement', args: ['add-element', '--parent', 'app', '--id', 'newChild', '--kind', 'service'],
       mutation: { parent: 'app', id: 'newChild', kind: 'service' }, body: second, statement: 'newChild = service', result: 'app.newChild',
       line: "  addElement: created 'app.newChild'\n" },
+    { op: 'addElement', args: ['add-element', '--parent', 'app', '--id', 'laterChild', '--kind', 'service'],
+      mutation: { parent: 'app', id: 'laterChild', kind: 'service' }, body: second, statement: 'laterChild = service', result: 'app.laterChild',
+      line: "  addElement: created 'app.laterChild'\n", fixture: onePerFile, address: { file: later, occurrence: 1 } },
     { op: 'moveElement', args: ['move-element', '--fqn', 'app.moving', '--parent', 'app'],
       mutation: { fqn: 'app.moving', parent: 'app' }, body: second, statement: 'moving = service', result: { fqn: 'app.moving', changedFiles: [main, extension] },
       line: "  moveElement: moved 'app.moving' to 'app.moving'\n" },
@@ -136,20 +145,22 @@ describe('structured placement over both CLI routes', () => {
     { op: 'addDeploymentRelationship', args: ['add-deployment-relationship', '--source', '{"id":"inside"}', '--target', '{"id":"sink"}'],
       mutation: { source: { id: 'inside' }, target: { id: 'sink' } }, body: deploySecond, statement: 'inside -> sink', result: null, line: '' },
   ];
-  it.each(cases)('writes the selected occurrence for $op with $statement', async ({ op, args, mutation, body, statement, result, line }) => {
+  it.each(cases)('writes the selected occurrence for $op with $statement', async ({
+    op, args, mutation, body, statement, result, line, fixture = configured, address = selection,
+  }) => {
     for (const simulated of [undefined, '\\']) {
       separator.value = simulated;
-      const extend = { ...selection, file: hostFile(extension), ...(op === 'addDeploymentRelationship' ? { node: 'prod' } : {}) };
+      const extend = { ...address, file: hostFile(address.file), ...(op === 'addDeploymentRelationship' ? { node: 'prod' } : {}) };
       for (const route of routes) {
-        const box = sandbox(configured);
+        const box = sandbox(fixture);
         const accepted = await write(box, route, [...args, '--extend', JSON.stringify(extend)], { op, ...mutation, extend }, 'app');
         expect([accepted.code, accepted.stderr]).toEqual([0, '']);
         if (route === 'standalone') expect(JSON.parse(accepted.stdout)).toMatchObject({ operation: op, result });
         else expect(accepted.stdout).toBe(line + 'Applied 1 mutation(s) successfully\n');
         const files = box.snapshot();
-        const expected = configured[extension].replace(body, body.replace('  }\n', '    ' + statement + '\n  }\n'));
+        const expected = (fixture as Files)[address.file]!.replace(body, body.replace('  }\n', '    ' + statement + '\n  }\n'));
         expect(files).toEqual({
-          ...configured, [extension]: expected,
+          ...fixture, [address.file]: expected,
           ...(op === 'moveElement' ? { [main]: base.replace('    moving = service\n', '') } : {}),
         });
         if (op === 'addRelationship' || op === 'addDeploymentInstance') {
