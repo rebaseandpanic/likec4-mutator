@@ -284,28 +284,32 @@ it.each([
   expect(app.serialize()).toEqual(edited);
 });
 
-it('I03 preserves both physical receivers of a retained shared header', async () => {
+it.each(['swap', 'dot'] as const)('I03 preserves both physical receivers of a retained shared header (%s)', async mode => {
   const owner = 'app/model.c4';
   const shared = 'shared/model.c4';
+  const connector = mode === 'swap' ? '-[one]<->' : '-[one]->';
+  const original = `a ${connector} b 'reads'`;
   const files = {
-    [owner]: "model {\n  a -[one]<-> b 'reads'\n  a -[one]<-> b 'reads'\n}\n",
-    [shared]: model("extend a -[one]<-> b 'reads' { metadata { owner 'ops' } }"),
+    [owner]: `model {\n  ${original}\n  ${original}\n}\n`,
+    [shared]: model(`extend ${original} { metadata { owner 'ops' } }`),
   };
   const projects = [{ root: 'app', config: { name: 'app', include: { paths: ['../shared'] } } }];
   const configs = { 'app/likec4.config.json': JSON.stringify(projects[0]!.config) };
   const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
   const { app: before } = await nativeLogicalProjects(files, projects);
   expect(before.relations.map(r => [r.file, r.metadata?.owner])).toEqual([[owner, 'ops'], [owner, 'ops']]);
-  expect(m.updateRelationship({ ...ends, position: { file: owner, line: 3, column: 3 } }, { identity: { source: 'b', target: 'a' } }))
+  const identity = mode === 'swap' ? { source: 'b', target: 'a' } : { kindForm: 'dot' as const };
+  const updated = mode === 'swap' ? "b -[one]<-> a 'reads'" : "a .one b 'reads'";
+  expect(m.updateRelationship({ ...ends, position: { file: owner, line: 3, column: 3 } }, { identity }))
     .toEqual({ changedFiles: [owner] });
   const written = m.serialize();
-  expect(written).toEqual({ ...files, [owner]: "model {\n  a -[one]<-> b 'reads'\n  b -[one]<-> a 'reads'\n}\n" });
+  expect(written).toEqual({ ...files, [owner]: `model {\n  ${original}\n  ${updated}\n}\n` });
   const { app: after } = await nativeLogicalProjects(written, projects);
   expect(after.warnings).toEqual([]);
   expect(after.bindings).toEqual(before.bindings);
   expect(after.relations.map(r => [r.file, r.offset, r.source, r.target, r.metadata?.owner])).toEqual([
     [owner, files[owner].indexOf('a -['), { model: 'a' }, { model: 'b' }, 'ops'],
-    [owner, files[owner].lastIndexOf('a -['), { model: 'b' }, { model: 'a' }, 'ops'],
+    [owner, files[owner].lastIndexOf('a -['), { model: mode === 'swap' ? 'b' : 'a' }, { model: mode === 'swap' ? 'a' : 'b' }, 'ops'],
   ]);
 });
 
@@ -405,14 +409,15 @@ it('I02 refuses to clear decorations contributed to two authored receivers', () 
   expect(m.getRelationships()).toEqual(before);
 });
 
-it.each(['visible', 'hidden'] as const)('I02 resolves a rewritten dot extension in its own import scope (%s)', async visibility => {
+it.each(['visible', 'hidden', 'keep title'] as const)('I02 resolves a rewritten dot extension in its own import scope (%s)', async visibility => {
   const owner = 'app/model.c4';
   const ext = 'app/extends.c4';
   const provider = 'provider/model.c4';
+  const title = visibility === 'keep title' ? '"reads"' : "'reads'";
   const files = {
     [owner]: "import remote from 'provider'\nimport alternate from 'other'\n" + spec +
-      "model { scope = sys { client = sys client .one remote.first 'reads' } }\n",
-    [ext]: "import remote from 'provider'\nmodel { extend scope.client .one remote.first 'reads' { metadata { owner 'ops' } } }\n",
+      `model { scope = sys { client = sys client .one remote.first ${title} } }\n`,
+    [ext]: `import remote from 'provider'\nmodel { extend scope.client .one remote.first ${title} { metadata { owner 'ops' } } }\n`,
     [provider]: spec + 'model { remote = sys { first = sys second = sys } }\n',
     'other/model.c4': spec + 'model { alternate = sys }\n',
   };
@@ -422,7 +427,8 @@ it.each(['visible', 'hidden'] as const)('I02 resolves a rewritten dot extension 
   const selector = { source: 'scope.client', target: '@provider.remote.first' };
   const before = m.getRelationships();
   expect(before.map(r => r.extendedBy?.map(block => block.address?.file))).toEqual([[ext]]);
-  const patch = { identity: { target: visibility === 'visible' ? '@provider.remote.second' : '@other.alternate' }, label: 'fetches' };
+  const patch = { identity: { target: visibility === 'hidden' ? '@other.alternate' : '@provider.remote.second' },
+    ...(visibility !== 'keep title' && { label: 'fetches' }) };
   if (visibility === 'hidden') {
     expect(() => m.updateRelationship(selector, patch)).toThrow(expect.objectContaining({ field: 'identity.target' }));
     expect(m.serialize()).toEqual(files);
@@ -431,8 +437,9 @@ it.each(['visible', 'hidden'] as const)('I02 resolves a rewritten dot extension 
   }
   expect(m.updateRelationship(selector, patch).changedFiles.toSorted()).toEqual([ext, owner]);
   const written = m.serialize();
-  expect(written).toEqual({ ...files, [owner]: files[owner].replace("remote.first 'reads'", "remote.second 'fetches'"),
-    [ext]: files[ext].replace("remote.first 'reads'", "remote.second 'fetches'") });
+  const writtenTitle = visibility === 'keep title' ? title : "'fetches'";
+  expect(written).toEqual({ ...files, [owner]: files[owner].replace(`remote.first ${title}`, `remote.second ${writtenTitle}`),
+    [ext]: files[ext].replace(`remote.first ${title}`, `remote.second ${writtenTitle}`) });
   const { app } = await nativeLogicalProjects(written, projects);
   expect(app.warnings).toEqual([]);
   expect(app.relations).toMatchObject([{ file: owner, source: { model: 'scope.client' }, target: { model: '@provider.remote.second' }, metadata: { owner: 'ops' } }]);
@@ -440,6 +447,34 @@ it.each(['visible', 'hidden'] as const)('I02 resolves a rewritten dot extension 
     { file: ext, text: 'scope.client', declaration: { file: owner, offset: written[owner]!.indexOf('client = sys') } },
     { file: ext, text: 'remote.second', declaration: { file: provider, offset: files[provider].indexOf('second = sys') } },
   ]);
+});
+
+it('I02 binds a rewritten target by its visible suffix in the extension file', async () => {
+  const ext = 'extension.c4';
+  const files = {
+    [file]: spec + "model { client = sys observer = sys work = sys client -[one]-> observer 'reads' }\n",
+    [ext]: `model {
+  first = sys { work = sys { localTarget = sys } }
+}
+model {
+  extend work { localTarget = sys }
+  extend client -[one]-> observer 'reads' { metadata { owner 'ops' } }
+}
+`,
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  const selector = { source: 'client', target: 'observer' };
+  expect(m.getRelationships()).toMatchObject([{ sourceFqn: 'client', targetFqn: 'observer', metadata: { owner: 'ops' } }]);
+  const candidates = { ...files, [ext]: files[ext].replace('-> observer', '-> work.localTarget') };
+  const nativeCandidate = (await linkedCatalogueReferences(candidates, { declarationLocations: true }))
+    .find(ref => ref.file === ext && ref.role === 'extend-relationship-endpoint' && ref.text === 'work.localTarget');
+  expect(nativeCandidate?.declaration).toEqual({ file: ext, offset: files[ext].indexOf('localTarget = sys') });
+  expect(m.updateRelationship(selector, { identity: { target: 'work.localTarget' } }).changedFiles.toSorted()).toEqual([ext, file]);
+  const after = m.serialize();
+  expect(after[ext]).toBe(files[ext].replace('-> observer', '-> localTarget'));
+  const refs = await linkedCatalogueReferences(after, { declarationLocations: true });
+  expect(refs.find(ref => ref.file === ext && ref.role === 'extend-relationship-endpoint' && ref.text === 'localTarget'))
+    .toMatchObject({ target: { model: 'work.localTarget' }, declaration: { file: ext, offset: files[ext].lastIndexOf('localTarget = sys') } });
 });
 
 it.each([
