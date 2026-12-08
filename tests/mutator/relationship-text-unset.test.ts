@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, linkedCatalogueReferences, plainText } from '../helpers/likec4-model.js';
 
 const file = 'model.c4';
@@ -68,6 +68,10 @@ it('C01 distinguishes an empty logical assignment from an omitted field', async 
 
 it('C01 allows local edits alongside an absent title clear with a malformed views file', () => {
   const damaged = 'views.c4';
+  const bare = { [file]: model(''), [damaged]: 'views {\n' };
+  const unchanged = LikeC4Mutator.fromFiles(bare);
+  expect(unchanged.updateRelationship(selector, { label: null })).toEqual({ changedFiles: [] });
+  expect(unchanged.serialize()).toEqual(bare);
   const files = { [file]: model("{ description 'old' }"), [damaged]: 'views {\n' };
   const mutator = LikeC4Mutator.fromFiles(files);
   expect(mutator.updateRelationship(selector, { label: null })).toEqual({ changedFiles: [] });
@@ -84,6 +88,7 @@ it('C01 allows local edits alongside an absent title clear with a malformed view
 it.each([
   { title: 'an explicitly empty inline title', authored: "''" },
   { title: 'duplicate body titles', authored: "{ title 'one' title 'two' }" },
+  { title: 'a body title beside a different property', authored: "{ title 'one' description 'neighbor' }" },
 ])('C04 retains the authored title guard for $title with a malformed views file', ({ authored }) => {
   const files = { [file]: model(authored), 'views.c4': 'views {\n' };
   const mutator = LikeC4Mutator.fromFiles(files);
@@ -187,8 +192,9 @@ it.each([
   expect(mutator.getRelationships()).toEqual(authored);
 });
 
-it('C04 keeps an empty authored extension after clearing the title and its last contribution', async () => {
-  const bytes = model("'Own title'", 'bare', '.bare');
+it.each(['service', 'unknown'])('C04 keeps an empty authored extension after clearing the title and its last contribution (target kind %s)', async targetKind => {
+  const declaration = `b = ${targetKind}`;
+  const bytes = model("'Own title'", 'bare', '.bare').replace('b = service', declaration);
   const files = { [file]: bytes, [extension]: attachment('bare', 'Own title', '.bare') };
   const mutator = LikeC4Mutator.fromFiles(files);
   const endpoints = async (sources: Record<string, string>) =>
@@ -199,12 +205,12 @@ it('C04 keeps an empty authored extension after clearing the title and its last 
     { text: 'a', offset: files[extension].indexOf('extend a') + 'extend '.length,
       declaration: { file, offset: bytes.indexOf('a = service') } },
     { text: 'b', offset: files[extension].indexOf("b 'Own title'"),
-      declaration: { file, offset: bytes.indexOf('b = service') } },
+      declaration: { file, offset: bytes.indexOf(declaration) } },
   ];
   const address = { file: extension, occurrence: 1 };
   expect(mutator.getRelationships()[0]?.extendedBy).toMatchObject([{ address }]);
   expect(await endpoints(files)).toEqual(expected);
-  expect((await buildLikeC4Model(files)).relations.map(({ metadata }) => metadata?.owner)).toEqual(['ops']);
+  expect((await buildLikeC4Model(files)).relations.map(({ metadata }) => metadata?.owner)).toEqual(targetKind === 'service' ? ['ops'] : []);
 
   const result = mutator.updateRelationship(selector, { label: null, metadata: { owner: null } });
   expect([...result.changedFiles].sort()).toEqual([extension, file]);
@@ -215,8 +221,54 @@ it('C04 keeps an empty authored extension after clearing the title and its last 
   expect(mutator.getRelationships()[0]?.metadata?.owner).toBeUndefined();
   const native = await buildLikeC4Model(edited);
   expect(native.relations.map(({ source, target, metadata }) => [source, target, metadata?.owner]))
-    .toEqual([[{ model: 'a' }, { model: 'b' }, undefined]]);
+    .toEqual(targetKind === 'service' ? [[{ model: 'a' }, { model: 'b' }, undefined]] : []);
   expect(warnings(native.diagnostics)).toEqual([]);
+});
+
+it.each(['empty destination', 'unbound competing attachment'] as const)('C04 refuses a clear with an %s without publishing', mode => {
+  const uncertain = mode === 'unbound competing attachment';
+  const files = uncertain ? {
+    [file]: specification + "model { a = service east = service { b = service } a -[bare]-> east.b 'Own title' }\n",
+    [extension]: "model { first = service { b = service } }\nmodel { second = service { b = service } }\nmodel {\n  extend a -[bare]-> b 'Own title' {}\n}\n",
+  } : { [file]: model("'Own title'", 'bare'), [extension]: 'model { extend a -[bare]-> b {} }\n' };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const before = mutator.getRelationships();
+  expect(before).toHaveLength(1);
+  expect(before[0]?.extendedBy ?? []).toEqual([]);
+  expect(() => mutator.updateRelationship({ ...selector, target: uncertain ? 'east.b' : 'b' }, { label: null }))
+    .toThrow(expect.objectContaining({ field: 'label', ...(uncertain && {
+      related: [{ file: extension, line: 4, column: 3, construct: 'extend-block' }],
+    }) }));
+  expect(mutator.serialize()).toEqual(files);
+  expect(mutator.getRelationships()).toEqual(before);
+});
+
+it.each(['empty string', 'null'] as const)('C04 retargets an authored extension title with %s and keeps its contribution', async mode => {
+  const attached = "model {\n  extend a -[bare]-> b\n    'Own title' // retain the title-line comment\n    { metadata { owner 'ops' } }\n}\n";
+  const files = { [file]: model("'Own title'", 'bare'), [extension]: attached };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  expect(mutator.updateRelationship(selector, { label: mode === 'null' ? null : '' }).changedFiles.toSorted()).toEqual([extension, file]);
+  const written = mutator.serialize();
+  expect(written[extension]).toContain('// retain the title-line comment');
+  expect(written[extension]).not.toContain("'Own title'");
+  if (mode === 'empty string') expect(written[extension]).toContain("'' // retain the title-line comment");
+  const native = await buildLikeC4Model(written);
+  expect(native.relations.map(r => r.metadata?.owner)).toEqual(['ops']);
+  expect(warnings(native.diagnostics)).toEqual([]);
+});
+
+it('C04 keeps decorations when clearing a title would edit an extension with two receivers of the same fingerprint', () => {
+  const files = { [file]: model("'Kind title'\n  a -[calls]-> b 'Kind title'"), [extension]: attachment('calls', 'Kind title') };
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const before = mutator.getRelationships();
+  expect(before.map(r => [r.metadata?.owner, r.extendedBy.map(block => block.address)])).toEqual([
+    ['ops', [{ file: extension, occurrence: 1 }]], ['ops', [{ file: extension, occurrence: 1 }]],
+  ]);
+  expect(() => mutator.updateRelationship({ ...selector, position: { file, line: 14, column: 3 } }, {
+    label: null, metadata: { owner: null },
+  })).toThrow(expect.objectContaining({ name: 'Error' }));
+  expect(mutator.serialize()).toEqual(files);
+  expect(mutator.getRelationships()).toEqual(before);
 });
 
 it('C04 refuses a required rewrite of a read-only block', async () => {
@@ -305,6 +357,12 @@ it('C05 preserves omitted, empty and non-null text and rejects malformed text', 
   expect(bytes).toContain("'Own title'");
   expect(bytes).toContain("technology 'body'");
   expect(bytes).toContain("description ''");
+});
+
+it.each(baseFields)('C05 preflight rejects malformed logical $field and deployment $key', ({ field, key }) => {
+  const malformed = { txt: 1 };
+  expectDeploymentDecodeError({ op: 'updateRelationship', ...selector, [field]: malformed }, field);
+  expectDeploymentDecodeError({ op: 'updateDeploymentRelationship', ...deploymentSelector, [key]: malformed }, key);
 });
 
 it('C05 reports a native attachment refusal on the supplied field and publishes no files', async () => {
