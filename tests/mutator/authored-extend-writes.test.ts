@@ -475,7 +475,21 @@ describe('SDK extension placement input', () => {
   const nullAddress = null as unknown as typeof extend;
   const unexpected = { ...extend, unexpected: true };
   const invalidParent = 'app..child';
-  const endpoints = [{ id: 'prod' }, { id: 'other' }] as const;
+  const deploymentAddress = { node: 'prod', file: 'ext.c4' };
+  const nullDeploymentAddress = null as unknown as typeof deploymentAddress;
+  const endpoints = [{ id: 'prod' }, { id: 'sink' }] as const;
+  const relationshipSelector = { ...relSelector, file: 'relationship-ext.c4', shared: true };
+  const malformedSelectors = [
+    ...(['source', 'target'] as const).flatMap(field => [relationshipSelector.position, { ...relationshipSelector.position, line: 99 }]
+      .map(position => ({ field, selector: { ...relationshipSelector, position, [field]: 'app..child' } }))),
+    ...[
+      { field: 'matchTitle', value: 1 },
+      { field: 'matchKind', value: false },
+      { field: 'matchBidirectional', value: 'yes' },
+      { field: 'shared', value: 1 },
+      { field: 'file', value: '' },
+    ].map(({ field, value }) => ({ field, selector: { ...relationshipSelector, [field]: value } as typeof relationshipSelector })),
+  ];
   const placements: Array<{ title: string; field: string; run: (mutator: LikeC4Mutator) => unknown }> = [
     { title: 'logical add with a null address', field: 'extend', run: m => m.addElement('app', { ...options, extend: nullAddress }) },
     { title: 'logical move with a null address', field: 'extend', run: m => m.moveElement('app.child', { parent: 'app', extend: nullAddress }) },
@@ -488,8 +502,17 @@ describe('SDK extension placement input', () => {
     { title: 'logical move with file', field: 'file', run: m => m.moveElement('app.child', { parent: 'app', extend, file: 'base.c4' }) },
     { title: 'logical relationship with file', field: 'file', run: m => m.addRelationship('app', 'ext', undefined, { extend, file: 'base.c4' }) },
     { title: 'logical relationship with top placement', field: 'placement', run: m => m.addRelationship('app', 'ext', undefined, { extend, placement: 'top' }) },
+    { title: 'logical relationship with a null address', field: 'extend', run: m => m.addRelationship('app', 'ext', undefined, { extend: nullAddress }) },
+    { title: 'logical relationship with an extra key', field: 'extend.extra', run: m => {
+      const addressWithExtra = { ...extend, extra: true };
+      return m.addRelationship('app', 'ext', undefined, { extend: addressWithExtra });
+    } },
+    { title: 'logical relationship with a malformed source', field: 'source', run: m => m.addRelationship('app..child', 'ext', undefined, { extend }) },
+    { title: 'logical relationship with a malformed target', field: 'target', run: m => m.addRelationship('app', 'ext..target', undefined, { extend }) },
     { title: 'deployment root with extend', field: 'parent', run: m => m.addDeploymentNode(null, { ...options, kind: 'zone' }) },
     { title: 'deployment child with file', field: 'file', run: m => m.addDeploymentNode('prod', { ...options, kind: 'zone', file: 'base.c4' }) },
+    { title: 'deployment child with a redundant owner', field: 'extend.node', run: m => m.addDeploymentNode('prod', { ...options, kind: 'zone', extend: deploymentAddress }) },
+    { title: 'deployment instance with a redundant owner', field: 'extend.node', run: m => m.addDeploymentInstance('prod', { element: 'app', extend: deploymentAddress }) },
     { title: 'deployment instance with file', field: 'file', run: m => m.addDeploymentInstance('prod', {
       extend, element: 'app', file: 'base.c4',
     } as unknown as Parameters<LikeC4Mutator['addDeploymentInstance']>[1]) },
@@ -499,9 +522,24 @@ describe('SDK extension placement input', () => {
     { title: 'deployment relationship without owner', field: 'extend.node', run: m => m.addDeploymentRelationship(...endpoints, {
       extend,
     } as unknown as Parameters<LikeC4Mutator['addDeploymentRelationship']>[2]) },
+    { title: 'deployment relationship with a null address', field: 'extend', run: m => m.addDeploymentRelationship(...endpoints, { extend: nullDeploymentAddress }) },
+    { title: 'deployment relationship with an extra key', field: 'extend.extra', run: m => {
+      const addressWithExtra = { ...deploymentAddress, extra: true };
+      return m.addDeploymentRelationship(...endpoints, { extend: addressWithExtra });
+    } },
+    ...malformedSelectors.map(({ field, selector }) => ({
+      title: 'relationship patch with an invalid selector (position line ' + selector.position.line + ')',
+      field,
+      run: (m: LikeC4Mutator) => m.updateRelationshipExtend(selector, { tags: ['fresh'] }),
+    })),
   ];
   it.each(placements)('refuses $title on $field', ({ field, run }) => {
-    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
+    const mutator = LikeC4Mutator.fromFiles({
+      'base.c4': BASE.replace('  zone prod\n', '  zone prod\n  zone sink\n'),
+      'ext.c4': authored + 'deployment {\n  extend prod {}\n}\n',
+      'rels.c4': rels,
+      'relationship-ext.c4': relExt,
+    });
     reject(mutator, field, () => run(mutator));
   });
 
