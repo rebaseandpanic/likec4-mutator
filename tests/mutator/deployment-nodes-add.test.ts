@@ -504,15 +504,26 @@ deployment {
   const select = { file: 'selection.c4', occurrence: 2 };
   const add = (m: LikeC4Mutator, name = 'host') => m.addDeploymentNode('prod.eu', { name, kind: 'vm', extend: select });
 
-  it('places the new id in the selected second body and preserves every sibling node', async () => {
-    const m = LikeC4Mutator.fromFiles(files);
-    expect(m.getDeploymentNode('prod.eu')?.extendedBy.map(e => e.address)).toContainEqual(select);
+  it.each([
+    { placement: 'second body of one file', sources: files, address: select, prefix: first },
+    {
+      placement: 'first body of the later file',
+      sources: { ...files, 'selection.c4': 'deployment {\n' + first + '}\n', 'z-selection.c4': 'deployment {\n' + second + '}\n' },
+      address: { file: 'z-selection.c4', occurrence: 1 },
+      prefix: '',
+    },
+  ])('places the new id in the $placement and preserves every sibling node', async ({ sources, address, prefix }) => {
+    const m = LikeC4Mutator.fromFiles(sources);
+    expect(m.getDeploymentNode('prod.eu')?.extendedBy.map(e => e.address)).toContainEqual(address);
     const existing = m.listDeploymentNodes().map(n => n.id).sort();
-    expect(add(m)).toBe('prod.eu.host');
+    expect(m.addDeploymentNode('prod.eu', { name: 'host', kind: 'vm', extend: address })).toBe('prod.eu.host');
     const after = m.serialize();
-    expect(after).toEqual({ ...files, 'selection.c4': 'deployment {\n' + first + '  extend prod.eu {\n    vm second\n    host = vm\n  }\n}\n' });
+    expect(after).toEqual({
+      ...sources,
+      [address.file]: 'deployment {\n' + prefix + '  extend prod.eu {\n    vm second\n    host = vm\n  }\n}\n',
+    });
     expect(m.listDeploymentNodes().filter(n => n.id !== 'prod.eu.host').map(n => n.id).sort()).toEqual(existing);
-    expect(m.getDeploymentNode('prod.eu.host')).toMatchObject({ parentId: 'prod.eu', file: select.file });
+    expect(m.getDeploymentNode('prod.eu.host')).toMatchObject({ parentId: 'prod.eu', file: address.file });
     await expectValidLikeC4(after);
   });
 
