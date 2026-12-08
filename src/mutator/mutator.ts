@@ -3097,7 +3097,10 @@ export class LikeC4Mutator {
       });
       if (rewrite) {
         bodyEdits.push(...this.logicalExtensionHeaderEdits(block, extensionDoc, finalIdentity, source, target));
-        verifies.push(this.verifyRelationshipExtension(extensionFile, [site], this.requireRelationshipSite(extensionFile, extension, field), field, false));
+        const extensionSite = this.requireRelationshipSite(extensionFile, extension, field);
+        verifies.push(bodyEdits.length === 0
+          ? this.verifyRetainedRelationshipExtension(extensionSite, field)
+          : this.verifyRelationshipExtension(extensionFile, [site], extensionSite, field, false));
       } else if (bodyEdits.length > 0) {
         const receivers = index.recipients(extensionFile, extension);
         if (!receivers.complete || receivers.members.length !== 1) throw new InvalidWriteError(field,
@@ -3142,22 +3145,31 @@ export class LikeC4Mutator {
 
   private logicalExtensionHeaderEdits(
     block: AuthoredRelationshipMember, doc: ParsedDocument, identity: RelationIdentity,
-    source: LogicalEndpointDeclaration, target: LogicalEndpointDeclaration,
+    requestedSource: LogicalEndpointDeclaration, requestedTarget: LogicalEndpointDeclaration,
   ): TextEdit[] {
     const field = 'identity';
     const node = block.node as ExtendRelationNode;
     const resolver = new DocumentReferenceResolver(doc.ast, this.workspace);
+    const matches = (binding: AuthoredRelationshipMember['source'], desired: LogicalEndpointDeclaration) => {
+      const declared = logicalEndpointDeclaration(this.workspace, binding);
+      return declared?.fqn === desired.fqn && sameReferenceLocation(desired.location, declared.location, location => location);
+    };
+    const matchingRoles = (source: LogicalEndpointDeclaration, target: LogicalEndpointDeclaration): number =>
+      Number(matches(block.source, source)) + Number(matches(block.target, target));
+    const forward = matchingRoles(requestedSource, requestedTarget);
+    const reverse = node.isBidirectional && identity.isBidirectional ? matchingRoles(requestedTarget, requestedSource) : 0;
+    const [source, target] = reverse > forward ? [requestedTarget, requestedSource] : [requestedSource, requestedTarget];
+    if (Math.max(forward, reverse) === 2) {
+      const current = this.workspace.resolvedKindIdentity(relationIdentity({ sourceFqn: source.fqn, targetFqn: target.fqn, node }));
+      if (relationFingerprint(current) === relationFingerprint(identity)) return [];
+    }
     const spelling = (role: 'source' | 'target', desired: LogicalEndpointDeclaration) => {
-      const matches = (binding: AuthoredRelationshipMember[typeof role]) => {
-        const declared = logicalEndpointDeclaration(this.workspace, binding);
-        return declared?.fqn === desired.fqn && sameReferenceLocation(desired.location, declared.location, location => location);
-      };
-      if (matches(block[role])) return undefined;
+      if (matches(block[role], desired)) return undefined;
       const segments = desired.fqn.split('.');
       const candidates = splitImportedFqn(desired.fqn)
         ? [resolver.resolveInputInModel(desired.fqn, node)?.spelling]
         : segments.map((_, i) => segments.slice(i).join('.'));
-      const candidate = candidates.find(text => text !== undefined && matches(resolver.resolveInModelBinding(text, node)));
+      const candidate = candidates.find(text => text !== undefined && matches(resolver.resolveInModelBinding(text, node), desired));
       if (!candidate) throw new InvalidWriteError(`identity.${role}`, `cannot establish the endpoint in extension '${block.file}'`);
       return candidate;
     };
@@ -3169,6 +3181,35 @@ export class LikeC4Mutator {
       else edits.push(buildExtendRelationTitleEdit(node, extensionTitleLiteral(identity.title).literal));
     }
     return edits;
+  }
+
+  private verifyRetainedRelationshipExtension(site: ReferenceLocation, field: string): VerifyProjectEdit {
+    return (project, current, prospective, before, after, carry) => {
+      if (!current.has(site.file)) return;
+      const originalIndex = this.authoredRelationshipIndex(before, current);
+      const stagedIndex = this.authoredRelationshipIndex(after, prospective);
+      const memberSite = (member: AuthoredRelationshipMember) => relationshipSite(member.file, member.node);
+      const original = originalIndex.extensionsInFile(site.file).find(member => sameReferenceLocation(site, memberSite(member), location => location));
+      const staged = stagedIndex.extensionsInFile(site.file).find(member => sameReferenceLocation(site, memberSite(member), carry));
+      const fail = () => new InvalidWriteError(field, `cannot preserve the relationship extension in '${site.file}' in project '${project}'`);
+      if (!original || !staged) throw fail();
+
+      for (const role of ['source', 'target'] as const) {
+        const previous = logicalEndpointDeclaration(before, original[role]);
+        const linked = logicalEndpointDeclaration(after, staged[role]);
+        if (!previous || linked?.fqn !== previous.fqn || !sameReferenceLocation(previous.location, linked.location, carry)) throw fail();
+      }
+      const sameReceivers = (prior: readonly AuthoredRelationshipMember[], next: readonly AuthoredRelationshipMember[]) =>
+        prior.length === next.length && prior.every(member =>
+          next.filter(candidate => sameReferenceLocation(memberSite(member), memberSite(candidate), carry)).length === 1);
+      const previous = originalIndex.recipients(site.file, original.node);
+      const written = stagedIndex.recipients(site.file, staged.node);
+      if (!previous.complete || !written.complete || !sameReceivers(previous.members, written.members)) throw fail();
+      const nativeBefore = originalIndex.nativeApplicability(original);
+      const nativeAfter = stagedIndex.nativeApplicability(staged);
+      if ((!nativeBefore.warning && nativeAfter.warning) || nativeBefore.contributes !== nativeAfter.contributes ||
+          !sameReceivers(nativeBefore.receivers, nativeAfter.receivers)) throw fail();
+    };
   }
 
   private verifyUnchangedRelationshipMembership(site: ReferenceLocation, field = 'label'): VerifyProjectEdit {
