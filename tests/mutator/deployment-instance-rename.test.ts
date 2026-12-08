@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { C4Parser } from '../../src/parser/parser.js';
 import { buildLikeC4Model, linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const spec = "specification { deploymentNode zone element service { technology 'Node.js' } }\n";
@@ -54,9 +55,39 @@ likec4lib { icons { tech:rename-instance-revision } }
   for (const id of ['prod.absent', 'prod.duplicate', 'prod', 'missing.api', 'root.branch.leaf.api']) {
     expect(() => m.renameDeploymentInstance(id, id.split('.').at(-1)!)).toThrow(expect.objectContaining({ field: 'id' }));
   }
+  expect(() => m.renameDeploymentInstance('prod..api', 'gateway')).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'id' }));
   expect(() => m.renameDeploymentInstance('prod.api', 'a.b')).toThrow(expect.objectContaining({ field: 'newName' }));
   expect(m.serialize()).toEqual(files);
   expect(m.getLibraryIcon('tech:rename-instance-revision')).toEqual(icon);
+});
+
+it.each(['before', 'after'] as const)('TC-031 keeps the instance no-op when a syntax error is %s its declaration', async position => {
+  const file = 'owner.c4';
+  const marker = 'likec4lib { icons { tech:rename-outside-error } }\n';
+  const statement = 'api = instanceOf api';
+  const deployment = `deployment { zone prod { ${statement} } }\n`;
+  const source = spec + model + (position === 'before' ? `☃\n${deployment}${marker}` : `${deployment}${marker}}\n`);
+  const files = { [file]: source };
+  const offset = source.indexOf(statement);
+  const errors = new C4Parser().parse(source).errors;
+  expect(errors.length).toBeGreaterThan(0);
+  for (const error of errors) {
+    if (position === 'before') expect(error.offset + error.length).toBeLessThanOrEqual(offset);
+    else expect(error.offset).toBeGreaterThan(offset + statement.length);
+  }
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({
+    file, role: 'instance-of', text: 'api', target: { model: 'api' },
+  }));
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.getDeploymentInstance('prod.api')).toMatchObject({ element: 'api' });
+  const diagnostics = m.validate();
+  const icon = m.getLibraryIcon('tech:rename-outside-error');
+  expect(diagnostics.length).toBeGreaterThan(0);
+  expect(icon).toMatchObject({ kind: 'custom', address: { revision: { version: 0 } } });
+  expect(m.renameDeploymentInstance('prod.api', 'api')).toEqual({ id: 'prod.api', changedFiles: [] });
+  expect(m.serialize()).toEqual(files);
+  expect(m.validate()).toEqual(diagnostics);
+  expect(m.getLibraryIcon('tech:rename-outside-error')).toEqual(icon);
 });
 
 it('TC-031 refuses a recovered instance with a valid original logical target before a same-name no-op', async () => {
