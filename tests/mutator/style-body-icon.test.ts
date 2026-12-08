@@ -187,6 +187,14 @@ ${deployment}
   const native = await buildLikeC4Model(mutator.serialize());
   expect(native.errors).toEqual([]);
   expect(native.deployments.effectiveStyles[id]?.icon).toBe('tech:postgresql');
+
+  const adjacent = '{icon tech:go  style {icon tech:java}}';
+  const compactSource = before.replace(body, adjacent);
+  const compact = LikeC4Mutator.fromFiles({ 'm.c4': compactSource });
+  const clearIcons = { style: { icon: null } };
+  expect(kind === 'node' ? compact.updateDeploymentNode(id, clearIcons) : compact.updateDeploymentInstance(id, clearIcons))
+    .toEqual({ changedFiles: ['m.c4'] });
+  expect(compact.serialize()['m.c4']).toBe(compactSource.replace(adjacent, '{ }'));
 });
 
 describe('text kept as written (row 165)', SLOW, () => {
