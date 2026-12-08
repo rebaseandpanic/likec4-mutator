@@ -5,7 +5,7 @@ import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.
 const command = 'move-deployment-instance';
 const op = 'moveDeploymentInstance';
 const files = {
-  'model.c4': 'specification { element service deploymentNode zone }\nmodel { api = service }\ndeployment { zone from { instanceOf api } zone dest }\n',
+  'model.c4': 'specification { element service deploymentNode zone }\nmodel { api = service }\ndeployment { zone origin { instanceOf api } zone dest }\n',
   'ext.c4': 'deployment { extend dest { zone first } extend dest { zone second } }\n',
 };
 const extend = { file: 'ext.c4', occurrence: 2 };
@@ -14,8 +14,8 @@ it('TC-039 registers instance move, selects the extension and exports an exact-b
   const opts = ['--parent', 'dest', '--extend', JSON.stringify(extend)];
   const [root, help, standalone, batch] = await Promise.all([
     runDeploymentCli(['--help']), runDeploymentCli([command, '--help']),
-    runDeploymentWrite(files, { command, flags: ['--id', 'from.api', ...opts, '--json'] }),
-    runDeploymentWrite(files, { mutations: [{ op, id: 'from.api', parent: 'dest', extend }] }),
+    runDeploymentWrite(files, { command, flags: ['--id', 'origin.api', ...opts, '--json'] }),
+    runDeploymentWrite(files, { mutations: [{ op, id: 'origin.api', parent: 'dest', extend }] }),
   ]);
   expect([root.code, help.code, standalone.code, batch.code]).toEqual([0, 0, 0, 0]);
   expect(root.stdout).toMatch(/^  move-deployment-instance\b/m);
@@ -37,8 +37,8 @@ it.each([
   ['dest', { file: 'ext.c4' }, ['--parent', 'dest'], 'extend.occurrence'],
 ] as const)('TC-039 rejects parent or extension selector %j %j in both CLI paths', async (parent, address, flags, field) => {
   const [standalone, batch] = await Promise.all([
-    runDeploymentWrite(files, { command, flags: ['--id', 'from.api', ...flags, '--extend', JSON.stringify(address)] }),
-    runDeploymentWrite(files, { mutations: [{ op, id: 'from.api', parent, extend: address }] }),
+    runDeploymentWrite(files, { command, flags: ['--id', 'origin.api', ...flags, '--extend', JSON.stringify(address)] }),
+    runDeploymentWrite(files, { mutations: [{ op, id: 'origin.api', parent, extend: address }] }),
   ]);
   expect([standalone.code, batch.code]).toEqual([1, 1]);
   expect(standalone.stderr).toContain(`--${field}`);
@@ -58,15 +58,15 @@ it('TC-039 renders the related location of an ordinary relationship refusal in S
   const line = 3;
   const column = offset - source.lastIndexOf('\n', offset);
   let error: unknown;
-  try { m.moveDeploymentInstance('from.api', { parent: 'dest' }); } catch (caught) { error = caught; }
+  try { m.moveDeploymentInstance('origin.api', { parent: 'dest' }); } catch (caught) { error = caught; }
   expect(error).toBeInstanceOf(InvalidWriteError);
   expect(error).toMatchObject({ field: 'parent', related: [{ project: 'app', file, line, column, construct: 'relationship',
     range: { offset, end: offset + label.length, line: line - 1, column: column - 1 } }] });
   expect(m.serialize()).toEqual({ [file]: source });
   const inputs = { [file]: source, [config]: configText };
   const [standalone, batch] = await Promise.all([
-    runDeploymentWrite(inputs, { command, flags: ['--id', 'from.api', '--parent', 'dest'] }, ['--project', 'app']),
-    runDeploymentWrite(inputs, { mutations: [{ op, id: 'from.api', parent: 'dest' }] }, ['--project', 'app']),
+    runDeploymentWrite(inputs, { command, flags: ['--id', 'origin.api', '--parent', 'dest'] }, ['--project', 'app']),
+    runDeploymentWrite(inputs, { mutations: [{ op, id: 'origin.api', parent: 'dest' }] }, ['--project', 'app']),
   ]);
   expect([standalone.code, batch.code]).toEqual([1, 1]);
   expect(standalone.stderr).toContain('--parent:');
@@ -78,13 +78,13 @@ it('TC-039 renders the related location of an ordinary relationship refusal in S
 });
 
 it('TC-039 publishes a sequential update by the new id and rolls back a later stale id', async () => {
-  const move = { op, id: 'from.api', parent: 'dest', extend };
+  const move = { op, id: 'origin.api', parent: 'dest', extend };
   const renamed = { op: 'updateDeploymentInstance', id: 'dest.api', title: 'New title' };
   const success = await runDeploymentWrite(files, { mutations: [move, renamed] });
   expect(success.code).toBe(0);
   expect(success.files['ext.c4']).toContain("instanceOf api 'New title'");
   for (const output of [undefined, 'existing', 'new'] as const) {
-    const refusal = await runDeploymentWrite(files, { output, mutations: [move, { ...renamed, id: 'from.api' }] });
+    const refusal = await runDeploymentWrite(files, { output, mutations: [move, { ...renamed, id: 'origin.api' }] });
     expect(refusal.code).toBe(1);
     expect(refusal.stderr).toContain('mutations[1].id:');
     expect(refusal.files).toEqual(files);

@@ -21,10 +21,10 @@ function refuse(m: LikeC4Mutator, id: string, target: MoveDeploymentInstanceTarg
 it.each(['instanceOf api', 'api = instanceOf api'])('TC-034 moves %s between authored bodies and leaves an exact-body repeat unchanged', header => {
   const files = {
     'z-destination.c4': 'deployment {\n  zone dest\n  extend dest { zone first }\n  extend dest { zone second }\n}\n' + revisionIcon,
-    'a-origin.c4': spec + model + `deployment {\n  zone from {\n    // moves with instance\n    ${header} // tail\n  }\n}\n`,
+    'a-origin.c4': spec + model + `deployment {\n  zone origin {\n    // moves with instance\n    ${header} // tail\n  }\n}\n`,
   };
   const m = LikeC4Mutator.fromFiles(files);
-  expect(m.moveDeploymentInstance('from.api', { parent: 'dest' })).toEqual({ id: 'dest.api', changedFiles: ['z-destination.c4', 'a-origin.c4'] });
+  expect(m.moveDeploymentInstance('origin.api', { parent: 'dest' })).toEqual({ id: 'dest.api', changedFiles: ['z-destination.c4', 'a-origin.c4'] });
   expect(m.getDeploymentInstance('dest.api')).toMatchObject({ file: 'z-destination.c4', element: 'api', technology: 'TypeScript' });
   expect(m.serialize()['z-destination.c4']).toContain(`// moves with instance\n    ${header} // tail`);
   const target = { parent: 'dest', extend: { file: 'z-destination.c4', occurrence: 2 } };
@@ -44,16 +44,16 @@ it.each(['instanceOf api', 'api = instanceOf api'])('TC-034 moves %s between aut
 
 it('TC-035 allows an editable extension of a shared parent while enforcing source and direct-body ownership', async () => {
   const files = {
-    'app/owner.c4': spec + model + 'deployment { zone from { instanceOf api } extend shared { zone inside } }\n',
+    'app/owner.c4': spec + model + 'deployment { zone origin { instanceOf api } extend shared { zone inside } }\n',
     'shared/parent.c4': 'deployment { zone shared { other = instanceOf api } }\n',
   };
   const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: {
     'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
   } })).bind('app');
-  refuse(m, 'shared.other', { parent: 'from' }, 'id');
-  refuse(m, 'from', { parent: 'shared' }, 'id');
-  refuse(m, 'from.api', { parent: 'shared' }, 'parent');
-  expect(m.moveDeploymentInstance('from.api', { parent: 'shared', extend: { file: 'app/owner.c4' } })).toEqual({
+  refuse(m, 'shared.other', { parent: 'origin' }, 'id');
+  refuse(m, 'origin', { parent: 'shared' }, 'id');
+  refuse(m, 'origin.api', { parent: 'shared' }, 'parent');
+  expect(m.moveDeploymentInstance('origin.api', { parent: 'shared', extend: { file: 'app/owner.c4' } })).toEqual({
     id: 'shared.api', changedFiles: ['app/owner.c4'],
   });
   expect(m.getDeploymentInstance('shared.api')).toMatchObject({ file: 'app/owner.c4', element: 'api' });
@@ -61,18 +61,18 @@ it('TC-035 allows an editable extension of a shared parent while enforcing sourc
 
 it('TC-035 refuses null, unavailable, ambiguous and colliding destinations and relative resources', () => {
   const m = LikeC4Mutator.fromFiles({
-    'owner.c4': spec + model + `deployment { zone from { instanceOf api { link ./near.html } }
+    'owner.c4': spec + model + `deployment { zone origin { instanceOf api { link ./near.html } }
       zone duplicate zone duplicate missing ineffective zone dest { zone api }
       zone parent { zone branch { zone leaf } zone branch }
       extend parent.branch.leaf { instanceOf api } }
 `,
     'other.c4': 'deployment { zone outside }\n',
   });
-  for (const parent of [null, 'from.api', 'duplicate', 'ineffective', 'dest', 'outside']) {
-    refuse(m, 'from.api', { parent } as MoveDeploymentInstanceTarget, 'parent');
+  for (const parent of [null, 'origin.api', 'duplicate', 'ineffective', 'dest', 'outside']) {
+    refuse(m, 'origin.api', { parent } as MoveDeploymentInstanceTarget, 'parent');
   }
-  refuse(m, 'from.api', { parent: 'parent.branch.leaf', extend: { file: 'owner.c4' } }, 'parent');
-  refuse(m, 'parent.branch.leaf.api', { parent: 'from' }, 'id');
+  refuse(m, 'origin.api', { parent: 'parent.branch.leaf', extend: { file: 'owner.c4' } }, 'parent');
+  refuse(m, 'parent.branch.leaf.api', { parent: 'origin' }, 'id');
 });
 
 it.each(['instanceOf remote', 'remote = instanceOf remote'])('TC-036 moves %s between distinct imports of the same native provider', async header => {
@@ -81,8 +81,8 @@ it.each(['instanceOf remote', 'remote = instanceOf remote'])('TC-036 moves %s be
   const files = {
     'provider/model.c4': provider,
     'other/model.c4': provider,
-    'app/source.c4': imports + spec + `deployment { zone from { ${header} } }\n` + revisionIcon,
-    'app/dest.c4': imports + 'deployment { zone dest zone peer peer -> from.remote.leaf }\n',
+    'app/source.c4': imports + spec + `deployment { zone origin { ${header} } }\n` + revisionIcon,
+    'app/dest.c4': imports + 'deployment { zone dest zone peer peer -> origin.remote.leaf }\n',
   };
   const projects = ['provider', 'other', 'app'];
   const configs = Object.fromEntries(projects.map(name => [`${name}/likec4.config.json`, JSON.stringify({ name })]));
@@ -96,43 +96,43 @@ it.each(['instanceOf remote', 'remote = instanceOf remote'])('TC-036 moves %s be
   };
   const m = (await open(files)).bind('app');
   await prove(files, 'app/source.c4');
-  expect(m.getDeploymentInstance('from.remote')).toMatchObject({ element: '@provider.remote' });
-  expect(m.moveDeploymentInstance('from.remote', { parent: 'dest' }).id).toBe('dest.remote');
-  expect(m.getDeploymentInstance('from.remote')).toBeNull();
+  expect(m.getDeploymentInstance('origin.remote')).toMatchObject({ element: '@provider.remote' });
+  expect(m.moveDeploymentInstance('origin.remote', { parent: 'dest' }).id).toBe('dest.remote');
+  expect(m.getDeploymentInstance('origin.remote')).toBeNull();
   expect(m.getDeploymentInstance('dest.remote')).toMatchObject({ element: '@provider.remote' });
   expect(m.serialize()['app/dest.c4']).toContain(header);
   await prove(m.serialize(), 'app/dest.c4');
   for (const replacement of ['', "import remote from 'other'\n"]) {
     const invalid = (await open({ ...files, 'app/dest.c4': files['app/dest.c4'].replace(imports, replacement) })).bind('app');
-    refuse(invalid, 'from.remote', { parent: 'dest' }, 'parent');
+    refuse(invalid, 'origin.remote', { parent: 'dest' }, 'parent');
   }
 });
 
 it.each([
-  ['carried incomplete', 'zone from { instanceOf api { -> missing } zone next }', 'from.next'],
-  ['carried already invalid', 'zone from { instanceOf api { -> from } zone next }', 'from.next'],
-  ['stationary resolved source', 'zone from { instanceOf api } zone dest from.api -> missing', 'dest'],
-  ['stationary resolved target', 'zone from { instanceOf api } zone dest missing -> from.api', 'dest'],
+  ['carried incomplete', 'zone origin { instanceOf api { -> missing } zone next }', 'origin.next'],
+  ['carried already invalid', 'zone origin { instanceOf api { -> origin } zone next }', 'origin.next'],
+  ['stationary resolved source', 'zone origin { instanceOf api } zone dest origin.api -> missing', 'dest'],
+  ['stationary resolved target', 'zone origin { instanceOf api } zone dest missing -> origin.api', 'dest'],
 ])('TC-037 refuses a %s deployment relationship', async (_, body, parent) => {
   const files = { 'model.c4': spec + model + `deployment { ${body} }\n` + revisionIcon };
   const m = LikeC4Mutator.fromFiles(files);
   expect((await buildLikeC4Model(files)).errors).not.toEqual([]);
   const links = (await linkedCatalogueReferences(files)).filter(x => x.role === 'deployment-relationship-endpoint');
   expect(links.length).toBeGreaterThan(0);
-  expect(links).toContainEqual(expect.objectContaining(body.includes('missing') ? { text: 'missing', target: null } : { text: 'from', target: { deployment: 'from' } }));
-  refuse(m, 'from.api', { parent }, 'parent');
+  expect(links).toContainEqual(expect.objectContaining(body.includes('missing') ? { text: 'missing', target: null } : { text: 'origin', target: { deployment: 'origin' } }));
+  refuse(m, 'origin.api', { parent }, 'parent');
 });
 
 it('TC-037 leaves shifted baseline diagnostics on unrelated authored relationships', async () => {
   const m = LikeC4Mutator.fromFiles({ 'model.c4': spec + model + `deployment {
-  zone from { instanceOf api }
+  zone origin { instanceOf api }
   zone peer
   peer -> missing
   zone dest
 }
 ` });
   const prior = m.serialize()['model.c4']!.indexOf('peer -> missing');
-  expect(m.moveDeploymentInstance('from.api', { parent: 'dest' }).id).toBe('dest.api');
+  expect(m.moveDeploymentInstance('origin.api', { parent: 'dest' }).id).toBe('dest.api');
   expect(m.serialize()['model.c4']!.indexOf('peer -> missing')).not.toBe(prior);
   expect(await linkedCatalogueReferences(m.serialize())).toContainEqual(expect.objectContaining({ text: 'missing', target: null }));
   expect((await buildLikeC4Model(m.serialize())).errors).not.toEqual([]);
