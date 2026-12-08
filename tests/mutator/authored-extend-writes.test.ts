@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AuthoredExtendError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, RelationshipAmbiguityError } from '../../src/index.js';
+import {
+  AuthoredExtendError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, ReferencedRemovalError, RelationshipAmbiguityError,
+} from '../../src/index.js';
 import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const BASE = "specification {\n  element service\n  deploymentNode zone\n  relationship calls\n  relationship alternate\n  tag direct\n  tag old\n  tag keep\n  tag fresh\n}\n"
@@ -389,15 +391,43 @@ describe('removing one authored element extension', () => {
     });
   });
 
+  const dependent = '  other -> app.worker\n';
   it.each([
-    { description: 'relationship endpoint', source: 'model {\n  other -> app.worker\n}\n', line: 2, column: 12 },
-    { description: 'extension header', source: 'model {\n  extend app.worker { #old }\n}\n', line: 2, column: 10 },
-    { description: 'view origin', source: 'views {\n  view worker of app.worker {\n    include *\n  }\n}\n', line: 2, column: 18 },
-    { description: 'dynamic step', source: 'views {\n  dynamic view flow {\n    other -> app.worker\n  }\n}\n', line: 3, column: 14 },
-  ])('rejects an external $description of a declaration owned by the block', ({ source, line, column }) => {
-    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': removeSource, 'dependent.c4': source });
+    {
+      description: 'relationship endpoint', file: 'dependent.c4', source: 'model {\n' + dependent + '}\n',
+      line: 2, column: 12, role: 'relationship-endpoint',
+    },
+    {
+      description: 'extension header', file: 'dependent.c4', source: 'model {\n  extend app.worker { #old }\n}\n',
+      line: 2, column: 10, role: 'extend-element-target',
+    },
+    {
+      description: 'view origin', file: 'dependent.c4', source: 'views {\n  view worker of app.worker {\n    include *\n  }\n}\n',
+      line: 2, column: 18, role: 'view-of',
+    },
+    {
+      description: 'dynamic step', file: 'dependent.c4', source: 'views {\n  dynamic view flow {\n    other -> app.worker\n  }\n}\n',
+      line: 3, column: 14, role: 'step-endpoint',
+    },
+    {
+      description: 'relationship before the cut', file: 'ext.c4', source: removeSource.replace('model {\n', 'model {\n' + dependent),
+      line: 2, column: 12, role: 'relationship-endpoint',
+    },
+    {
+      description: 'relationship after the cut', file: 'ext.c4', source: removeSource.slice(0, -2) + dependent + '}\n',
+      line: 10, column: 12, role: 'relationship-endpoint',
+    },
+    {
+      // The endpoint at offset 65 falls strictly within the cut's range in ext.c4.
+      description: 'relationship in another file at an overlapping offset', file: 'dependent.c4',
+      source: 'model {\n' + ' '.repeat(48) + 'other -> app.worker\n}\n',
+      line: 2, column: 58, role: 'relationship-endpoint',
+    },
+  ])('rejects an external $description of a declaration owned by the block', ({ file, source, line, column, role }) => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': removeSource, [file]: source });
     const error = reject(mutator, 'fqn', () => mutator.removeElementExtend(removeSelector));
-    expect(error).toMatchObject({ references: [expect.objectContaining({ file: 'dependent.c4', line, column, cascadable: false })] });
+    expect(error).toBeInstanceOf(ReferencedRemovalError);
+    expect(error).toMatchObject({ references: [{ file, line, column, role, cascadable: false }] });
   });
 
   it('protects a configured consumer referencing an imported child of the selected block', async () => {
