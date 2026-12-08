@@ -97,6 +97,7 @@ it.each([
   'zone root { zone east zone west }',
   'zone root { zone east west = instanceOf app }',
   'zone root { zone east } extend root { zone west }',
+  'zone root { zone east { zone leaf zone leaf } }',
 ])('TC-012 refuses an authored deployment collision with %s', contents => {
   const files = { 'model.c4': specification + `model { app = service }\ndeployment { ${contents} }\n` };
   const m = LikeC4Mutator.fromFiles(files);
@@ -105,12 +106,27 @@ it.each([
 });
 
 it.each([
-  ['permission to preserve an unrecovered reference', 'deployment { east ->\n'],
-  ['a unique physical path through the retained text', 'deployment { extend east.branch.leaf { zone child } }\n'],
-])('TC-012 refuses a rename without %s', (_, reference) => {
+  ['an affected descendant in unrecovered text', 'foreign.leaf\n'],
+  ['a newly captured name in unrecovered text', 'west.child\n'],
+])('TC-012 refuses %s independently of destination collisions', async (_, reference) => {
+  const files = {
+    'owner.c4': specification + 'deployment { zone east { zone leaf } }\n',
+    'reference.c4': reference,
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  expect((await linkedCatalogueReferences(files)).filter(link => link.file === 'reference.c4')).toEqual([]);
+  expect(m.validate()).not.toEqual([]);
+  expect(m.getDeploymentNode('east.leaf')).toBeDefined();
+  expect(() => m.renameDeploymentNode('east', 'west')).toThrow(expect.objectContaining({ field: 'newName' }));
+  expect(m.serialize()).toEqual(files);
+  expect(LikeC4Mutator.fromFiles({ 'owner.c4': files['owner.c4'] }).renameDeploymentNode('east', 'west'))
+    .toEqual({ id: 'west', changedFiles: ['owner.c4'] });
+});
+
+it('TC-012 refuses a strict path through a duplicate descendant', () => {
   const files = {
     'owner.c4': specification + 'deployment { zone east { zone branch { zone leaf } zone branch } }\n',
-    'reference.c4': reference,
+    'reference.c4': 'deployment { extend east.branch.leaf { zone child } }\n',
   };
   const m = LikeC4Mutator.fromFiles(files);
   expect(() => m.renameDeploymentNode('east', 'west')).toThrow(expect.objectContaining({ field: 'newName' }));
@@ -130,7 +146,11 @@ it('TC-012 refuses a rewrite in a shared file and allows equal ids in independen
     },
   });
   const shared = (await workspace(files['shared/refs.c4'])).bind('app');
-  expect(() => shared.renameDeploymentNode('east', 'west')).toThrow(expect.objectContaining({ field: 'newName' }));
+  const offset = files['shared/refs.c4'].indexOf('east');
+  expect(() => shared.renameDeploymentNode('east', 'west')).toThrow(expect.objectContaining({ field: 'newName', related: [{
+    project: 'app', file: 'shared/refs.c4', line: 1, column: offset + 1, construct: 'project-reference',
+    range: { offset, end: offset + 'east'.length, line: 0, column: offset },
+  }] }));
   expect(shared.serialize()).toEqual(files);
   const independent = (await workspace('deployment {}\n')).bind('app');
   expect(independent.renameDeploymentNode('east', 'west')).toEqual({ id: 'west', changedFiles: ['app/owner.c4'] });
@@ -140,7 +160,11 @@ it('TC-012 refuses a rewrite in a shared file and allows equal ids in independen
 it.each(['', 'zone child'])('TC-013 refuses activating an unresolved strict receiver containing %j', contents => {
   const files = { 'owner.c4': specification + 'deployment { zone east }\n', 'orphan.c4': `deployment { extend west { ${contents} } }\n` };
   const m = LikeC4Mutator.fromFiles(files);
-  expect(() => m.renameDeploymentNode('east', 'west')).toThrow(expect.objectContaining({ field: 'newName' }));
+  const offset = files['orphan.c4'].indexOf('west');
+  expect(() => m.renameDeploymentNode('east', 'west')).toThrow(expect.objectContaining({ field: 'newName', related: [{
+    project: 'default', file: 'orphan.c4', line: 1, column: offset + 1, construct: 'project-reference',
+    range: { offset, end: offset + 'west'.length, line: 0, column: offset },
+  }] }));
   expect(m.serialize()).toEqual(files);
 });
 
@@ -153,7 +177,7 @@ it('TC-013 leaves an unrelated unresolved ordinary reference written', async () 
 });
 
 it('TC-014 validates names and sources before a same-name rename and keeps its revision', () => {
-  const files = { 'model.c4': specification + `model { item = service }
+  const files = { 'reference.c4': 'east.item\n', 'model.c4': specification + `model { item = service }
 deployment { zone east { instanceOf item } zone duplicate zone duplicate }
 likec4lib { icons { tech:rename-revision } }
 ` };
@@ -165,6 +189,7 @@ likec4lib { icons { tech:rename-revision } }
   const revision = readRevision();
   expect(revision).toMatchObject({ version: 0 });
   expect(m.renameDeploymentNode('east', 'east')).toEqual({ id: 'east', changedFiles: [] });
+  expect(() => m.renameDeploymentNode('east', 'west')).toThrow(expect.objectContaining({ field: 'newName' }));
   for (const [id, name] of [['absent', 'absent'], ['east..item', 'item'], ['east.item', 'item'], ['duplicate', 'duplicate']] as const) {
     expect(() => m.renameDeploymentNode(id, name)).toThrow(expect.objectContaining({ field: 'id' }));
   }
