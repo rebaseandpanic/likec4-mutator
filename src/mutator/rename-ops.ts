@@ -399,17 +399,18 @@ export interface DeclarationText {
  * indentation separate it from the declaration or from the next such
  * comment — no blank line, no code.
  */
-export function declarationText(fullText: string, offset: number, end: number): DeclarationText {
+export function declarationText(fullText: string, offset: number, end: number, includeInlineTail = false): DeclarationText {
   const lineStart = (at: number): number => fullText.lastIndexOf('\n', at - 1) + 1;
   const declarationLine = lineStart(offset);
   const nextBreak = fullText.indexOf('\n', end);
   const lineEnd = nextBreak === -1 ? fullText.length : nextBreak;
   const trailing = /^[ \t]*(\/\/[^\r\n]*|\/\*[^\r\n]*?\*\/[ \t]*)?\r?$/.exec(fullText.slice(end, lineEnd));
   const lineIndent = /^[ \t]*/.exec(fullText.slice(declarationLine))![0];
+  const cutEnd = trailing?.[1] ? end + fullText.slice(end, lineEnd).replace(/\r$/, '').length : end;
   if (!/^[ \t]*$/.test(fullText.slice(declarationLine, offset)) || !trailing) {
-    return { ...carriedLines(fullText, offset, end, lineIndent), offset, end };
+    const last = includeInlineTail ? cutEnd : end;
+    return { ...carriedLines(fullText, offset, last, lineIndent), offset, end: last };
   }
-  const cutEnd = trailing[1] ? end + fullText.slice(end, lineEnd).replace(/\r$/, '').length : end;
   const comments = commentRanges(fullText);
   let start = offset;
   for (;;) {

@@ -4744,7 +4744,7 @@ export class LikeC4Mutator {
     const id = parent === null ? declaration.name : `${parent}.${declaration.name}`;
     const range = declaration.node.$cstNode!;
     const source = this.document(from).fullText;
-    const text = declarationText(source, range.offset, range.end);
+    const text = declarationText(source, range.offset, range.end, true);
     const cut = buildRemovalEdit(source, text.offset, text.end);
     const cutEdit = { offset: cut.offset, end: cut.end, newText: cut.newText };
     const lineEnding = lineEndingOf(doc.fullText);
@@ -4870,6 +4870,7 @@ export class LikeC4Mutator {
     const carried = (site: ReferenceLocation): boolean => move !== undefined && site.file === file &&
       within(move.range, site.range.offset, site.range.end);
     const movedSites = new Set(move ? records.filter(carried) : []);
+    const changedSites = new Set(movedSites);
     const nameSites = new Map<number, { original: TextRange; current: ReferenceLocation }>();
     const relationSites = new Map<DeploymentRelationRef, ReferenceLocation>();
     if (change.rename) nameSites.set(change.rename.range.offset, { original: change.rename.range, current: { file, range: change.rename.range } });
@@ -4918,33 +4919,19 @@ export class LikeC4Mutator {
       return planGeneration(parsed, workspace, this.boundProject?.id);
     };
 
-    const addRewrite = (groups: Map<string, TextEdit[]>, entry: CatalogueEntry, edits: TextEdit[]): void => {
+    const addRewrite = (groups: Map<string, TextEdit[]>, original: CatalogueEntry, entry: CatalogueEntry, edits: TextEdit[]): void => {
       if (edits.length === 0) return;
       if (this.editableFiles && !this.editableFiles.has(entry.file)) {
         throw projectReferenceError(project, field, entry, 'needs a rewrite outside the editable sources');
       }
       const source = parsed.get(entry.file)!.fullText;
       addEditGroup(groups, entry.file, edits.map(edit => withReferenceComments(source, edit)));
+      changedSites.add(original);
     };
     const strict = records.filter(entry => entry.role === 'extend-node-target');
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    const initial = change.edits;
-    for (const entry of strict) {
-      const path = referencePath(entry);
-      const next = ids.get(path);
-      if (next === undefined) continue;
-      if (!resolver.proveExtensionReceiver(path)) throw projectReferenceError(project, field, entry, 'has an unproved strict receiver');
-      const segments = writtenSegments(entry.node);
-      const parts = next.split('.');
-      addRewrite(initial, entry, segments.length === parts.length
-        ? segments.flatMap((segment, i) => segment.name === parts[i] ? [] : [{
-          offset: segment.offset, end: segment.end, newText: parts[i]!,
-        }])
-        : [{ offset: entry.offset, end: entry.end, newText: next }]);
-    }
-
     return refusedOn(field, () => {
-      let current = stage(initial, move !== undefined);
+      let current = stage(change.edits, move !== undefined);
       if (change.rename?.implicit) {
         const [written] = current.deployments.declarations(newId);
         const site = written && deploymentDeclarationSite(written);
@@ -4982,6 +4969,23 @@ export class LikeC4Mutator {
         sites.set(entry, now);
         return now;
       };
+      // Transport surviving sites through the destination layout before replacing strict paths.
+      const strictRewrites = new Map<string, TextEdit[]>();
+      for (const entry of strict) {
+        const path = referencePath(entry);
+        const next = ids.get(path);
+        if (next === undefined || next === path) continue;
+        if (!resolver.proveExtensionReceiver(path)) throw projectReferenceError(project, field, entry, 'has an unproved strict receiver');
+        const now = at(entry, current.catalogue);
+        const segments = writtenSegments(now.node);
+        const parts = next.split('.');
+        addRewrite(strictRewrites, entry, now, segments.length === parts.length
+          ? segments.flatMap((segment, i) => segment.name === parts[i] ? [] : [{
+            offset: segment.offset, end: segment.end, newText: parts[i]!,
+          }])
+          : [{ offset: now.offset, end: now.end, newText: next }]);
+      }
+      if (strictRewrites.size > 0) current = stage(strictRewrites);
       const reconnected = new Map<string, TextEdit[]>();
       const rewrittenTargets = new Set<CatalogueEntry>();
       for (const entry of movedSites) {
@@ -4999,7 +5003,7 @@ export class LikeC4Mutator {
         }
         const candidate = [...ids.values()].flatMap(id => current.deployments.declarations(id)).find(d => d.node === container);
         if (!candidate) throw projectReferenceError(project, field, entry, 'has no identifiable moved instance');
-        addRewrite(reconnected, now, instanceTargetEdits(candidate, rebound.spelling, true));
+        addRewrite(reconnected, entry, now, instanceTargetEdits(candidate, rebound.spelling, true));
         rewrittenTargets.add(entry);
       }
       if (reconnected.size > 0) current = stage(reconnected, false, rewrittenTargets);
@@ -5023,7 +5027,7 @@ export class LikeC4Mutator {
         const form = writtenForm(entry, before, now, current.catalogue, sigma,
           target => fullText(target, sigma, id => before.instanceElement(id)));
         if (!form) throw projectReferenceError(project, field, entry, 'cannot be rewritten to keep its original binding');
-        addRewrite(rewrites, now, form.edits);
+        addRewrite(rewrites, entry, now, form.edits);
       }
       const final = rewrites.size > 0 ? stage(rewrites) : current;
       for (const entry of records) at(entry, final.catalogue);
@@ -5046,10 +5050,10 @@ export class LikeC4Mutator {
             [this.deploymentWriteSite(original.file, original.range, 'deployment-path')]);
         }
       }
-      if (move) this.checkMovedDeploymentRelationships(declaration, move, sigma, final.deployments, resolver, finalResolver, relationSites, field);
+      if (move) this.checkMovedDeploymentRelationships(declaration, move, sigma, final.deployments, final.workspace, resolver, finalResolver, relationSites, field);
       const authored: AuthoredReferenceCheck = {
         substitute: sigma,
-        sites: new Map([...sites].map(([entry, site]) => [referenceSiteKey(entry), site])),
+        sites: new Map([...changedSites].map(entry => [referenceSiteKey(entry), sites.get(entry)!])),
         ...(move && { deploymentMove: { file, range: move.range } }),
       };
       return this.applyEditGroups(composed, field, names, undefined, undefined, authored);
@@ -5058,10 +5062,15 @@ export class LikeC4Mutator {
 
   private checkMovedDeploymentRelationships(
     declaration: DeploymentDeclaration, move: DeploymentIdentityMove, sigma: Substitution, candidate: DeploymentIndex,
-    before: DeploymentResolver, after: DeploymentResolver, sites: ReadonlyMap<DeploymentRelationRef, ReferenceLocation>, field: string,
+    workspace: WorkspaceIndex, before: DeploymentResolver, after: DeploymentResolver,
+    sites: ReadonlyMap<DeploymentRelationRef, ReferenceLocation>, field: string,
   ): void {
     const bySite = new Map(candidate.relations().flatMap(relation => relation.file !== undefined && relation.node.$cstNode
       ? [[referenceSiteKey({ file: relation.file, range: relation.node.$cstNode }), relation] as const] : []));
+    const present = (id: string): boolean => {
+      const declarations = candidate.declarations(id);
+      return declarations.length === 1 && deploymentDeclarationReported(declarations[0]!, candidate, workspace, after);
+    };
     for (const [relation, site] of sites) {
       const original = relation.node.$cstNode!;
       const carried = relation.file === declaration.file && within(move.range, original.offset, original.end);
@@ -5073,8 +5082,9 @@ export class LikeC4Mutator {
       if (!carried && !changed) continue;
       if (!old.source || !old.target || !result?.source || !result.target ||
           targetKey(sigma.target(old.source)) !== targetKey(result.source) || targetKey(sigma.target(old.target)) !== targetKey(result.target) ||
+          !present(result.source.deployment) || !present(result.target.deployment) ||
           isSameOrDescendant(result.source.deployment, result.target.deployment) || isSameOrDescendant(result.target.deployment, result.source.deployment)) {
-        throw new InvalidWriteError(field, 'the move would leave an affected deployment relationship without two proven, distinct non-ancestor endpoints',
+        throw new InvalidWriteError(field, 'the move would leave an affected deployment relationship without two proven, effective, distinct non-ancestor endpoints',
           [this.deploymentWriteSite(relation.file!, original, 'relationship')]);
       }
     }

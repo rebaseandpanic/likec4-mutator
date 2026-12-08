@@ -118,7 +118,7 @@ A longer identifier that only contains the name does not block. A move checks ev
 
 ### Every write keeps resolved references
 
-Every write that adds, removes, renames or moves an element, a deployment node or instance, or a view resolves again every reference of the table above. That covers relationship endpoints, `extend` targets, `instanceOf`, deployment endpoints, view `of` and `extends`, rule items, steps, `navigateTo`, style and `rank` targets. The write is rejected when a reference that resolved before would then resolve to another target, become ambiguous or stop resolving. What the write removes or rewrites on purpose is the exception. The field is the one that introduces the name: `name` for `addElement`, `addDeploymentNode` and `addDeploymentInstance`, `id` for `addView`. References that did not resolve before the write are neither rewritten nor checked.
+Every write that adds, removes, renames or moves an element, a deployment node or instance, or a view resolves again every reference of the table above. That covers relationship endpoints, `extend` targets, `instanceOf`, deployment endpoints, view `of` and `extends`, rule items, steps, `navigateTo`, style and `rank` targets. The write is rejected when a reference that resolved before would then resolve to another target, become ambiguous or stop resolving. What the write removes or rewrites on purpose follows the operation's reference policy. The field is the one that introduces the name, such as `name` for `addElement`, `addDeploymentNode` and `addDeploymentInstance`, or `id` for `addView`. Deployment renames and moves retain the written text of previously unresolved ordinary references.
 
 In a bound workspace, the library checks surviving links in each project contribution before committing an edit. That includes imports and their uses in other projects and each project's interpretation of a shared file. A rejected edit reports the operation field and a `related` entry with the originating `project`, physical `file`, and zero-based source `range`. Existing rewrite and cascade policies apply to editable sources in the selected project.
 
@@ -134,9 +134,9 @@ can still be established. A refusal leaves all staged documents unpublished.
 
 An exported root can move between editable files of its project when the move preserves its FQN and surviving bindings. Import reads then report the root's new declaration file.
 
-A deployment node rename keeps every previously bound reference at its corresponding physical declaration. The editor rewrites a changed `extend` receiver as a full path. If a previously unresolved strict receiver would bind after the rename, the write is refused.
+A deployment node rename or move keeps previously bound references at their corresponding physical declarations. The editor rewrites a changed `extend` receiver as a full path and refuses the write if a previously unresolved strict receiver would bind.
 
-Deployment node moves carry source comments, preserve the logical provider of every carried instance and verify that affected deployment declarations remain present. Affected authored deployment relationships must have two proved ends in distinct non-ancestor nodes or instances.
+Deployment node and instance moves carry source comments, preserve logical providers and verify effective presence. A carried or otherwise affected authored relationship must have two proven, effective deployment endpoints. The endpoints must be distinct and outside each other's ancestry. A missing or ineffective endpoint, or an invalid pair, refuses the move. Independent baseline diagnostics can remain when their authored bindings are preserved.
 
 ## Removing referenced elements
 

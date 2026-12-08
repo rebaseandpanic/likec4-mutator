@@ -1685,6 +1685,39 @@ export async function linkedCatalogueReferences(
   );
 }
 
+/** Observe one authored deployment relation and the native diagnostics at its file. */
+export async function nativeDeploymentRelation(files: Record<string, string>, file: string, offset: number, projects: readonly string[] = []) {
+  const { services, documents } = await buildWorkspace(files, undefined, projects);
+  const document = documents.find(doc => fileName(doc) === file);
+  if (!document) throw new Error(`Missing source '${file}'`);
+  const relation = AstUtils.streamAst(document.parseResult.value).find(node => node.$type === 'DeploymentRelation' && node.$cstNode?.offset === offset) as
+    (AstNode & { source?: FqnRefNode; target: FqnRefNode }) | undefined;
+  if (!relation?.$cstNode) throw new Error(`Missing deployment relationship at '${file}:${offset}'`);
+  const links = catalogueEntries(services, [document], { declarationLocations: true, deploymentPathLocations: true });
+  const endpoint = (ref: FqnRefNode) => {
+    const entry = links.find(link => link.node === ref)?.reference;
+    if (!entry || !ref.$cstNode) throw new Error(`Missing written endpoint at '${file}:${offset}'`);
+    return { range: { offset: entry.offset, end: ref.$cstNode.end }, text: entry.text, binding: entry.target, declaration: entry.declaration, path: entry.deploymentPath };
+  };
+  const owner = relation.source ? undefined : relation.$container?.$container;
+  const source = relation.source ? endpoint(relation.source) : {
+    range: null, text: null, binding: owner ? { deployment: services.likec4.FqnIndex.resolve(owner as Parameters<typeof services.likec4.FqnIndex.resolve>[0]) } : null,
+    declaration: owner?.$cstNode && { file: fileName(AstUtils.getDocument(owner)), offset: owner.$cstNode.offset },
+  };
+  const diagnostics = (document.diagnostics ?? []).filter(diagnostic => diagnostic.severity === 1).map(({ code, range }) => ({
+    code, offset: document.textDocument.offsetAt(range.start), end: document.textDocument.offsetAt(range.end),
+  }));
+  return { range: { offset, end: relation.$cstNode.end }, text: relation.$cstNode.text, source, target: endpoint(relation.target), diagnostics };
+}
+
+/** The effective deployment declarations of one configured native model. */
+export async function nativeDeploymentIds(files: Record<string, string>, projects: readonly string[], project: string): Promise<string[]> {
+  const { services } = await buildWorkspace(files, undefined, projects);
+  const builder = services.likec4.ModelBuilder;
+  const model = builder.unsafeSyncComputeModel(project as Parameters<typeof builder.unsafeSyncComputeModel>[0]);
+  return Object.keys(model.$data.deployments?.elements ?? {});
+}
+
 /** The references of {@link linkedCatalogueReferences} of built `documents`, each with its AST node. */
 function catalogueEntries(
   services: Awaited<ReturnType<typeof buildWorkspace>>['services'],

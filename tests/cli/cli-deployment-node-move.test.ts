@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type MoveDeploymentNodeTarget } from '../../src/index.js';
-import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentCommandFlags, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const command = 'move-deployment-node';
 const op = 'moveDeploymentNode';
@@ -82,7 +82,7 @@ it('TC-029 registers root and extension moves and addresses the result in sequen
   ]);
   expect([root.code, help.code, standalone.code, batch.code, toExtension.code, separate.code]).toEqual([0, 0, 0, 0, 0, 0]);
   expect(root.stdout).toMatch(/^  move-deployment-node\b/m);
-  for (const flag of ['--id', '--parent', '--unset-parent', '--file', '--extend']) expect(help.stdout).toContain(flag);
+  expectDeploymentCommandFlags(help.stdout, ['--id', '--parent', '--unset-parent', '--file', '--extend']);
   expect(JSON.parse(standalone.stdout)).toEqual({ operation: op, result: { id: 'worker', changedFiles: ['bare.c4', 'owner.c4'] } });
   expect(batch.files['bare.c4']).toContain("zone worker 'New root'");
   expect(toExtension.files['ext.c4']).toMatch(/zone two[\s\S]+zone worker/);
