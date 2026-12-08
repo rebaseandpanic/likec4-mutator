@@ -117,11 +117,12 @@ const sharedHealth = relationshipSpec + `model {
   extend monitor -[calls]-> registry 'health' { metadata { owner 'ops' } }
 }\n`;
 
-it.each(['imported', 'early child'] as const)('E01 applies a directed dot extension to the native %s receiver', async scope => {
+it.each(['imported', 'early child', 'recovered kind'] as const)('E01 applies a directed dot extension to the native %s receiver', async scope => {
   const owner = 'app/z-owner.c4';
   const earlier = 'app/a-child.c4';
   const destination = 'app/extension.c4';
   const provider = 'provider/model.c4';
+  const damaged = 'app/damaged.c4';
   const imported = scope === 'imported';
   const target = imported ? 'remote.child' : 'parent.child';
   const statement = `client -[calls]-> ${target} 'reads'`;
@@ -131,7 +132,15 @@ it.each(['imported', 'early child'] as const)('E01 applies a directed dot extens
     [destination]: directive + 'model {}\n',
     ...(imported ? { [provider]: 'specification { element service }\nmodel { remote = service { child = service } }\n' }
       : { [earlier]: 'model { extend parent { child = service } }\n' }),
+    ...(scope === 'recovered kind' && { [damaged]: 'model { unrelated =\n}\n' }),
   };
+  if (scope === 'recovered kind') {
+    const parsed = new C4Parser().parse(files[damaged]!);
+    expect(parsed.errors.length).toBeGreaterThan(0);
+    const element = parsed.ast.models[0]?.elements[0];
+    expect(element).toMatchObject({ name: 'unrelated' });
+    expect(element.kind).toBeUndefined();
+  }
   const projects = (imported ? ['app', 'provider'] : ['app']).map(name => ({ root: name, config: { name } }));
   const configs = Object.fromEntries(projects.map(({ root, config }) => [`${root}/likec4.config.json`, JSON.stringify(config)]));
   const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
@@ -141,6 +150,7 @@ it.each(['imported', 'early child'] as const)('E01 applies a directed dot extens
     file: destination, kindForm: 'dot', metadata: { proof: scope },
   })).toEqual({ changedFiles: [destination], merged: false });
   const edited = app.serialize();
+  if (scope === 'recovered kind') expect(edited[damaged]).toBe(files[damaged]);
   expect(edited[destination]).toContain(`extend client .calls ${target} 'reads'`);
   const after = (await nativeLogicalProjects(edited, projects)).app;
   expect(after.relations).toEqual(before.relations.map(relation => ({ ...relation, metadata: { proof: scope } })));
