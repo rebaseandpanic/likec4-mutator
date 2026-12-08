@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { C4Parser, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, linkedCatalogueReferences, plainText } from '../helpers/likec4-model.js';
 
@@ -64,6 +64,19 @@ it('C01 distinguishes an empty logical assignment from an omitted field', async 
   const [native] = (await buildLikeC4Model(mutator.serialize())).relations;
   expect(native?.title).toBe('Kind title');
   expect(native?.technology).toBe('original');
+});
+
+it('C01 refuses title removal on a recovered named assignment with no value', () => {
+  const text = model("'Own title' {\n    title\n    technology 'SQL'\n  }");
+  const parsed = new C4Parser().parse(text);
+  expect(parsed.errors.length).toBeGreaterThan(0);
+  const files = { [file]: text };
+  const m = LikeC4Mutator.fromFiles(files);
+  const before = m.getRelationships();
+  expect(before).toMatchObject([{ sourceFqn: 'a', targetFqn: 'b', title: 'Own title', technology: 'SQL' }]);
+  expect(() => m.updateRelationship(selector, { label: null })).toThrow(expect.objectContaining({ field: 'label' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.getRelationships()).toEqual(before);
 });
 
 it('C01 allows local edits alongside an absent title clear with a malformed views file', () => {
@@ -297,6 +310,30 @@ it.each([false, true])('C04 refuses removing read-only metadata with an unchange
   expect(before).toMatchObject([{ title: 'Kind title', metadata: { owner: 'ops' }, extendedBy: [{ address: { file: shared } }] }]);
   expect(() => m.updateRelationship(selector, { metadata: { owner: null }, ...(clearTitle && { label: null }) }))
     .toThrow(expect.objectContaining({ field: clearTitle ? 'label' : 'source' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.getRelationships()).toEqual(before);
+});
+
+it('C04 refuses acquiring a plausible untitled extension without the receiver import', async () => {
+  const root = 'app/model.c4';
+  const extension = 'app/extension.c4';
+  const provider = 'provider/model.c4';
+  const files = {
+    [root]: "import remote from 'provider'\n" + specification + "model { a = service a -[bare]-> remote 'Own title' }\n",
+    [extension]: 'model { extend a -[bare]-> remote {} }\n',
+    [provider]: 'specification { element service }\nmodel { remote = service }\n',
+  };
+  const projects = ['app', 'provider'].map(name => ({ root: name, config: { name } }));
+  const configs = Object.fromEntries(projects.map(({ root, config }) => [root + '/likec4.config.json', JSON.stringify(config)]));
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const before = m.getRelationships();
+  expect(before).toMatchObject([{ sourceFqn: 'a', targetFqn: '@provider.remote', title: 'Own title' }]);
+  expect(before[0]?.extendedBy ?? []).toEqual([]);
+  const links = await linkedCatalogueReferences(files, { configuredProjects: projects, declarationLocations: true });
+  expect(links.filter(r => r.text === 'remote' && r.role.endsWith('relationship-endpoint')).map(r => [r.file, r.declaration?.file ?? null]))
+    .toEqual([[extension, null], [root, provider]]);
+  expect(() => m.updateRelationship({ source: 'a', target: '@provider.remote' }, { label: null }))
+    .toThrow(expect.objectContaining({ field: 'label' }));
   expect(m.serialize()).toEqual(files);
   expect(m.getRelationships()).toEqual(before);
 });
