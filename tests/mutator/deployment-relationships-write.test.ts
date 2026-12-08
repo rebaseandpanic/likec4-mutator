@@ -385,14 +385,19 @@ deployment {
   const worker = { id: 'worker', element: 'app.leaf' };
 
   it.each([
-    { which: 'local instance descendant', target: worker, text: 'worker.leaf', read: { id: 'prod.eu.worker', element: 'app.leaf' }, file: 'base.c4', declaration: 'leaf = service' },
-    { which: 'visible root node', target: { id: 'sink' }, text: 'sink', read: { id: 'sink' }, file: 'base.c4', declaration: 'vm sink' },
-  ])('resolves body-local names when writing a relationship to a $which', async ({ target, text, read, file, declaration }) => {
-    const m = LikeC4Mutator.fromFiles(base);
+    { which: 'local instance descendant', target: worker, text: 'worker.leaf', read: { id: 'prod.eu.worker', element: 'app.leaf' }, file: 'base.c4', declaration: 'leaf = service', sources: base, tail: '' },
+    { which: 'visible root node', target: { id: 'sink' }, text: 'sink', read: { id: 'sink' }, file: 'base.c4', declaration: 'vm sink', sources: base, tail: '' },
+    {
+      which: 'root node following the selected block', target: { id: 'sink' }, text: 'sink', read: { id: 'sink' },
+      file: 'ext.c4', declaration: 'vm sink', tail: '  vm sink\n',
+      sources: { 'base.c4': declared.replace('  vm sink\n', ''), 'ext.c4': extension.slice(0, -2) + '  vm sink\n}\n' },
+    },
+  ])('resolves body-local names when writing a relationship to a $which', async ({ target, text, read, file, declaration, sources, tail }) => {
+    const m = LikeC4Mutator.fromFiles(sources);
     m.addDeploymentRelationship(sender, target, opts);
     const after = m.serialize();
     const expected = local.replace('  }\n', "    sender -> " + text + " 'Selected'\n  }\n");
-    expect(after).toEqual({ ...base, 'ext.c4': 'deployment {\n' + first + expected + '}\n' });
+    expect(after).toEqual({ ...sources, 'ext.c4': 'deployment {\n' + first + expected + tail + '}\n' });
     expect(m.listDeploymentRelationships()).toMatchObject([{ title: 'Selected', source: { id: 'prod.eu.sender' }, target: read }]);
     const linked = (await linkedCatalogueReferences(after, { declarationLocations: true }))
       .filter(r => r.file === 'ext.c4' && r.role === 'deployment-relationship-endpoint');
