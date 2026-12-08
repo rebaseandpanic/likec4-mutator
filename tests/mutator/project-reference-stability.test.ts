@@ -130,18 +130,50 @@ deployment {
   }
 
   it.each([false, true])('preserves rewritten and shifted sites with configured workspace %s', async configured => {
-    await independentlyLink(sources, 'left', configured);
-    const m = await open(sources, configured);
+    const travelers = leaf.replace('        handler = service\n', "        handler = service\n        -> marker 'travels'\n");
+    const original = {
+      ...sources,
+      [origin]: sources[origin]
+        .replace(leaf, "      marker = service 'Original'\n" + travelers)
+        .replace('    right = service\n', "    right = service { marker = service 'Other' }\n"),
+      [extra]: 'model {\n  extend app.left.api { summary "Keeps the header" }\n}\n',
+    };
+    const expected = {
+      ...prospective,
+      [origin]: original[origin].replace(travelers, ''),
+      [destination]: prospective[destination].replace('      handler = service\n', "      handler = service\n      -> app.left.marker 'travels'\n"),
+      [extra]: 'model {\n  extend app.right.api { summary "Keeps the header" }\n}\n',
+    };
+    await independentlyLink(original, 'left', configured);
+    const checkAdditionalSites = async (files: Record<string, string>, side: 'left' | 'right') => {
+      const linked = await linkedCatalogueReferences(files, options(files, configured));
+      const movedFile = side === 'left' ? origin : destination;
+      const spelling = side === 'left' ? 'marker' : 'app.left.marker';
+      const movingEdge = "-> " + spelling + " 'travels'";
+      const movingOffset = location(files, movedFile, movingEdge).offset + 3;
+      expect(linked.find(r => r.file === movedFile && r.offset === movingOffset)).toMatchObject({
+        role: 'relationship-endpoint', text: spelling, target: { model: 'app.left.marker' },
+        declaration: location(files, origin, "marker = service 'Original'"),
+      });
+      const header = 'app.' + side + '.api';
+      expect(linked.find(r => r.file === extra && r.role === 'extend-element-target')).toMatchObject({
+        ...location(files, extra, header), text: header, target: { model: header },
+        declaration: location(files, movedFile, 'api = service'),
+      });
+    };
+    await checkAdditionalSites(original, 'left');
+    const m = await open(original, configured);
     const selection = m.getElement('app.right')!.extendedBy[1]!.address;
     expect(selection).toEqual(target.extend);
     const result = m.moveElement('app.left.api', { ...target, extend: selection! });
     expect(result.fqn).toBe('app.right.api');
-    expect([...result.changedFiles].sort()).toEqual([origin, destination, refs]);
-    expect(m.serialize()).toEqual(prospective);
+    expect([...result.changedFiles].sort()).toEqual([origin, destination, refs, extra]);
+    expect(m.serialize()).toEqual(expected);
     expect(m.getElement('app.right.api')?.children).toEqual(['app.right.api.handler']);
     expect(m.getElement('app.left.api')).toBeNull();
-    await expectValidLikeC4(m.serialize(), options(prospective, configured));
+    await expectValidLikeC4(m.serialize(), options(expected, configured));
     await independentlyLink(m.serialize(), 'right', configured);
+    await checkAdditionalSites(m.serialize(), 'right');
   });
 
   it.each([false, true])('refuses an unprovable deployment instance on a rewritten endpoint with configured workspace %s', async configured => {
