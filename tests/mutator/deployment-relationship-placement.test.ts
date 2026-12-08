@@ -149,7 +149,7 @@ it.each(['sdk', 'standalone', 'apply'])('D02 preserves the physical nested owner
 const appFile = 'app/main.c4';
 const providerFile = 'provider/model.c4';
 const importedFiles = {
-  [appFile]: `import remote from 'provider'\n${files[file].replace('db = instanceOf api', 'db = instanceOf remote')}`,
+  [appFile]: `import remote from 'provider'\n${files[file].replace('db = instanceOf api', 'broken = instanceOf missing\n    db = instanceOf remote')}`,
   [providerFile]: 'specification { element service }\nmodel { service remote { service leaf } }\n',
   'other/model.c4': 'specification { element service }\nmodel { service remote { service leaf } }\n',
   'shared/extra.c4': 'deployment { zone foreign }\n',
@@ -233,4 +233,15 @@ it('D04 refuses an unprovable owner, hierarchy or target and keeps bytes and rea
     expect(model.serialize()).toEqual(before);
     expect(model.listDeploymentRelationships()).toEqual(existing);
   }
+});
+
+it('D04 attributes a nested deployment refusal to its source in a damaged destination file', () => {
+  const input = { ...files, [file]: files[file] + 'views {\n' };
+  const m = LikeC4Mutator.fromFiles(input);
+  expect(m.getDeploymentNode(nested.id)).toMatchObject({ id: nested.id });
+  expect(m.getDeploymentNode(target.id)).toMatchObject({ id: target.id });
+  expect(() => m.addDeploymentRelationship(nested, target, { placement: 'nested' }))
+    .toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'source.id' }));
+  expect(m.serialize()).toEqual(input);
+  expect(m.listDeploymentRelationships()).toEqual([]);
 });
