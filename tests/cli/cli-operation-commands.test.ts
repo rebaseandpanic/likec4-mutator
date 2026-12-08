@@ -565,6 +565,7 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
       { op: 'updateDeploymentInstance', id: 'prod.unit', summary: null },
       { op: 'updateElement', fqn: 'app' },
       { op: 'addDeploymentInstance', node: 'prod', element: 'app' },
+      { op: 'addDeploymentInstance', node: 'prod', element: 'app.child', extend: { file: 'ext.c4', occurrence: 2 } },
     ];
     expect(parseMutationsFile({ mutations: structuredClone(accepted) }).mutations).toEqual(accepted);
   });
@@ -604,13 +605,59 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
     { mutation: { op: 'addElement', id: 'fresh', kind: 'service', summary: 'S', textPlacement: { summary: 'remove-inline' } }, path: 'textPlacement.summary' },
     { mutation: { op: 'addElement', id: 'fresh', kind: 'service', description: null }, path: 'description' },
     { mutation: { op: 'updateDeploymentNode', id: 'prod', title: false }, path: 'title' },
+    {
+      mutation: { op: 'addElement', id: 'fresh', kind: 'service', parent: 'app', extend: { file: 'ext.c4', occurrence: 0 } },
+      path: 'extend.occurrence',
+    },
+    { mutation: { op: 'moveElement', fqn: 'app..bad', parent: 'other', extend: { file: 'ext.c4' } }, path: 'fqn' },
+    {
+      mutation: { op: 'moveElement', fqn: 'app.child', parent: 'other', file: 'model.c4', extend: { file: 'ext.c4' } },
+      path: 'file',
+    },
+    { mutation: { op: 'addRelationship', source: 'app..bad', target: 'other' }, path: 'source' },
+    { mutation: { op: 'addRelationship', source: 'app', target: 'other..bad' }, path: 'target' },
     { mutation: { op: 'addRelationship', source: 'app..bad', target: 'other', extend: { file: 'ext.c4' } }, path: 'source' },
     { mutation: { op: 'addRelationship', source: 'app', target: 'other..bad', extend: { file: 'ext.c4' } }, path: 'target' },
     { mutation: { op: 'addRelationship', source: 'app', target: 'other', file: 'model.c4', extend: { file: 'ext.c4' } }, path: 'file' },
+    { mutation: { op: 'addRelationship', source: 'app', target: 'other', placement: 'top', extend: { file: 'ext.c4' } }, path: 'placement' },
+    { mutation: { op: 'removeElementExtend', fqn: 'app..bad', file: 'ext.c4' }, path: 'fqn' },
+    { mutation: { op: 'removeElementExtend', fqn: 'app', file: 'ext.c4', occurrence: 0 }, path: 'occurrence' },
+    { mutation: { op: 'updateElementExtend', fqn: 'app', file: 'ext.c4', tags: 'ops' }, path: 'tags' },
+    { mutation: { op: 'updateRelationshipExtend', source: 'app', target: 'other', file: 'ext.c4', tags: 'ops' }, path: 'tags' },
+    {
+      mutation: {
+        op: 'removeRelationshipExtend', source: 'app', target: 'other', file: 'ext.c4',
+        position: { file: 'model.c4', line: 0, column: 1 },
+      },
+      path: 'position.line',
+    },
+    {
+      mutation: {
+        op: 'updateRelationshipExtend', source: 'app', target: 'other', file: 'ext.c4', tags: ['ops'],
+        position: { file: 'model.c4', line: 1, column: 0 },
+      },
+      path: 'position.column',
+    },
+    { mutation: { op: 'addDeploymentNode', name: 'worker', kind: 'zone', extend: { file: 'ext.c4' } }, path: 'parent' },
+    { mutation: { op: 'addDeploymentNode', name: 'worker', kind: 'zone', parent: 'prod..bad', extend: { file: 'ext.c4' } }, path: 'parent' },
+    {
+      mutation: { op: 'addDeploymentInstance', node: 'prod', element: 'app', extend: { file: 'ext.c4', occurrence: 0 } },
+      path: 'extend.occurrence',
+    },
+    { mutation: { op: 'addDeploymentInstance', node: 'prod..bad', element: 'app', extend: { file: 'ext.c4' } }, path: 'node' },
+    { mutation: { op: 'addDeploymentInstance', node: 'prod', element: 'app..bad', extend: { file: 'ext.c4' } }, path: 'element' },
+    { mutation: { op: 'addDeploymentInstance', node: 'prod', element: 'app..bad' }, path: 'element' },
+    {
+      mutation: { op: 'addDeploymentRelationship', source: { id: 'prod' }, target: { id: 'sink' }, extend: { file: 'ext.c4' } },
+      path: 'extend.node',
+    },
     {
       mutation: { op: 'addDeploymentRelationship', source: { id: 'prod' }, target: { id: 'sink' }, extend: { node: 'prod..bad', file: 'ext.c4' } },
       path: 'extend.node',
     },
+    { mutation: { op: 'updateDeploymentExtend', node: 'prod..bad', file: 'ext.c4', tags: ['ops'] }, path: 'node' },
+    { mutation: { op: 'updateDeploymentExtend', node: 'prod', file: 'ext.c4', occurrence: 0, tags: ['ops'] }, path: 'occurrence' },
+    { mutation: { op: 'updateDeploymentExtend', node: 'prod', file: 'ext.c4', tags: 'ops' }, path: 'tags' },
   ])('C03 reports invalid $mutation.op batch fields at $path', ({ mutation, path }) => {
     const input = { mutations: [{ op: 'updateElement', fqn: 'app' }, mutation] };
     const parse = () => parseMutationsFile(input);
