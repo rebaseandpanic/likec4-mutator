@@ -211,6 +211,9 @@ describe('authored relationship extensions', () => {
       expect(error.related?.map(({ file, line, column }) => [file, line, column])).toEqual([['rels.c4', 2, 3], ['rels.c4', 3, 3]]);
     }
     const consented = { ...relSelector, shared: true };
+    const unsupported = { tags: ['fresh'], title: 'The title belongs to the relationship' };
+    reject(mutator, 'title', () => mutator.updateRelationshipExtend(consented, unsupported));
+    reject(mutator, 'tags', () => mutator.updateRelationshipExtend(consented, {}));
     expect(mutator.updateRelationshipExtend(consented, { metadata: {} })).toEqual({ changedFiles: [] });
     expect(mutator.updateRelationshipExtend(consented, clear)).toEqual({ changedFiles: ['ext.c4'] });
     expect(mutator.serialize()['ext.c4']).toBe('model {\n' + relationFirst
