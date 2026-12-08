@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { AuthoredExtendError, InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { buildLikeC4Model, expectAcceptedWrite, expectRelationshipsAgreeWithLikeC4, plainText } from '../helpers/likec4-model.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const SLOW = { timeout: 120_000 };
 
@@ -73,40 +73,54 @@ it.each([
 
 it('L01 preserves explicit empty body values and permits a tags-only header', async () => {
   const mutator = LikeC4Mutator.fromFiles(relationPlacementFiles);
-  mutator.addRelationship('a', 'b', undefined, { file: 'model.c4', tags: ['t'], tagsPlacement: 'header' });
+  mutator.addRelationship('a', 'b', undefined, { file: 'model.c4', tags: ['t', 'u'], tagsPlacement: 'header' });
   mutator.addRelationship('b', 'a', 'Title', {
     file: 'model.c4', description: 'Inline', technology: '', tags: ['u'],
     textPlacement: { description: 'inline', technology: 'body' }, tagsPlacement: 'body',
   });
+  mutator.addRelationship('b', 'a', undefined, {
+    file: 'model.c4', description: { md: '**Markdown body**' }, textPlacement: { description: 'body' },
+  });
   const files = mutator.serialize();
-  expect(files['model.c4']).toMatch(/a -> b #t\n/);
+  expect(files['model.c4']).toMatch(/a -> b #t #u\n/);
   expect(files['model.c4']).toMatch(/b -> a 'Title' 'Inline' \{\s*#u\s*technology ''\s*\}/);
+  expect(files['model.c4']).toMatch(/b -> a \{\s*description '''\s*\*\*Markdown body\*\*\s*'''\s*\}/);
   const native = await buildLikeC4Model(files);
-  expect(native.relations.map(r => [r.tags, plainText(r.description), r.technology])).toEqual([
-    [['t'], undefined, undefined], [['u'], 'Inline', ''],
+  expect(native.relations).toHaveLength(3);
+  expect(native.relations.slice(0, 2).map(r => [r.tags, plainText(r.description), r.technology])).toEqual([
+    [['t', 'u'], undefined, undefined], [['u'], 'Inline', ''],
   ]);
+  expect(native.relations[2]).toMatchObject({ description: { md: '**Markdown body**' } });
 });
 
 it.each([
+  { title: 'title', opts: { textPlacement: null }, field: 'textPlacement' },
+  { title: 'title', opts: { textPlacement: true }, field: 'textPlacement' },
+  { title: 'title', opts: { textPlacement: [] }, field: 'textPlacement' },
+  { title: 'title', opts: { textPlacement: { target: 'body' } }, field: 'textPlacement.target' },
   { title: undefined, opts: { description: 'x', textPlacement: { description: 'inline' } }, field: 'textPlacement.description' },
   { title: 'title', opts: { technology: 'x', textPlacement: { technology: 'inline' } }, field: 'textPlacement.technology' },
   { title: 'title', opts: { description: 'body', technology: 'x', textPlacement: { description: 'body', technology: 'inline' } }, field: 'textPlacement.technology' },
   { title: { md: '**title**' }, opts: { description: 'x', textPlacement: { description: 'inline' } }, field: 'textPlacement.description' },
+  { title: 'title', opts: { description: { md: '**body**' }, textPlacement: { description: 'inline' } }, field: 'textPlacement.description' },
   { title: 'title', opts: { textPlacement: { description: 'body' } }, field: 'textPlacement.description' },
   { title: 'title', opts: { description: 'x', textPlacement: { description: 'elsewhere' } }, field: 'textPlacement.description' },
   { title: 'title', opts: { tags: ['t'], tagsPlacement: 'elsewhere' }, field: 'tagsPlacement' },
+  { title: 'title', opts: { tagsPlacement: 'header' }, field: 'tagsPlacement' },
 ])('L02 rejects invalid placement on $field through SDK, standalone and apply ($title, $opts)', async ({ title, opts, field }) => {
   const mutator = LikeC4Mutator.fromFiles(relationPlacementFiles);
-  expect(() => mutator.addRelationship('a', 'b', title, opts as Opts)).toThrow(expect.objectContaining({ field }));
-  expect(mutator.serialize()).toEqual(relationPlacementFiles);
+  expectRejected(mutator, () => mutator.addRelationship('a', 'b', title, opts as Opts), field);
   const mutation = { op: 'addRelationship', source: 'a', target: 'b', label: title, ...opts };
+  expectDeploymentDecodeError(mutation, field);
   const flags = ['--source', 'a', '--target', 'b'];
   if (typeof title === 'string') flags.push('--label', title);
   else if (title) flags.push('--label-text', JSON.stringify(title));
-  if ('description' in opts && opts.description) flags.push('--description', opts.description);
+  if ('description' in opts && typeof opts.description === 'string') flags.push('--description', opts.description);
+  else if ('description' in opts && opts.description) flags.push('--description-text', JSON.stringify(opts.description));
   if ('technology' in opts && opts.technology) flags.push('--technology', opts.technology);
-  if ('textPlacement' in opts && opts.textPlacement) flags.push('--text-placement', JSON.stringify(opts.textPlacement));
-  if ('tagsPlacement' in opts && opts.tagsPlacement) flags.push('--tags-placement', opts.tagsPlacement, '--tags', 't');
+  if ('textPlacement' in opts) flags.push('--text-placement', JSON.stringify(opts.textPlacement));
+  if ('tagsPlacement' in opts && opts.tagsPlacement) flags.push('--tags-placement', opts.tagsPlacement);
+  if ('tags' in opts && opts.tags) flags.push('--tags', opts.tags.join(','));
   const standalone = await runDeploymentWrite(relationPlacementFiles, { command: 'add-relationship', flags, output: 'existing' });
   const applied = await runDeploymentWrite(relationPlacementFiles, { mutations: [mutation], output: 'existing' });
   expect(standalone.stderr).toContain('--' + field.replace('Placement', '-placement') + ':');
