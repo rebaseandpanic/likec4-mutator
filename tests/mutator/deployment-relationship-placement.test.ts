@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type AddDeploymentRelationshipOpts, type DeploymentEndpoint } from '../../src/index.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, nativeDeploymentRelation } from '../helpers/likec4-model.js';
 
 const file = 'primary.c4';
@@ -97,20 +97,25 @@ it.each(['sdk', 'standalone', 'apply'])('D01 selects a deployment connector and 
 });
 
 it.each(['sdk', 'standalone', 'apply'])('D02 preserves the physical nested owner and relative target in %s', { timeout: 120_000 }, async route => {
+  const early = "peer -> west 'Earlier root relation'";
+  const existing = "-> peer 'Earlier body relation'";
+  const seeded = { ...files, [file]: files[file]
+    .replace('deployment {\n', `deployment {\n  ${early}\n`)
+    .replace('    zone existing\n', `    zone existing\n    ${existing}\n`) };
   for (const [id, ownerFile, header, relativeTarget, targetId] of [
     ['east.worker', file, 'zone worker', 'idle', 'east.idle'],
     ['east.idle', file, 'idle = instanceOf api', 'worker', 'east.worker'],
-    ['east', file, 'zone east', 'peer', 'peer'],
+    ['east', file, 'zone east', 'west', 'west'],
     ['east.remote', side, 'zone remote', 'worker', 'east.worker'],
   ] as const) {
     const options = { placement: 'nested', title: 'New relationship' } as const;
     let written: Record<string, string>;
     if (route === 'sdk') {
-      const mutator = LikeC4Mutator.fromFiles(files);
+      const mutator = LikeC4Mutator.fromFiles(seeded);
       mutator.addDeploymentRelationship({ id }, { id: relativeTarget }, options);
       written = mutator.serialize();
     } else {
-      const result = await runDeploymentWrite(files, transport(route, { id }, { id: relativeTarget }, options));
+      const result = await runDeploymentWrite(seeded, transport(route, { id }, { id: relativeTarget }, options));
       expect(result.code, result.stderr).toBe(0);
       written = result.files;
     }
@@ -120,6 +125,24 @@ it.each(['sdk', 'standalone', 'apply'])('D02 preserves the physical nested owner
     expect(relation.target).toMatchObject({ text: relativeTarget, binding: { deployment: targetId } });
     expect(relation.diagnostics).toEqual([]);
     expect(written[file]).toContain("// retain this comment and the sibling\n    title 'East'\n    zone existing");
+    if (id === 'east') {
+      expect(written).toEqual({ ...seeded, [file]: seeded[file].replace('    zone worker\n  }\n',
+        "    zone worker\n    -> west 'New relationship'\n  }\n") });
+      expect(relation.target.declaration).toEqual({ file, offset: body.indexOf('zone west') });
+      for (const [statement, from, to] of [[early, 'peer', 'west'], [existing, 'east', 'peer']] as const) {
+        const before = await nativeDeploymentRelation(seeded, file, seeded[file].indexOf(statement));
+        const after = await nativeDeploymentRelation(written, file, body.indexOf(statement));
+        expect(after.range).toEqual(before.range);
+        for (const [relation, contents] of [[before, seeded[file]], [after, body]] as const) {
+          expect(relation.source).toMatchObject({
+            binding: { deployment: from }, declaration: { file, offset: contents.indexOf(`zone ${from}`) },
+          });
+          expect(relation.target).toMatchObject({
+            binding: { deployment: to }, declaration: { file, offset: contents.indexOf(`zone ${to}`) },
+          });
+        }
+      }
+    }
   }
 });
 
@@ -159,6 +182,7 @@ const invalidPlacement = [
   [{ file, extend }, 'file'], [{ placement: 'side' }, 'placement'], [{ kindForm: 'curly' }, 'kindForm'],
   [{ kindForm: 'dot' }, 'kindForm'], [{ kind: 'calls', kindForm: 'dot', bidirectional: true }, 'kindForm'],
   [{ kind: 'unknown', kindForm: 'dot' }, 'kind'],
+  [{ extend: 42 }, 'extend'],
 ] as const;
 
 it.each(invalidPlacement)('D03 refuses deployment creation %j on %s before publishing', async (opts, field) => {
@@ -167,6 +191,9 @@ it.each(invalidPlacement)('D03 refuses deployment creation %j on %s before publi
     .toThrow(expect.objectContaining({ name: InvalidWriteError.name, field }));
   expect(model.serialize()).toEqual(files);
   expect(model.listDeploymentRelationships()).toEqual([]);
+  if ('extend' in opts && typeof opts.extend === 'number') {
+    expectDeploymentDecodeError({ op: 'addDeploymentRelationship', source: root, target, ...opts }, field);
+  }
   for (const route of ['standalone', 'apply']) {
     const denied = await runDeploymentWrite(files, transport(route, root, target, opts, 'existing'));
     expect([denied.code, denied.stdout]).toEqual([1, '']);
@@ -177,18 +204,26 @@ it.each(invalidPlacement)('D03 refuses deployment creation %j on %s before publi
 });
 
 it('D04 refuses an unprovable owner, hierarchy or target and keeps bytes and reads', async () => {
-  const invalid = { ...importedFiles, 'app/isolated.c4': 'deployment { zone isolated }\n', [appFile]: importedFiles[appFile] +
+  const withShadow = importedFiles[appFile].replace('    zone existing\n', '    zone existing\n    zone other\n')
+    .replace('  zone peer\n', '  zone peer\n  zone other\n');
+  const invalid = { ...importedFiles, 'app/isolated.c4': 'deployment { zone isolated }\n', [appFile]: withShadow +
     'deployment { zone duplicate zone duplicate ghost hidden zone unresolved { broken = instanceOf missing } }\n' };
   const model = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: invalid, configs })).bind('app');
   const before = model.serialize();
   const existing = model.listDeploymentRelationships();
   expect(model.getDeploymentNode('foreign')).toMatchObject({ id: 'foreign' });
+  expect(model.getDeploymentNode('hidden')).toBeNull();
+  expect(model.getDeploymentNode('other')).toMatchObject({ id: 'other' });
+  expect(model.getDeploymentNode('east.other')).toMatchObject({ id: 'east.other' });
   const invalidPairs: Array<[DeploymentEndpoint, DeploymentEndpoint, string]> = [
     [{ id: 'absent' }, target, 'source.id'], [{ id: 'duplicate' }, target, 'source.id'],
     [{ id: 'foreign' }, target, 'source.id'], [{ id: 'hidden' }, target, 'source.id'],
     [{ id: 'unresolved.broken' }, target, 'source.id'],
     [{ id: 'east.idle', element: 'api.leaf' }, target, 'source.element'],
     [nested, { id: 'absent' }, 'target.id'], [{ id: 'isolated' }, { id: 'idle' }, 'target.id'],
+    [nested, { id: 'hidden' }, 'target.id'],
+    [nested, { id: 'this' }, 'target'], [{ id: 'east.idle' }, { id: 'this' }, 'target'],
+    [root, { id: 'other' }, 'target'],
     [nested, { id: 'east.worker' }, 'target'], [nested, { id: 'east' }, 'target'],
     [nested, { id: 'west.db', element: '@other.remote.leaf' }, 'target.element'],
   ];
