@@ -112,6 +112,8 @@ export interface LikeC4DeploymentModel {
   specification: Record<string, LikeC4DeploymentKind>;
   /** Getter values by deployment id, for every node and instance. */
   getters: Record<string, LikeC4DeploymentGetters>;
+  /** Effective style from `model.deployment.element(id).style`. */
+  effectiveStyles: Record<string, LikeC4ModelStyle>;
   /** Getter values by relation id, for every deployment relation. */
   relationGetters: Record<string, LikeC4DeploymentGetters>;
 }
@@ -255,11 +257,14 @@ export async function buildLikeC4Model(
     relations: Object.values(model?.$data?.deployments?.relations ?? {}) as unknown as LikeC4DeploymentRelation[],
     specification: (model?.$data?.specification?.deployments ?? {}) as unknown as Record<string, LikeC4DeploymentKind>,
     getters: {},
+    effectiveStyles: {},
     relationGetters: {},
   };
   if (model) {
     for (const id of Object.keys(deployments.elements)) {
-      deployments.getters[id] = getterValues(model.deployment.element(id) as unknown as DeploymentGetterSource);
+      const element = model.deployment.element(id);
+      deployments.getters[id] = getterValues(element as unknown as DeploymentGetterSource);
+      deployments.effectiveStyles[id] = element.style;
     }
     for (const relation of model.deployment.relationships()) {
       deployments.relationGetters[relation.id] = getterValues(relation as unknown as DeploymentGetterSource);

@@ -11,6 +11,7 @@
  */
 import { DECLARATION_FORMS, type DeclarationForm, type ElementStyle, type RelationshipStyle } from './mutator/codegen.js';
 import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
+import type { ElementStylePatch, RelationshipStylePatch } from './mutator/style-ops.js';
 import type { AddImportOptions, RemoveImportSelector } from './mutator/import-ops.js';
 import type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
 import type { SourceAddress } from './workspace/source-address.js';
@@ -45,6 +46,7 @@ import {
   checkReferenceForm,
   checkReferenceInput,
   checkStyle,
+  checkDeclarationStylePatch,
   checkTags,
   checkViewId,
   checkViewIncludes,
@@ -369,7 +371,7 @@ export interface UpdateElementMutation {
   technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
-  style?: ElementStyle;
+  style?: ElementStylePatch;
   metadata?: MetadataPatch;
   bodyIcon?: string | null;
 }
@@ -396,7 +398,7 @@ export interface UpdateRelationshipMutation {
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataPatch;
-  style?: RelationshipStyle;
+  style?: RelationshipStylePatch;
 }
 
 export interface RemoveElementMutation {
@@ -594,7 +596,7 @@ export interface UpdateDeploymentNodeMutation {
   technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
-  style?: ElementStyle;
+  style?: ElementStylePatch;
   metadata?: MetadataPatch;
 }
 
@@ -642,7 +644,7 @@ export interface UpdateDeploymentInstanceMutation {
   technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
-  style?: ElementStyle;
+  style?: ElementStylePatch;
   metadata?: MetadataPatch;
 }
 
@@ -688,7 +690,7 @@ export interface UpdateDeploymentRelationshipMutation {
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataPatch;
-  style?: RelationshipStyle;
+  style?: RelationshipStylePatch;
 }
 
 /** `removeDeploymentRelationship`: the selector of `updateDeploymentRelationship`. */
@@ -1884,13 +1886,13 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalNullableString(m, 'bodyIcon', path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
-      optionalStyle(m, path, 'element');
+      optionalStyle(m, path, 'element', true);
       optionalMetadata(m, path, true);
       formChecks('updateElement', path, () => {
         if (m.kind !== undefined) checkKind(m.kind as string, 'element', undefined);
         if (m.bodyIcon !== null) checkBodyIcon(m.bodyIcon as string | undefined);
         checkTags(m.tags as string[] | undefined, undefined);
-        checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
+        checkDeclarationStylePatch(m.style, 'element');
       });
       return;
     case 'removeElement':
@@ -2045,11 +2047,11 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalPosition(m, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
-      optionalStyle(m, path, 'relationship');
+      optionalStyle(m, path, 'relationship', true);
       optionalMetadata(m, path, true);
       formChecks('updateRelationship', path, () => {
         checkTags(m.tags as string[] | undefined, undefined);
-        checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
+        checkDeclarationStylePatch(m.style, 'relationship');
       });
       const updateFields = [
         'label',
@@ -2300,12 +2302,12 @@ export function validateMutation(m: JsonObject, path: string): void {
       for (const key of ['title', 'summary', 'description', 'technology']) optionalText(m, key, path, true);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
-      optionalStyle(m, path, 'element');
+      optionalStyle(m, path, 'element', true);
       optionalMetadata(m, path, true);
       formChecks(m.op, path, () => {
         if (m.op === 'updateDeploymentNode' && m.kind !== undefined) checkKind(m.kind as string, 'deploymentNode', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
-        checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
+        checkDeclarationStylePatch(m.style, 'element');
       });
       requirePatchField(m, path, [
         'title', 'summary', 'description', 'technology', 'tags', 'links', 'style', 'metadata',
@@ -2383,13 +2385,13 @@ export function validateMutation(m: JsonObject, path: string): void {
       for (const key of ['title', 'description', 'technology']) optionalText(m, key, path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
-      optionalStyle(m, path, 'relationship');
+      optionalStyle(m, path, 'relationship', true);
       optionalMetadata(m, path, true);
       formChecks('updateDeploymentRelationship', path, () => {
         checkEndpointForm(m.source as DeploymentEndpoint, 'source');
         checkEndpointForm(m.target as DeploymentEndpoint, 'target');
         checkTags(m.tags as string[] | undefined, undefined);
-        checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
+        checkDeclarationStylePatch(m.style, 'relationship');
       });
       requirePatchField(m, path, ['title', 'description', 'technology', 'tags', 'links', 'metadata', 'style']);
       return;

@@ -8,6 +8,11 @@ import { buildLikeC4Model, expectAcceptedWrite, expectElementStylesAgreeWithLike
 const SLOW = { timeout: 120_000 };
 
 const SPEC = 'specification {\n  element system\n}\n';
+const INHERITED_ICONS = `specification {
+  element system { style { icon tech:postgresql } }
+  deploymentNode zone { style { icon tech:postgresql } }
+}
+`;
 
 const reported = (element: ElementInfo) => ({
   fqn: element.fqn,
@@ -107,6 +112,67 @@ it('Body icon lifecycle and fallback', SLOW, async () => {
       .toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'style.icon' }));
     expect(m.serialize()).toEqual(before);
   }
+});
+
+it.each(['style first', 'body first'])('TC-043 clears logical icon layers in either order: %s', SLOW, async order => {
+  const body = '    icon: /* own icon */ tech:go; // body note\r\n';
+  const nested = '    style { icon tech:java; color blue; }\r\n';
+  const source = `${INHERITED_ICONS.replaceAll('\n', '\r\n')}model {\r\n  system a {\r\n${body}${nested}  }\r\n}\r\n`;
+  const mutator = LikeC4Mutator.fromFiles({ 'm.c4': source });
+  mutator.updateElement('a', { style: { icon: 'tech:rust' } });
+  expect(mutator.serialize()['m.c4']).toBe(source.replace('icon tech:java', 'icon tech:rust'));
+  expect(mutator.getElement('a')).toMatchObject({ bodyIcon: 'tech:go', styleBlockIcon: 'tech:rust' });
+  async function expectEffective(expected: string) {
+    expect(mutator.getElement('a')?.style?.icon).toBe(expected);
+    const native = await buildLikeC4Model(mutator.serialize());
+    expect(native.errors).toEqual([]);
+    expect(native.elements.a?.style?.icon).toBe(expected);
+  }
+  if (order === 'style first') {
+    mutator.updateElement('a', { style: { icon: null } });
+    expect(icons(mutator.serialize(), 'a')).toEqual(['tech:go', undefined]);
+    await expectEffective('tech:go');
+    mutator.updateElement('a', { bodyIcon: null });
+  } else {
+    mutator.updateElement('a', { bodyIcon: null });
+    expect(icons(mutator.serialize(), 'a')).toEqual([undefined, 'tech:rust']);
+    expect(mutator.serialize()['m.c4']).toContain('   /* own icon */  // body note\r\n');
+    await expectEffective('tech:rust');
+    mutator.updateElement('a', { style: { icon: null } });
+  }
+  expect(icons(mutator.serialize(), 'a')).toEqual([undefined, undefined]);
+  expect(mutator.serialize()['m.c4']).toBe(source.replace('icon: /* own icon */ tech:go;', ' /* own icon */ ')
+    .replace('icon tech:java; ', ''));
+  await expectEffective('tech:postgresql');
+});
+
+it.each(['node', 'instance'])('TC-044 clears all own deployment icon layers on a %s', SLOW, async kind => {
+  const body = `{
+    // above
+    icon: /* within */ tech:go; // after
+    icon tech:go
+    style { icon tech:java; }
+    style { icon tech:aws-lambda; }
+  }`;
+  const deployment = kind === 'node' ? `deployment { zone west ${body} }` : `deployment { zone west { instanceOf a ${body} } }`;
+  const before = INHERITED_ICONS + `model { system a }
+${deployment}
+`;
+  const mutator = LikeC4Mutator.fromFiles({ 'm.c4': before });
+  const id = kind === 'node' ? 'west' : 'west.a';
+  const update = (icon: string | null) => kind === 'node' ? mutator.updateDeploymentNode(id, { style: { icon } })
+    : mutator.updateDeploymentInstance(id, { style: { icon } });
+  const effective = () => (kind === 'node' ? mutator.getDeploymentNode(id) : mutator.getDeploymentInstance(id))?.style?.icon;
+  update('tech:rust');
+  expect(mutator.serialize()['m.c4']).toBe(before.replaceAll('icon tech:go', 'icon tech:rust').replace('tech:go;', 'tech:rust;'));
+  expect(effective()).toBe('tech:rust');
+  expect(update(null)).toEqual({ changedFiles: ['m.c4'] });
+  expect(mutator.serialize()['m.c4']).toBe(before.replace('icon: /* within */ tech:go;', ' /* within */ ')
+    .replace('    icon tech:go\n', '').replace(/style \{ icon tech:java; \}/, 'style { }'));
+  expect(effective()).toBe('tech:postgresql');
+  const native = await buildLikeC4Model(mutator.serialize());
+  expect(native.errors).toEqual([]);
+  expect(native.deployments.effectiveStyles[id]?.icon).toBe('tech:postgresql');
 });
 
 describe('text kept as written (row 165)', SLOW, () => {

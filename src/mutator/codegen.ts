@@ -984,17 +984,17 @@ function styleEntries<S extends object>(style: S, keys: ReadonlyArray<keyof S & 
 }
 
 /** The `[key, value text]` pairs of an element style, in the order they are written. */
-export function elementStyleEntries(style: ElementStyle): Array<[string, string]> {
+export function elementStyleEntries(style: { [K in keyof ElementStyle]: ElementStyle[K] | null }): Array<[string, string]> {
   return styleEntries(style, ELEMENT_STYLE_KEYS);
 }
 
 /** The `[key, value text]` pairs of a relationship style, in the order they are written. */
-export function relationshipStyleEntries(style: RelationshipStyle): Array<[string, string]> {
+export function relationshipStyleEntries(style: { [K in keyof RelationshipStyle]: RelationshipStyle[K] | null }): Array<[string, string]> {
   return styleEntries(style, RELATIONSHIP_STYLE_KEYS);
 }
 
 /** A `style { ... }` block holding `entries`, with trailing newline. */
-function styleBlock(entries: Array<[string, string]>, innerIndent: string): string {
+export function styleBlock(entries: Array<[string, string]>, innerIndent: string): string {
   const styleIndent = innerIndent + '  ';
   return (
     `${innerIndent}style {\n` +

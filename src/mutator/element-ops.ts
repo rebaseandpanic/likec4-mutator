@@ -14,8 +14,7 @@ import {
   markdownAsString, markdownOrString, readMarkdownOrString, readTitleText, removeIndent, toSingleLine,
   unescapeKeepingSlash, type MarkdownOrString,
 } from '../query/likec4-text.js';
-import { commentRanges } from '../parser/grammar.js';
-import { lineEndingOf, sourceCopies, type SourceCopy, type TextEdit } from './text-edit.js';
+import { lineEndingOf, type SourceCopy, type TextEdit } from './text-edit.js';
 import {
   ELEMENT_INLINE_TEXT_KEYS, checkNonemptyInlineSummary, elementPlacementField, inlineElementValue, readTextInput,
   type ElementInlineTextKey, type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
@@ -23,7 +22,7 @@ import {
 import { getNodeIndent } from './indent.js';
 import {
   generateElement,
-  generateStyleBlock,
+  styleBlock,
   elementStyleEntries,
   ELEMENT_STRING_KEYS,
   formatElementText,
@@ -39,7 +38,7 @@ import {
 } from './codegen.js';
 import { BodyInsertions } from './body-layout.js';
 import { blockInsertEdit, firstModelBlock, type BlockPlacement } from './block-placement.js';
-import { buildMergeStyleEdits } from './style-ops.js';
+import { buildMergeStyleEdits, clearedStyleEntries, type ElementStylePatch } from './style-ops.js';
 import {
   buildInsertBodySnippet,
   buildRemovalEdit,
@@ -48,6 +47,7 @@ import {
   buildReplaceTagsInPlaceEdit,
   collectLeaves,
   removalEditsForRanges,
+  removePropertiesKeepingComments,
   type BodyOwnerNode,
   type CstNodeLike,
 } from './cst-helpers.js';
@@ -153,7 +153,7 @@ export interface DeclarationPropertyPatch {
   technology?: TextInput | null;
   tags?: string[];
   links?: Array<{ url: string; label?: string }>;
-  style?: ElementStyle;
+  style?: ElementStylePatch;
   bodyIcon?: string | null;
   metadata?: MetadataPatch;
 }
@@ -444,16 +444,9 @@ export function updateDeclarationEdits(
     edits.push(...metadata);
   };
   if (options.modelName !== undefined && patch.bodyIcon !== undefined) {
-    if (patch.bodyIcon === null) {
-      const icons = (node.body?.props ?? []).flatMap((prop) =>
-        prop.$type === 'IconProperty' && prop.$cstNode ? [prop.$cstNode] : [],
-      );
-      edits.push(...removalEditsForRanges(fullText, icons, { keepLineComments: true }));
-    } else {
-      const existing = buildBodyIconEdits(node, fullText, patch.bodyIcon);
-      if (existing.length > 0) edits.push(...existing);
-      else inserts.addProperty(`${inserts.innerIndent}icon ${patch.bodyIcon}\n`);
-    }
+    const existing = buildBodyIconEdits(node, fullText, patch.bodyIcon);
+    if (existing.length > 0) edits.push(...existing);
+    else if (patch.bodyIcon !== null) inserts.addProperty(`${inserts.innerIndent}icon ${patch.bodyIcon}\n`);
   }
 
   if (!node.body?.$cstNode) {
@@ -478,12 +471,14 @@ export function updateDeclarationEdits(
   // preserved.  An empty patch object is a no-op.
   if (patch.style !== undefined && Object.keys(patch.style).length > 0) {
     let style = patch.style;
-    if (options.styleIconInBodyIcon && typeof style.icon === 'string' && style.icon !== '') {
+    if (options.styleIconInBodyIcon && style.icon !== undefined && style.icon !== '') {
       const iconEdits = buildBodyIconEdits(node, fullText, style.icon);
       if (iconEdits.length > 0) {
         edits.push(...iconEdits);
-        const { icon: _icon, ...rest } = style;
-        style = rest;
+        if (style.icon !== null) {
+          const { icon: _icon, ...rest } = style;
+          style = rest;
+        }
       }
     }
     if (Object.keys(style).length > 0) edits.push(...buildReplaceStyleEdits(node, fullText, style, inserts));
@@ -504,9 +499,8 @@ function addNewBodyDecorations(patch: DeclarationPropertyPatch, inserts: BodyIns
     const label = link.label ? ` '${escapeString(link.label)}'` : '';
     inserts.addProperty(`${innerIndent}link ${formatLinkUrl(link.url)}${label}\n`);
   }
-  if (patch.style && Object.keys(patch.style).length > 0) {
-    inserts.addProperty(generateStyleBlock(patch.style, innerIndent));
-  }
+  const entries = patch.style ? elementStyleEntries(patch.style) : [];
+  if (entries.length > 0) inserts.addProperty(styleBlock(entries, innerIndent));
 }
 
 /**
@@ -629,28 +623,6 @@ function inlineTextTokens(node: DeclarationNode, anchor: InlineAnchor | undefine
   return tokens;
 }
 
-/** Remove syntax in each assignment and keep its internal comment trivia as source copies. */
-function unsetBodyTextEdits(source: string, assignments: readonly CstNodeLike[]): TextEdit[] {
-  const plain: CstNodeLike[] = [];
-  const edits: TextEdit[] = [];
-  for (const assignment of assignments) {
-    const { offset, end } = assignment;
-    const comments = commentRanges(source.slice(offset, end));
-    if (comments.length === 0) {
-      plain.push(assignment);
-      continue;
-    }
-    const removed = collectLeaves(assignment).filter(leaf => leaf.text.trim() !== '' &&
-      !comments.some(comment => offset + comment.offset <= leaf.offset && leaf.end <= offset + comment.end));
-    const copies = sourceCopies(source, offset, end, removed.map(leaf => ({ ...leaf, newText: '' })));
-    edits.push({
-      offset, end, copies, preserveStandaloneLineComments: true,
-      newText: copies.map(copy => source.slice(copy.offset, copy.end)).join(''),
-    });
-  }
-  return [...removalEditsForRanges(source, plain, { keepLineComments: true }), ...edits];
-}
-
 type BodyTextProperty = NonNullable<NonNullable<DeclarationNode['body']>['props']>[number];
 
 function propertyLiteral(property: BodyTextProperty | undefined): CstNodeLike | undefined {
@@ -743,7 +715,7 @@ function buildDeclarationTextEdits(
     const assignments = (node.body?.props ?? []).flatMap(prop =>
       prop.$type === 'ElementStringProperty' && prop.$cstNode && patch[prop.key as ElementStringKey] === null ? [prop.$cstNode] : [],
     );
-    edits.push(...unsetBodyTextEdits(source, assignments));
+    edits.push(...removePropertiesKeepingComments(source, assignments));
   }
   const lineEnding = lineEndingOf(source);
   for (const key of ELEMENT_STRING_KEYS) {
@@ -836,10 +808,11 @@ function buildDeclarationTextEdits(
  * a declaration (LikeC4 reads it over the style block's icon).  Empty when
  * the body has none.
  */
-function buildBodyIconEdits(node: DeclarationNode, fullText: string, icon: string): TextEdit[] {
+function buildBodyIconEdits(node: DeclarationNode, fullText: string, icon: string | null): TextEdit[] {
   const body = node.body;
   const icons = (body?.props ?? []).filter((p) => p.$type === 'IconProperty' && p.$cstNode);
   if (!body?.$cstNode || icons.length === 0) return [];
+  if (icon === null) return removePropertiesKeepingComments(fullText, icons.flatMap(prop => prop.$cstNode ? [prop.$cstNode] : []));
   // The icon properties are merged like the fields of a style block: each
   // one's value is rewritten, nothing is added (the field is present).
   return buildMergeStyleEdits(fullText, { $cstNode: body.$cstNode, props: icons }, [['icon', icon]], '');
@@ -859,16 +832,18 @@ function buildBodyIconEdits(node: DeclarationNode, fullText: string, icon: strin
 function buildReplaceStyleEdits(
   node: DeclarationNode,
   fullText: string,
-  patch: ElementStyle,
+  patch: ElementStylePatch,
   inserts: BodyInsertions,
 ): TextEdit[] {
   const indent = getNodeIndent(node, fullText);
-  const existingStyle = node.body?.props?.find((p) => p.$type === 'ElementStyleProperty');
+  const [existingStyle, laterStyle] = (node.body?.props ?? []).filter(p => p.$type === 'ElementStyleProperty');
+  const entries = elementStyleEntries(patch);
   if (!existingStyle?.$cstNode) {
-    const edit = buildInsertBodySnippet(node, indent, (ii) => generateStyleBlock(patch, ii), inserts);
+    if (entries.length === 0) return [];
+    const edit = buildInsertBodySnippet(node, indent, ii => styleBlock(entries, ii), inserts);
     return edit ? [edit] : [];
   }
-  return buildMergeStyleEdits(fullText, existingStyle, elementStyleEntries(patch), indent + '    ');
+  return buildMergeStyleEdits(fullText, existingStyle, [...entries, ...clearedStyleEntries(patch)], indent + '    ', laterStyle !== undefined);
 }
 
 /**

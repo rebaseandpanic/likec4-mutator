@@ -348,6 +348,7 @@ import {
   checkReferenceForm,
   checkReferenceInput,
   checkStyle,
+  checkDeclarationStylePatch,
   checkTagColor,
   checkTags,
   checkLinks,
@@ -1258,7 +1259,7 @@ export class LikeC4Mutator {
     }
     checkMetadata(props.metadata, true);
     checkTags(props.tags, this.workspace);
-    checkStyle(props.style, 'element', this.workspace);
+    checkDeclarationStylePatch(props.style, 'element', this.workspace);
     if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon, this.workspace);
     const authored = strict ? this.uniqueAuthoredElement(fqn) : undefined;
     const filename = authored?.file ?? this.findFileContaining(fqn);
@@ -2848,7 +2849,7 @@ export class LikeC4Mutator {
   updateRelationship(selector: RelationshipSelector, patch: UpdateRelationshipPatch): UpdateRelationshipResult {
     checkMetadata(patch.metadata, true);
     checkTags(patch.tags, this.workspace);
-    checkStyle(patch.style, 'relationship', this.workspace);
+    checkDeclarationStylePatch(patch.style, 'relationship', this.workspace);
     const { file: filename, relation } = this.selectRelationship(selector);
     this.requireEditable(filename, selector.position === undefined ? 'source' : 'position');
     const doc = this.document(filename);
@@ -4582,7 +4583,7 @@ export class LikeC4Mutator {
       checkDeclarationTextInputs(patch);
     }
     checkTags(patch.tags, this.workspace);
-    checkStyle(patch.style, 'element', this.workspace);
+    checkDeclarationStylePatch(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
     const declaration = nodeDeclaration(this.deployments, id, 'id');
     const { file } = declaration;
@@ -5337,7 +5338,7 @@ export class LikeC4Mutator {
       if (patch.element !== undefined) checkReferenceInput(patch.element, 'element');
     }
     checkTags(patch.tags, this.workspace);
-    checkStyle(patch.style, 'element', this.workspace);
+    checkDeclarationStylePatch(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
     const declaration = instanceDeclaration(this.deployments, id, 'id');
     if (declaration.file === undefined) throw new Error(`Internal error: declaration of '${id}' has no file name`);
@@ -5543,7 +5544,7 @@ export class LikeC4Mutator {
   ): UpdateDeploymentRelationshipResult {
     checkSelectorForm(selector);
     checkTags(patch.tags, this.workspace);
-    checkStyle(patch.style, 'relationship', this.workspace);
+    checkDeclarationStylePatch(patch.style, 'relationship', this.workspace);
     checkMetadata(patch.metadata, true);
     const { relation } = selectDeploymentRelationship(
       this.deployments.relations(),

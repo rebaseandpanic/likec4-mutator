@@ -24,6 +24,7 @@ import { BodyInsertions } from './body-layout.js';
 import { authoredExtendDocument, authoredExtendLocations, checkExtendAddress, selectAuthoredExtend, type SelectedAuthoredExtend } from './extend-ops.js';
 import type { BodyOwnerNode, CstNodeLike } from './cst-helpers.js';
 import type { DeclarationForm, ElementStyle, RelationshipStyle } from './codegen.js';
+import type { RelationshipStylePatch } from './style-ops.js';
 import type { DeclarationPropertyPatch } from './element-ops.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 import { AuthoredExtendError, checkFile, checkReferenceForm, checkReferenceInput, InvalidWriteError } from './write-checks.js';
@@ -179,8 +180,8 @@ export interface UpdateDeploymentRelationshipPatch {
   links?: Array<{ url: string; label?: string }>;
   /** Metadata patch: key → value to set, or `null` to delete the key */
   metadata?: MetadataPatch;
-  /** Style fields to set */
-  style?: RelationshipStyle;
+  /** Style fields to set or clear with null. */
+  style?: RelationshipStylePatch;
 }
 
 /** Options of `LikeC4Mutator.addDeploymentExtend`. */

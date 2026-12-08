@@ -15,8 +15,8 @@ import { checkReferenceForm, checkReferenceInput, InvalidWriteError } from './wr
 import { getNodeIndent } from './indent.js';
 import {
   generateRelationship,
-  generateRelationshipStyleBlock,
   relationshipStyleEntries,
+  styleBlock,
   generateMetadataBlock,
   escapeString,
   formatRelationText,
@@ -30,7 +30,7 @@ import {
 } from './codegen.js';
 import { BodyInsertions } from './body-layout.js';
 import { blockInsertEdit, firstModelBlock, type BlockPlacement } from './block-placement.js';
-import { buildMergeStyleEdits } from './style-ops.js';
+import { buildMergeStyleEdits, clearedStyleEntries, type RelationshipStylePatch } from './style-ops.js';
 import {
   buildRemovalEdit,
   buildInsertBodySnippet,
@@ -196,8 +196,8 @@ export interface UpdateRelationshipPatch {
    * else is upserted.
    */
   metadata?: MetadataPatch;
-  /** Style patch — MERGE per-field. Keys absent from the patch are preserved. */
-  style?: RelationshipStyle;
+  /** Style patch. Null clears a field, and omitted fields are preserved. */
+  style?: RelationshipStylePatch;
 }
 
 /**
@@ -579,20 +579,22 @@ function buildReplaceRelationStyleEdits(
   rel: RelationAstNode,
   fullText: string,
   indent: string,
-  patch: RelationshipStyle,
+  patch: RelationshipStylePatch,
   inserts: BodyInsertions,
 ): TextEdit[] {
-  const existingStyle = rel.body?.props?.find((p) => p.$type === 'RelationStyleProperty');
+  const [existingStyle, laterStyle] = (rel.body?.props ?? []).filter(p => p.$type === 'RelationStyleProperty');
+  const entries = relationshipStyleEntries(patch);
   if (!existingStyle?.$cstNode) {
+    if (entries.length === 0) return [];
     const edit = buildInsertBodySnippet(
       rel as BodyOwnerNode,
       indent,
-      (ii) => generateRelationshipStyleBlock(patch, ii),
+      ii => styleBlock(entries, ii),
       inserts,
     );
     return edit ? [edit] : [];
   }
-  return buildMergeStyleEdits(fullText, existingStyle, relationshipStyleEntries(patch), indent + '    ');
+  return buildMergeStyleEdits(fullText, existingStyle, [...entries, ...clearedStyleEntries(patch)], indent + '    ', laterStyle !== undefined);
 }
 
 /** Collect decorations for a relationship receiving its first body. */
@@ -603,9 +605,8 @@ function addNewRelationDecorations(patch: UpdateRelationshipPatch, inserts: Body
     const label = link.label ? " '" + escapeString(link.label) + "'" : '';
     inserts.addProperty(innerIndent + 'link ' + formatLinkUrl(link.url) + label + '\n');
   }
-  if (patch.style && Object.keys(patch.style).length > 0) {
-    inserts.addProperty(generateRelationshipStyleBlock(patch.style, innerIndent));
-  }
+  const entries = patch.style ? relationshipStyleEntries(patch.style) : [];
+  if (entries.length > 0) inserts.addProperty(styleBlock(entries, innerIndent));
   if (patch.metadata) {
     const upserts = collectMetadataUpserts(patch.metadata);
     if (Object.keys(upserts).length > 0) inserts.addProperty(generateMetadataBlock(upserts, innerIndent));

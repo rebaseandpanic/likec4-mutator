@@ -10,7 +10,17 @@
  * their exact text.
  */
 import type { TextEdit } from './text-edit.js';
-import { blockEntryLayout, type CstNodeLike } from './cst-helpers.js';
+import { commentRanges } from '../parser/grammar.js';
+import { blockEntryLayout, buildRemovalEdit, removePropertiesKeepingComments, type CstNodeLike } from './cst-helpers.js';
+import type { ElementStyle, RelationshipStyle } from './codegen.js';
+
+type NullableStyle<S> = { [K in keyof S]: S[K] | null };
+export type ElementStylePatch = NullableStyle<ElementStyle>;
+export type RelationshipStylePatch = NullableStyle<RelationshipStyle>;
+
+export function clearedStyleEntries(patch: ElementStylePatch | RelationshipStylePatch): Array<[string, null]> {
+  return Object.entries(patch).flatMap(([key, value]) => value === null ? [[key, null]] : []);
+}
 
 /** A field of a `style { }` block as parsed: its keyword in `key`. */
 interface StyleFieldShape {
@@ -34,17 +44,23 @@ export interface StyleBlockShape {
 export function buildMergeStyleEdits(
   fullText: string,
   block: StyleBlockShape,
-  entries: ReadonlyArray<[string, string]>,
+  entries: ReadonlyArray<[string, string | null]>,
   fallbackIndent: string,
+  hasLaterBlock = false,
 ): TextEdit[] {
   const cst = block.$cstNode;
   if (!cst) return [];
   const fields = (block.props ?? []) as StyleFieldShape[];
-  const { edits, added } = patchStyleFields(fields, entries);
+  const { edits, removed, added } = patchStyleFields(fields, entries);
+  if (removed.length > 0 && removed.length === fields.length && added.length === 0 && !hasLaterBlock &&
+    commentRanges(fullText.slice(cst.offset, cst.end)).length === 0) {
+    return [buildRemovalEdit(fullText, cst.offset, cst.end, { keepLineComments: true })];
+  }
   if (added.length > 0) {
-    const kept = fields.flatMap((f) => (f.$cstNode ? [f.$cstNode] : []));
+    const kept = fields.flatMap(f => f.$cstNode && !removed.includes(f.$cstNode) ? [f.$cstNode] : []);
     edits.push(blockEntryLayout(fullText, cst, kept, fallbackIndent).append(added));
   }
+  edits.push(...removePropertiesKeepingComments(fullText, removed));
   return edits;
 }
 

@@ -472,6 +472,16 @@ export function checkStyle(
   }
 }
 
+/** Check the shape and nullable leaves of a declaration update's style patch. */
+export function checkDeclarationStylePatch(style: unknown, target: 'element' | 'relationship', workspace?: WorkspaceIndex): void {
+  if (style === undefined) return;
+  if (style === null || typeof style !== 'object' || Array.isArray(style) ||
+    (Object.getPrototypeOf(style) !== Object.prototype && Object.getPrototypeOf(style) !== null)) {
+    throw new InvalidWriteError('style', 'expected a style patch object');
+  }
+  checkStyle(style, target, workspace, 'style', true);
+}
+
 /**
  * Links of a view write: each URL one of the LikeC4 URI forms (`scheme://…`,
  * `/…`, `./…`, `../…`, `@alias/…`) without whitespace, each label — when

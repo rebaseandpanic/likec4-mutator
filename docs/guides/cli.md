@@ -167,6 +167,8 @@ A command's flags are its operation's fields in kebab-case (`viewId` → `--view
 | `tags` | a value that is, as a whole, a JSON array of strings is that list; any other value is a comma-separated list, items trimmed and empty items dropped; `--tags ''` means not given; `--tags '[]'` is the empty list | `--tags internal,backend`, `--tags '["internal"]'` |
 | any other list (`includes`, whose items may contain commas) and every object or list of objects (`links`, `metadata`, `style`, `patch`, `rule`, `step`, `steps`, `address`, `position`, endpoints) | the JSON value as the flag's text | `--links '[{"url":"https://example.com"}]'` |
 
+Use `--style '{"color":null}'` to clear an authored style field on `update-element`, `update-deployment-node`, `update-deployment-instance`, `update-relationship` or `update-deployment-relationship`. You can mix cleared fields and new values in the same JSON object.
+
 Nested `TextInput` values go directly into their JSON flag, for example `--metadata '{"enabled":false,"owners":[{"md":"**Ops**"}]}'` or `--rule '{"kind":"style","targets":"*","style":{"sizing":"fixed"},"notation":{"md":"**Services**"}}'`. The ordinary scalar flags remain literal, including JSON-looking text. Tagged flags are available only on eligible scalar fields. A flag given twice takes its last value. A value that does not fit its encoding (invalid JSON, a wrong shape, `yes` for `true`), a missing required field, an unknown flag, or a field the library rejects fails the command with exit code 1, the reason on stderr and nothing written. A rejected field carries the detail `apply` gives, with the flag in place of the mutation path:
 
 ```

@@ -11,6 +11,25 @@ type Projects = Record<string, LikeC4ProjectConfigInput & {
   styles?: { defaults?: Pick<LikeC4StyleDefaults, 'padding' | 'text'> };
 }>;
 
+it('TC-046 clears the deployment override to the selected project default', async () => {
+  const files = { 'app/model.c4': 'specification { deploymentNode host }\ndeployment { host server { style { color blue } } }\n' };
+  const configured: Projects = { app: { name: 'app', styles: { defaults: { color: 'green' } } } };
+  const unconfigured: Projects = { app: { name: 'app' } };
+  const app = (await workspace(files, configured)).bind('app');
+  const nativeBefore = (await nativeModels(files, configured))('app');
+  expect(app.getDeploymentNode('server')?.style?.color).toBe('blue');
+  expect(nativeBefore.deployment.element('server').style.color).toBe('blue');
+  expect(app.updateDeploymentNode('server', { style: { color: null } })).toEqual({ changedFiles: ['app/model.c4'] });
+  const after = app.serialize();
+  expect(after['app/model.c4']).not.toContain('style');
+  expect(app.getDeploymentNode('server')?.fromSpecification?.style?.color).toBeUndefined();
+  expect(app.getDeploymentNode('server')?.style?.color).toBe('green');
+  expect((await nativeModels(after, configured))('app').deployment.element('server').style.color).toBe('green');
+  const control = (await workspace(after, unconfigured)).bind('app');
+  expect(control.getDeploymentNode('server')?.style?.color).toBe('primary');
+  expect((await nativeModels(after, unconfigured))('app').deployment.element('server').style.color).toBe('primary');
+});
+
 function workspace(files: Sources, projects: Projects = {}) {
   const configs = Object.fromEntries(Object.entries(projects).map(([folder, config]) => [
     `${folder}/likec4.config.json`, JSON.stringify(config),

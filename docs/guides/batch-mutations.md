@@ -128,7 +128,7 @@ Updates properties of an existing element.  Only specified fields are changed.  
 | `tags` | REPLACE (v0.4.0 BREAKING — was append).  `[]` clears all tags written for it (kind defaults still apply, see [Specification defaults](specification.md#specification-defaults)). |
 | `links` | REPLACE.  `[]` clears all links written for it (the kind links then apply). |
 | `metadata` | MERGE. Map a key to `null` to delete it or supply a [typed metadata value](text-and-metadata.md#boolean-metadata-and-migrating-reads) to upsert.  Keys absent from the patch are preserved verbatim (including original array formatting), and so are comments in the block: patched keys are edited in place, new keys added at the end of the block.  A value with line breaks is written as a Markdown string (see [Multi-line metadata values](text-and-metadata.md#multi-line-metadata-values)). |
-| `style` | MERGE per-field (v0.4.0 BREAKING — was full replace).  Pass a complete style object to reproduce the old replace-all behaviour.  The first `style { }` block of the body (the one LikeC4 reads) is edited in place: a patched field gets its new value wherever the block declares it, a missing field is added at the end of the block, and other fields, comments, `:` / `;` separators and indentation keep their text. |
+| `style` | Merge into the first authored `style { }` block. `null` clears every occurrence of that field, a supplied value sets the field and omitted fields keep their text. Comments and later blocks remain. |
 
 ```json
 {
@@ -147,6 +147,8 @@ Updates properties of an existing element.  Only specified fields are changed.  
   "style": { "color": "red", "border": "dashed" }
 }
 ```
+
+The five declaration updates `updateElement`, `updateRelationship`, `updateDeploymentNode`, `updateDeploymentInstance` and `updateDeploymentRelationship` accept null style fields. For example, `"style": { "line": "dashed", "head": null }` sets the line and clears the authored head on either relationship. `style` is a JSON object. On deployment nodes and instances, a null icon also clears body icons.
 
 `{"op":"updateElement","fqn":"app.api","summary":null}` removes all owned
 summaries. `{"op":"updateElement","fqn":"app.api","textPlacement":{"summary":"remove-inline"}}`

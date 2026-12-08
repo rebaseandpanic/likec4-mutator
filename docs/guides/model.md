@@ -74,7 +74,7 @@ update. [Text removal and placement](text-and-metadata.md#declaration-text-remov
 | tags | string[] | yes | yes (replace) | `#tagname` |
 | links | {url, label?}[] | yes | yes (replace) | `link url 'label'` |
 | bodyIcon | string (or `null` on update) | yes | yes (replace or clear) | `icon tech:go` |
-| style | ElementStyle | yes | yes (merge per-field) | `style { shape ... }` |
+| style | `ElementStyle` on create, `ElementStylePatch` on update | yes | yes (merge per-field, `null` clears) | `style { shape ... }` |
 | metadata | `MetadataInput` / `MetadataPatch` | yes | yes (merge, `null` deletes a key) | `metadata { key 'val' }` or `metadata { key ['v1', 'v2'] }` |
 
 `getElement`, `listElements` and `getRelationships` report `title`, `summary`, `description` and `technology` as LikeC4 reads them: common indentation removed and trimmed, a technology written inline (`= kind 'Title' 'summary' 'technology'`, `-> target 'label' 'description' 'technology'`) joined into one line, a Markdown string (`'''...'''`) as its content. `summary '  text  '` reads as `'text'`; a whitespace-only Markdown summary or description reads as `''`; an empty Markdown `title` or `technology` is no value.
@@ -111,7 +111,7 @@ Values are checked before writing (see [Rejected writes](write-behavior.md#rejec
 | tags | string[] | yes | yes (replace) | `#tagname` |
 | links | {url, label?}[] | yes | yes (replace) | `link url 'label'` |
 | metadata | `MetadataInput` / `MetadataPatch` | yes | yes (merge, `null` deletes a key) | `metadata { key 'val' }` or `metadata { key ['v1', 'v2'] }` |
-| style | RelationshipStyle | yes | yes (merge per-field) | `style { line ... }` |
+| style | `RelationshipStyle` on create, `RelationshipStylePatch` on update | yes | yes (merge per-field, `null` clears) | `style { line ... }` |
 
 ### Relationship forms and placement
 
@@ -180,6 +180,8 @@ Deployment relationships have their own selector (see [Updating deployment relat
 
 ### Reading styles
 
+Pass `null` for a field in an update's `style` object to remove all its occurrences from the first authored style block. Other fields can be set or omitted in the same update. A first block emptied by the update stays when it contains comments or shields a later style block. Comments from cleared fields stay in the block. Clearing an absent field leaves the source bytes unchanged. The resulting effective style can still inherit the field from the kind or a project default. Relationship arrow defaults follow the authored direction.
+
 `getElement`, `listElements` and `getRelationships` expose the authored styles, kind styles and effective styles.
 
 ```typescript
@@ -214,7 +216,7 @@ api.ownStyle?.icon; // 'tech:go'
 mutator.updateElement('app.api', { bodyIcon: null });
 ```
 
-After clearing `bodyIcon`, the nested icon applies, or the kind icon if the style block supplies none. A value of `'none'` in `bodyIcon` explicitly overrides both. The `apply` field is `bodyIcon`, with `null` on `updateElement`. The standalone flags are `--body-icon` and `update-element --unset-body-icon`. Deployment node and instance updates still address a preexisting body icon through `style.icon`.
+After clearing `bodyIcon`, the nested icon applies, or the kind icon if the style block supplies none. A value of `'none'` in `bodyIcon` explicitly overrides both. The `apply` field is `bodyIcon`, with `null` on `updateElement`. The standalone flags are `--body-icon` and `update-element --unset-body-icon`. On a logical element, `style: { icon: null }` clears the nested icon independently of `bodyIcon`.
 
 ## `extend` blocks
 

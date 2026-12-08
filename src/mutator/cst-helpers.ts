@@ -200,6 +200,28 @@ export function removalEditsForRanges(
   });
 }
 
+/** Remove properties while keeping standalone, trailing and inter-token comments. */
+export function removePropertiesKeepingComments(source: string, properties: readonly CstNodeLike[]): TextEdit[] {
+  const plain: CstNodeLike[] = [];
+  const edits: TextEdit[] = [];
+  for (const property of properties) {
+    const { offset, end } = property;
+    const comments = commentRanges(source.slice(offset, end));
+    if (comments.length === 0) {
+      plain.push(property);
+      continue;
+    }
+    const removed = collectLeaves(property).filter(leaf => leaf.text.trim() !== '' &&
+      !comments.some(comment => offset + comment.offset <= leaf.offset && leaf.end <= offset + comment.end));
+    const copies = sourceCopies(source, offset, end, removed.map(leaf => ({ ...leaf, newText: '' })));
+    edits.push({
+      offset, end, copies, preserveLineEndings: true, preserveStandaloneLineComments: true,
+      newText: copies.map(copy => source.slice(copy.offset, copy.end)).join(''),
+    });
+  }
+  return [...removalEditsForRanges(source, plain, { keepLineComments: true }), ...edits];
+}
+
 /**
  * The edits of `original` that produce what `base`, then `later`, produce:
  * `base` are non-overlapping edits of `original`, `later` non-overlapping
