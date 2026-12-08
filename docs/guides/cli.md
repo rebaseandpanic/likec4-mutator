@@ -175,6 +175,8 @@ Use `update-relationship --unset-label` or `update-deployment-relationship --uns
 
 For logical relationships, pass a JSON object with `--identity`, for example `--identity '{"target":"db","kind":null}'`. Supply the original selector separately.
 
+Use `update-relationship --navigate-to checkout` to choose one uniquely declared dynamic view, or `--unset-navigate-to` to clear all authored navigation. `get-relationships --json` includes the written reference and its resolved target.
+
 Nested `TextInput` values go directly into their JSON flag, for example `--metadata '{"enabled":false,"owners":[{"md":"**Ops**"}]}'` or `--rule '{"kind":"style","targets":"*","style":{"sizing":"fixed"},"notation":{"md":"**Services**"}}'`. The ordinary scalar flags remain literal, including JSON-looking text. Tagged flags are available only on eligible scalar fields. A flag given twice takes its last value. A value that does not fit its encoding (invalid JSON, a wrong shape, `yes` for `true`), a missing required field, an unknown flag, or a field the library rejects fails the command with exit code 1, the reason on stderr and nothing written. A rejected field carries the detail `apply` gives, with the flag in place of the mutation path:
 
 ```

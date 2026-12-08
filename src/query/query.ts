@@ -20,6 +20,7 @@ import {
 } from './style-read.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
 import type { EffectiveProjectConfig } from '../workspace/config.js';
+import { ViewIndex } from './view-index.js';
 
 /**
  * Minimal structural shape of the parsed LikeC4 document AST consumed by
@@ -42,6 +43,7 @@ export class C4Query {
   private readonly ast: LikeC4DocumentAst;
   private readonly fqnIndex: Map<string, FqnEntry>;
   private readonly workspace: WorkspaceIndex;
+  private views?: ViewIndex;
 
   /**
    * @param ast       - Root AST of the document to query
@@ -58,10 +60,12 @@ export class C4Query {
     workspace?: WorkspaceIndex,
     private readonly presentation?: LikeC4StyleDefaults,
     private readonly sourceConfig?: Pick<EffectiveProjectConfig, 'inferTechnologyFromIcon' | 'imageAliases'>,
+    views?: ViewIndex,
   ) {
     this.ast = ast;
     this.fqnIndex = buildFqnIndex(ast);
     this.workspace = workspace ?? new WorkspaceIndex([ast]);
+    this.views = views;
   }
 
   /**
@@ -125,7 +129,10 @@ export class C4Query {
    */
   getRelationships(opts?: { sourceFqn?: string; targetFqn?: string }): RelationshipInfo[] {
     const relations = resolveRelations(this.ast, this.workspace).map((r) =>
-      toRelationshipInfo(r, this.workspace, this.presentation),
+      toRelationshipInfo(r, this.workspace, text => {
+        this.views ??= new ViewIndex([this.ast]);
+        return this.views.declarationsOf(text).filter(view => view.type === 'dynamic').length === 1;
+      }, this.presentation),
     );
 
     return relations.filter((r) => {
@@ -245,7 +252,10 @@ export class C4Query {
  * Build the public {@link RelationshipInfo} for a `Relation` AST node whose
  * endpoints have already been resolved to FQNs.
  */
-function toRelationshipInfo(resolved: ResolvedRelation, workspace: WorkspaceIndex, presentation?: LikeC4StyleDefaults): RelationshipInfo {
+function toRelationshipInfo(
+  resolved: ResolvedRelation, workspace: WorkspaceIndex, uniqueDynamicView: (text: string) => boolean,
+  presentation?: LikeC4StyleDefaults,
+): RelationshipInfo {
   const { sourceFqn, targetFqn } = resolved;
   const item = resolved.node as {
     title?: string;
@@ -262,9 +272,15 @@ function toRelationshipInfo(resolved: ResolvedRelation, workspace: WorkspaceInde
   // Named properties live in body.props as RelationStringProperty nodes; of a
   // repeated key the last declaration counts.
   const body: Partial<Record<string, MarkdownOrString>> = {};
+  let navigateTo: RelationshipInfo['navigateTo'];
   if (item.body?.props) {
     for (const rawProp of item.body.props) {
       const prop = rawProp as { $type?: string; key?: string; value?: unknown };
+      if (prop.$type === 'RelationNavigateToProperty' && !navigateTo?.target) {
+        const text = (prop.value as { view?: { $refText?: string } } | undefined)?.view?.$refText;
+        if (text && uniqueDynamicView(text)) navigateTo = { text, target: text };
+        else if (text && navigateTo === undefined) navigateTo = { text, target: null };
+      }
       if (prop.$type !== 'RelationStringProperty' || prop.key === undefined) continue;
       const value = readMarkdownOrString(prop);
       // A body title without a value does not replace an earlier one.
@@ -326,6 +342,7 @@ function toRelationshipInfo(resolved: ResolvedRelation, workspace: WorkspaceInde
     bidirectional,
     technology,
     description,
+    ...(navigateTo && { navigateTo }),
     tags: effective.tags,
     links: effective.links,
     metadata: effective.metadata,

@@ -157,6 +157,8 @@ removes only the positional summary. An invalid placement can be reported at
 
 ### updateRelationship
 
+Set `navigateTo` to a uniquely declared dynamic view ID or `null` to clear all navigation assignments. Apply resolves the view from the current staged set, including a view added earlier in the batch.
+
 Include an `identity` object to change the authored endpoints or connector, for example `"identity": { "target": "store", "kindForm": "dot" }`. The top-level source, target and match fields continue to select the original relationship.
 
 Use `null` for `label`, `description` or `technology` to remove every authored assignment of that field. The deployment update uses `title` instead of `label`. `matchTitle` still selects by the original title. [Logical relationships](model.md#selecting-a-relationship) · [Deployment relationships](deployment-writes.md#updating-deployment-relationships)

@@ -151,6 +151,8 @@ Top-level endpoints resolve from the chosen file's first `model` block. For `nes
 
 ### Selecting a relationship
 
+Logical relationship reads report `navigateTo: { text, target }` when authored. The first reference to a uniquely named dynamic view wins. If none resolves, the first written value has a null target. Set `navigateTo` to the ID of a single declared dynamic view or use `null` to remove every navigation assignment.
+
 Pass `identity` to change `source`, `target`, `kind`, `kindForm` or `bidirectional` inside the original declaration. The selector still identifies the original relationship, and endpoint changes use the roles as written. Set `kind: null` to clear the kind. Endpoint bindings and required extension rewrites are verified before the edit is published.
 
 `updateRelationship(selector, patch)` and `removeRelationship(selector)` address exactly one model relationship of the workspace (`removeRelationship(source, target)` is the same as `{ source, target }`):

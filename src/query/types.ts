@@ -251,6 +251,8 @@ export interface ElementInfo {
  * are not covered.
  */
 export interface RelationshipInfo {
+  /** Authored navigation text and its unique dynamic view target when resolved. */
+  navigateTo?: { text: string; target: string | null };
   /** FQN of the source element */
   sourceFqn: string;
   /** FQN of the target element */

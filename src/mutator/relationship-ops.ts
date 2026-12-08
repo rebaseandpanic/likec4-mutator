@@ -186,6 +186,8 @@ export interface UpdateRelationshipMatcher {
 
 /** Patch payload for {@link selectedRelationshipPatchEdits}. */
 export interface UpdateRelationshipPatch {
+  /** Set one authored dynamic-view navigation, or clear all assignments. */
+  navigateTo?: string | null;
   /** Edit the authored roles and connector in the selected declaration. */
   identity?: RelationshipIdentityPatch;
   /** New relationship label, or null to remove all authored title assignments. */
@@ -299,6 +301,7 @@ export function hasAuthoredRelationshipTitle(node: unknown): boolean {
 /** Throw `nothing to update` for a patch without any field, and for an empty metadata array. */
 function checkRelationshipPatch(patch: UpdateRelationshipPatch): void {
   const hasAny =
+    patch.navigateTo !== undefined ||
     patch.identity !== undefined ||
     patch.label !== undefined ||
     patch.description !== undefined ||
@@ -355,6 +358,7 @@ export function relationPatchEdits(
     ? buildReplaceHeaderTagsEdit(rel.tags.$cstNode, fullText, patch.tags)
     : undefined;
   const edits = buildRelationTextEdits(rel, fullText, patch, options, inserts, headerTags?.offset);
+  if (patch.navigateTo !== undefined) edits.push(...relationshipNavigationEdits(rel, fullText, patch.navigateTo, inserts));
   const clearBodyTags = headerTags !== undefined && rel.body?.tags?.$cstNode !== undefined;
   if (headerTags) {
     edits.push(headerTags);
@@ -380,6 +384,18 @@ export function relationPatchEdits(
   }
 
   return inserts.apply(mergeAdjacentRemovals(fullText, links?.(edits) ?? edits));
+}
+
+function relationshipNavigationEdits(rel: RelationAstNode, source: string, target: string | null, inserts: BodyInsertions): TextEdit[] {
+  const properties = (rel.body?.props ?? []).filter(prop => prop.$type === 'RelationNavigateToProperty');
+  const value = properties[0]?.value as { view?: { $refNode?: CstNodeLike; $refText?: string } } | undefined;
+  const first = target === null ? undefined : value?.view?.$refNode;
+  const edits = removePropertiesKeepingComments(source, properties.slice(first === undefined ? 0 : 1)
+    .flatMap(prop => prop.$cstNode ? [prop.$cstNode] : []));
+  if (target === null) return edits;
+  if (first === undefined) inserts.addProperty(`${inserts.innerIndent}navigateTo ${target}\n`);
+  else if (value?.view?.$refText !== target) edits.push({ offset: first.offset, end: first.end, newText: target });
+  return edits;
 }
 
 // ---------------------------------------------------------------------------

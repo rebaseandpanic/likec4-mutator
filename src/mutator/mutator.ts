@@ -2930,6 +2930,10 @@ export class LikeC4Mutator {
    */
   updateRelationship(selector: RelationshipSelector, patch: UpdateRelationshipPatch): UpdateRelationshipResult {
     if (patch.identity !== undefined) checkRelationshipIdentity(patch.identity, checkLogicalRelationshipEndpoint);
+    if (patch.navigateTo !== undefined && patch.navigateTo !== null &&
+        (typeof patch.navigateTo !== 'string' || this.viewResolver().uniqueViewDeclaration(patch.navigateTo, 'any')?.type !== 'dynamic')) {
+      throw new InvalidWriteError('navigateTo', 'expected the ID of one uniquely declared dynamic view');
+    }
     checkMetadata(patch.metadata, true);
     checkTags(patch.tags, this.workspace);
     checkDeclarationStylePatch(patch.style, 'relationship', this.workspace);
@@ -6157,7 +6161,7 @@ export class LikeC4Mutator {
     this.importedElements = undefined;
     this.icons = undefined;
     for (const [filename, doc] of this.documents) {
-      this.queries.set(filename, new C4Query(doc.ast, this.workspace, this.presentation, this.boundProject?.config));
+      this.queries.set(filename, new C4Query(doc.ast, this.workspace, this.presentation, this.boundProject?.config, this.views));
     }
     this.deploymentQuery = this.createDeploymentQuery();
   }

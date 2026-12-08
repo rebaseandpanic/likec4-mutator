@@ -393,6 +393,7 @@ export interface UpdateRelationshipMutation {
   /** Refers to the sources after the preceding mutations (D102) */
   position?: RelationshipPositionSpec;
   identity?: RelationshipIdentityPatch;
+  navigateTo?: string | null;
   label?: TextInput | null;
   description?: TextInput | null;
   technology?: TextInput | null;
@@ -1634,6 +1635,7 @@ export const MUTATION_FIELDS = {
     matchBidirectional: valueBool,
     position: json,
     identity: json,
+    navigateTo: nullStr,
     label: nullText,
     description: nullText,
     technology: nullText,
@@ -2053,6 +2055,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       for (const key of ['label', 'description', 'technology']) optionalText(m, key, path, true);
       optionalBoolean(m, 'matchBidirectional', path);
       optionalPosition(m, path);
+      optionalNullableString(m, 'navigateTo', path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'relationship', true);
