@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { expectDeploymentCommandFlags, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentCommandFlags, expectDeploymentDecodeError, expectDeploymentRelatedRefusal, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const command = 'rename-deployment-node';
 const files = {
@@ -27,14 +27,28 @@ it('TC-015 registers node rename, rewrites the strict receiver and addresses the
   expect(batch.files).toEqual({ ...standalone.files, 'receiver.c4': "deployment { extend west { zone leaf 'Leaf' } }\n" });
 });
 
-it('TC-015 rejects a malformed deployment node name at the standalone flag and apply field', async () => {
+it.each([
+  ['east', 'a.b', 'newName', 'new-name'],
+  ['east..leaf', 'west', 'id', 'id'],
+])('TC-015 rejects malformed node rename %s to %s during decode and through both CLI paths', async (id, newName, field, flag) => {
+  const mutation = { op: 'renameDeploymentNode', id, newName };
+  expectDeploymentDecodeError(mutation, field);
   const [standalone, batch] = await Promise.all([
-    runDeploymentWrite(files, { command, flags: ['--id', 'east', '--new-name', 'a.b'] }),
-    runDeploymentWrite(files, { mutations: [{ op: 'renameDeploymentNode', id: 'east', newName: 'a.b' }] }),
+    runDeploymentWrite(files, { command, flags: ['--id', id, '--new-name', newName] }),
+    runDeploymentWrite(files, { mutations: [mutation] }),
   ]);
   expect([standalone.code, batch.code]).toEqual([1, 1]);
-  expect(standalone.stderr).toContain('--new-name:');
-  expect(batch.stderr).toContain('mutations[0].newName:');
+  expect(standalone.stderr).toContain(`--${flag}:`);
+  expect(batch.stderr).toContain(`mutations[0].${field}:`);
   expect(standalone.files).toEqual(files);
   expect(batch.files).toEqual(files);
+});
+
+it('TC-015 renders the unproved node receiver location through both CLI paths', async () => {
+  const id = 'missing.east';
+  const text = 'extend missing { zone east }';
+  const file = 'app/extension.c4';
+  await expectDeploymentRelatedRefusal({ 'app/owner.c4': files['owner.c4'], [file]: `deployment {\n  ${text}\n}\n` },
+    { command, flags: ['--id', id, '--new-name', 'west'] }, { op: 'renameDeploymentNode', id, newName: 'west' },
+    mutator => mutator.renameDeploymentNode(id, 'west'), { field: 'id', file, text, construct: 'extend-block' });
 });
