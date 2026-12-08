@@ -380,6 +380,43 @@ describe('authored relationship extensions', () => {
     expect(mutator.serialize()['diagnostic.c4']).toBe(diagnostic);
   });
 
+  it.each([
+    { axis: 'endpoint name', candidate: "app -[calls]-> absent 'reads'" },
+    { axis: 'kind', candidate: "app -[alternate]-> api 'reads'" },
+    { axis: 'explicit title', candidate: "app -[calls]-> api 'different'" },
+    { axis: 'direction', candidate: "app -[calls]<-> api 'reads'" },
+  ])('excludes an incomplete recipient by its known $axis', ({ candidate }) => {
+    const owner = BASE + "model {\n  known = service { api = service }\n  app -[calls]-> known.api 'reads'\n}\n";
+    const reference = "model {\n  elsewhere = service { api = service }\n  " + candidate + "\n}\n";
+    const extension = "model {\n  extend app -[calls]-> known.api 'reads' { #old }\n}\n";
+    const files = { 'base.c4': owner, 'uncertain.c4': reference, 'ext.c4': extension };
+    const m = LikeC4Mutator.fromFiles(files);
+    const selector = { ...match, target: 'known.api', file: 'ext.c4' };
+    expect(m.updateRelationshipExtend(selector, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(m.serialize()).toEqual({ ...files, 'ext.c4': extension.replace('#old', '#fresh') });
+    expect(m.getRelationships()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ targetFqn: 'known.api', title: 'reads', tags: ['fresh'] }),
+    ]));
+  });
+
+  it('patches the shared block of reverse-written bidirectional recipients with a short endpoint', () => {
+    const base = BASE + "model {\n  known = service { api = service }\n  app -[calls]<-> api 'reads'\n}\n";
+    const reverse = "model {\n  known.api -[calls]<-> app 'reads'\n}\n";
+    const extension = "model {\n  extend app -[calls]<-> known.api 'reads' { #old }\n}\n";
+    const files = { 'base.c4': base, 'reverse.c4': reverse, 'ext.c4': extension };
+    const m = LikeC4Mutator.fromFiles(files);
+    const selector = {
+      ...match, target: 'known.api', file: 'ext.c4', matchBidirectional: true, shared: true,
+      position: { file: 'reverse.c4', line: 2, column: 3 },
+    };
+    expect(m.updateRelationshipExtend(selector, { tags: ['fresh'] })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(m.serialize()).toEqual({ ...files, 'ext.c4': extension.replace('#old', '#fresh') });
+    expect(m.getRelationships()).toMatchObject([
+      { sourceFqn: 'app', targetFqn: 'known.api', bidirectional: true, tags: ['fresh'] },
+      { sourceFqn: 'known.api', targetFqn: 'app', bidirectional: true, tags: ['fresh'] },
+    ]);
+  });
+
   it('keeps different kind, title, direction and imported physical targets isolated', async () => {
     const providers = 'specification { element service }\nmodel { remote = service { leaf = service } }\n';
     const written = "import remote from 'alpha'\nmodel {\n  extend app -[calls]-> remote.leaf 'reads' { #old }\n"
