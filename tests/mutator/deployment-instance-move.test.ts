@@ -91,21 +91,24 @@ it('TC-035 refuses null, unavailable, ambiguous and colliding destinations and r
   for (const target of [null, undefined, { parent: null }]) {
     refuse(m, 'absent.api', target as unknown as MoveDeploymentInstanceTarget, 'parent');
   }
-  for (const parent of [null, 'origin.api', 'duplicate', 'ineffective', 'dest', 'outside']) {
+  for (const parent of ['origin.api', 'duplicate', 'ineffective', 'dest']) {
     refuse(m, 'origin.api', { parent } as MoveDeploymentInstanceTarget, 'parent');
   }
   refuse(m, 'origin.api', { parent: 'parent.branch.leaf', extend: { file: 'owner.c4' } }, 'parent');
   refuse(m, 'parent.branch.leaf.api', { parent: 'origin' }, 'id');
   const file = 'owner.c4';
-  const offset = files[file].indexOf('link ./near.html');
-  const line = files[file].slice(0, offset).split('\n').length;
-  const column = offset - files[file].lastIndexOf('\n', offset);
-  expect(() => m.moveDeploymentInstance('origin.api', { parent: 'outside' })).toThrow(expect.objectContaining({ field: 'parent', related: [{
+  const relativeFiles = { [file]: spec + model + 'deployment { zone origin { instanceOf api { link ./near.html } } }\n',
+    'other.c4': files['other.c4'] };
+  const relative = LikeC4Mutator.fromFiles(relativeFiles);
+  const offset = relativeFiles[file].indexOf('link ./near.html');
+  const line = relativeFiles[file].slice(0, offset).split('\n').length;
+  const column = offset - relativeFiles[file].lastIndexOf('\n', offset);
+  expect(() => relative.moveDeploymentInstance('origin.api', { parent: 'outside' })).toThrow(expect.objectContaining({ field: 'parent', related: [{
     project: 'default', file, line, column, construct: 'deployment-path',
     range: { offset, end: offset + './near.html'.length, line: line - 1, column: column - 1 },
   }] }));
-  expect(m.serialize()).toEqual(files);
-  const clean = LikeC4Mutator.fromFiles({ ...files, [file]: files[file].replace('link ./near.html', '') });
+  expect(relative.serialize()).toEqual(relativeFiles);
+  const clean = LikeC4Mutator.fromFiles({ ...relativeFiles, [file]: relativeFiles[file].replace('link ./near.html', '') });
   expect(clean.moveDeploymentInstance('origin.api', { parent: 'outside' }).id).toBe('outside.api');
 });
 
