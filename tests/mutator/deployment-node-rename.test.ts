@@ -39,9 +39,8 @@ views { deployment view topology {
       'west', 'west.middle', 'west.middle.leaf', 'west.middle.contributed', 'west.middle.leaf.extra',
     ]));
     const position = (offset: number) => ({ file: 'a-owner.c4', offset });
-    const rootName = owner.indexOf(header) + header.indexOf('east');
-    const path = [position(rootName), position(owner.indexOf('zone middle') + 'zone '.length)];
-    const leaf = position(owner.indexOf('zone leaf') + 'zone '.length);
+    const path = [position(owner.indexOf(header)), position(owner.indexOf('zone middle'))];
+    const leaf = position(owner.indexOf('zone leaf'));
     for (const [sources, root] of [[files, 'east'], [written, 'west']] as const) {
       const links = await linkedCatalogueReferences(sources, { strictDeploymentPathLocations: true });
       expect(links.filter(({ role }) => role === 'extend-node-target')).toMatchObject([
