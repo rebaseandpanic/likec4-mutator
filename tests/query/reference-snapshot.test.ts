@@ -20,6 +20,7 @@ import {
   changedRequiredReference,
   compareReferenceSnapshots,
   pairReferenceSnapshots,
+  sameReferenceLocation,
   takeReferenceSnapshot,
   type CarryReferenceLocation,
   type ReferenceRecord,
@@ -360,7 +361,16 @@ describe('change detection and internal errors (row 31)', () => {
     const carry: CarryReferenceLocation = (location) => location.file === 'nodes.c4' && location.range.offset === oldOffset
       ? { ...location, range: { ...location.range, offset: newOffset, end: newOffset + 1 } }
       : location;
-    expect(changedRequiredReference(before, after, carry, (entry) => entry === oldSite!.entry)).toBe(oldSite);
+    const required = (entry: ReferenceRecord['entry']) => entry === oldSite!.entry;
+    expect(changedRequiredReference(before, after, carry, required)).toBe(oldSite);
+
+    const compareWith = (carryDeclaration: CarryReferenceLocation) => changedRequiredReference(before, after, carry, required, undefined, {
+      expectedTarget: () => newSite!.target!.key,
+      sameAuthoredBinding: (_old, _new, initial, next) =>
+        initial.length === next.length && initial.every((location, index) => sameReferenceLocation(location, next[index], carryDeclaration)),
+    });
+    expect(compareWith(carry)).toBeUndefined();
+    expect(compareWith(location => location)).toBe(oldSite);
   });
 
   it('reports a path through an instance whose element a new element re-targets', async () => {

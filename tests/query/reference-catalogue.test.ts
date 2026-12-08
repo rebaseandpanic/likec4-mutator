@@ -160,6 +160,15 @@ describe('physical evidence for authored deployment endpoints', () => {
     });
     const built = standaloneCatalogue(files);
     const entry = built.entries().find(candidate => candidate.text === 'replica.leaf')!;
+    const role = 'deployment-relationship-endpoint';
+    const offset = source.indexOf('replica.leaf');
+    const end = offset + 'replica.leaf'.length;
+    const sinkEnd = end + ' -> sink'.length;
+    expect(built.uniqueWithin(file, role, { offset, end })).toBe(entry);
+    expect(built.uniqueWithin('missing.c4', role, { offset, end })).toBeUndefined();
+    expect(built.uniqueWithin(file, 'view-of', { offset, end })).toBeUndefined();
+    expect(built.uniqueWithin(file, role, { offset, end: end - 1 })).toBeUndefined();
+    expect(built.uniqueWithin(file, role, { offset, end: sinkEnd })).toBeUndefined();
     expect(built.physicalBinding(entry)).toEqual([replica, leaf]);
     expect(built.physicalBinding(entry, false)).toEqual([replica, leaf]);
     expect(built.physicalBinding(entry, true)).toEqual([prod, eu, replica, leaf]);

@@ -176,6 +176,21 @@ it('TC-013 leaves an unrelated unresolved ordinary reference written', async () 
   expect(await linkedCatalogueReferences(m.serialize())).toContainEqual(expect.objectContaining({ text: 'absent', target: null }));
 });
 
+it('TC-013 refuses capturing a typed unmodelled import name in flat files', async () => {
+  const owner = 'owner.c4';
+  const imports = 'imports.c4';
+  const files = { [owner]: specification + 'deployment { zone east }\n', [imports]: "import west from 'provider'\n" };
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.validate()).toEqual([]);
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({
+    file: imports, offset: 'import '.length, role: 'global-or-import', text: 'west', unmodelled: true,
+  }));
+  expect(() => m.renameDeploymentNode('east', 'west')).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'newName' }));
+  expect(m.serialize()).toEqual(files);
+  expect(m.renameDeploymentNode('east', 'south')).toEqual({ id: 'south', changedFiles: [owner] });
+  expect(m.serialize()).toEqual({ ...files, [owner]: files[owner].replace('zone east', 'zone south') });
+});
+
 it('TC-014 validates names and sources before a same-name rename and keeps its revision', () => {
   const files = { 'reference.c4': 'east.item\n', 'model.c4': specification + `model { item = service }
 deployment { zone east { instanceOf item } zone duplicate zone duplicate }
