@@ -25,6 +25,7 @@ import type { MetadataPatch } from '../../src/mutator/metadata-ops.js';
 import type { TextInput } from '../../src/mutator/text-values.js';
 import { LikeC4Workspace } from '../../src/index.js';
 import { C4Parser } from '../../src/parser/parser.js';
+import { expectAuthoredDeploymentRelation } from '../helpers/deployment-move.js';
 import {
   buildLikeC4Model,
   computedViews,
@@ -223,6 +224,9 @@ it.each([
   expectRejected(mutator, 'id', id, () => mutator.updateDeploymentNode(id, { kind: 'vm' }));
   expect(mutator.updateDeploymentNode(id, { title: 'Legacy' }).changedFiles).toEqual(['model.c4']);
   expect(mutator.serialize()['model.c4']).toBe(source.replace("host = vm 'Own'", "host = vm 'Legacy'"));
+  expect(mutator.updateDeploymentNode(id, { declarationForm: 'kind-first', title: 'Legacy form' }))
+    .toEqual({ changedFiles: ['model.c4'] });
+  expect(mutator.serialize()['model.c4']).toBe(source.replace("host = vm 'Own'", "vm host 'Legacy form'"));
 });
 
 it.each([
@@ -256,18 +260,46 @@ it.each([
   }
 });
 
-it('TC-004 accepts a same-kind request with an unrelated recovered extend header in the same file', () => {
-  const files = { 'model.c4': deploymentKinds + `deployment {
+it.each(['☃', ''] as const)('TC-004 accepts a same-kind request with unrelated recovery in the same file (%j before extend)', async earlierError => {
+  const file = 'model.c4';
+  const source = deploymentKinds + `deployment {
   zone root
+  ${earlierError}
   extend root { host = vm 'Own' }
   zone unrelated
   extend unrelated☃ { other = vm }
 }
-` };
+` + (earlierError ? '}\n' : '');
+  const files = { [file]: source };
   const mutator = LikeC4Mutator.fromFiles(files);
-  expect(mutator.validate()).not.toEqual([]);
+  const diagnostics = mutator.validate();
+  expect(diagnostics.length).toBeGreaterThan(0);
+  if (earlierError) {
+    expect(new C4Parser().parse(source).errors).toContainEqual(expect.objectContaining({ offset: source.indexOf(earlierError) }));
+  }
+  expect(await linkedCatalogueReferences(files)).toContainEqual(expect.objectContaining({
+    file, role: 'extend-node-target', text: 'root', target: { deployment: 'root' },
+  }));
   expect(mutator.updateDeploymentNode('root.host', { kind: 'vm' })).toEqual({ changedFiles: [] });
   expect(mutator.serialize()).toEqual(files);
+  expect(mutator.validate()).toEqual(diagnostics);
+});
+
+it('TC-004 changes an extension child kind while preserving an unrelated sibling relation', async () => {
+  const file = 'model.c4';
+  const source = deploymentKinds + 'deployment { zone root extend root { zone sibling { -> missing } host = vm } }\n'
+    + 'likec4lib { icons { tech:kind-with-sibling } }\n';
+  const files = { [file]: source };
+  const observe = (input: Record<string, string>) => expectAuthoredDeploymentRelation(input, file, '-> missing',
+    { deployment: 'root.sibling', declaration: 'zone sibling' }, ['missing', null], 'target-link');
+  const before = await observe(files);
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.getLibraryIcon('tech:kind-with-sibling')).toMatchObject({ address: { revision: { version: 0 } } });
+  expect(m.updateDeploymentNode('root.host', { kind: 'rack' })).toEqual({ changedFiles: [file] });
+  expect(m.serialize()).toEqual({ [file]: source.replace('host = vm', 'host = rack') });
+  expect(m.getDeploymentNode('root.host')).toMatchObject({ kind: 'rack' });
+  expect((await observe(m.serialize())).range).toEqual(before.range);
+  expect(m.getLibraryIcon('tech:kind-with-sibling')).toMatchObject({ address: { revision: { version: 1 } } });
 });
 
 it('TC-004 rejects an extension of an instance and checks extra fields on a kind-only patch', async () => {
