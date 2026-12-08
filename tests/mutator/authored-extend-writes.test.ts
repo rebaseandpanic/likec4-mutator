@@ -307,15 +307,26 @@ const removeSelector = { fqn: 'app', file: 'ext.c4', occurrence: 2 };
 
 describe('removing one authored element extension', () => {
   it('cuts only the selected block with its child and implicit edge and shifts the survivor ordinal', () => {
-    const other = 'model {\n  extend other { #direct }\n}\n';
-    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': removeSource, 'foreign.c4': other });
+    const direct = '  app = service {\n    #direct\n    child = service\n  }\n';
+    const source = removeSource.replace('model {\n', 'model {\n' + direct);
+    const files = {
+      'base.c4': BASE.replace(direct, ''),
+      'ext.c4': source,
+      'foreign.c4': "model {\n  extend other { #direct }\n  other -> app.child 'uses direct child'\n}\n",
+      // Removing an owner of this unrecovered name would be unsafe.
+      'notes.c4': 'model {}\nchild\n',
+    };
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const external = { sourceFqn: 'other', targetFqn: 'app.child', title: 'uses direct child' };
+    expect(mutator.validate()).not.toEqual([]);
     expect(mutator.getElement('app.worker')?.name).toBe('worker');
-    expect(mutator.getRelationships()).toMatchObject([{ sourceFqn: 'app', targetFqn: 'ext', title: 'owned' }]);
+    expect(mutator.getRelationships()).toMatchObject([{ sourceFqn: 'app', targetFqn: 'ext', title: 'owned' }, external]);
     expect(mutator.getElement('app')!.extendedBy[2]!.address).toEqual({ file: 'ext.c4', occurrence: 3 });
     expect(mutator.removeElementExtend(removeSelector)).toEqual({ changedFiles: ['ext.c4'] });
-    expect(mutator.serialize()).toEqual({ 'base.c4': BASE, 'ext.c4': removeSource.replace(removable, ''), 'foreign.c4': other });
+    expect(mutator.serialize()).toEqual({ ...files, 'ext.c4': source.replace(removable, '') });
     expect(mutator.getElement('app.worker')).toBeNull();
-    expect(mutator.getRelationships()).toEqual([]);
+    expect(mutator.getElementSource('app.child')).toBe('child = service');
+    expect(mutator.getRelationships()).toMatchObject([external]);
     expect(mutator.getElement('app')!.extendedBy[1]).toMatchObject({
       address: { file: 'ext.c4', occurrence: 2 }, tags: ['old'],
     });
