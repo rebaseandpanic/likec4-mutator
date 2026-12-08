@@ -181,6 +181,10 @@ mutator.updateDeploymentInstance('prod.other', { metadata: { region: null } });
 
 Rejected, with nothing changed: an `id` no instance has, that is a node or that is declared more than once (`id`, naming the declarations); an undeclared tag or an invalid style value; a metadata key that would not read as requested (`metadata.<key>`); a `tags`, `links` or `metadata` update while any loaded file has syntax errors (field `tags`, `links` or `metadata`: the element values the instance inherits could hide in that file); the other fields can still be updated then.
 
+## Renaming instances
+
+`renameDeploymentInstance('prod.api', 'gateway')` returns the new ID and changed files. The instance remains in its authored body and deploys its original logical element. A changed name on an implicit `instanceOf` declaration adds an explicit name. A same-name request validates the source and leaves its spelling and bytes intact.
+
 ## Removing instances
 
 `removeDeploymentInstance(id, { cascade? })` removes an instance with the relationships declared in its body, and every deployment relationship in any file whose source or target is the instance or an element stepped into through it (`prod.eu.vm1.api.handler`). The element it deploys is not touched. It returns `{ removedRelationships }`, listed as for [removing nodes](#removing-nodes), and with `cascade: true` also `cascaded`, the references the cascade removed.

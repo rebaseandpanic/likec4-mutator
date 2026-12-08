@@ -604,6 +604,8 @@ export interface RenameDeploymentNodeMutation {
   newName: string;
 }
 
+export type RenameDeploymentInstanceMutation = Omit<RenameDeploymentNodeMutation, 'op'> & { op: 'renameDeploymentInstance' };
+
 export type MoveDeploymentNodeMutation = MoveDeploymentNodeTarget & { op: 'moveDeploymentNode'; id: string };
 
 export interface RemoveDeploymentNodeMutation {
@@ -754,6 +756,7 @@ export type Mutation =
   | RemoveDeploymentNodeMutation
   | AddDeploymentInstanceMutation
   | UpdateDeploymentInstanceMutation
+  | RenameDeploymentInstanceMutation
   | RemoveDeploymentInstanceMutation
   | AddDeploymentRelationshipMutation
   | UpdateDeploymentRelationshipMutation
@@ -1707,6 +1710,7 @@ export const MUTATION_FIELDS = {
     metadata: json,
   },
   removeDeploymentInstance: { id: reqStr, cascade: presence },
+  renameDeploymentInstance: { id: reqStr, newName: reqStr },
   addDeploymentRelationship: {
     source: reqJson,
     target: reqJson,
@@ -2311,6 +2315,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalBoolean(m, 'cascade', path);
       return;
     case 'renameDeploymentNode':
+    case 'renameDeploymentInstance':
       requireString(m, 'id', path);
       requireString(m, 'newName', path);
       formChecks(m.op, path, () => {

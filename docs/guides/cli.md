@@ -387,6 +387,8 @@ likec4-mutator update-element --dir ./c4 --fqn app.api \
 
 `move-deployment-node --id prod.eu --parent staging` moves the node into the parent body. Use `--extend '{"file":"ext/staging.c4","occurrence":2}'` for an authored extension, or `--unset-parent --file deployment.c4` for a root move. With `--json`, the command returns the new ID and changed files. [Moving nodes](deployment-writes.md#moving-nodes)
 
+`rename-deployment-instance --id prod.api --new-name gateway` renames the instance and keeps its logical target. The `--json` result includes `id` and `changedFiles`. [Renaming instances](deployment-writes.md#renaming-instances)
+
 `update-deployment-node --id <id> --declaration-form kind-first` converts
 the existing header. Omit the form flag to preserve the spelling. Use
 `--kind <kind>` to reassign a node to a uniquely declared deployment kind in

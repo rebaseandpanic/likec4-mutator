@@ -426,6 +426,7 @@ The SDK also exposes changes to an instance's `element` through
 | `removeDeploymentNode` | `id`, `cascade` | `removeDeploymentNode(id, { cascade })` |
 | `addDeploymentInstance` | `node` | `addDeploymentInstance(node, opts)` |
 | `updateDeploymentInstance` | `id` | `updateDeploymentInstance(id, patch)` |
+| `renameDeploymentInstance` | `id`, `newName` | `renameDeploymentInstance(id, newName)` |
 | `removeDeploymentInstance` | `id`, `cascade` | `removeDeploymentInstance(id, { cascade })` |
 | `addDeploymentRelationship` | `source`, `target` | `addDeploymentRelationship(source, target, opts)` |
 | `updateDeploymentRelationship` | `source`, `target`, `matchKind`, `matchTitle` | `updateDeploymentRelationship({ source, target, kind: matchKind, title: matchTitle }, patch)` |

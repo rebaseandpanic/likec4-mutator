@@ -4655,6 +4655,40 @@ export class LikeC4Mutator {
     }, 'newName') };
   }
 
+  /** Rename a deployed instance in its current authored body, retaining its logical target. */
+  renameDeploymentInstance(id: string, newName: string): DeploymentIdentityResult {
+    const { declaration, file, name, implicit } = this.deploymentInstanceIdentitySource(id);
+    checkElementName(newName, 'newName');
+    if (newName === declaration.name) return { id, changedFiles: [] };
+    const next = `${declaration.parentId}.${newName}`;
+    const at = declaration.node.$cstNode!.offset;
+    const edit = implicit ? { offset: at, end: at, newText: `${newName} = ` }
+      : { offset: name.offset, end: name.end, newText: newName };
+    return { id: next, changedFiles: this.rewriteDeploymentIdentity(declaration, next, {
+      edits: new Map([[file, [edit]]]), rename: { range: name, name: newName, implicit },
+    }, 'newName') };
+  }
+
+  private deploymentInstanceIdentitySource(id: string) {
+    checkReferenceForm(id, 'id');
+    const declaration = instanceDeclaration(this.deployments, id, 'id');
+    const file = declaration.file!;
+    this.requireEditable(file, 'id');
+    const node = declaration.node;
+    const name = deploymentDeclarationSite(declaration)?.range;
+    const range = node.$cstNode;
+    const source = this.document(file);
+    if (!range || !name || source.fullText.slice(name.offset, name.end) !== declaration.name ||
+        source.errors.some(({ offset, length }) => offset + length > range.offset && offset <= range.end) ||
+        checkBraceBalance(source.fullText.slice(range.offset, range.end)) !== null ||
+        !new DeploymentResolver(this.deployments, this.workspace).instanceElement(node)) {
+      throw new InvalidWriteError('id', `'${id}' has no safely editable instance declaration with a proven logical target`,
+        range && [this.deploymentWriteSite(file, range, 'deployment-path')]);
+    }
+    this.proveDeploymentDeclarationReceiver(declaration, 'id');
+    return { declaration, file, name, implicit: node.name === undefined };
+  }
+
   /** Move a deployment node to the requested authored body or root block. */
   moveDeploymentNode(id: string, target: MoveDeploymentNodeTarget): DeploymentIdentityResult {
     checkDeploymentMoveTarget(target, true);
@@ -4806,7 +4840,7 @@ export class LikeC4Mutator {
     const oldId = declaration.id;
     const file = declaration.file!;
     const project = this.boundProject?.id ?? 'default';
-    const ids = new Map(this.deployments.ids().filter(id => isSameOrDescendant(id, oldId))
+    const ids = new Map(this.deployments.ids().filter(id => id === oldId || (declaration.type === 'node' && isSameOrDescendant(id, oldId)))
       .map(id => [id, newId + id.slice(oldId.length)]));
     const sigma = new Substitution(new Map(), ids);
     this.rejectAffectedNames(new Set([...ids.keys()].map(id => id.slice(id.lastIndexOf('.') + 1))), field, `editing '${oldId}'`);
@@ -4903,6 +4937,16 @@ export class LikeC4Mutator {
 
     return refusedOn(field, () => {
       let current = stage(initial, move !== undefined);
+      if (change.rename?.implicit) {
+        const [written] = current.deployments.declarations(newId);
+        const site = written && deploymentDeclarationSite(written);
+        const target = written && deploymentInstanceTargetSite(written);
+        const pair = nameSites.get(change.rename.range.offset)!;
+        if (!site || !target || !sameReferenceLocation(pair.current, target, old => old)) {
+          throw new InvalidWriteError(field, 'cannot identify the renamed instance at its original logical target');
+        }
+        pair.current = site;
+      }
       if (move) {
         const candidate = current.deployments.declarations(newId)[0];
         const root = move.carry({ offset: move.range.offset, end: move.range.offset + 1 });
@@ -7453,7 +7497,7 @@ interface DeploymentIdentityMove {
 
 interface DeploymentIdentityChange {
   edits: Map<string, TextEdit[]>;
-  rename?: { range: TextRange; name: string };
+  rename?: { range: TextRange; name: string; implicit?: boolean };
   move?: DeploymentIdentityMove;
 }
 
@@ -7463,8 +7507,12 @@ function referenceSiteKey({ file, range }: ReferenceLocation): string {
 
 function deploymentDeclarationSite(declaration: DeploymentDeclaration): ReferenceLocation | undefined {
   const name = GrammarUtils.findNodeForProperty(declaration.node.$cstNode as CstNode | undefined, 'name');
+  return declaration.file !== undefined && name ? { file: declaration.file, range: name } : deploymentInstanceTargetSite(declaration);
+}
+
+function deploymentInstanceTargetSite(declaration: DeploymentDeclaration): ReferenceLocation | undefined {
   const target = declaration.node['target'] as { modelElement?: { value?: { $refNode?: CstNode } } } | undefined;
-  const range = name ?? target?.modelElement?.value?.$refNode;
+  const range = target?.modelElement?.value?.$refNode;
   return declaration.file !== undefined && range ? { file: declaration.file, range } : undefined;
 }
 
