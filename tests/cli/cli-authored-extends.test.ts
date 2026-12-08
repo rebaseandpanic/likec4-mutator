@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
-import { AuthoredExtendError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { AuthoredExtendError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type RelatedConstruct } from '../../src/index.js';
 import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const separator = vi.hoisted(() => ({ value: undefined as string | undefined }));
@@ -345,7 +345,11 @@ describe('addresses, selector precedence and reasons through SDK and both CLI ro
 
   async function relationshipRefusal(
     files: Files, selector: Parameters<LikeC4Mutator['removeRelationshipExtend']>[0],
-    expected: { field: string; reason?: string; coordinates: ReadonlyArray<{ file: string; line: number; column: number }> },
+    expected: {
+      field: string;
+      reason?: string;
+      coordinates: ReadonlyArray<{ file: string; line: number; column: number; construct?: RelatedConstruct['construct'] }>;
+    },
   ) {
     const m = LikeC4Mutator.fromFiles(files);
     for (const op of ['updateRelationshipExtend', 'removeRelationshipExtend'] as const) {
@@ -402,7 +406,7 @@ describe('addresses, selector precedence and reasons through SDK and both CLI ro
   it('distinguishes proven absence of a selected contribution', async () => {
     const files = { ...simple, [extension]: authored.replace(relFirst + relSecond, '') };
     await relationshipRefusal(files, { ...selectedRelation, occurrence: 1, shared: true }, {
-      field: 'source', reason: 'no-applicable-extend', coordinates: [atRelationship],
+      field: 'source', reason: 'no-applicable-extend', coordinates: [{ ...atRelationship, construct: 'relationship' }],
     });
     const empty = { ...files, [relations]: 'model {}\n' };
     const options = { extend: selection };
