@@ -205,8 +205,10 @@ describe('which relationships an extend block applies to', () => {
     await expectRelationshipsAgreeWithLikeC4(files, m.getRelationships());
     const contributions = m.getRelationships()[0]!.extendedBy;
     const address = contributions[0]!.address!;
+    const base = files['base.c4']!;
+    const position = { file: 'base.c4', line: base.slice(0, base.indexOf('    api -> db\n')).split('\n').length, column: 5 };
     expect(m.updateRelationshipExtend({
-      ...address, source: 'app.api', target: 'app.db', matchTitle: '',
+      ...address, source: 'app.api', target: 'app.db', position,
     }, { tags: ['b'] })).toEqual({ changedFiles: [address.file] });
     expect(m.serialize()).toEqual({
       ...files, [address.file]: files[address.file]!.replace('extend app.api -> app.db { #a }', 'extend app.api -> app.db { #b }'),
