@@ -27,6 +27,7 @@ import { C4Parser } from '../../src/parser/parser.js';
 import { LikeC4Workspace } from '../../src/index.js';
 import type { MetadataInput, MetadataMap, ViewFlowAddress, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch, ViewStepAddress, ViewStepPatch } from '../../src/index.js';
 import { MutationsFileError, parseMutationsFile, type Mutation } from '../../src/mutations-file.js';
+import { expectDeploymentRelatedRefusal } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, computedViews, expectValidLikeC4, parsedGlobals, plainText } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 300_000 };
@@ -592,10 +593,26 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
   });
 
   it('TC-009 rejects a well-formed undeclared deployment kind during apply', async () => {
-    const result = await runApply('declarationUpdates', { op: 'updateDeploymentNode', id: 'prod', kind: 'absentKind' });
+    const mutation = { op: 'updateDeploymentNode', id: 'prod', kind: 'absentKind' } as const;
+    expect(parseMutationsFile({ mutations: [mutation] }).mutations).toEqual([mutation]);
+    const result = await runApply('declarationUpdates', mutation);
     expect([result.code, result.stdout]).toEqual([1, '']);
     expect(result.stderr).toContain('mutations[0].kind:');
     expect(result.files).toEqual(modelFiles('declarationUpdates'));
+  });
+
+  it('TC-009 renders the physical duplicate-kind location through both CLI paths', async () => {
+    const file = 'app/first.c4';
+    const files = {
+      'app/model.c4': 'specification { deploymentNode vm }\ndeployment { prod = vm }\n',
+      [file]: 'specification {\n  deploymentNode rack\n}\n',
+      'app/second.c4': 'specification { deploymentNode rack }\n',
+    };
+    await expectDeploymentRelatedRefusal(files,
+      { command: 'update-deployment-node', flags: ['--id', 'prod', '--kind', 'rack'] },
+      { op: 'updateDeploymentNode', id: 'prod', kind: 'rack' },
+      mutator => mutator.updateDeploymentNode('prod', { kind: 'rack' }),
+      { field: 'kind', file, text: 'rack', construct: 'kind-declaration' });
   });
 
   it('TC-009 reports a read-only tag contribution and refuses the complete write through both CLI paths', async () => {
@@ -656,12 +673,14 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
       path,
     })),
     { mutation: { op: 'updateDeploymentNode', id: 'prod', kind: 'bad.kind' }, path: 'kind' },
+    { mutation: { op: 'updateDeploymentNode', id: 'prod', kind: false }, path: 'kind' },
     { mutation: { op: 'updateDeploymentNode', id: 'prod', declarationForm: 'mixed' }, path: 'declarationForm' },
     ...['summary', 'description', 'technology'].map(path => ({
       mutation: { op: 'updateDeploymentNode', id: 'prod', tags: ['ops'], [path]: false },
       path,
     })),
     { mutation: { op: 'updateDeploymentInstance', id: 'prod.unit', declarationForm: 'kind-first' }, path: 'declarationForm' },
+    { mutation: { op: 'updateDeploymentInstance', id: 'prod.unit', kind: 'vm' }, path: 'kind' },
     { mutation: { op: 'updateDeploymentInstance', id: 'prod.unit', element: 'app' }, path: 'element' },
     { mutation: { op: 'updateDeploymentNode', id: 'prod', textPlacement: {} }, path: 'textPlacement' },
     { mutation: { op: 'updateElement', fqn: 'app', textPlacement: { description: 'body' } }, path: 'textPlacement.description' },
@@ -741,6 +760,11 @@ describe('Declaration updates through standalone and batch commands', SLOW, () =
     const parse = () => parseMutationsFile(input);
     expect(parse).toThrow(MutationsFileError);
     expect(parse).toThrow(expect.objectContaining({ path: `mutations[1].${path}` }));
+  });
+
+  it('C03 requires an actual patch on deployment instance updates', () => {
+    expect(() => parseMutationsFile({ mutations: [{ op: 'updateDeploymentInstance', id: 'prod.unit' }] }))
+      .toThrow(expect.objectContaining({ name: MutationsFileError.name, path: 'mutations[0]' }));
   });
 });
 
