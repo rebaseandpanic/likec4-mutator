@@ -8,6 +8,7 @@
 - Change logical relationship endpoints, kind and direction in place while preserving verified extension attachments. (lc4m-15.50, lc4m-58.2.3.2)
 - Read, set and clear authored logical relationship navigation through the SDK, CLI or batch. (lc4m-15.63, lc4m-58.2.3.3)
 - Update or remove an exact deployment relationship by its file and matched occurrence. (lc4m-15.55, lc4m-58.2.4.1)
+- Write directed deployment relationships with dot-kind connectors and place a relationship inside its source node or instance declaration. (lc4m-15.51, lc4m-15.52, lc4m-58.2.4.2)
 - Select directed dot-kind spelling when creating a logical relationship extension through the SDK, CLI or batch. Explicit dot requests verify native applicability for creation and merge. (lc4m-15.83, lc4m-58.2.2.2)
 - Remove authored title, description and technology from logical and deployment relationships through the SDK, CLI or batch. Clearing a logical title preserves its extension attachments or rejects the edit. (lc4m-15.49, lc4m-58.2.2.3)
 

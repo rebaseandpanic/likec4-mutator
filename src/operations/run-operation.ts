@@ -522,7 +522,9 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       return done(
         mutator.addDeploymentRelationship(m.source, m.target, {
           extend: m.extend,
+          placement: m.placement,
           kind: m.kind,
+          kindForm: m.kindForm,
           bidirectional: m.bidirectional,
           title: m.title,
           description: m.description,

@@ -523,6 +523,8 @@ export interface GenerateDeploymentRelationshipOpts {
   indent: string;
   /** Source endpoint as written, e.g. 'prod.api' */
   source: string;
+  /** Use `dot` for a directed relationship with a kind. */
+  kindForm?: 'bracket' | 'dot';
   /** Target endpoint as written */
   target: string;
   /** Relationship kind, written as `-[kind]->` */
@@ -554,8 +556,8 @@ export interface GenerateDeploymentRelationshipOpts {
 export function generateDeploymentRelationship(opts: GenerateDeploymentRelationshipOpts, lineEnding: LineEnding = '\n'): string {
   const { indent, source, target, kind, bidirectional, title, description, technology, tags, links, metadata, style } =
     opts;
-  const connector = relationshipConnector(kind, undefined, bidirectional);
-  let result = `${indent}${source} ${connector} ${target}`;
+  const connector = relationshipConnector(kind, opts.kindForm, bidirectional);
+  let result = `${indent}${source === '' ? '' : `${source} `}${connector} ${target}`;
   const { inline, textLiterals } = relationshipTexts(indent, lineEnding, { title, description, technology }, 'title');
   result += inline;
   result += generateBody(indent, {

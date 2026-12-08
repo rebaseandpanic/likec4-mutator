@@ -220,7 +220,17 @@ mutator.addDeploymentRelationship(
 );
 ```
 
-`addDeploymentRelationship(source, target, opts?)` writes a relationship at the top level of a `deployment` block when `extend` is omitted. It uses the same file and block rules as a root node, including creating a block in the chosen file when needed. `opts.file` and `opts.extend` are mutually exclusive. The connector is `->`, `<->` (`bidirectional: true`), `-[kind]->` or `-[kind]<->`. A plain title goes inline. A Markdown title, description, technology, tags, links, metadata and style go into the body. LikeC4 ignores a description or technology written on the relationship line. [Adding nodes](#adding-nodes)
+`addDeploymentRelationship(source, target, opts?)` uses root placement when both `placement` and `extend` are omitted. Explicit `placement: 'top'` allows `file` and rejects `extend`. Root placement uses the same file and block rules as a root node, including creating a block in the chosen file. Omit `placement` and `file` to select an extension. [Adding nodes](#adding-nodes)
+
+With `placement: 'nested'`, pass the canonical deployment `id` of a unique editable node or instance as `source`. Omit `source.element`, `file` and `extend`. The relationship starts implicitly at the selected declaration. A declaration without a body gets one, including a declaration authored inside an extension. Target references resolve in the declaration body. The write checks both physical bindings and requires the resulting relationship to appear in the deployment reader.
+
+```typescript
+mutator.addDeploymentRelationship({ id: 'prod.eu.api' }, { id: 'db' }, {
+  placement: 'nested', kind: 'calls', kindForm: 'dot',
+});
+```
+
+Choose `kindForm: 'dot'` to write `.kind` at any placement. The dot connector requires a declared `kind` and a directed relationship. The default connector is `->` or `<->`, with `-[kind]->` or `-[kind]<->` for a kind. A plain title goes inline. A Markdown title, description, technology, tags, links, metadata and style go into the body. LikeC4 ignores a description or technology written on the relationship line.
 
 Each endpoint is `{ id, element? }`, the form `listDeploymentRelationships` reports:
 

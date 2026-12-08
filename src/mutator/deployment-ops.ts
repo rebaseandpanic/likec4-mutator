@@ -103,8 +103,10 @@ export interface AddDeploymentInstanceOpts {
 
 /** Options of `LikeC4Mutator.addDeploymentRelationship`. */
 export interface AddDeploymentRelationshipOpts {
-  /** Relationship kind, declared by a specification (`relationship calls`); written as `-[kind]->` */
+  /** Relationship kind declared by a specification (`relationship calls`). */
   kind?: string;
+  /** Use `dot` for a directed kinded relationship. The default is `bracket`. */
+  kindForm?: 'bracket' | 'dot';
   /** Written as `<->` (or `-[kind]<->`) */
   bidirectional?: boolean;
   /** Title, written inline after the target (`''` is written as `''`) */
@@ -126,8 +128,34 @@ export interface AddDeploymentRelationshipOpts {
    * {@link chooseDeploymentPlacement})
    */
   file?: string;
+  /** `nested` writes inside the source declaration. `top` selects a deployment block. */
+  placement?: 'top' | 'nested';
   /** Put the relationship in an authored extension of this node. */
   extend?: DeploymentExtendSelector;
+}
+
+export function checkDeploymentRelationshipPlacement(options: {
+  placement?: unknown; file?: unknown; extend?: unknown; kind?: unknown; kindForm?: unknown; bidirectional?: unknown;
+}): void {
+  const { placement, file, extend, kind, kindForm, bidirectional } = options;
+  if (placement !== undefined && placement !== 'top' && placement !== 'nested') {
+    throw new InvalidWriteError('placement', "expected 'top' or 'nested'");
+  }
+  if (placement === 'nested' && file !== undefined) {
+    throw new InvalidWriteError('file', 'a nested relationship goes in the file of its source declaration');
+  }
+  if (extend !== undefined) {
+    if (placement !== undefined) throw new InvalidWriteError('extend', 'extend requires an omitted placement');
+    if (file !== undefined) throw new InvalidWriteError('file', 'file conflicts with the extension placement');
+    const owner = typeof extend === 'object' && extend !== null && 'node' in extend ? extend.node : undefined;
+    checkDeploymentExtendPlacement(extend, owner, undefined, 'extend.node');
+  }
+  if (kindForm !== undefined && kindForm !== 'bracket' && kindForm !== 'dot') {
+    throw new InvalidWriteError('kindForm', "expected 'bracket' or 'dot'");
+  }
+  if (kindForm === 'dot' && (kind === undefined || bidirectional === true)) {
+    throw new InvalidWriteError('kindForm', 'the dot form needs a directed relationship of a declared kind');
+  }
 }
 
 /** Shared shape and owner checks for an opt-in deployment placement. */
@@ -709,7 +737,7 @@ export function instanceDeclaration(index: DeploymentIndex, id: string, field: s
 }
 
 /** The only declaration of `id`, of any type (see {@link nodeDeclaration}). */
-function singleDeclaration(index: DeploymentIndex, id: string, field: string, what: string): DeploymentDeclaration {
+export function singleDeclaration(index: DeploymentIndex, id: string, field: string, what = 'deployment node or instance'): DeploymentDeclaration {
   const declarations = index.declarations(id);
   const [declaration] = declarations;
   if (!declaration) {

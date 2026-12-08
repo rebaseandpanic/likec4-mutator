@@ -36,10 +36,10 @@ in a multi-file edit is ineligible, the entire edit is rejected before publishin
 | `addView` | the first `views` block of that file, else a new one; with `folder`, the first block of that file with the folder, else a new one | the default file for a `views` block; with `folder`, the block of that folder in it, else a new one |
 | `updateView` with `folder` | — | the first `views` block of the view's own file with that folder, else a new one at its end; a view never changes file |
 | `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup`, `addGlobalStyle`, `addGlobalStyleGroup` | the first `global` block of that file, else a new one | the default file for a `global` block |
-| root `addDeploymentNode`, `addDeploymentRelationship` | the first `deployment` block of that file, else a new one | the default file for a `deployment` block |
+| root `addDeploymentNode`, top-level `addDeploymentRelationship` | the first `deployment` block of that file, else a new one | the default file for a `deployment` block |
 | `addElementExtend`, `addRelationshipExtend` | the first `model` block of that file, else a new one; an existing block of the same target in that file is extended instead | rejected: `file` is required |
 | `addDeploymentExtend` | the first `deployment` block of that file, else a new one | rejected: `file` is required |
-| child element, child deployment node, deployment instance, `addRelationship` with `placement: 'nested'` | rejected: the parent's (the source's) declaration decides the file | the end of the body of the parent's (the source's) declaration; a declaration without a body gets one, keeping its form and inline strings |
+| child element, child deployment node, deployment instance, `addRelationship` and `addDeploymentRelationship` with `placement: 'nested'` | rejected: the parent's (the source's) declaration decides the file | the end of the body of the parent's (the source's) declaration; a declaration without a body gets one, keeping its form and inline strings |
 | `moveElement` to the top level (`parent: null`) | the first `model` block of that file, else a new one | the element's current file |
 | `moveElement` under a parent | rejected | the end of the body of the parent's declaration |
 | `addElement` / `moveElement` with `extend: { file, occurrence? }` | a simultaneous top-level `file` is rejected | the end of the selected extension of the required parent |

@@ -165,10 +165,8 @@ export class DeploymentQuery {
   listRelationships(filter?: DeploymentRelationshipFilter): DeploymentRelationshipInfo[] {
     const out: DeploymentRelationshipInfo[] = [];
     for (const relation of this.index.relations()) {
-      const endpoints = this.resolver.relationEndpoints(relation);
-      if (!endpoints || !this.isReported(endpoints.source.deployment) || !this.isReported(endpoints.target.deployment)) {
-        continue;
-      }
+      const endpoints = deploymentRelationshipReportedEndpoints(relation, this.index, this.workspace, this.resolver);
+      if (!endpoints) continue;
       if (filter?.source !== undefined && endpoints.source.deployment !== filter.source) continue;
       if (filter?.target !== undefined && endpoints.target.deployment !== filter.target) continue;
       const info = this.toRelationshipInfo(relation, endpoints.source, endpoints.target);
@@ -176,11 +174,6 @@ export class DeploymentQuery {
       out.push(info);
     }
     return out;
-  }
-
-  /** True when `id` is part of the model: at least one of its declarations is (see {@link isDeclarationReported}). */
-  private isReported(id: string): boolean {
-    return this.index.declarations(id).some((d) => this.isDeclarationReported(d));
   }
 
   /**
@@ -312,7 +305,7 @@ export class DeploymentQuery {
       sourceRange: toSourceRange(cstOf(b.node)),
       ...readDeclared(b.node.body),
     }));
-    const children = this.index.children(id).filter((c) => this.isReported(c));
+    const children = this.index.children(id).filter(id => deploymentIdReported(id, this.index, this.workspace, this.resolver));
     const authoredStyle = mergeStyle(kind?.style as ElementStyle | undefined, readElementStyle(node.body?.['props'] as unknown[] | undefined));
     const style = this.presentation ? presentElementStyle(this.presentation, authoredStyle) : authoredStyle;
     const fromSpecification: DeploymentNodeKindDefaults | undefined = kind && {
@@ -346,6 +339,19 @@ export class DeploymentQuery {
   private typeOf(id: string): DeploymentDeclaration['type'] | undefined {
     return this.index.declarations(id).find((d) => this.isDeclarationReported(d))?.type;
   }
+}
+
+/** The reader's endpoint pair for one authored relationship, if it contributes to the deployment model. */
+export function deploymentRelationshipReportedEndpoints(
+  relation: DeploymentRelationRef, index: DeploymentIndex, workspace: WorkspaceIndex, resolver: DeploymentResolver,
+): { source: DeploymentTarget; target: DeploymentTarget } | undefined {
+  const endpoints = resolver.relationEndpoints(relation);
+  return endpoints && deploymentIdReported(endpoints.source.deployment, index, workspace, resolver) &&
+    deploymentIdReported(endpoints.target.deployment, index, workspace, resolver) ? endpoints : undefined;
+}
+
+function deploymentIdReported(id: string, index: DeploymentIndex, workspace: WorkspaceIndex, resolver: DeploymentResolver): boolean {
+  return index.declarations(id).some(declaration => deploymentDeclarationReported(declaration, index, workspace, resolver));
 }
 
 /** Whether the selected deployment declaration and its parent chain contribute to the model. */

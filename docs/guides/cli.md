@@ -194,6 +194,8 @@ For a single-block extension write, supply `--file` and either the element `--fq
 
 For deployment placement, use `--extend '{"file":"ext/eu.c4","occurrence":2}'` with the owner argument of `add-deployment-node` or `add-deployment-instance`. For `add-deployment-relationship` include the owner inside the flag as `"node": "prod.eu"`. The top-level `--file` is exclusive with this placement. [Deployment writes](deployment-writes.md)
 
+`add-deployment-relationship` also accepts `--placement top` with an optional `--file`, or `--placement nested` with an exact deployment declaration in `--source`, for example `--source '{"id":"prod.eu.api"}'`. Both explicit placements reject `--extend`. `--kind-form dot --kind calls` writes a directed `.calls` connector in any placement. [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships)
+
 Text output of a command is every line `apply` prints for its operation (cascade lines and emptied-`par` lines included), without `apply`'s summary line; when `apply` prints none, one line `<operation>: done`. The five older commands keep their own lines (`Created element 'app.api'`, ...); `remove-element --cascade` lists the removed constructs after them, in the form `apply` uses.
 
 ```bash

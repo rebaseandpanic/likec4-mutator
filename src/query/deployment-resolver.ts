@@ -241,6 +241,15 @@ export class DeploymentResolver {
     return toTarget(this.resolveRef(ref, hasContainer(container as AstLike, 'DeploymentViewBody', true) ? 'view' : 'deployment'));
   }
 
+  /** The scope a relationship will have inside this declaration, even before it has a body. */
+  declarationBody(declaration: DeploymentDeclaration): DeploymentAstNode {
+    if (declaration.node.body) return declaration.node.body;
+    const body = { $container: declaration.node };
+    const owner = this.describe(declaration.node as AstLike);
+    if (owner) this.addScope(body, SELF_ALIASES.map(name => ({ ...owner, name })));
+    return body;
+  }
+
   /**
    * The element an `instanceOf <text>` written directly in `container` (a
    * node body) would deploy, as an absolute FQN: `text` is looked up as

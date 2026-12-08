@@ -261,6 +261,8 @@ Select an authored deployment extension with `node`, `file` and optional `occurr
 
 `addDeploymentNode` with `parent` and `addDeploymentInstance` with `node` accept `"extend": { "file": "ext/eu.c4", "occurrence": 2 }`. For `addDeploymentRelationship` place the owner in `extend.node` and supply the existing explicit endpoint objects. A top-level `file` is exclusive with `extend`. [Deployment writes](deployment-writes.md)
 
+`addDeploymentRelationship` accepts `"placement": "top"` with an optional `file`, or `"placement": "nested"` with a canonical deployment `source.id`. Nested placement takes its file from the source declaration and resolves the target in its body. To select an extension, omit `placement`. `"kindForm": "dot"` requests `.kind` for a directed relationship of a declared kind. [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships)
+
 ### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
 
 `updateKind` link replacements preserve matched separators and keep comments

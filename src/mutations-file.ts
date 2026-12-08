@@ -20,7 +20,7 @@ import {
   type ElementTextPlacement, type TextInput, type UpdateElementTextPlacement,
 } from './mutator/text-values.js';
 import { checkDeclarationTextInputs, checkLogicalExtendPlacement, type DeclarationPropertyPatch } from './mutator/element-ops.js';
-import { checkDeploymentExtendPlacement, checkDeploymentMoveTarget, checkEndpointForm, checkSelectorForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector, type MoveDeploymentInstanceTarget, type MoveDeploymentNodeTarget } from './mutator/deployment-ops.js';
+import { checkDeploymentExtendPlacement, checkDeploymentRelationshipPlacement, checkDeploymentMoveTarget, checkEndpointForm, checkSelectorForm, type DeploymentExtendSelector, type DeploymentRelationshipSelector, type MoveDeploymentInstanceTarget, type MoveDeploymentNodeTarget } from './mutator/deployment-ops.js';
 import { checkLogicalRelationshipEndpoint, checkRelationshipExtendPlacement, checkRelationshipIdentity, type RelationshipIdentityPatch } from './mutator/relationship-ops.js';
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
@@ -663,7 +663,9 @@ export interface AddDeploymentRelationshipMutation {
   source: DeploymentEndpoint;
   target: DeploymentEndpoint;
   extend?: DeploymentExtendSelector;
+  placement?: 'top' | 'nested';
   kind?: string;
+  kindForm?: 'bracket' | 'dot';
   bidirectional?: boolean;
   title?: TextInput;
   description?: TextInput;
@@ -1730,7 +1732,9 @@ export const MUTATION_FIELDS = {
     source: reqJson,
     target: reqJson,
     extend: json,
+    placement: str,
     kind: str,
+    kindForm: str,
     bidirectional: presence,
     title: text,
     description: text,
@@ -2383,10 +2387,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStyle(m, path, 'relationship');
       optionalMetadata(m, path, false);
       formChecks('addDeploymentRelationship', path, () => {
-        if (m.extend !== undefined) {
-          const owner = isObject(m.extend) ? m.extend.node : undefined;
-          checkDeploymentExtendPlacement(m.extend, owner, m.file, 'extend.node');
-        }
+        checkDeploymentRelationshipPlacement(m);
         checkEndpointForm(m.source as DeploymentEndpoint, 'source');
         checkEndpointForm(m.target as DeploymentEndpoint, 'target');
         if (m.kind !== undefined) checkKind(m.kind as string, 'relationship', undefined);
