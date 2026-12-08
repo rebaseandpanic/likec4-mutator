@@ -467,7 +467,7 @@ export function indented(text: string, indent: string, verbatim: readonly number
 }
 
 /** Render an authored move and keep the original token locations relative to the insertion. */
-export function renderMovedDeclaration(declaration: DeclarationText, indent: string, eol: LineEnding): {
+export function renderMovedDeclaration(declaration: DeclarationText, indent: string, eol: LineEnding, sourceText?: string): {
   text: string;
   carry: (range: TextRange) => TextRange | undefined;
 } {
@@ -481,9 +481,14 @@ export function renderMovedDeclaration(declaration: DeclarationText, indent: str
     const prefix = keep && !verbatim ? indent : '';
     const body = keep ? line : '';
     if (body.length > 0) copies.push({ ...source, at: offset + prefix.length });
-    offset += prefix.length + body.length + eol.length;
-    return prefix + body;
-  }).join(eol);
+    // A line break before a continuation line belongs to the literal itself.
+    let ending: string = index === rendered.length - 1 ? '' : eol;
+    if (sourceText !== undefined && declaration.verbatim.includes(index + 1)) {
+      ending = sourceText.startsWith('\r\n', source.end) ? '\r\n' : '\n';
+    }
+    offset += prefix.length + body.length + ending.length;
+    return prefix + body + ending;
+  }).join('');
   const carry = (range: TextRange): TextRange | undefined => {
     const whole = carryReferenceRange(range, copies);
     if (whole) return whole;

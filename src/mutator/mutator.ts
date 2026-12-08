@@ -4748,20 +4748,21 @@ export class LikeC4Mutator {
     const cut = buildRemovalEdit(source, text.offset, text.end);
     const cutEdit = { offset: cut.offset, end: cut.end, newText: cut.newText };
     const lineEnding = lineEndingOf(doc.fullText);
-    let inserts = selected?.inserts;
+    let inserts = selected && BodyInsertions.forBody(selected.block.node as Parameters<typeof BodyInsertions.forBody>[0],
+      doc.fullText, getNodeIndent(selected.block.node, doc.fullText), lineEnding);
     if (!inserts && owner) {
       const node = owner.node as Parameters<typeof BodyInsertions.forDeclaration>[0];
-      inserts = BodyInsertions.forDeclaration(node, doc.fullText, getNodeIndent(node, doc.fullText));
+      inserts = BodyInsertions.forDeclaration(node, doc.fullText, getNodeIndent(node, doc.fullText), undefined, lineEnding);
     }
-    if (root?.$cstNode) inserts = BodyInsertions.forBlock(root.$cstNode, doc.fullText, getNodeIndent(root, doc.fullText));
-    const moved = renderMovedDeclaration(text, inserts?.innerIndent ?? '  ', lineEnding);
+    if (root?.$cstNode) inserts = BodyInsertions.forBlock(root.$cstNode, doc.fullText, getNodeIndent(root, doc.fullText), lineEnding);
+    const moved = renderMovedDeclaration(text, inserts?.innerIndent ?? '  ', lineEnding, source);
     const edits = new Map<string, TextEdit[]>();
     let insertions: TextEdit[];
     if (inserts) {
-      inserts.append(moved.text + '\n');
+      inserts.append(moved.text + lineEnding);
       insertions = inserts.apply(destination === from ? [cutEdit] : []);
     } else {
-      insertions = [blockInsertEdit('deployment', doc, {}, () => moved.text)];
+      insertions = [blockInsertEdit('deployment', doc, {}, () => moved.text, { preserveSnippetLineEndings: true })];
       if (destination === from) insertions.push(cutEdit);
     }
     edits.set(destination, insertions);

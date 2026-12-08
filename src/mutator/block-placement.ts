@@ -132,22 +132,24 @@ export function blockInsertEdit(
   doc: ParsedDocument,
   placement: Pick<BlockPlacement, 'block'>,
   snippet: (indent: string) => string,
-  header?: { folder?: string },
+  header?: { folder?: string; preserveSnippetLineEndings?: boolean },
 ): TextEdit {
   const { fullText } = doc;
   const eol = lineEndingOf(fullText);
+  const keep = header?.preserveSnippetLineEndings === true;
   const blockCst = placement.block?.$cstNode;
   if (blockCst) {
-    const inserts = BodyInsertions.forBlock(blockCst, fullText, getNodeIndent(placement.block, fullText));
-    inserts.append(snippet(inserts.innerIndent) + '\n');
+    const inserts = BodyInsertions.forBlock(blockCst, fullText, getNodeIndent(placement.block, fullText), keep ? eol : undefined);
+    inserts.append(snippet(inserts.innerIndent) + (keep ? eol : '\n'));
     const [edit] = inserts.apply([]);
     if (!edit) throw new Error(`internal: no edit for the ${keyword} block insertion`);
     return withLineEnding([edit], eol)[0]!;
   }
-  const separator = fullText.length === sourcePayloadStart(fullText) ? '' : /\r?\n$/.test(fullText) ? '\n' : '\n\n';
+  const lineBreak = keep ? eol : '\n';
+  const separator = fullText.length === sourcePayloadStart(fullText) ? '' : /\r?\n$/.test(fullText) ? lineBreak : lineBreak.repeat(2);
   const folder = header?.folder !== undefined ? ` '${escapeString(header.folder)}'` : '';
-  const newText = `${separator}${keyword}${folder} {\n${snippet('  ')}\n}\n`;
-  return withLineEnding([{ offset: fullText.length, end: fullText.length, newText }], eol)[0]!;
+  const newText = `${separator}${keyword}${folder} {${lineBreak}${snippet('  ')}${lineBreak}}${lineBreak}`;
+  return withLineEnding([{ offset: fullText.length, end: fullText.length, newText, preserveLineEndings: keep }], eol)[0]!;
 }
 
 /**

@@ -87,7 +87,7 @@ export class BodyInsertions {
    *
    * @param indent - Leading whitespace of the owner's line
    */
-  static forBody(node: BodyOwnerNode, fullText: string, indent: string): BodyInsertions {
+  static forBody(node: BodyOwnerNode, fullText: string, indent: string, lineEnding?: LineEnding): BodyInsertions {
     const bodyCst = node.body?.$cstNode;
     if (!bodyCst || fullText[bodyCst.offset] !== '{') {
       throw new Error('internal: body insertion into a node without a `{ ... }` body');
@@ -102,7 +102,7 @@ export class BodyInsertions {
       close: findClosingBraceOffset(bodyCst),
       indent,
       ...(firstChild !== undefined && { firstChild }),
-    });
+    }, lineEnding);
   }
 
   /**
@@ -114,12 +114,12 @@ export class BodyInsertions {
    *
    * @param indent - Leading whitespace of the owner's line
    */
-  static forDeclaration(node: BodyOwnerNode, fullText: string, indent: string, terminal?: number): BodyInsertions {
-    if (node.body?.$cstNode) return BodyInsertions.forBody(node, fullText, indent);
+  static forDeclaration(node: BodyOwnerNode, fullText: string, indent: string, terminal?: number, lineEnding?: LineEnding): BodyInsertions {
+    if (node.body?.$cstNode) return BodyInsertions.forBody(node, fullText, indent, lineEnding);
     const cst = node.$cstNode;
     if (!cst) throw new Error('internal: body creation for a declaration without a position');
     const at = terminal ?? cst.end;
-    return new BodyInsertions(fullText, { open: at, close: at, indent, create: true });
+    return new BodyInsertions(fullText, { open: at, close: at, indent, create: true }, lineEnding);
   }
 
   /**
