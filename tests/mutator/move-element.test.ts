@@ -597,28 +597,47 @@ describe('moving into selected authored extensions', () => {
   const other = 'model { spare = system }\n';
   const selected = (occurrence: number) => ({ parent: 'app', extend: { file: 'ext.c4', occurrence } });
 
-  it('moves the exact declaration between bodies of the same owner and recognizes its current body', async () => {
-    const m = LikeC4Mutator.fromFiles({ 'owner.c4': owner, 'ext.c4': extensions, 'other.c4': other });
-    const base = owner.replace(direct, '');
-    const afterSecond = 'model {\n' + first + '  extend app {\n    two = service\n' + direct + '  }\n}\n';
+  it.each([false, true])('moves the exact declaration and recognizes its current body (literal and reference: %s)', async detailed => {
+    const literal = "description '''\n  Summary bound to these bytes.\n      Preserved offset.\n      '''";
+    const contents = '      ' + literal + '\n      handler = service\n\n          \n'
+      + "      -> spare.\n         endpoint 'Calls'\n";
+    const plain = '      handler = service\n';
+    const declaration = detailed ? direct.replace(plain, contents) : direct;
+    const rendered = declaration.replace('\n          \n', '\n\n');
+    const ownerSource = owner.replace(direct, declaration);
+    const unrelated = detailed ? 'model { spare = system { endpoint = service } }\n' : other;
+    const m = LikeC4Mutator.fromFiles({ 'owner.c4': ownerSource, 'ext.c4': extensions, 'other.c4': unrelated });
+    const originalDescription = m.getElement('app.api')?.description;
+    const base = ownerSource.replace(declaration, '');
+    const afterSecond = 'model {\n' + first + '  extend app {\n    two = service\n' + rendered + '  }\n}\n';
     const firstMove = m.moveElement('app.api', selected(2));
     expect(firstMove.fqn).toBe('app.api');
     expect([...firstMove.changedFiles].sort()).toEqual(['ext.c4', 'owner.c4']);
     const inSecond = m.serialize();
-    expect(inSecond).toEqual({ 'owner.c4': base, 'ext.c4': afterSecond, 'other.c4': other });
+    expect(inSecond).toEqual({ 'owner.c4': base, 'ext.c4': afterSecond, 'other.c4': unrelated });
     expect(m.getElement('app.api.handler')).toMatchObject({
       fqn: 'app.api.handler', sourceRange: { offset: afterSecond.indexOf('handler = service') },
     });
     const result = m.moveElement('app.api', selected(1));
-    const afterFirst = 'model {\n  extend app {\n    one = service\n' + direct + '  }\n' + second + '}\n';
+    const afterFirst = 'model {\n  extend app {\n    one = service\n' + rendered + '  }\n' + second + '}\n';
     expect(result).toEqual({ fqn: 'app.api', changedFiles: ['ext.c4'] });
     expect(m.serialize()).toEqual({ ...inSecond, 'ext.c4': afterFirst });
     expect(m.listElements().filter(e => e.fqn === 'app.api')).toHaveLength(1);
     expect(m.moveElement('app.api', selected(1))).toEqual({ fqn: 'app.api', changedFiles: [] });
     expect(m.serialize()['ext.c4']).toBe(afterFirst);
     await expectValidLikeC4(m.serialize());
+    if (detailed) {
+      expect(originalDescription).toBeDefined();
+      expect(m.getElement('app.api')?.description).toEqual(originalDescription);
+      const linked = await linkedCatalogueReferences(m.serialize(), { declarationLocations: true });
+      expect(linked.find(r => r.file === 'ext.c4' && r.offset === afterFirst.indexOf('spare.'))).toMatchObject({
+        role: 'relationship-endpoint', target: { model: 'spare.endpoint' },
+        declaration: { file: 'other.c4', offset: unrelated.indexOf('endpoint = service') },
+      });
+    }
 
-    const earlier = { ...m.serialize(), 'ext.c4': afterFirst.replace('    one = service\n' + direct, direct + '    one = service\n') };
+    const earlier = { ...m.serialize(),
+      'ext.c4': afterFirst.replace('    one = service\n' + rendered, rendered + '    one = service\n') };
     const alreadyPlaced = LikeC4Mutator.fromFiles(earlier);
     expect(alreadyPlaced.moveElement('app.api', selected(1))).toEqual({ fqn: 'app.api', changedFiles: [] });
     expect(alreadyPlaced.serialize()).toEqual(earlier);
