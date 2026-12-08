@@ -633,6 +633,29 @@ describe('adding instances to a selected authored deployment extension', () => {
     expectRejected(m, 'name', () => add(m));
   });
 
+  it.each([
+    { node: '', file: ext, field: 'node' },
+    { node: 'prod.missing', file: ext, field: 'node' },
+    { node: 'prod.eu', file: 'app/missing.c4', field: 'extend.file' },
+  ])('reports $field for invalid selected instance placement (%j)', async ({ node, file, field }) => {
+    const m = await open(files);
+    expectRejected(m, field, () => m.addDeploymentInstance(node, { name: 'replica', element: '@provider.remote.leaf', extend: { file } }));
+  });
+
+  it('refuses an ordinary instance insertion into a read-only declared node', async () => {
+    const workspace = await LikeC4Workspace.fromFiles({
+      rootName: 'workspace',
+      files: {
+        'app/model.c4': 'specification { element service deploymentNode vm }\nmodel { local = service }\n',
+        'shared/deployment.c4': 'deployment { vm reserved }\n',
+      },
+      configs: { 'app/likec4.config.json': JSON.stringify({ name: 'app', include: { paths: ['../shared'] } }) },
+    });
+    const m = workspace.bind('app');
+    expect(m.getDeploymentNode('reserved')?.file).toBe('shared/deployment.c4');
+    expectRejected(m, 'node', () => m.addDeploymentInstance('reserved', { name: 'replica', element: 'local' }));
+  });
+
   it('refuses a protected unrecovered last token and permits an ordinary unresolved reference to bind', async () => {
     const referenceFile = 'app/refs.c4';
     const damaged = await open({ ...files, [referenceFile]: "deployment { sink -> -> leaf.uncovered 'damaged' }\n" });
