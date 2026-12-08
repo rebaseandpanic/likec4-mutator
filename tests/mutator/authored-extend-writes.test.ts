@@ -171,15 +171,25 @@ describe('local contribution patches', () => {
   });
 
   it.each([
+    { patch: null, field: 'tags' },
+    { patch: 'unexpected', field: 'tags' },
     { patch: {}, field: 'tags' },
     { patch: { style: {} }, field: 'style' },
+    { patch: { tags: 'fresh' }, field: 'tags' },
     { patch: { tags: ['keep', 'missing'] }, field: 'tags[1]' },
+    { patch: { links: 'https://example.com' }, field: 'links' },
     { patch: { links: [{ url: 'https://example.com' }, { url: 'not a url' }] }, field: 'links[1].url' },
+    { patch: { links: [{ url: 'https://example.com', lable: 'Typo' }] }, field: 'links[0].lable' },
     { patch: { metadata: { owner: 7 } }, field: 'metadata.owner' },
   ])('validates the patch field $field', ({ patch, field }) => {
     const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
     reject(mutator, field, () => mutator.updateElementExtend(address, patch as Parameters<LikeC4Mutator['updateElementExtend']>[1]));
     expect(mutator.updateElementExtend(address, { metadata: {} })).toEqual({ changedFiles: [] });
+  });
+
+  it('reports an invalid tag spelling before looking up its extension owner', () => {
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': BASE, 'ext.c4': authored });
+    reject(mutator, 'tags[0]', () => mutator.updateElementExtend({ ...address, fqn: 'absent' }, { tags: ['bad tag'] }));
   });
 });
 
