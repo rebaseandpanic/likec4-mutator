@@ -3521,6 +3521,182 @@
       "run": "likec4-mutator-mutation-20261207-140749-d233"
     },
     {
+      "date": "2026-12-08T11:15:43Z",
+      "digest": "sha256:608bdbee3b9ce0ebbc2f81986ae4385cd316bb9546fefcc740c16ebfcb42777f",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ba4016b65ed160c163f4ec5013367e813588fd04447a0b143c5603f3cfaf89e4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.op === 'updateDeploymentNode'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 42,
+            "line": 2297,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r608bdbee3b9ce0ebbc2f81986ae4385cd316bb9546fefcc740c16ebfcb42777f",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 2298,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "m.op === 'updateDeploymentNode'"
+      },
+      "reason": "The accepted-fields check rejects kind and declarationForm on instance updates before decoding. On a valid instance update both properties are absent, so the additional optional checks have no effect.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
+    },
+    {
+      "date": "2026-12-08T11:15:44Z",
+      "digest": "sha256:190f764031413e9badac825c6ecde4cfa7dece0930c3f1ffc736464593cea6e9",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ba4016b65ed160c163f4ec5013367e813588fd04447a0b143c5603f3cfaf89e4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'deploymentNode'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 114,
+            "line": 2307,
+            "start": 98
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r190f764031413e9badac825c6ecde4cfa7dece0930c3f1ffc736464593cea6e9",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 2308,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'deploymentNode'"
+      },
+      "reason": "This decoder call passes no workspace. checkKind validates the identifier and returns before selecting a kind index, so the changed family argument cannot affect the result.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
+    },
+    {
+      "date": "2026-12-08T11:15:43Z",
+      "digest": "sha256:6e18bb6118b6913d1d0ff464396cafc8120214b396f6859ff94436393cc223b1",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ba4016b65ed160c163f4ec5013367e813588fd04447a0b143c5603f3cfaf89e4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.op === 'updateDeploymentNode'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 44,
+            "line": 2307,
+            "start": 13
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6e18bb6118b6913d1d0ff464396cafc8120214b396f6859ff94436393cc223b1",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 2308,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "m.op === 'updateDeploymentNode'"
+      },
+      "reason": "The accepted-fields check rejects kind on an instance update before decoding. With no kind present the remaining presence check still prevents kind validation.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
+    },
+    {
+      "date": "2026-12-08T11:15:44Z",
+      "digest": "sha256:00efb78ffa8e37e551d937b898208d547cecc6503b7c5660a3656b01a6fc723e",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ba4016b65ed160c163f4ec5013367e813588fd04447a0b143c5603f3cfaf89e4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.op === 'moveDeploymentNode'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 40,
+            "line": 2337,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r00efb78ffa8e37e551d937b898208d547cecc6503b7c5660a3656b01a6fc723e",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 2338,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "m.op === 'moveDeploymentNode'"
+      },
+      "reason": "The accepted-fields check rejects file on an instance move before decoding. Applying optionalString to the absent file for a valid instance move has no effect.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
+    },
+    {
       "date": "2026-12-08T02:44:55Z",
       "digest": "sha256:78096b32ee73284864ebd4e5dbfea82fb38518088beca38332b2f353f43a7acf",
       "fingerprint": {
@@ -5411,6 +5587,94 @@
       },
       "reason": "A tail with zero or several spaces can gain an extra separator. The retained comment and code still have the same tokens.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-08T11:15:45Z",
+      "digest": "sha256:02b2937cb03426d22c96c514821d720a3c26626a479b5036f611f08afed9b9c9",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:67d9897fe1cb89d947dfeae0601255ccacb15d7d6360c30ead6751bf4460dac1",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset < previous.end",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 80,
+            "line": 229,
+            "start": 54
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r02b2937cb03426d22c96c514821d720a3c26626a479b5036f611f08afed9b9c9",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 230,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "edit.offset < previous.end"
+      },
+      "reason": "At touching or disjoint edit boundaries the sliced overlap is empty. The remaining nonempty-whitespace check still prevents a merge, so loosening this overlap predicate changes no edits.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
+    },
+    {
+      "date": "2026-12-08T11:15:45Z",
+      "digest": "sha256:4973aaa69cae1f8ffb76c3ed7c099b4cfac21604b9da19c1a3f0e162ad5ad8ba",
+      "fingerprint": {
+        "file": "src/mutator/cst-helpers.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:67d9897fe1cb89d947dfeae0601255ccacb15d7d6360c30ead6751bf4460dac1",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "edit.offset < previous.end",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 80,
+            "line": 229,
+            "start": 54
+          },
+          "replacement": "edit.offset <= previous.end",
+          "scope": null,
+          "tree": "src/mutator/cst-helpers.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/cst-helpers.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4973aaa69cae1f8ffb76c3ed7c099b4cfac21604b9da19c1a3f0e162ad5ad8ba",
+      "readable": {
+        "file": "src/mutator/cst-helpers.ts",
+        "line": 230,
+        "mutator": "EqualityOperator",
+        "replacement": "edit.offset <= previous.end",
+        "source": "edit.offset < previous.end"
+      },
+      "reason": "At touching or disjoint edit boundaries the sliced overlap is empty. The remaining nonempty-whitespace check still prevents a merge, so loosening this overlap predicate changes no edits.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
     },
     {
       "date": "2026-12-06T07:46:52Z",
@@ -9415,6 +9679,50 @@
       },
       "reason": "Only the explanatory text for a missing authored placement value is removed. The typed placement field and refusal are unchanged.",
       "run": "likec4-mutator-mutation-20261207-140749-d233"
+    },
+    {
+      "date": "2026-12-08T11:15:45Z",
+      "digest": "sha256:ffacb82a20f666ec5bc661113f221b657fceb6504c0145e75a0137decad53a84",
+      "fingerprint": {
+        "file": "src/mutator/element-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:1604267ff5de6784bc518a523c4962c164360491f5e39f4509b25c491f6e8bb3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "node.body?.props",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 56,
+            "line": 839,
+            "start": 40
+          },
+          "replacement": "node.body.props",
+          "scope": null,
+          "tree": "src/mutator/element-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/element-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rffacb82a20f666ec5bc661113f221b657fceb6504c0145e75a0137decad53a84",
+      "readable": {
+        "file": "src/mutator/element-ops.ts",
+        "line": 840,
+        "mutator": "OptionalChaining",
+        "replacement": "node.body.props",
+        "source": "node.body?.props"
+      },
+      "reason": "The declaration patch routes absent or unaddressable bodies to its separate body-insertion path before calling the style-block editor. Optional access to the body cannot affect the patched result.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
     },
     {
       "date": "2026-12-08T02:45:06Z",
@@ -21957,6 +22265,50 @@
       "run": "likec4-mutator-mutation-20261208-003745-fcad"
     },
     {
+      "date": "2026-12-08T11:15:45Z",
+      "digest": "sha256:9b82c308d75a0c207359093028c3f3767ea3a95d898edef48c2e7925202328ac",
+      "fingerprint": {
+        "file": "src/mutator/relationship-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddbd031ae80ca8f97377bd80d741d31056d81ccd4f78240703b977f08a5b11f4",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rel.body?.props",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 55,
+            "line": 585,
+            "start": 40
+          },
+          "replacement": "rel.body.props",
+          "scope": null,
+          "tree": "src/mutator/relationship-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/relationship-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9b82c308d75a0c207359093028c3f3767ea3a95d898edef48c2e7925202328ac",
+      "readable": {
+        "file": "src/mutator/relationship-ops.ts",
+        "line": 586,
+        "mutator": "OptionalChaining",
+        "replacement": "rel.body.props",
+        "source": "rel.body?.props"
+      },
+      "reason": "The relationship patch routes absent or unaddressable bodies to its separate body-insertion path before calling the style-block editor. Optional access to the body cannot affect the patched result.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
+    },
+    {
       "date": "2026-12-06T07:46:59Z",
       "digest": "sha256:892827737e4a8b220138976b3c688d9cd6e73d9f0210b604ae9b31764232cda8",
       "fingerprint": {
@@ -22131,6 +22483,50 @@
       },
       "reason": "The moved prefix must carry a logical element, while the instance prefix must have no logical element; their indices cannot coincide.",
       "run": "likec4-mutator-mutation-20261208-003745-fcad"
+    },
+    {
+      "date": "2026-12-08T11:15:46Z",
+      "digest": "sha256:14396fa396578f3aee9f659ea1a4db8f7a70ba0c4a5ecfa00fa09a4f6b084ec7",
+      "fingerprint": {
+        "file": "src/mutator/rename-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:76dfa3dad75b858ff32aa101218fdf7f8879361e15b81ef066b1e81a03a172c2",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "/\\r$/",
+          "gaps": [],
+          "mutator": "Regex",
+          "position": {
+            "end": 82,
+            "line": 408,
+            "start": 77
+          },
+          "replacement": "/\\r/",
+          "scope": null,
+          "tree": "src/mutator/rename-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/rename-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r14396fa396578f3aee9f659ea1a4db8f7a70ba0c4a5ecfa00fa09a4f6b084ec7",
+      "readable": {
+        "file": "src/mutator/rename-ops.ts",
+        "line": 409,
+        "mutator": "Regex",
+        "replacement": "/\\r/",
+        "source": "/\\r$/"
+      },
+      "reason": "The enclosing trailing-comment matcher excludes carriage returns from the comment body. The only carriage return the replacement can encounter is the optional final one, which both patterns remove.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
     },
     {
       "date": "2026-12-08T02:45:51Z",
@@ -24157,6 +24553,94 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-08T11:15:47Z",
+      "digest": "sha256:b2cb3c280355d76473ee44e12db74c18503d20f8079a2f1e13e2649eef6eb701",
+      "fingerprint": {
+        "file": "src/query/deployment-resolver.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:54992f5c782a73c13b709fd68d5820268de42c1832316f9d48283153369495ad",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "candidate.parentId !== receivers.at(-1)?.id",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 113,
+            "line": 205,
+            "start": 70
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/query/deployment-resolver.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/deployment-resolver.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rb2cb3c280355d76473ee44e12db74c18503d20f8079a2f1e13e2649eef6eb701",
+      "readable": {
+        "file": "src/query/deployment-resolver.ts",
+        "line": 206,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "candidate.parentId !== receivers.at(-1)?.id"
+      },
+      "reason": "The index builds each deployment ID from its exact parent ID and one name segment. The preceding unique prefix lookup therefore already establishes this candidate's parent.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
+    },
+    {
+      "date": "2026-12-08T11:15:46Z",
+      "digest": "sha256:efd0e3c858ce691cb3ab01336fab46b00e2eab645def06df46dabf8eeda87ecf",
+      "fingerprint": {
+        "file": "src/query/deployment-resolver.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:54992f5c782a73c13b709fd68d5820268de42c1832316f9d48283153369495ad",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "candidate?.type",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 55,
+            "line": 205,
+            "start": 40
+          },
+          "replacement": "candidate.type",
+          "scope": null,
+          "tree": "src/query/deployment-resolver.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/deployment-resolver.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "refd0e3c858ce691cb3ab01336fab46b00e2eab645def06df46dabf8eeda87ecf",
+      "readable": {
+        "file": "src/query/deployment-resolver.ts",
+        "line": 206,
+        "mutator": "OptionalChaining",
+        "replacement": "candidate.type",
+        "source": "candidate?.type"
+      },
+      "reason": "The preceding length check short-circuits unless the index returned exactly one declaration. Its arrays are populated by pushing declarations, so the sole array entry accessed here is present.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
+    },
+    {
       "date": "2026-12-06T07:44:42Z",
       "digest": "sha256:ba13bb3e8a557ba6e735db18b4c20b8a82c9fd0b0b30f8e5807286fe1528cddb",
       "fingerprint": {
@@ -24727,6 +25211,50 @@
       },
       "reason": "The lookup reads the first import item only after requiring exactly one item. The index contains complete import-item records.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-08T11:15:47Z",
+      "digest": "sha256:21521dd6bb5f6bb49fe6c1dfbdbb6de02c30998f540a3a0afe6f7a88702faef0",
+      "fingerprint": {
+        "file": "src/query/reference-catalogue.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:215432f506d495364c664666a5f3cae459e2d8a3cab9e4bca85d0b2aff903ea8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "entries[i]!.offset <= range.end",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 76,
+            "line": 296,
+            "start": 45
+          },
+          "replacement": "entries[i]!.offset < range.end",
+          "scope": null,
+          "tree": "src/query/reference-catalogue.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/reference-catalogue.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r21521dd6bb5f6bb49fe6c1dfbdbb6de02c30998f540a3a0afe6f7a88702faef0",
+      "readable": {
+        "file": "src/query/reference-catalogue.ts",
+        "line": 297,
+        "mutator": "EqualityOperator",
+        "replacement": "entries[i]!.offset < range.end",
+        "source": "entries[i]!.offset <= range.end"
+      },
+      "reason": "An authored reference entry consumes a source token and has positive length. An entry starting exactly at the requested range end is rejected by the remaining end check, regardless of whether the scan reaches it.",
+      "run": "likec4-mutator-mutation-20261208-095730-9406"
     },
     {
       "date": "2026-12-06T07:44:47Z",
