@@ -5,6 +5,73 @@ import { buildLikeC4Model, expectValidLikeC4, linkedCatalogueReferences, nativeL
 const extensionSelector = { source: 'client', target: 'sink', matchKind: 'calls', matchTitle: 'reads' };
 const extensionFile = 'extension.c4';
 const relationshipSpec = 'specification { element service relationship calls relationship streams }\n';
+const inheritedTitleModel = 'app/model.c4';
+const inheritedTitleExtension = 'app/extension.c4';
+const inheritedTitleProject = [{ root: 'app', config: { name: 'app' } }];
+const inheritedTitleSource = `specification {
+  element service
+  relationship calls { title 'reads' }
+}
+model {
+  a = service
+  b = service
+  a -[calls]-> b
+`;
+const inheritedTitleSelector = { source: 'a', target: 'b', position: { file: inheritedTitleModel, line: 8, column: 3 } };
+
+it.each(['create', 'merge'] as const)('E01 dot %s proves applicability to both consented receivers with inherited and authored titles', async mode => {
+  const merging = mode === 'merge';
+  const baselineHeader = "extend a -[calls]-> b 'reads'";
+  const model = inheritedTitleSource + "  a -[calls]-> b 'reads'\n}\n";
+  const files = {
+    [inheritedTitleModel]: model,
+    [inheritedTitleExtension]: merging ? `model { ${baselineHeader} { metadata { old 'existing' } } }\n` : 'model {}\n',
+  };
+  const before = (await nativeLogicalProjects(files, inheritedTitleProject)).app;
+  const receivers = [model.indexOf('a -[calls]-> b\n'), model.indexOf("a -[calls]-> b 'reads'")];
+  const nativeSites = (project: typeof before) => project.relations.map(({ file, offset, source, target, title }) =>
+    [file, offset, source, target, title]);
+  expect(nativeSites(before)).toEqual(receivers.map(offset => [inheritedTitleModel, offset, { model: 'a' }, { model: 'b' }, 'reads']));
+  expect(before.relations.map(({ metadata }) => [metadata?.old, metadata?.fresh]))
+    .toEqual(receivers.map(() => [merging ? 'existing' : undefined, undefined]));
+  expect(before.warnings).toEqual([]);
+
+  const mutator = LikeC4Mutator.fromFiles(files);
+  const options = { file: inheritedTitleExtension, kindForm: 'dot', metadata: { fresh: 'dot' } } as const;
+  expect(() => mutator.addRelationshipExtend(inheritedTitleSelector, options)).toThrow(expect.objectContaining({ field: 'shared' }));
+  expect(mutator.serialize()).toEqual(files);
+  expect(mutator.addRelationshipExtend(inheritedTitleSelector, { ...options, shared: true }))
+    .toEqual({ changedFiles: [inheritedTitleExtension], merged: merging });
+  const staged = mutator.serialize();
+  expect(staged[inheritedTitleModel]).toBe(model);
+  expect(staged[inheritedTitleExtension]).toContain(merging ? baselineHeader : "extend a .calls b 'reads'");
+  const after = (await nativeLogicalProjects(staged, inheritedTitleProject)).app;
+  expect(nativeSites(after)).toEqual(nativeSites(before));
+  expect(after.relations.map(({ id }) => id)).toEqual(before.relations.map(({ id }) => id));
+  expect(after.relations.map(({ metadata }) => [metadata?.old, metadata?.fresh]))
+    .toEqual(receivers.map(() => [merging ? 'existing' : undefined, 'dot']));
+  expect(after.bindings.map(({ text, declaration }) => [text, declaration])).toEqual([
+    ['a', { file: inheritedTitleModel, offset: model.indexOf('a = service') }],
+    ['b', { file: inheritedTitleModel, offset: model.indexOf('b = service') }],
+  ]);
+  expect(after.warnings).toEqual([]);
+});
+
+it('E01 refuses dot when only an inherited title matches the builder and keeps the legacy guard', async () => {
+  const files = { [inheritedTitleModel]: inheritedTitleSource + '}\n', [inheritedTitleExtension]: 'model {}\n' };
+  const warningBlock = "model { extend a .calls b 'reads' { metadata { fresh 'dot' } } }\n";
+  const oracle = (await nativeLogicalProjects({ ...files, [inheritedTitleExtension]: warningBlock }, inheritedTitleProject)).app;
+  expect(oracle.relations).toHaveLength(1);
+  expect(oracle.relations[0]?.metadata?.fresh).toBe('dot');
+  expect(oracle.warnings).toEqual([{ file: inheritedTitleExtension, offset: warningBlock.indexOf('extend') }]);
+  const mutator = LikeC4Mutator.fromFiles(files);
+  for (const kindForm of ['dot', 'bracket', undefined] as const) {
+    expect(() => mutator.addRelationshipExtend(inheritedTitleSelector, {
+      file: inheritedTitleExtension, kindForm, metadata: { fresh: 'dot' },
+    })).toThrow(expect.objectContaining({ field: 'source' }));
+    expect(mutator.serialize()).toEqual(files);
+  }
+});
 
 it.each([
   { kindForm: 'dot', connector: '.calls' },

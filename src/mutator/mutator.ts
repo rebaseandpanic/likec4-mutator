@@ -2429,7 +2429,7 @@ export class LikeC4Mutator {
     this.requireEditable(selected.file, 'source');
     this.checkExtendFile(opts.file);
     this.checkContributions(opts);
-    if (own.title === '' && identity.title !== '') {
+    if (!dot && own.title === '' && identity.title !== '') {
       throw new InvalidWriteError(
         'source',
         `the relationship's only title is '${identity.title}', the default of its kind '${own.kind}': LikeC4 1.60.0 ignores an extend block ` +
