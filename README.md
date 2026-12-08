@@ -76,11 +76,11 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
-## What's new in 0.19.0
+## What's new in 0.20.0
 
-- Select an authored `extend` block by source file and occurrence through the SDK, CLI or batch.
-- Add or move a logical child, or add a relationship with an implicit source, inside the selected element extension. Patch or remove a single logical element or relationship extension while checking affected references.
-- Patch a selected deployment extension or add deployment nodes, instances and relationships inside it. [Logical model](docs/guides/model.md) · [Deployment writes](docs/guides/deployment-writes.md) · [Changelog](CHANGELOG.md#0190---2026-12-08)
+- Change a deployment node's kind while preserving its identity. Inherited values and view filters use the new kind.
+- Rename or move deployment nodes and instances through the SDK, CLI or batch. Moves support selected `extend` bodies and check affected references. [Deployment writes](docs/guides/deployment-writes.md)
+- Clear individual style fields on logical elements, deployment nodes, instances and relationships so inherited values can apply. [Changelog](CHANGELOG.md#0200---2026-12-08)
 
 ## Known coverage limits
 
@@ -89,9 +89,8 @@ The [coverage matrix](docs/likec4-coverage.md) lists support by DSL operation fo
 ### Declarations and relationships
 
 - Top-level blocks are created as needed by item operations. Explicit block occurrence creation and removal, palette rename or removal of a referenced color, and clearing entire kind style blocks remain pending. [Document root](docs/likec4-coverage.md#document-root) · [Specification](docs/likec4-coverage.md#specification)
-- Deployment kind reassignment remains pending. [Deployment](docs/likec4-coverage.md#deployment)
-- Explicit positional placement covers logical title, summary and technology. An opaque fourth string stays in place, and an edit that would shift it is refused. Unsetting own text covers logical elements, deployment nodes and instances. Relationship text removal, relationship header tags on creation, clearing declaration style fields and editing repeated metadata by occurrence remain pending. Authored logical relationship navigation is outside the structured reads and writes. [Declaration text](docs/guides/text-and-metadata.md#declaration-text-removal-and-placement) · [Shared properties](docs/likec4-coverage.md#shared-fragments-and-values)
-- Relationship property patches keep the existing endpoints, kind and direction. Logical extension adds use canonical bracket connectors for kinds. Deployment adds support selected authored extension blocks and use plain or bracket connectors. Dot connectors and a positional selector for ambiguous deployment relationships remain pending. Deployment node and instance renames and relocations remain pending. An `element` patch on `updateDeploymentInstance` changes `instanceOf` when the target is visible and surviving references remain valid. [Deployment](docs/likec4-coverage.md#deployment)
+- Explicit positional placement covers logical title, summary and technology. An opaque fourth string stays in place, and an edit that would shift it is refused. Unsetting own text covers logical elements, deployment nodes and instances. Relationship text removal, relationship header tags on creation and editing repeated metadata by occurrence remain pending. Authored logical relationship navigation is outside the structured reads and writes. [Declaration text](docs/guides/text-and-metadata.md#declaration-text-removal-and-placement) · [Shared properties](docs/likec4-coverage.md#shared-fragments-and-values)
+- Relationship property patches keep the existing endpoints, kind and direction. Logical extension adds use canonical bracket connectors for kinds. Deployment adds support selected authored extension blocks and use plain or bracket connectors. Dot connectors and a positional selector for ambiguous deployment relationships remain pending. An `element` patch on `updateDeploymentInstance` changes `instanceOf` when the target is visible and surviving references remain valid. [Deployment](docs/likec4-coverage.md#deployment)
 
 ### Views, rules and flows
 
