@@ -482,8 +482,9 @@ it.each(['visible', 'hidden', 'keep title', 'insert title'] as const)('I02 resol
     }]);
     expect(nativeBefore.relations[0]?.title ?? '').toBe('');
   }
+  const label = scenario === 'insert title' ? 'Stryker was here!' : 'fetches';
   const patch = { identity: { target: scenario === 'hidden' ? '@other.alternate' : '@provider.remote.second' },
-    ...(scenario !== 'keep title' && { label: 'fetches' }) };
+    ...(scenario !== 'keep title' && { label }) };
   if (scenario === 'hidden') {
     expect(() => m.updateRelationship(selector, patch)).toThrow(expect.objectContaining({ field: 'identity.target' }));
     expect(m.serialize()).toEqual(files);
@@ -492,8 +493,8 @@ it.each(['visible', 'hidden', 'keep title', 'insert title'] as const)('I02 resol
   }
   expect(m.updateRelationship(selector, patch).changedFiles.toSorted()).toEqual([ext, owner]);
   const written = m.serialize();
-  const writtenTitle = scenario === 'keep title' ? title : " 'fetches'";
-  const expectedTitle = scenario === 'keep title' ? 'reads' : 'fetches';
+  const writtenTitle = scenario === 'keep title' ? title : ` '${label}'`;
+  const expectedTitle = scenario === 'keep title' ? 'reads' : label;
   expect(written).toEqual({ ...files, [owner]: files[owner].replace(`remote.first${title}`, `remote.second${writtenTitle}`),
     [ext]: files[ext].replace(`remote.first${title}`, `remote.second${writtenTitle}`) });
   const { app } = await nativeLogicalProjects(written, projects);
