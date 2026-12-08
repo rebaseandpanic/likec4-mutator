@@ -123,7 +123,7 @@ it('I02 rewrites owned attachments while preserving the shared file in both proj
   expect(after.app.warnings).toEqual([]);
   expect(after.app.relations.filter(relation => relation.file === owner).map(relation =>
     [relation.source, relation.target, relation.metadata?.owner, relation.metadata?.clear, plainText(relation.description)]))
-    .toEqual([['a', 'b', 'ops', undefined, 'new kind']]);
+    .toEqual([[{ model: 'a' }, { model: 'b' }, 'ops', undefined, 'new kind']]);
   expect(after.app.relations.filter(relation => relation.file === shared)).toEqual(before.app.relations.filter(relation => relation.file === shared));
 });
 
