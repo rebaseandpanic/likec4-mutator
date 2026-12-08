@@ -134,15 +134,16 @@ deployment {
     const original = {
       ...sources,
       [origin]: sources[origin]
+        .replace('deploymentNode zone }', 'deploymentNode zone tag tracked }')
         .replace(leaf, "      marker = service 'Original'\n" + travelers)
         .replace('    right = service\n', "    right = service { marker = service 'Other' }\n"),
-      [extra]: 'model {\n  extend app.left.api { summary "Keeps the header" }\n}\n',
+      [extra]: 'model {\n  extend app.left.api { #tracked }\n}\n',
     };
     const expected = {
       ...prospective,
       [origin]: original[origin].replace(travelers, ''),
       [destination]: prospective[destination].replace('      handler = service\n', "      handler = service\n      -> app.left.marker 'travels'\n"),
-      [extra]: 'model {\n  extend app.right.api { summary "Keeps the header" }\n}\n',
+      [extra]: 'model {\n  extend app.right.api { #tracked }\n}\n',
     };
     await independentlyLink(original, 'left', configured);
     const checkAdditionalSites = async (files: Record<string, string>, side: 'left' | 'right') => {
@@ -158,11 +159,11 @@ deployment {
       const header = 'app.' + side + '.api';
       expect(linked.find(r => r.file === extra && r.role === 'extend-element-target')).toMatchObject({
         ...location(files, extra, header), text: header, target: { model: header },
-        declaration: location(files, movedFile, 'api = service'),
       });
     };
     await checkAdditionalSites(original, 'left');
     const m = await open(original, configured);
+    expect(m.getElement('app.left.api')?.extendedBy).toMatchObject([{ file: extra, tags: ['tracked'] }]);
     const selection = m.getElement('app.right')!.extendedBy[1]!.address;
     expect(selection).toEqual(target.extend);
     const result = m.moveElement('app.left.api', { ...target, extend: selection! });
@@ -170,6 +171,10 @@ deployment {
     expect([...result.changedFiles].sort()).toEqual([origin, destination, refs, extra]);
     expect(m.serialize()).toEqual(expected);
     expect(m.getElement('app.right.api')?.children).toEqual(['app.right.api.handler']);
+    expect(m.getElement('app.right.api')).toMatchObject({
+      sourceRange: { offset: location(expected, destination, 'api = service').offset },
+      extendedBy: [{ file: extra, tags: ['tracked'], sourceRange: { offset: location(expected, extra, 'extend app.right.api').offset } }],
+    });
     expect(m.getElement('app.left.api')).toBeNull();
     await expectValidLikeC4(m.serialize(), options(expected, configured));
     await independentlyLink(m.serialize(), 'right', configured);
