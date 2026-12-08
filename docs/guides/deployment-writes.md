@@ -269,6 +269,7 @@ mutator.updateDeploymentRelationship(
 
 - **`title`** replaces the effective title. To replace an inline title with Markdown, the writer moves the title into the body and removes the positional suffix, including any inline description and technology that LikeC4 ignores. The effective description and technology still come from the body or kind defaults. A plain edit to a body title keeps its placement.
 - **`description`, `technology`** replace the body values. Edits that leave the inline title in place preserve any ignored inline description and technology.
+- **`null`** on `title`, `description` or `technology` removes every authored assignment of that field. When the removed field occupies a positional slot, any trailing ignored slots are removed with it. Earlier positions and unrelated body properties remain in place. Cleared fields fall back to the kind. Omitting a field keeps it as written, and an explicit empty string remains an assignment.
 - **`tags`** replace the tags where LikeC4 reads them: on the relationship line when the line has tags, otherwise in the body. **`links`** replace the links; `[]` clears either. The kind's tags and links keep applying as LikeC4 reads them.
 - **`metadata`** merges, with `null` deleting a key. **`style`** merges per field. `null` clears a field from the first authored block and lets kind and arrow defaults apply.
 - The endpoints, kind and direction are never changed.

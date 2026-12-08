@@ -392,9 +392,9 @@ export interface UpdateRelationshipMutation {
   matchBidirectional?: boolean;
   /** Refers to the sources after the preceding mutations (D102) */
   position?: RelationshipPositionSpec;
-  label?: TextInput;
-  description?: TextInput;
-  technology?: TextInput;
+  label?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataPatch;
@@ -685,9 +685,9 @@ export interface UpdateDeploymentRelationshipMutation {
   target: DeploymentEndpoint;
   matchKind?: string;
   matchTitle?: string;
-  title?: TextInput;
-  description?: TextInput;
-  technology?: TextInput;
+  title?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataPatch;
@@ -1630,9 +1630,9 @@ export const MUTATION_FIELDS = {
     matchTitle: str,
     matchBidirectional: valueBool,
     position: json,
-    label: text,
-    description: text,
-    technology: text,
+    label: nullText,
+    description: nullText,
+    technology: nullText,
     tags: tagList,
     links: json,
     metadata: json,
@@ -1738,9 +1738,9 @@ export const MUTATION_FIELDS = {
     target: reqJson,
     matchKind: str,
     matchTitle: str,
-    title: text,
-    description: text,
-    technology: text,
+    title: nullText,
+    description: nullText,
+    technology: nullText,
     tags: tagList,
     links: json,
     metadata: json,
@@ -2045,7 +2045,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'source', path);
       requireString(m, 'target', path);
       for (const key of ['matchKind', 'matchTitle']) optionalString(m, key, path);
-      for (const key of ['label', 'description', 'technology']) optionalText(m, key, path);
+      for (const key of ['label', 'description', 'technology']) optionalText(m, key, path, true);
       optionalBoolean(m, 'matchBidirectional', path);
       optionalPosition(m, path);
       optionalStringArray(m, 'tags', path);
@@ -2385,7 +2385,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireEndpoint(m, 'source', path);
       requireEndpoint(m, 'target', path);
       for (const key of ['matchKind', 'matchTitle']) optionalString(m, key, path);
-      for (const key of ['title', 'description', 'technology']) optionalText(m, key, path);
+      for (const key of ['title', 'description', 'technology']) optionalText(m, key, path, true);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalStyle(m, path, 'relationship', true);

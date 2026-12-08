@@ -74,7 +74,7 @@ import {
   writtenSegments,
   type PairingStage,
 } from './rename-ops.js';
-import { AuthoredRelationshipIndex, authoredRelationshipLocation, relationshipSite, relationFingerprint, relationIdentity, relationTitle, type AuthoredRelationshipMember, type RelationIdentity } from '../query/relation-extends.js';
+import { AuthoredRelationshipIndex, authoredRelationshipLocation, relationshipSite, relationFingerprint, relationIdentity, relationTitle, type AuthoredRelationshipMember, type ExtendRelationNode, type RelationIdentity } from '../query/relation-extends.js';
 import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
   DeploymentEndpoint,
@@ -185,6 +185,7 @@ import {
   removeRelationNodeEdit,
   selectedRelationshipPatchEdits,
   buildExtendRelationTitleEdit,
+  removeExtendRelationTitle,
   extensionTitleLiteral,
   relationPatchEdits,
   type UpdateRelationshipMatcher,
@@ -2530,6 +2531,15 @@ export class LikeC4Mutator {
         `cannot prove that the relationship extension in '${file}' applies to exactly the intended declarations in project '${project}'`,
         block ? [authoredRelationshipLocation(block)] : []);
       if (!block || (requireContribution && intended.length === 0)) throw fail();
+      if (!requireContribution && original) {
+        const previous = oldBlocks.find(member => sameReferenceLocation(original, site(member), location => location));
+        const recipients = previous && old.recipients(file, previous.node);
+        const originalRecipients = expected.filter(receiver => current.has(receiver.file));
+        if (!recipients?.complete || recipients.members.length !== originalRecipients.length ||
+            !originalRecipients.every(receiver => recipients.members.some(member => sameReferenceLocation(receiver, site(member), location => location)))) {
+          throw fail();
+        }
+      }
       const authored = next.recipients(file, block.node);
       if (!authored.complete || !hasExactly(authored.members)) throw fail();
       const built = next.nativeApplicability(block);
@@ -2858,7 +2868,7 @@ export class LikeC4Mutator {
    * match or when more than one still matches after disambiguation.
    *
    * Patch semantics:
-   *  - `label`, `description`, `technology`: REPLACE.
+   *  - `label`, `description`, `technology`: REPLACE. Null removes all authored assignments.
    *  - `tags`: REPLACE.  Empty array clears all existing tags.
    *  - `links`: REPLACE.  Empty array clears all existing links.
    *  - `metadata`: MERGE with `null`-deletion (same as `updateElement`).
@@ -2922,6 +2932,13 @@ export class LikeC4Mutator {
     };
     const crossFile =
       clearing.tags || clearing.links || clearing.metadataKeys.length > 0 || patch.label !== undefined;
+    const unsetTitle = patch.label === null;
+    if (unsetTitle && relationEdits.length === 0 && !clearing.tags && !clearing.links && clearing.metadataKeys.length === 0) {
+      return { changedFiles: [] };
+    }
+    const verify: VerifyProjectEdit[] = [];
+    const relationship = unsetTitle ? this.requireRelationshipSite(filename, relation.node, 'label') : undefined;
+    if (relationship) verify.push(this.verifyUnchangedRelationshipMembership(relationship));
     const name = `'${relation.sourceFqn} -> ${relation.targetFqn}'`;
     if (patch.label !== undefined) {
       this.rejectFieldWhileSyntaxErrors('label', `relationship ${name}`, 'the extension attachment cannot be determined');
@@ -2939,26 +2956,38 @@ export class LikeC4Mutator {
         : this.editedRelationshipIdentity(filename, doc, relation, relationEdits);
       const newKey = relationFingerprint(after);
       const retarget = newKey !== oldKey;
-      const sources = this.workspace.extendRelationBlocks(identity);
+      let sources: readonly { file?: string; node: ExtendRelationNode }[] = this.workspace.extendRelationBlocks(identity);
+      if (unsetTitle) {
+        const proof = this.authoredRelationshipIndex().extensions(filename, relation.node as object);
+        if (!proof.complete) throw new InvalidWriteError('label', 'the physical extension set cannot be established', proof.related);
+        sources = proof.members.map(({ file, node }) => ({ file, node: node as ExtendRelationNode }));
+      }
       let literal: string | undefined;
       if (retarget && sources.length > 0) {
-        const title = extensionTitleLiteral(after.title);
-        if (relationFingerprint({ ...after, title: title.decoded }) !== newKey) {
-          throw new InvalidWriteError('label', 'the ordinary extension title would change the attachment');
+        if (!unsetTitle || after.title !== '') {
+          const title = extensionTitleLiteral(after.title);
+          if (relationFingerprint({ ...after, title: title.decoded }) !== newKey) {
+            throw new InvalidWriteError('label', 'the ordinary extension title would change the attachment');
+          }
+          literal = title.literal;
         }
-        literal = title.literal;
       }
       const changed: RelatedConstruct[] = [];
       for (const { file, node } of sources) {
         if (file === undefined) throw new Error(`Internal error: extend block of ${name} has no file name`);
         const blockEdits = clearExtendContributionsEdits(this.document(file), node, clearing);
         if (literal !== undefined) blockEdits.push(buildExtendRelationTitleEdit(node, literal));
+        else if (unsetTitle && retarget) blockEdits.push(...removeExtendRelationTitle(node, this.document(file).fullText));
+        if (relationship && retarget) {
+          this.requireEditable(file, 'label');
+          verify.push(this.verifyRelationshipExtension(file, [relationship], this.requireRelationshipSite(file, node, 'label'), 'label', false));
+        }
         if (blockEdits.length === 0) continue;
         changed.push({ ...this.position(file, node.$cstNode?.offset ?? 0), construct: 'extend-block' });
         addEditGroup(editsByFile, file, blockEdits);
       }
       const filesOf = (locations: RelatedConstruct[]) => [...new Set(locations.map(({ file }) => file))].join(', ');
-      if (changed.length > 0) {
+      if (changed.length > 0 && (!unsetTitle || !retarget)) {
         const others = this.relationshipsAtIdentity(oldKey, relation.node);
         if (others.length > 0) {
           const detail = `Cannot update relationship ${name}: its extend blocks (${filesOf(changed)}) would change, ` +
@@ -2967,7 +2996,7 @@ export class LikeC4Mutator {
           throw new Error(detail);
         }
       }
-      if (retarget) {
+      if (retarget && !unsetTitle) {
         const others = this.relationshipsAtIdentity(newKey, relation.node);
         if (changed.length > 0 && others.length > 0) {
           throw new InvalidWriteError('label',
@@ -2985,8 +3014,31 @@ export class LikeC4Mutator {
       }
     }
 
-    const apply = () => this.applyEditGroups(editsByFile, patch.label === undefined ? 'source' : 'label');
+    const verification: VerifyProjectEdit | undefined = verify.length === 0 ? undefined :
+      (...args) => verify.forEach(check => check(...args));
+    const apply = () => this.applyEditGroups(editsByFile, patch.label === undefined ? 'source' : 'label',
+      undefined, undefined, undefined, undefined, verification);
     return { changedFiles: patch.label === undefined ? apply() : refusedOn('label', apply) };
+  }
+
+  private verifyUnchangedRelationshipMembership(site: ReferenceLocation): VerifyProjectEdit {
+    return (project, current, prospective, before, after, carry) => {
+      if (!current.has(site.file)) return;
+      const old = this.authoredRelationshipIndex(before, current);
+      const next = this.authoredRelationshipIndex(after, prospective);
+      const carried = carry(site);
+      const original = old.relationshipAt(site);
+      const edited = carried && next.relationshipAt(carried);
+      const previous = original && old.extensions(site.file, original.node);
+      const staged = edited && next.extensions(site.file, edited.node);
+      const matches = previous?.complete && staged?.complete && previous.members.length === staged.members.length &&
+        previous.members.every(member => {
+          const address = this.requireRelationshipSite(member.file, member.node, 'label');
+          return staged.members.filter(block => sameReferenceLocation(address, relationshipSite(block.file, block.node), carry)).length === 1;
+        });
+      if (!matches) throw new InvalidWriteError('label',
+        `cannot preserve the physical relationship extension membership in project '${project}'`);
+    };
   }
 
   /**

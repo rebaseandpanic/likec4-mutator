@@ -168,12 +168,12 @@ export interface DeploymentRelationshipSelector {
  * per field.
  */
 export interface UpdateDeploymentRelationshipPatch {
-  /** Title, written inline after the target */
-  title?: TextInput;
-  /** Description, written in the body */
-  description?: TextInput;
-  /** Technology, written in the body */
-  technology?: TextInput;
+  /** Title, or null to remove its authored assignments. */
+  title?: TextInput | null;
+  /** Description, or null to remove its authored assignments. */
+  description?: TextInput | null;
+  /** Technology, or null to remove its authored assignments. */
+  technology?: TextInput | null;
   /** Tags; an empty array clears them */
   tags?: string[];
   /** Links; an empty array clears them */

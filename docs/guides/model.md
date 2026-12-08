@@ -169,6 +169,8 @@ try {
 
 Deployment relationships have their own selector (see [Updating deployment relationships](deployment-writes.md#updating-deployment-relationships)).
 
+Set `label`, `description` or `technology` to `null` to remove every authored assignment of that field. Omitting a field leaves it as written. An explicit empty string remains an authored assignment and follows LikeC4's precedence. When a positional slot is removed, the writer carries any displaced effective own values into named body properties. The kind supplies defaults for cleared fields. If clearing `label` changes an extension's header, the write verifies its authored membership and native applicability before publishing. A block that must change and is shared, read-only or unprovable causes an atomic `label` error.
+
 ### Relationship style properties
 
 | Property | Values |

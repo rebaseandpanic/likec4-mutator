@@ -39,6 +39,7 @@ import {
   collectLeaves,
   mergeAdjacentRemovals,
   removalEditsForRanges,
+  removePropertiesKeepingComments,
   type BodyOwnerNode,
   type CstNodeLike,
 } from './cst-helpers.js';
@@ -181,12 +182,12 @@ export interface UpdateRelationshipMatcher {
 
 /** Patch payload for {@link selectedRelationshipPatchEdits}. */
 export interface UpdateRelationshipPatch {
-  /** New relationship label. */
-  label?: TextInput;
-  /** New description text.  REPLACE semantics. */
-  description?: TextInput;
-  /** New technology label.  REPLACE semantics. */
-  technology?: TextInput;
+  /** New relationship label, or null to remove all authored title assignments. */
+  label?: TextInput | null;
+  /** New description, or null to remove all authored descriptions. */
+  description?: TextInput | null;
+  /** New technology, or null to remove all authored technology assignments. */
+  technology?: TextInput | null;
   /** New tag set.  REPLACE.  Empty array clears all existing tags. */
   tags?: string[];
   /** New link set.  REPLACE.  Empty array clears all existing links. */
@@ -434,6 +435,10 @@ export function buildExtendRelationTitleEdit(node: ExtendRelationNode, literal: 
   return { offset, end: offset, newText: ' ' + literal };
 }
 
+export function removeExtendRelationTitle(node: ExtendRelationNode, source: string): TextEdit[] {
+  return removalEditsForRanges(source, relationInlineText(node as unknown as RelationAstNode), { keepLineComments: true });
+}
+
 function relationInlineText(rel: RelationAstNode): CstNodeLike[] {
   if (!rel.$cstNode || !rel.target?.$cstNode) return [];
   const result: CstNodeLike[] = [];
@@ -443,14 +448,6 @@ function relationInlineText(rel: RelationAstNode): CstNodeLike[] {
     if (leaf.text.startsWith("'") || leaf.text.startsWith('"')) result.push(leaf);
   }
   return result;
-}
-
-function relationBodyText(rel: RelationAstNode, key: RelationStringKey): CstNodeLike[] {
-  return (rel.body?.props ?? []).flatMap((prop) => {
-    if (prop.$type !== 'RelationStringProperty' || prop.key !== key || !prop.value || typeof prop.value !== 'object') return [];
-    const token = (prop.value as { $cstNode?: CstNodeLike }).$cstNode;
-    return token ? [token] : [];
-  });
 }
 
 function buildRelationTextEdits(
@@ -466,7 +463,8 @@ function buildRelationTextEdits(
   const inline = relationInlineText(rel);
   const cut = RELATION_STRING_KEYS.findIndex((key, index) => {
     const input = requested[key];
-    return inline[index] !== undefined && (logical || key === 'title') && input !== undefined && usesMarkdown(input);
+    return inline[index] !== undefined && (input === null ||
+      ((logical || key === 'title') && input !== undefined && usesMarkdown(input)));
   });
   const removed = cut < 0 ? [] : inline.slice(cut);
   const edits = removalEditsForRanges(source, removed, { keepLineComments: true });
@@ -478,8 +476,12 @@ function buildRelationTextEdits(
     const input = requested[key];
     const previous = inline[index];
     const moved = cut >= 0 && index >= cut && previous !== undefined;
-    const body = relationBodyText(rel, key);
+    const properties = (rel.body?.props ?? []).filter(prop => prop.$type === 'RelationStringProperty' && prop.key === key);
     const emit = (literal: string) => inserts.addProperty(inserts.innerIndent + key + ' ' + literal + '\n');
+    if (input === null) {
+      edits.push(...removePropertiesKeepingComments(source, properties.flatMap(prop => prop.$cstNode ? [prop.$cstNode] : [])));
+      continue;
+    }
     if (input === undefined) {
       const raw = rel[key];
       if (logical && moved && raw !== undefined && (key !== 'description' || raw !== '')) {
@@ -491,6 +493,11 @@ function buildRelationTextEdits(
       }
       continue;
     }
+
+    const body = properties.flatMap(({ value }) => {
+      const token = (value as { $cstNode?: CstNodeLike } | undefined)?.$cstNode;
+      return token ? [token] : [];
+    });
 
     const format = (indent: string, existingLiteral?: string) =>
       formatRelationText(key, input, { indent, lineEnding, existingLiteral }, logical ? 'label' : 'title');

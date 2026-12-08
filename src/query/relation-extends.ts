@@ -187,6 +187,12 @@ export class AuthoredRelationshipIndex {
     return this.headers.filter(member => member.extension && member.file === file);
   }
 
+  relationshipAt(location: ReferenceLocation): AuthoredRelationshipMember | undefined {
+    const matches = this.headers.filter(member => !member.extension && member.file === location.file &&
+      member.node.$cstNode?.offset === location.range.offset);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
   /** Validator uses parsed titles; the builder uses effective titles and drops ineligible endpoints. */
   nativeApplicability(block: AuthoredRelationshipMember) {
     const identity = this.identity(block);
