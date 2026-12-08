@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { LikeC4Workspace } from '../../src/index.js';
+import { runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const host = vi.hoisted(() => ({ separator: undefined as string | undefined }));
 vi.mock('../../src/cli/encoding.js', async importOriginal => {
@@ -70,18 +71,21 @@ it.each(['standalone', 'apply'])('A03 exposes reusable addresses and marks read-
   expect(windows.files[shared]).toBe(files[shared]);
 });
 
-it.each(['standalone', 'apply'])('A03 preserves the deployment metadata field on a rejected %s write', async route => {
+it.each(['standalone', 'apply'])('A03 updates only deployment metadata through %s', async route => {
   const address = { file, occurrence: 2 };
-  const metadata = { owner: [false] };
+  const metadata = { owner: 'ops' };
   const mutation = { op: 'updateDeploymentRelationship', ...query, address, metadata };
-  expectDeploymentDecodeError(mutation, 'metadata.owner[0]');
+  const model = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: cfg })).bind('app');
+  expect(model.updateDeploymentRelationship({ ...query, address }, { metadata })).toEqual({ changedFiles: [file] });
   const result = await runDeploymentWrite(files, route === 'standalone' ? {
-    command: 'update-deployment-relationship', flags: [...flags, '--address', JSON.stringify(address), '--metadata', JSON.stringify(metadata)], output: 'existing',
-  } : { mutations: [mutation], output: 'existing' }, project);
-  expect([result.code, result.stdout]).toEqual([1, '']);
-  expect(result.stderr).toContain(`${route === 'standalone' ? '--' : 'mutations[0].'}metadata.owner[0]:`);
-  expect(result.files).toEqual(files);
-  expect(result.output).toEqual({ 'sentinel.txt': 'keep' });
+    command: 'update-deployment-relationship', flags: [...flags, '--address', JSON.stringify(address), '--metadata', JSON.stringify(metadata)],
+  } : { mutations: [mutation] }, project);
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.files).toEqual({ ...files, ...model.serialize() });
+  const relationships = model.listDeploymentRelationships().filter(r => r.title === 'Old');
+  expect(relationships.map(({ description, metadata }) => [description, metadata])).toEqual([
+    ['first', undefined], ['second', { owner: 'ops' }], ['third', undefined], ['read-only', undefined],
+  ]);
 });
 
 it('A04 recalculates staged occurrences and rolls back a stale late ordinal', async () => {
