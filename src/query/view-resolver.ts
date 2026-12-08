@@ -98,7 +98,10 @@ export class ViewReferenceResolver {
     globals?: GlobalsIndex,
   ) {
     this.deploymentResolver = new DeploymentResolver(deployments, workspace);
-    this.globals = globals ?? new GlobalsIndex(views.documents.map((d) => (d.file !== undefined ? { file: d.file, ast: d.ast } : d.ast)));
+    this.globals = globals ?? new GlobalsIndex(
+      views.documents.map(({ file, ast }) => file === undefined ? ast : { file, ast }),
+      workspace.fileKey,
+    );
   }
 
   /**
