@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { C4Parser, C4Query, LikeC4Mutator, WorkspaceIndex } from '../../src/index.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentDecodeError, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
 
 const file = 'model.c4';
@@ -76,6 +76,26 @@ it.each([
 
 const validViews = 'views { dynamic view old { a -> b } dynamic view older { b -> a } dynamic view later { a -> b } }\n';
 const repeated = relation("    navigateTo old // first\n    technology 'SQL'\n    navigateTo /* second */ older", validViews);
+
+it('N01 reads the later view after an incomplete navigation property', () => {
+  const files = relation("    navigateTo\n    technology 'SQL'\n    navigateTo later", validViews);
+  const parsed = new C4Parser().parse(files[file]);
+  expect(parsed.errors.length).toBeGreaterThan(0);
+  const view = new C4Parser().parse(validViews);
+  const index = new WorkspaceIndex([{ file, ast: parsed.ast }, { file: 'views.c4', ast: view.ast }]);
+  expect(new C4Query(parsed.ast, index).getRelationships()).toMatchObject([
+    { sourceFqn: 'a', targetFqn: 'b', technology: 'SQL', navigateTo: { text: 'later', target: 'later' } },
+  ]);
+});
+
+it('N02 leaves identical navigation bytes and rejects a numeric view before applying', () => {
+  const files = relation("    navigateTo /* keep */ later\n    technology 'SQL'", validViews);
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.updateRelationship(selector, { navigateTo: 'later' })).toEqual({ changedFiles: [] });
+  expect(m.serialize()).toEqual(files);
+  expectDeploymentDecodeError({ op: 'updateRelationship', ...selector, navigateTo: 1 }, 'navigateTo');
+  expect(m.getRelationships()).toMatchObject([{ technology: 'SQL', navigateTo: { text: 'later', target: 'later' } }]);
+});
 
 it.each(['later', null])('N02 writes navigation %s through SDK, standalone and apply', async value => {
   const sdk = LikeC4Mutator.fromFiles(repeated);
