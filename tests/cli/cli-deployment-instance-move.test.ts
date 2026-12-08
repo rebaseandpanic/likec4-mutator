@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Workspace } from '../../src/index.js';
-import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { expectDeploymentCommandFlags, runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 
 const command = 'move-deployment-instance';
 const op = 'moveDeploymentInstance';
@@ -19,8 +19,7 @@ it('TC-039 registers instance move, selects the extension and exports an exact-b
   ]);
   expect([root.code, help.code, standalone.code, batch.code]).toEqual([0, 0, 0, 0]);
   expect(root.stdout).toMatch(/^  move-deployment-instance\b/m);
-  for (const flag of ['--id', '--parent', '--extend']) expect(help.stdout).toContain(flag);
-  expect(help.stdout).not.toMatch(/\s--(?:file|unset-parent)(?:\s|$)/m);
+  expectDeploymentCommandFlags(help.stdout, ['--id', '--parent', '--extend']);
   expect(JSON.parse(standalone.stdout)).toEqual({ operation: op, result: { id: 'dest.api', changedFiles: ['ext.c4', 'model.c4'] } });
   expect(batch.files).toEqual(standalone.files);
   expect(standalone.files['ext.c4']).toMatch(/zone second[\s\S]*instanceOf api/);
