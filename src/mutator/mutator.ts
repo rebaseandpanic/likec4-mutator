@@ -68,6 +68,7 @@ import {
   renderMovedDeclaration,
   renamedInstances,
   Substitution,
+  targetKey,
   writtenForm,
   writtenSegments,
   type PairingStage,
@@ -299,7 +300,7 @@ import {
   type UpdateKindPatch,
   type UpdateTagPatch,
 } from './specification-ops.js';
-import { isDeclarableName, isInheritedColorName, isLibraryIconName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
+import { commentRanges, isDeclarableName, isInheritedColorName, isLibraryIconName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
 import {
   authoredExtendDocument,
   checkExtendAddress,
@@ -509,6 +510,12 @@ export interface UpdateDeploymentNodeResult {
    * update changed nothing.  Describes the in-memory state: nothing is
    * written to disk.
    */
+  changedFiles: string[];
+}
+
+/** Final deployment id and files changed by an authored identity edit, in load order. */
+export interface DeploymentIdentityResult {
+  id: string;
   changedFiles: string[];
 }
 
@@ -4627,6 +4634,20 @@ export class LikeC4Mutator {
     }, verify) };
   }
 
+  /** Rename one authored deployment node and preserve references to it and its subtree. */
+  renameDeploymentNode(id: string, newName: string): DeploymentIdentityResult {
+    checkReferenceForm(id, 'id');
+    const declaration = nodeDeclaration(this.deployments, id, 'id');
+    const file = declaration.file!;
+    this.requireEditable(file, 'id');
+    const node = declaration.node as Parameters<typeof deploymentNodeInlineAnchor>[0];
+    const name = this.proveDeploymentKindSource(declaration, file, node, this.document(file));
+    checkElementName(newName, 'newName');
+    if (newName === declaration.name) return { id, changedFiles: [] };
+    const next = declaration.parentId === undefined ? newName : `${declaration.parentId}.${newName}`;
+    return { id: next, changedFiles: this.rewriteDeploymentIdentity(declaration, next, name, newName, 'newName') };
+  }
+
   private proveDeploymentKindSource(
     declaration: DeploymentDeclaration,
     file: string,
@@ -4643,22 +4664,26 @@ export class LikeC4Mutator {
       throw new InvalidWriteError('id', `'${declaration.id}' has no safely editable deployment declaration`,
         range && [this.deploymentWriteSite(file, range, 'deployment-path')]);
     }
-    const receiver = declaration.frames.find(frame => frame.type === 'extend');
-    if (!receiver) return name;
-    const path = new DeploymentResolver(this.deployments, this.workspace).proveExtensionReceiver(receiver.target);
-    if (!path) {
-      const range = receiver.node.$cstNode;
-      throw new InvalidWriteError('id', `cannot prove the enclosing deployment receiver '${receiver.target}' of '${declaration.id}'`,
-        range && [this.deploymentWriteSite(file, range, 'extend-block')]);
-    }
-    for (const owner of [declaration, ...path]) {
-      const enclosing = owner.frames.find(frame => frame.type === 'extend');
-      if (enclosing) this.proveDeploymentExtensionHeader(owner.file!, enclosing);
-    }
+    this.proveDeploymentDeclarationReceiver(declaration, 'id');
     return name;
   }
 
-  private proveDeploymentExtensionHeader(file: string, { node, target }: Pick<DeploymentExtendRef, 'node' | 'target'>): void {
+  private proveDeploymentDeclarationReceiver(declaration: DeploymentDeclaration, field: string): void {
+    const receiver = declaration.frames.find(frame => frame.type === 'extend');
+    if (!receiver) return;
+    const path = new DeploymentResolver(this.deployments, this.workspace).proveExtensionReceiver(receiver.target);
+    if (!path) {
+      const range = receiver.node.$cstNode;
+      throw new InvalidWriteError(field, `cannot prove the enclosing deployment receiver '${receiver.target}' of '${declaration.id}'`,
+        range && [this.deploymentWriteSite(declaration.file!, range, 'extend-block')]);
+    }
+    for (const owner of [declaration, ...path]) {
+      const enclosing = owner.frames.find(frame => frame.type === 'extend');
+      if (enclosing) this.proveDeploymentExtensionHeader(owner.file!, enclosing, field);
+    }
+  }
+
+  private proveDeploymentExtensionHeader(file: string, { node, target }: Pick<DeploymentExtendRef, 'node' | 'target'>, field = 'id'): void {
     const doc = this.document(file);
     const block = node.$cstNode;
     const opening = (node.body?.['$cstNode'] as TextRange | undefined)?.offset;
@@ -4668,10 +4693,10 @@ export class LikeC4Mutator {
       const error = doc.errors.find(({ offset, length }) => offset <= opening && offset + Math.max(1, length) > block.offset);
       if (!error) return;
       const range = { offset: error.offset, end: error.offset + error.length };
-      throw new InvalidWriteError('id', `the enclosing deployment receiver '${target}' has a recovered header`,
+      throw new InvalidWriteError(field, `the enclosing deployment receiver '${target}' has a recovered header`,
         [this.deploymentWriteSite(file, range, 'syntax-diagnostic')]);
     }
-    throw new InvalidWriteError('id', `the enclosing deployment receiver '${target}' has no identifiable header`,
+    throw new InvalidWriteError(field, `the enclosing deployment receiver '${target}' has no identifiable header`,
       block && [this.deploymentWriteSite(file, block, 'extend-block')]);
   }
 
@@ -4693,6 +4718,133 @@ export class LikeC4Mutator {
     const { line, column } = this.position(file, cst.offset);
     return { project: this.boundProject?.id ?? 'default', file, line, column,
       range: { offset: cst.offset, end: cst.end, line: line - 1, column: column - 1 }, construct };
+  }
+
+  private rewriteDeploymentIdentity(
+    declaration: DeploymentDeclaration, newId: string, name: TextRange, newName: string, field: string,
+  ): string[] {
+    const oldId = declaration.id;
+    const file = declaration.file!;
+    const project = this.boundProject?.id ?? 'default';
+    const ids = new Map(this.deployments.ids().filter(id => isSameOrDescendant(id, oldId))
+      .map(id => [id, newId + id.slice(oldId.length)]));
+    const sigma = new Substitution(new Map(), ids);
+    this.rejectAffectedNames(new Set([...ids.keys()].map(id => id.slice(id.lastIndexOf('.') + 1))), field, `renaming '${oldId}'`);
+    this.rejectCapturedName(newName, 'element', field, `the new name '${newName}'`);
+    for (const [old, next] of ids) {
+      if (this.deployments.declarations(old).length !== 1 || (this.deployments.has(next) && !ids.has(next))) {
+        throw new InvalidWriteError(field, `cannot map deployment declaration '${old}' uniquely to '${next}'`);
+      }
+    }
+
+    const before = this.referenceCatalogue();
+    const records = before.entries();
+    const parsed = new Map(this.documents);
+    const composed = new Map<string, TextEdit[]>();
+    const sites = new Map<CatalogueEntry, ReferenceLocation>(records.map(entry => [entry, { file: entry.file, range: entry.range }]));
+    const stage = (groups: Map<string, TextEdit[]>) => {
+      for (const [path, edits] of groups) {
+        this.requireEditable(path, field);
+        const source = parsed.get(path)!.fullText;
+        const written = withLineEnding(edits, lineEndingOf(source));
+        const copies = sourceCopies(source, 0, source.length, written);
+        for (const [entry, site] of sites) {
+          if (site.file !== path) continue;
+          const range = carryRewrittenReference(site.range, written, copies);
+          if (!range) throw projectReferenceError(project, field, entry, 'has no identifiable authored site after this edit');
+          sites.set(entry, { file: path, range });
+        }
+        parsed.set(path, this.parseEdited(path, applyEdits(source, written)));
+        composed.set(path, composeEdits(composed.get(path) ?? [], written));
+      }
+      const workspace = new WorkspaceIndex([...parsed].map(([path, doc]) => ({ file: path, ast: doc.ast })));
+      this.buildProjectIndexes(parsed, workspace);
+      return planGeneration(parsed, workspace, this.boundProject?.id);
+    };
+
+    const addRewrite = (groups: Map<string, TextEdit[]>, entry: CatalogueEntry, edits: TextEdit[]): void => {
+      if (edits.length === 0) return;
+      if (this.editableFiles && !this.editableFiles.has(entry.file)) {
+        throw projectReferenceError(project, field, entry, 'needs a rewrite outside the editable sources');
+      }
+      const source = parsed.get(entry.file)!.fullText;
+      addEditGroup(groups, entry.file, edits.map(edit => ({
+        ...edit, newText: withReferenceComments(source, edit),
+      })));
+    };
+    const strict = records.filter(entry => entry.role === 'extend-node-target');
+    const resolver = new DeploymentResolver(this.deployments, this.workspace);
+    const initial = new Map<string, TextEdit[]>([[file, [{ ...name, newText: newName }]]]);
+    for (const entry of strict) {
+      const path = referencePath(entry);
+      const next = ids.get(path);
+      if (next === undefined) continue;
+      if (!resolver.proveExtensionReceiver(path)) throw projectReferenceError(project, field, entry, 'has an unproved strict receiver');
+      const segments = writtenSegments(entry.node);
+      const parts = next.split('.');
+      addRewrite(initial, entry, segments.length === parts.length
+        ? segments.flatMap((segment, i) => segment.name === parts[i] ? [] : [{
+          offset: segment.offset, end: segment.end, newText: parts[i]!,
+        }])
+        : [{ offset: entry.offset, end: entry.end, newText: next }]);
+    }
+
+    return refusedOn(field, () => {
+      const current = stage(initial);
+      const at = (entry: CatalogueEntry, catalogue: ReferenceCatalogue): CatalogueEntry => {
+        const site = sites.get(entry)!;
+        const matches = catalogue.entries().filter(candidate => candidate.role === entry.role && candidate.file === site.file &&
+          within(site.range, candidate.offset, candidate.end));
+        if (matches.length !== 1) throw projectReferenceError(project, field, entry, 'has no identifiable authored site after this edit');
+        const [now] = matches;
+        sites.set(entry, now!);
+        return now!;
+      };
+      const nextResolver = new DeploymentResolver(current.deployments, current.workspace);
+      for (const entry of strict) {
+        const wasBound = resolver.proveExtensionReceiver(referencePath(entry));
+        const now = at(entry, current.catalogue);
+        const isBound = nextResolver.proveExtensionReceiver(referencePath(now));
+        if (!wasBound && isBound) throw projectReferenceError(project, field, entry, 'would gain a strict receiver');
+        if (wasBound && (!isBound || referencePath(now) !== sigma.deployment(wasBound.at(-1)!.id))) {
+          throw projectReferenceError(project, field, entry, 'would lose its strict receiver');
+        }
+      }
+
+      const rewrites = new Map<string, TextEdit[]>();
+      for (const entry of records) {
+        if (!entry.target || entry.role === 'extend-node-target') continue;
+        const now = at(entry, current.catalogue);
+        if (targetKey(sigma.target(entry.target)) === targetKey(now.target)) continue;
+        if (entry.unmodelled) throw projectReferenceError(project, field, entry, 'cannot be rewritten at this authored site');
+        const form = writtenForm(entry, before, now, current.catalogue, sigma,
+          target => fullText(target, sigma, id => before.instanceElement(id)));
+        if (!form) throw projectReferenceError(project, field, entry, 'cannot be rewritten to keep its original binding');
+        addRewrite(rewrites, now, form.edits);
+      }
+      const final = rewrites.size > 0 ? stage(rewrites) : current;
+      for (const entry of records) at(entry, final.catalogue);
+      const copies = new Map([...composed].map(([path, edits]) => [path, copiedFileRanges(this.document(path).fullText, edits)]));
+      const carry = carryLocations(copies, true);
+      const renamed = carryRewrittenReference(name, composed.get(file)!, copies.get(file)!);
+      if (!renamed) throw new InvalidWriteError(field, 'cannot identify the renamed declaration');
+      const names: MovedDeclarations = { from: file, names: new Map([[name.offset, { original: name, current: { file, range: renamed } }]]) };
+      const carryName = carryMovedDeclarations(carry, names);
+      for (const [old, next] of ids) {
+        const source = this.deployments.declarations(old)[0]!;
+        const [candidate, ...others] = final.deployments.declarations(next);
+        const original = deploymentDeclarationSite(source);
+        if (!original || !candidate || others.length > 0 || candidate.type !== source.type ||
+            !sameReferenceLocation(original, deploymentDeclarationSite(candidate), carryName)) {
+          throw new InvalidWriteError(field, `cannot preserve the authored deployment declaration '${old}' at '${next}'`);
+        }
+      }
+      const authored: AuthoredReferenceCheck = {
+        substitute: sigma,
+        sites: new Map([...sites].map(([entry, site]) => [referenceSiteKey(entry), site])),
+      };
+      return this.applyEditGroups(composed, field, names, undefined, undefined, authored);
+    });
   }
 
   /**
@@ -5732,7 +5884,7 @@ export class LikeC4Mutator {
         rejectNewExtensionReceivers(this.documents, documents, this.workspace, next.workspace, carry, field);
       }
       if (strict || authored) {
-        const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace };
+        const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, deployments: this.deployments };
         if (strict) this.rejectUnprovenDeclarationReferences(before, next, carry, strict, 'default');
         if (authored) requireAuthoredBindings(before, next, carry, field, 'default', authored, moved);
       }
@@ -5771,7 +5923,7 @@ export class LikeC4Mutator {
       const current = new Map(project.files.map(file => [file, this.documents.get(file) ?? this.providerDocuments.get(file)!]));
       const prospective = new Map(project.files.map(file => [file, documents.get(file) ?? this.providerDocuments.get(file)!]));
       const before = selected
-        ? { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace }
+        ? { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, deployments: this.deployments }
         : planGeneration(current, this.projectIndexes!.get(project.id), project.id);
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
       if (selected) verify?.(after.snapshot, after.catalogue, documents, after.workspace);
@@ -7116,6 +7268,22 @@ function referenceSiteKey({ file, range }: ReferenceLocation): string {
   return JSON.stringify([file, range.offset, range.end]);
 }
 
+function deploymentDeclarationSite(declaration: DeploymentDeclaration): ReferenceLocation | undefined {
+  const name = GrammarUtils.findNodeForProperty(declaration.node.$cstNode as CstNode | undefined, 'name');
+  const target = declaration.node['target'] as { modelElement?: { value?: { $refNode?: CstNode } } } | undefined;
+  const range = name ?? target?.modelElement?.value?.$refNode;
+  return declaration.file !== undefined && range ? { file: declaration.file, range } : undefined;
+}
+
+function withReferenceComments(source: string, edit: TextEdit): string {
+  const old = source.slice(edit.offset, edit.end);
+  const comments = commentRanges(old).map(({ offset, end }) => old.slice(offset, end));
+  if (comments.length === 0) return edit.newText;
+  const split = edit.newText.lastIndexOf('.') + 1 || edit.newText.length;
+  const trivia = comments.map(comment => ` ${comment}${comment.startsWith('//') ? '\n' : ' '}`).join('');
+  return edit.newText.slice(0, split) + trivia + edit.newText.slice(split);
+}
+
 /** Compare the same surviving relationship sites in one selected or consumer project. */
 function rejectNewExtensionReceivers(
   current: ReadonlyMap<string, ParsedDocument>, prospective: ReadonlyMap<string, ParsedDocument>,
@@ -7339,11 +7507,11 @@ function planGeneration(
   documents: ReadonlyMap<string, ParsedDocument>,
   workspace: WorkspaceIndex = new WorkspaceIndex([...documents].map(([file, doc]) => ({ file, ast: doc.ast }))),
   project?: string,
-): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot; workspace: WorkspaceIndex } {
+): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot; workspace: WorkspaceIndex; deployments: DeploymentIndex } {
   const docs = [...documents].map(([file, doc]) => ({ file, ast: doc.ast }));
   const deployments = new DeploymentIndex(docs);
   const catalogue = buildReferenceCatalogue(workspace, deployments, new ViewIndex(docs), project);
-  return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments), workspace };
+  return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments), workspace, deployments };
 }
 
 /** Throw on `type` when it is not a kind type (`element`, `relationship`, `deploymentNode`). */

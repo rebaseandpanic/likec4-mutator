@@ -134,6 +134,8 @@ can still be established. A refusal leaves all staged documents unpublished.
 
 An exported root can move between editable files of its project when the move preserves its FQN and surviving bindings. Import reads then report the root's new declaration file.
 
+A deployment node rename keeps every previously bound reference at its corresponding physical declaration. The editor rewrites a changed `extend` receiver as a full path. If a previously unresolved strict receiver would bind after the rename, the write is refused.
+
 ## Removing referenced elements
 
 `removeElement(fqn, { cascade? })` removes the element with its subtree and what it owns, in both modes: the relationships with an endpoint in the subtree (and those declared in it), the `extend` blocks of the subtree, and the `extend a -> b` blocks that lose an endpoint or their relationship. Every other reference into the subtree follows the [reference policy](#reference-policy):

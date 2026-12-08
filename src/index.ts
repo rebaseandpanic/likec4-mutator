@@ -134,6 +134,7 @@ export type {
   ViewStepPatch,
   ViewStepSpec,
   DeploymentExtendSelector,
+  DeploymentIdentityResult,
   DeploymentRelationshipSelector,
   RemoveDeploymentExtendResult,
   RemoveDeploymentInstanceResult,

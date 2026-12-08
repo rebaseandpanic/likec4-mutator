@@ -598,6 +598,12 @@ export interface UpdateDeploymentNodeMutation {
   metadata?: MetadataPatch;
 }
 
+export interface RenameDeploymentNodeMutation {
+  op: 'renameDeploymentNode';
+  id: string;
+  newName: string;
+}
+
 export interface RemoveDeploymentNodeMutation {
   op: 'removeDeploymentNode';
   id: string;
@@ -741,6 +747,7 @@ export type Mutation =
   | RemoveRelationshipMutation
   | AddDeploymentNodeMutation
   | UpdateDeploymentNodeMutation
+  | RenameDeploymentNodeMutation
   | RemoveDeploymentNodeMutation
   | AddDeploymentInstanceMutation
   | UpdateDeploymentInstanceMutation
@@ -1669,6 +1676,7 @@ export const MUTATION_FIELDS = {
     metadata: json,
   },
   removeDeploymentNode: { id: reqStr, cascade: presence },
+  renameDeploymentNode: { id: reqStr, newName: reqStr },
   addDeploymentInstance: {
     node: reqStr,
     element: reqStr,
@@ -2297,6 +2305,14 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'removeDeploymentInstance':
       requireString(m, 'id', path);
       optionalBoolean(m, 'cascade', path);
+      return;
+    case 'renameDeploymentNode':
+      requireString(m, 'id', path);
+      requireString(m, 'newName', path);
+      formChecks(m.op, path, () => {
+        checkReferenceForm(m.id as string, 'id');
+        checkElementName(m.newName as string, 'newName');
+      });
       return;
     case 'addDeploymentInstance':
       requireString(m, 'node', path);

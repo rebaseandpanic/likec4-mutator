@@ -76,6 +76,17 @@ reports `kind`. Ordinary property failures keep their own field, such as
 `file` for a required edit in a read-only extension. All requested changes
 publish together.
 
+## Renaming nodes
+
+`renameDeploymentNode(id, newName)` renames the node in its authored body and returns `{ id, changedFiles }`. The new name must be one identifier. Descendants, including children contributed through extensions, take the new path. Strict extension receivers and other affected references keep their physical targets. A same-name request returns the current ID and an empty file list after validating the source.
+
+```typescript
+mutator.renameDeploymentNode('prod.eu', 'central');
+// { id: 'prod.central', changedFiles: ['deployment.c4', 'ext/eu.c4'] }
+```
+
+Read-only and unproved source declarations report `id`. Name errors, collisions and edits that cannot preserve the affected bindings report `newName` and leave every file untouched.
+
 ## Removing nodes
 
 `removeDeploymentNode(id, { cascade? })` removes a node with its whole subtree — child nodes, instances and the relationships declared in them — and returns `{ removedRelationships }` (with `cascade: true` also `cascaded`). Removed with it, in every file:

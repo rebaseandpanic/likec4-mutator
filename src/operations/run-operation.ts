@@ -476,6 +476,8 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
           : mutator.updateDeploymentInstance(m.id, patch),
       );
     }
+    case 'renameDeploymentNode':
+      return done(mutator.renameDeploymentNode(mutation.id, mutation.newName));
     case 'removeDeploymentNode':
     case 'removeDeploymentInstance': {
       const m = mutation;

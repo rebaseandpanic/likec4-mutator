@@ -383,6 +383,8 @@ likec4-mutator update-element --dir ./c4 --fqn app.api \
 
 ## Updating deployment declarations
 
+`rename-deployment-node --id prod.eu --new-name central` changes the authored name and returns the new deployment ID and changed files with `--json`. Descendant references follow the renamed node. [Renaming nodes](deployment-writes.md#renaming-nodes)
+
 `update-deployment-node --id <id> --declaration-form kind-first` converts
 the existing header. Omit the form flag to preserve the spelling. Use
 `--kind <kind>` to reassign a node to a uniquely declared deployment kind in
