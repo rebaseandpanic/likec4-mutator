@@ -108,6 +108,44 @@ describe('local contribution patches', () => {
     expect(mutator.serialize()['ext.c4']).toBe(cleared);
   });
 
+  it.each([
+    {
+      placement: 'inside the first wrapper',
+      body: "    metadata {\n      owner 'one'\n      // Keep the first wrapper comment.\n    }\n",
+      expected: "    metadata {\n      // Keep the first wrapper comment.\n    }\n",
+      metadata: { stable: 'base' },
+    },
+    {
+      placement: 'inside a later wrapper',
+      body: "    metadata { owner 'one' visible 'local' }\n"
+        + "    metadata {\n      owner 'two'\n      // Keep the later wrapper comment.\n    }\n",
+      expected: "    metadata { visible 'local' }\n    metadata {\n      // Keep the later wrapper comment.\n    }\n",
+      metadata: { stable: 'base', visible: 'local' },
+    },
+    {
+      placement: 'after a later wrapper',
+      body: "    metadata { owner 'one' visible 'local' }\n    metadata {\n      owner 'two'\n    } // Keep the wrapper tail.\n",
+      expected: "    metadata { visible 'local' }\n    // Keep the wrapper tail.\n",
+      metadata: { stable: 'base', visible: 'local' },
+    },
+    {
+      placement: 'after a key in a later wrapper',
+      body: "    metadata { owner 'one' visible 'local' }\n"
+        + "    metadata {\n      owner 'two' // Keep the key comment.\n      private 'hidden'\n    }\n",
+      expected: "    metadata { visible 'local' }\n"
+        + "    metadata {\n      // Keep the key comment.\n      private 'hidden'\n    }\n",
+      metadata: { stable: 'base', visible: 'local' },
+    },
+  ])('keeps an authored metadata comment $placement when deleting a key', ({ body, expected, metadata }) => {
+    const base = BASE.replace('    child = service\n', "    metadata { stable 'base' }\n    child = service\n");
+    const prefix = 'model {\n' + first + '  extend app {\n';
+    const suffix = '  }\n}\n';
+    const mutator = LikeC4Mutator.fromFiles({ 'base.c4': base, 'ext.c4': prefix + body + suffix });
+    expect(mutator.updateElementExtend(address, { metadata: { owner: null } })).toEqual({ changedFiles: ['ext.c4'] });
+    expect(mutator.serialize()).toEqual({ 'base.c4': base, 'ext.c4': prefix + expected + suffix });
+    expect(mutator.getElement('app')!.metadata).toEqual(metadata);
+  });
+
   it('refuses element patch and removal in a read-only file even for an empty metadata map', async () => {
     const mutator = await withReadOnlyExtension(BASE, authored);
     const selector = { ...address, file: 'shared/ext.c4' };
