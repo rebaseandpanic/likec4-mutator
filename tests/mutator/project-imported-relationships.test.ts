@@ -164,8 +164,15 @@ model {
   const after = await nativeLogicalProjects({ ...files, ...edited }, scopedProjects);
   expect(after.app.warnings).toEqual([]);
   expect(after.guest).toEqual(before.guest);
-  expect(nativeMap(after.app).filter(row => row[4] === 'extension').map(([file, , receiver]) => [file, receiver]))
-    .toEqual([[scopedFile, target]]);
+  expect(nativeMap(after.app).filter(([file]) => file !== scopedFile))
+    .toEqual(nativeMap(before.app).filter(([file]) => file !== scopedFile));
+  const stagedRelations = [...edited[scopedFile]!.matchAll(/^  client -\[calls\]-> worker 'reads'$/gm)];
+  expect(stagedRelations).toHaveLength(2);
+  const [east, west] = stagedRelations.map(line => line.index + 2);
+  expect(nativeMap(after.app).filter(([file]) => file === scopedFile)).toEqual([
+    [scopedFile, east, 'east.worker', undefined, mode === 'create' ? 'extension' : undefined, undefined],
+    [scopedFile, west, 'west.worker', 'value', mode === 'merge' ? 'extension' : undefined, undefined],
+  ]);
   const physical = after.app.bindings.filter(ref => ref.file === scopedFile && /(?:^|\.)worker$/.test(ref.text));
   expect(physical.map(ref => ref.declaration?.offset)).toEqual(mode === 'merge'
     ? [edited[scopedFile]!.lastIndexOf('worker = service')]
