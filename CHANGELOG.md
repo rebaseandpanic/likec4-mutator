@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-08
+
 ### Added
 
 - Place logical relationship text and tags in the header or body through the SDK, CLI or batch. (lc4m-15.44, lc4m-58.2.3.1)
