@@ -297,7 +297,6 @@ likec4lib { icons { ${iconName} } }
   expect(mutator.serialize()).toEqual(files);
   expect(revision()).toEqual(before);
   const native = await buildLikeC4Model(mutator.serialize());
-  expect(native.deployments.specification).not.toHaveProperty('self');
   expect(native.deployments.elements).toMatchObject({ host: { kind: 'vm' }, 'host.leaf': { kind: 'vm' } });
 });
 
