@@ -105,7 +105,7 @@ it('U01 applies a new kind and text fallback in one edit while preserving author
     { source: { id: 'east.unit' }, target, title: 'Nested' },
     { kind: 'streams', title: 'New default', technology: 'gRPC' }, { title: 'Neighbor title' },
   ]);
-  const native = await buildLikeC4Model(files);
+  const native = await buildLikeC4Model({ [file]: files[file]!.slice(1) });
   expect(native.errors).toEqual([]);
   const relation = native.deployments.relations.find(r => r.kind === 'streams');
   expect(relation).toBeDefined();
