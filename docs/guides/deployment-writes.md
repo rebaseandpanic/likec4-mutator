@@ -315,7 +315,7 @@ mutator.removeDeploymentRelationship({ source: { id: 'prod.eu.vm1.api' }, target
 // { removedRelationships: [{ source: { id: 'prod.eu.vm1.api' }, target: { id: 'prod.eu.vm1.db' }, title: 'queries' }] }
 ```
 
-Rejected, with nothing changed: no relationship matches, or several do — `source`, naming the candidates; a malformed endpoint — `source.id`, `source.element`, `target.id`, `target.element`.
+Without `address`, a selector with no match or several matches fails on `source`. An ambiguity lists the candidate addresses. With `address`, an unavailable, ambiguous or read-only file fails on `address.file`. A missing or invalid occurrence, or an occurrence beyond the matches in that file, fails on `address.occurrence`. A malformed endpoint fails on the corresponding `source.id`, `source.element`, `target.id` or `target.element`. A rejection leaves the files unchanged.
 
 ## Extend blocks of nodes
 
