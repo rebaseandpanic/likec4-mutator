@@ -74,6 +74,59 @@ it('I02 rewrites two applicable headers and keeps the block emptied by the same 
   expect(applicability(native.diagnostics)).toEqual([]);
 });
 
+it('I02 rewrites owned attachments while preserving the shared file in both projects', { timeout: 120_000 }, async () => {
+  const owner = 'app/model.c4';
+  const first = 'app/first.c4';
+  const second = 'app/second.c4';
+  const shared = 'shared/control.c4';
+  const files = {
+    [owner]: model("a -[one]<-> b 'reads'").slice(spec.length),
+    [first]: "model { extend b -[one]<-> a 'reads' { metadata { owner 'ops' } } }\n",
+    [second]: "model { extend a -[one]<-> b 'reads' { metadata { clear 'old' } } }\n",
+    [shared]: spec + "model { left = sys right = sys left -> right 'Shared' extend left -> right 'Shared' { metadata { owner 'shared' } } }\n",
+    'guest/model.c4': 'model { guest = sys }\n',
+  };
+  const projects = ['app', 'guest'].map(name => ({ root: name, config: { name, include: { paths: ['../shared'] } } }));
+  const configs = Object.fromEntries(projects.map(({ root, config }) => [root + '/likec4.config.json', JSON.stringify(config)]));
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  expect(workspace.select('app').editableFiles.toSorted()).toEqual([first, owner, second]);
+  expect(workspace.select('guest').editableFiles).toEqual(['guest/model.c4']);
+  expect(workspace.select('app').files).toContain(shared);
+  expect(workspace.select('guest').files).toContain(shared);
+
+  const app = workspace.bind('app');
+  const attached = () => app.getRelationships().find(relation => relation.sourceFqn === 'a' && relation.targetFqn === 'b')!
+    .extendedBy!.map(({ address, sourceRange }) => [address?.file, address?.occurrence, sourceRange?.offset]);
+  const sites = [first, second].map(file => [file, 1, files[file]!.indexOf('extend ')]);
+  const before = await nativeLogicalProjects(files, projects);
+  const bindings = (project: typeof before.app, file: string) => project.bindings.filter(reference => reference.file === file)
+    .map(({ text, target, declaration }) => [text, target, declaration?.file]);
+  expect(attached()).toEqual(sites);
+  expect(bindings(before.app, first)).toEqual([['b', { model: 'b' }, owner], ['a', { model: 'a' }, owner]]);
+  expect(bindings(before.app, second)).toEqual([['a', { model: 'a' }, owner], ['b', { model: 'b' }, owner]]);
+
+  const result = app.updateRelationship({ source: 'b', target: 'a' }, {
+    identity: { kind: 'two', kindForm: 'dot', bidirectional: false }, label: null, metadata: { clear: null },
+  });
+  expect(result.changedFiles.toSorted()).toEqual([first, owner, second]);
+  expect(attached()).toEqual(sites);
+  const written = app.serialize();
+  expect(written[owner]).toContain('a .two b');
+  expect(written[first]).toContain("extend a -[two]-> b { metadata { owner 'ops' } }");
+  expect(written[second]).toMatch(/extend a -\[two\]-> b\s*\{\s*\}/);
+  expect(written[shared]).toBe(files[shared]);
+  const after = await nativeLogicalProjects({ ...files, ...written }, projects);
+  expect(after.guest).toEqual(before.guest);
+  expect(bindings(after.app, shared)).toEqual(bindings(before.app, shared));
+  expect(bindings(after.app, first)).toEqual([['a', { model: 'a' }, owner], ['b', { model: 'b' }, owner]]);
+  expect(bindings(after.app, second)).toEqual(bindings(after.app, first));
+  expect(after.app.warnings).toEqual([]);
+  expect(after.app.relations.filter(relation => relation.file === owner).map(relation =>
+    [relation.source, relation.target, relation.metadata?.owner, relation.metadata?.clear, plainText(relation.description)]))
+    .toEqual([['a', 'b', 'ops', undefined, 'new kind']]);
+  expect(after.app.relations.filter(relation => relation.file === shared)).toEqual(before.app.relations.filter(relation => relation.file === shared));
+});
+
 it('I03 retains the default-fingerprint extension and refuses unrelated new membership', async () => {
   const ext = "model { extend a -> b 'reads' { metadata { owner 'ops' } } extend a -> c 'reads' { metadata { owner 'other' } } }";
   const mutator = LikeC4Mutator.fromFiles({ [file]: model("a -[default]-> b 'reads'"), 'ext.c4': ext });
