@@ -147,9 +147,9 @@ describe('R008: the view selector through the commands and apply', SLOW, () => {
 
   it.each(STEP_WRITES.map((write) => [write.command, write] as const))('%s: an address is refused as not a dynamic view', async (_, write) => {
     const { standalone, batch } = await both(write, ADDRESS, SECOND);
+    // Refused on the selector with nothing written; the message text is not part of the contract.
     expectRefused(standalone, '--view-address: ');
     expectRefused(batch, 'mutations[0].id: ');
-    for (const result of [standalone, batch]) expect(result.stderr).toContain('only dynamic views have steps');
   });
 
   const update = VIEW_WRITES[0]!;

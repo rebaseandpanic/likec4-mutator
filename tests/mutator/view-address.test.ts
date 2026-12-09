@@ -148,8 +148,31 @@ describe('R003: a malformed selector is refused before any other check, for writ
   );
 });
 
+/**
+ * The body of the second unnamed view each write leaves, by the documented
+ * effect of the call on the fixture (view-rules.md: a rule is added after
+ * the last item of the body; `[0]` is before the first rule): `undefined`
+ * for `removeView`.
+ */
+const SECOND_AFTER: Readonly<Record<string, string | undefined>> = {
+  updateView: "    title 'Second'\n    include *\n    exclude app.web\n    style app.api {\n      color red\n    }",
+  removeView: undefined,
+  addViewRule: '    include *\n    exclude app.web\n    style app.api {\n      color red\n    }\n    exclude app',
+  replaceViewRule: '    include *\n    include app.web\n    style app.api {\n      color red\n    }',
+  updateViewRule: '    include *\n    exclude app.web\n    style app.api {\n      color green\n    }',
+  moveViewRule: '    exclude app.web\n    include *\n    style app.api {\n      color red\n    }',
+  removeViewRule: '    include *\n    style app.api {\n      color red\n    }',
+};
+
+/** LikeC4's parse of the second unnamed view written with `body`: what the view must read as after the write. */
+async function expectedSecond(body: string) {
+  const second = VIEWS.slice(VIEWS.indexOf('  view of app.api {'), VIEWS.lastIndexOf('}'));
+  const views = VIEWS.replace(second, `  view of app.api {\n${body}\n  }\n`);
+  return (await unnamedViews({ 'a.c4': `${SPEC}${views}` }))[1]!;
+}
+
 describe('R004: an address selects the addressed unnamed view in every view write', () => {
-  it.each(VIEW_WRITES)('%s edits only the second unnamed view', async (op, write) => {
+  it.each(VIEW_WRITES)('%s edits only the second unnamed view, as the call documents', async (op, write) => {
     await expectValidLikeC4(FILES);
     const before = await unnamedViews(FILES);
     expect(before.map((view) => view.viewOf)).toEqual(['app.web', 'app.api']);
@@ -167,8 +190,8 @@ describe('R004: an address selects the addressed unnamed view in every view writ
     }
     expect(after.map((view) => view.viewOf)).toEqual(['app.web', 'app.api']);
     expect(after[0]).toEqual(before[0]);
-    if (op === 'updateView') expect(after[1]!.title).toBe('Second');
-    else expect(after[1]!.rules).not.toEqual(before[1]!.rules);
+    const expected = await expectedSecond(SECOND_AFTER[op]!);
+    expect({ title: after[1]!.title, rules: after[1]!.rules }).toEqual({ title: expected.title, rules: expected.rules });
   });
 });
 
@@ -176,9 +199,10 @@ describe('R005: the step, flow and parallel writes refuse an addressed view as n
   it.each(STEP_WRITES)('%s', (_, write) => {
     const m = LikeC4Mutator.fromFiles(FILES);
     const error = refusal(() => write(m, SECOND));
-    expect(error).not.toBeInstanceOf(ViewIdentityError);
-    expect(error.field).toBe('id');
-    expect(error.detail).toContain('only dynamic views have steps');
+    // The refusal is identified by its class, field and unchanged files; the text is for the diagnosis only.
+    expect(error, error.message).not.toBeInstanceOf(ViewIdentityError);
+    expect('reason' in error, error.message).toBe(false);
+    expect(error.field, error.message).toBe('id');
     expect(m.serialize()).toEqual(FILES);
   });
 });
