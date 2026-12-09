@@ -292,3 +292,88 @@ describe('best-effort reads on syntax errors (row 33)', () => {
     expect(mutator.getView('two')!.steps).toHaveLength(1);
   });
 });
+
+describe('R001: an unnamed element view reports its address (lc4m-59 US-2)', () => {
+  /** Unnamed views in two blocks of one file, named views between them, one without a body; another file with one. */
+  const files = {
+    'a.c4': `${SPEC}${MODEL}views {
+  view of app {
+    include *
+  }
+  view first {
+    include *
+  }
+  view of app.web
+}
+views 'Later' {
+  dynamic view flow {
+    app.web -> app.api
+  }
+  view of app.api {
+    include *
+  }
+}
+`,
+    'b.c4': `views {\n  view second {\n    include *\n  }\n  view of app {\n    include *\n  }\n}\n`,
+  };
+
+  it('numbers them per file from 1, over the whole file, in source order', () => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const views = mutator.listViews();
+    const a = files['a.c4'];
+    const offsets = ['view of app {', 'view of app.web', 'view of app.api'].map((text) => a.indexOf(text));
+    expect(views.filter((v) => v.file === 'a.c4' && v.id === null).map((v) => [v.sourceRange.offset, v.address])).toEqual(
+      offsets.map((offset, i) => [offset, { file: 'a.c4', occurrence: i + 1 }]),
+    );
+    expect(views.filter((v) => v.file === 'b.c4' && v.id === null).map((v) => v.address)).toEqual([{ file: 'b.c4', occurrence: 1 }]);
+    // The bodyless one is reported too.
+    expect(views.find((v) => v.address?.occurrence === 2 && v.file === 'a.c4')).toMatchObject({ id: null, inModel: false });
+    for (const named of views.filter((v) => v.id !== null)) expect(Object.keys(named)).not.toContain('address');
+  });
+
+  it('read filters do not renumber them', () => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    const unfiltered = mutator.listViews().filter((v) => v.id === null);
+    const addresses = (views: ReturnType<typeof mutator.listViews>) => views.filter((v) => v.id === null).map((v) => v.address);
+    expect(addresses(mutator.listViews({ file: 'a.c4' }))).toEqual(addresses(unfiltered.filter((v) => v.file === 'a.c4')));
+    expect(addresses(mutator.listViews({ type: 'element' }))).toEqual(addresses(unfiltered));
+  });
+
+  it('LikeC4 parses the views with bodies as unnamed, in the same order', async () => {
+    const unnamed = (await parsedViews(files)).filter((entry) => !entry.named).map((entry) => [entry.file, entry.view.viewOf]);
+    const reported = LikeC4Mutator.fromFiles(files).listViews().filter((v) => v.id === null && v.inModel).map((v) => [v.file, v.of?.text]);
+    expect(reported).toEqual(unnamed);
+  });
+});
+
+describe('R002: getView reads an address, and keeps its released string results', () => {
+  const files = {
+    'b.c4': `${SPEC}${MODEL}views {\n  view of app {\n    include *\n  }\n  view dup {\n    title 'From b'\n    include *\n  }\n  view of app.web {\n    include *\n  }\n}\n`,
+    'a/z.c4': `views {\n  view dup {\n    title 'From a/z'\n    include *\n  }\n}\n`,
+  };
+
+  it('an address returns exactly its listViews entry', () => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    for (const view of mutator.listViews().filter((v) => v.id === null)) {
+      expect(mutator.getView(view.address!)).toEqual(view);
+    }
+    expect(mutator.getView({ file: 'b.c4', occurrence: 2 })!.of?.text).toBe('app.web');
+  });
+
+  it('a well-formed miss returns null without throwing', () => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.getView({ file: 'missing.c4', occurrence: 1 })).toBeNull();
+    expect(mutator.getView({ file: 'b.c4', occurrence: 3 })).toBeNull();
+    expect(mutator.getView({ file: 'a/z.c4', occurrence: 1 })).toBeNull();
+  });
+
+  it('strings: the first duplicate, null for a miss, the native id and an undeclared index', async () => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.getView('dup')!.title).toBe('From a/z');
+    expect(mutator.getView('unknown')).toBeNull();
+    expect(mutator.getView('index')).toBeNull();
+    const native = (await parsedViews(files)).filter((entry) => !entry.named).map((entry) => entry.view.id);
+    expect(native).toHaveLength(2);
+    for (const id of native) expect(mutator.getView(id)).toBeNull();
+  });
+});

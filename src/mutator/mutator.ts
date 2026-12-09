@@ -95,6 +95,7 @@ import type {
   ViewsBlockInfo,
   GlobalsInfo,
   ViewRuleAddress,
+  ViewSelector,
   ViewsBlockAddress,
   ViewsBlockStyleAddress,
   GlobalWriteResult,
@@ -235,19 +236,22 @@ import {
   type UpdateViewPatch,
 } from './view-ops.js';
 import {
-  dynamicView,
   isInsideRule,
   isOwnRuleBoundary,
-  namedView,
+  requireDynamicView,
   ruleAt,
   ruleBoundary,
   ruleInsertion,
   stepAt,
   stepBoundary,
+  selectView,
+  selectorText,
   stepPartAt,
+  viewName,
   viewsBlockAt,
   viewsBlockStyleAt,
   type StepPathScope,
+  type ViewSelectionContext,
 } from './view-address.js';
 import { containerAllows, viewContainer } from './rule-specs.js';
 import {
@@ -1049,7 +1053,7 @@ export class LikeC4Mutator {
    * then source order, optionally filtered by type and by file (an exact
    * file name).  Values are the view's own (see {@link ViewInfo}): no
    * `extends` inheritance, no folder prefix in the title.  An unnamed
-   * element view is listed with `id: null`; a declaration without a body
+   * element view is listed with `id: null` and its `address`; a declaration without a body
    * with `inModel: false`; an id declared more than once (a LikeC4 error)
    * once per declaration.  Views LikeC4 generates (an `index` that is not
    * declared, implicit views) are not listed.
@@ -1063,13 +1067,19 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Return the view declared with id `id` (see {@link listViews} for its
-   * values); null for an unknown id and for the id LikeC4 generates for an
-   * unnamed view.  An id declared more than once is reported from its first
-   * declaration in LikeC4 document order.
+   * Return the view `id` selects (see {@link listViews} for its values): the
+   * view declared with that id, or the unnamed element view at that address
+   * `{ file, occurrence }` (P6, read mode).  Null for an unknown id, for the
+   * id LikeC4 generates for an unnamed view and for an address whose file is
+   * not loaded or whose occurrence is past the end.  An id declared more
+   * than once is reported from its first declaration in LikeC4 document
+   * order.
+   *
+   * @throws {InvalidWriteError} on `id`, `id.file` or `id.occurrence` for a
+   *   malformed selector
    */
-  getView(id: string): ViewInfo | null {
-    const view = this.views.declarationsOf(id)[0];
+  getView(id: ViewSelector): ViewInfo | null {
+    const view = selectView(this.views, id, this.viewSelection(), 'read');
     return view ? buildViewInfo(view, this.viewResolver(), this.presentation) : null;
   }
 
@@ -3438,8 +3448,8 @@ export class LikeC4Mutator {
    *   `folder` (not a string or null, a line break, or a move that would
    *   change what a reference links to)
    */
-  updateView(id: string, patch: UpdateViewPatch): ViewWriteResult {
-    const view = namedView(this.views, id);
+  updateView(id: ViewSelector, patch: UpdateViewPatch): ViewWriteResult {
+    const view = this.selectWrittenView(id);
     const file = this.viewFile(view);
     this.requireEditable(file, 'id');
     if (typeof patch !== 'object' || patch === null) {
@@ -3461,7 +3471,7 @@ export class LikeC4Mutator {
     }
     if (patch.variant !== undefined) {
       if (view.type !== 'dynamic') {
-        throw new InvalidWriteError('variant', `view '${id}' is a ${view.type} view; only dynamic views have a variant`);
+        throw new InvalidWriteError('variant', `${viewName(view)} is a ${view.type} view; only dynamic views have a variant`);
       }
       if (patch.variant !== null && patch.variant !== 'diagram' && patch.variant !== 'sequence') {
         throw new InvalidWriteError('variant', `${JSON.stringify(patch.variant)} is not a variant: expected 'diagram' or 'sequence' (null removes the property)`);
@@ -3479,7 +3489,7 @@ export class LikeC4Mutator {
     const snapshot = this.snapshot();
     try {
       if (edits.length > 0) refusedOn('id', () => this.applyEditsToFile(file, edits));
-      if (patch.folder !== undefined) this.moveViewToFolder(id, file, patch.folder);
+      if (patch.folder !== undefined) this.moveViewToFolder(reselection(view), file, patch.folder);
     } catch (err) {
       this.restore(snapshot);
       throw err;
@@ -3487,8 +3497,23 @@ export class LikeC4Mutator {
     return { changedFiles: this.sources.get(file) === before ? [] : [file] };
   }
 
+  /** How view selectors are resolved in this mutator (P6). */
+  private viewSelection(): ViewSelectionContext {
+    return { fileKey: this.workspace.fileKey };
+  }
+
+  /** The one authored view `selector` names, in write mode (P6); refusals on `id`. */
+  private selectWrittenView(selector: ViewSelector): ViewDeclaration {
+    return selectView(this.views, selector, this.viewSelection(), 'write');
+  }
+
+  /** The one authored view `selector` names, which must be a dynamic view (D52); refusals on `id`. */
+  private selectDynamicView(selector: ViewSelector): ViewDeclaration {
+    return requireDynamicView(this.selectWrittenView(selector));
+  }
+
   /**
-   * Move the declaration of the named view `id` into the first `views` block
+   * Move the declaration of the view `selector` names into the first `views` block
    * of `file` whose folder is `folder` as LikeC4 reads both, or into a new
    * block with that folder at the end of the file (D180, P12); nothing when
    * its own block has that folder.  The references the declaration carries
@@ -3496,19 +3521,19 @@ export class LikeC4Mutator {
    * the view's ordinal in it (P20) — and keep their targets (INV-8); a new
    * block goes after every other, so no other frame changes.
    */
-  private moveViewToFolder(id: string, file: string, folder: string | null): void {
-    const view = namedView(this.views, id);
+  private moveViewToFolder(selector: ViewSelector, file: string, folder: string | null): void {
+    const view = this.selectWrittenView(selector);
     const wanted = viewsFolder(folder);
     if (viewsFolder(view.block.folder) === wanted) return;
     const doc = this.document(file);
     const destination = viewsBlockByFolder<ViewsBlockNode>(doc, folder);
     const blocks = (doc.ast as unknown as { views?: ViewsBlockNode[] }).views ?? [];
     const ordinal = destination ? blocks.indexOf(destination) : blocks.length;
-    const sameName = destination ? (destination.views ?? []).filter((other) => other['name'] === id).length : 0;
+    const sameName = destination ? (destination.views ?? []).filter((other) => other['name'] === view.id).length : 0;
     const { edits, moved } = moveViewToBlockEdits(doc, view, destination, wanted === undefined ? undefined : (folder as string));
     const relocated = (frames: readonly string[]): string[] => [
       `views#${ordinal}`,
-      ...(frames.length > 1 ? [`view:${id}#${sameName}`, ...frames.slice(2)] : []),
+      ...(frames.length > 1 ? [`view:${view.id ?? ''}#${sameName}`, ...frames.slice(2)] : []),
     ];
     const carried = (record: ReferenceRecord): boolean =>
       record.file === file && record.offset !== undefined && record.offset >= moved.offset && record.offset < moved.end;
@@ -3551,13 +3576,15 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `id` when `id` is not exactly one named
    *   view, or when an edit would leave a file that does not parse
    */
-  removeView(id: string, options: RemoveOptions = {}): ViewWriteResult & { cascaded?: CascadedReference[] } {
-    const view = namedView(this.views, id);
+  removeView(selector: ViewSelector, options: RemoveOptions = {}): ViewWriteResult & { cascaded?: CascadedReference[] } {
+    const view = this.selectWrittenView(selector);
     const cascade = options.cascade === true;
     const catalogue = this.referenceCatalogue();
     const own = new Set<object>([view.node]);
     const listed = new Map<CatalogueEntry, boolean>();
-    for (const entry of catalogue.toView(id)) {
+    // An unnamed view has no id: nothing can reference it.
+    const id = view.id;
+    for (const entry of id === undefined ? [] : catalogue.toView(id)) {
       if (isInsideAny(entry.node, own)) continue; // removed with the view (D43)
       if (entry.role === 'view-extends') {
         listed.set(entry, false);
@@ -3568,9 +3595,9 @@ export class LikeC4Mutator {
       }
       listed.set(entry, entry.role === 'navigate-to' && !entry.unmodelled);
     }
-    const { plan, cascaded } = this.settleRemoval(listed, new Set([id]), {
+    const { plan, cascaded } = this.settleRemoval(listed, new Set(id === undefined ? [] : [id]), {
       field: 'id',
-      subject: `view '${id}'`,
+      subject: viewName(view),
       cascade,
       instanceIds: new Map(),
       nameClass: 'view',
@@ -3579,12 +3606,12 @@ export class LikeC4Mutator {
     });
 
     const file = view.file;
-    if (file === undefined) throw new Error(`Internal error: view '${id}' has no file`);
+    if (file === undefined) throw new Error(`Internal error: ${viewName(view)} has no file`);
     const before = this.referenceSnapshot(new Set([view.node, ...(plan?.removed ?? [])]));
     const snapshot = this.snapshot();
     try {
       refusedOn('id', () => this.applyRemovalGroups([{ file, node: view.node }], plan, 'id'));
-      this.rejectChangedReferences(before, new Map(), id, { field: 'id', action: 'removing the view' });
+      this.rejectChangedReferences(before, new Map(), id ?? selectorText(reselection(view)), { field: 'id', action: 'removing the view' });
     } catch (err) {
       this.restore(snapshot);
       throw err;
@@ -3627,8 +3654,8 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `id`, `before.*`, `into.*` or `rule.*`
    *   (the rule's field, `rule.rules[i].*` for a group's rules)
    */
-  addViewRule(id: string, rule: ViewRuleSpec, opts: { before?: ViewRuleAddress; into?: ViewRuleAddress } = {}): ViewWriteResult {
-    const view = namedView(this.views, id);
+  addViewRule(id: ViewSelector, rule: ViewRuleSpec, opts: { before?: ViewRuleAddress; into?: ViewRuleAddress } = {}): ViewWriteResult {
+    const view = this.selectWrittenView(id);
     const at = ruleInsertion(view, opts);
     this.checkRule(view, rule, at.group !== undefined);
     const file = this.viewFile(view);
@@ -3649,8 +3676,8 @@ export class LikeC4Mutator {
    * @returns `{ changedFiles }`: the view's file
    * @throws {InvalidWriteError} on `id`, `address.*` or `rule.*`
    */
-  replaceViewRule(id: string, address: ViewRuleAddress, rule: ViewRuleSpec): ViewWriteResult {
-    const view = namedView(this.views, id);
+  replaceViewRule(id: ViewSelector, address: ViewRuleAddress, rule: ViewRuleSpec): ViewWriteResult {
+    const view = this.selectWrittenView(id);
     const old = ruleAt(view, address, 'address');
     this.checkRule(view, rule, old.parent !== undefined);
     const file = this.viewFile(view);
@@ -3681,8 +3708,8 @@ export class LikeC4Mutator {
    * @returns `{ changedFiles }`: the view's file
    * @throws {InvalidWriteError} on `id`, `address.*` or `patch.*`
    */
-  updateViewRule(id: string, address: ViewRuleAddress, patch: ViewRulePatch): ViewWriteResult {
-    const view = namedView(this.views, id);
+  updateViewRule(id: ViewSelector, address: ViewRuleAddress, patch: ViewRulePatch): ViewWriteResult {
+    const view = this.selectWrittenView(id);
     const rule = ruleAt(view, address, 'address');
     const targets = (rule.node.targets as { $cstNode?: { text?: string } } | undefined)?.$cstNode?.text;
     const value = typeof rule.node.value === 'string' ? rule.node.value : undefined;
@@ -3723,8 +3750,8 @@ export class LikeC4Mutator {
    *   in a container that does not take the rule's kind (`style` or
    *   `autoLayout` into a group)
    */
-  moveViewRule(id: string, from: ViewRuleAddress, to: number[]): ViewWriteResult {
-    const view = namedView(this.views, id);
+  moveViewRule(id: ViewSelector, from: ViewRuleAddress, to: number[]): ViewWriteResult {
+    const view = this.selectWrittenView(id);
     const file = this.viewFile(view);
     this.requireEditable(file, 'id');
     const rule = ruleAt(view, from, 'from');
@@ -3756,8 +3783,8 @@ export class LikeC4Mutator {
    * @returns `{ changedFiles }`: the view's file
    * @throws {InvalidWriteError} on `id`, `address.index` / `address.path` / `address.text`
    */
-  removeViewRule(id: string, address: ViewRuleAddress): ViewWriteResult {
-    const view = namedView(this.views, id);
+  removeViewRule(id: ViewSelector, address: ViewRuleAddress): ViewWriteResult {
+    const view = this.selectWrittenView(id);
     const old = ruleAt(view, address, 'address');
     const file = this.viewFile(view);
     this.writeViewEdits(file, [removeViewRuleEdit(this.document(file), old.node)], new Set([old.node]), 'address');
@@ -4155,8 +4182,8 @@ export class LikeC4Mutator {
   }
 
   /** Create a contributing flow at a written statement boundary of a dynamic view. */
-  addViewFlow(id: string, path: number[], flow: ViewFlowSpec): ViewWriteResult {
-    const view = dynamicView(this.views, id);
+  addViewFlow(id: ViewSelector, path: number[], flow: ViewFlowSpec): ViewWriteResult {
+    const view = this.selectDynamicView(id);
     checkFlowPath(path, 'path');
     checkViewFlowSpec(flow);
     const insertion = stepInsertion(view, path, 'path', 'written');
@@ -4169,8 +4196,8 @@ export class LikeC4Mutator {
   }
 
   /** Insert an alternative branch at its boundary or add a handler to the addressed try. */
-  addViewFlowPart(id: string, path: number[], part: ViewFlowPartSpec): ViewWriteResult {
-    const view = dynamicView(this.views, id);
+  addViewFlowPart(id: ViewSelector, path: number[], part: ViewFlowPartSpec): ViewWriteResult {
+    const view = this.selectDynamicView(id);
     checkFlowPath(path, 'path');
     checkViewFlowPartSpec(part);
     let parent: ViewStepStatementEntry;
@@ -4196,8 +4223,8 @@ export class LikeC4Mutator {
   }
 
   /** Set or clear a flow title. For a try, the title belongs to its primary part. */
-  updateViewFlow(id: string, address: ViewFlowAddress, patch: ViewFlowTitlePatch): ViewWriteResult {
-    const view = dynamicView(this.views, id);
+  updateViewFlow(id: ViewSelector, address: ViewFlowAddress, patch: ViewFlowTitlePatch): ViewWriteResult {
+    const view = this.selectDynamicView(id);
     checkFlowAddress(address);
     const { statement } = stepAt(view, address, '', 'written');
     if (!statement.keyword) throw new InvalidWriteError('address', 'expected a flow statement');
@@ -4207,8 +4234,8 @@ export class LikeC4Mutator {
   }
 
   /** Set or clear the title of the exact branch or try part selected by address. */
-  updateViewFlowPart(id: string, address: ViewFlowAddress, patch: ViewFlowTitlePatch): ViewWriteResult {
-    const view = dynamicView(this.views, id);
+  updateViewFlowPart(id: ViewSelector, address: ViewFlowAddress, patch: ViewFlowTitlePatch): ViewWriteResult {
+    const view = this.selectDynamicView(id);
     checkFlowAddress(address);
     const part = stepPartAt(view, address, 'address');
     return this.patchFlowTitle(view, part.node, part.keyword, patch);
@@ -4231,7 +4258,7 @@ export class LikeC4Mutator {
     const file = this.viewFile(view);
     const before = this.viewResolver();
     this.writeViewEdits(file, edits, new Set(), field, undefined, () => {
-      const updated = dynamicView(this.views, view.id!);
+      const updated = this.selectDynamicView(view.id!);
       const resolver = this.viewResolver();
       const presence = resolver.stepContribution(updated);
       const inserted = field === 'part'
@@ -4251,7 +4278,7 @@ export class LikeC4Mutator {
     candidatePath: (entry: ViewStepStatementEntry) => number[] | undefined = (entry) => entry.path,
   ): void {
     const oldPresence = before.stepContribution(view);
-    const updated = dynamicView(this.views, view.id!);
+    const updated = this.selectDynamicView(view.id!);
     const resolver = this.viewResolver();
     const presence = resolver.stepContribution(updated);
     const visit = (entry: ViewStepParent): void => {
@@ -4295,8 +4322,8 @@ export class LikeC4Mutator {
    *
    * @returns `{ changedFiles }`: the view's file
    */
-  addViewStep(id: string, step: ViewStepSpec, opts: { path?: number[] } = {}): ViewWriteResult {
-    const view = dynamicView(this.views, id);
+  addViewStep(id: ViewSelector, step: ViewStepSpec, opts: { path?: number[] } = {}): ViewWriteResult {
+    const view = this.selectDynamicView(id);
     checkStepOptions(opts);
     checkStructuredStep(step, 'step');
     const path = opts.path ?? [view.steps.length];
@@ -4331,8 +4358,8 @@ export class LikeC4Mutator {
    *
    * @returns `{ changedFiles }`: the view's file, or none when nothing changed
    */
-  updateViewStep(id: string, address: ViewStepAddress, patch: ViewStepPatch): ViewWriteResult {
-    const view = dynamicView(this.views, id);
+  updateViewStep(id: ViewSelector, address: ViewStepAddress, patch: ViewStepPatch): ViewWriteResult {
+    const view = this.selectDynamicView(id);
     const file = this.viewFile(view);
     this.requireEditable(file, 'id');
     const { statement, segment } = stepAt(view, address, '', 'written');
@@ -4414,8 +4441,8 @@ export class LikeC4Mutator {
    * Implicit cleanup reports the original paths, including the legacy
    * `removedParallelBlocks` result.
    */
-  moveViewStep(id: string, from: ViewStepAddress, to: number[]): ViewStepWriteResult {
-    const view = dynamicView(this.views, id);
+  moveViewStep(id: ViewSelector, from: ViewStepAddress, to: number[]): ViewStepWriteResult {
+    const view = this.selectDynamicView(id);
     const file = this.viewFile(view);
     this.requireEditable(file, 'id');
     const source = this.statementAddress(view, from, 'from', 'written').statement;
@@ -4492,16 +4519,16 @@ export class LikeC4Mutator {
    * `address` that does not exist or a `text` that does not match
    * (`address`, `text`); a single segment of a chain (`segment`, D31).
    */
-  removeViewStep(id: string, address: ViewStepAddress): ViewStepWriteResult {
-    const view = dynamicView(this.views, id);
+  removeViewStep(id: ViewSelector, address: ViewStepAddress): ViewStepWriteResult {
+    const view = this.selectDynamicView(id);
     const target = this.statementAddress(view, address, 'address', 'written').statement;
     const result = this.removeFlowContent(view, target);
     return { ...result, removedParallelBlocks: parallelRemovalPaths(result.implicitFlowRemovals ?? []) };
   }
 
   /** Remove an addressed alternative branch or optional try handler with its body. */
-  removeViewFlowPart(id: string, address: ViewFlowAddress): ViewFlowRemovalResult {
-    const view = dynamicView(this.views, id);
+  removeViewFlowPart(id: ViewSelector, address: ViewFlowAddress): ViewFlowRemovalResult {
+    const view = this.selectDynamicView(id);
     checkFlowAddress(address);
     const part = stepPartAt(view, address, 'address');
     if (part.keyword === 'try') throw new InvalidWriteError('address', 'the try primary cannot be removed separately');
@@ -4534,10 +4561,10 @@ export class LikeC4Mutator {
    * `path` that is not a top-level boundary (`path`).
    */
   addViewParallel(
-    id: string,
+    id: ViewSelector,
     opts: { path?: number[]; statements?: number[][]; steps?: ViewStepSpec[] } = {},
   ): ViewWriteResult {
-    const view = dynamicView(this.views, id);
+    const view = this.selectDynamicView(id);
     checkParallelOptions(opts);
     const { statements = [], steps = [] } = opts;
     if (!Array.isArray(statements)) throw new InvalidWriteError('statements', `expected a list of top-level paths, got ${JSON.stringify(statements)}`);
@@ -4552,7 +4579,7 @@ export class LikeC4Mutator {
         throw new InvalidWriteError(field, `${JSON.stringify(path)} is not a top-level path [i]: only top-level statements go into a new par block`);
       }
       const entry = view.steps[path[0]!];
-      if (!entry) throw new InvalidWriteError(field, `${JSON.stringify(path)}: view '${id}' has ${view.steps.length} top-level step statement(s)`);
+      if (!entry) throw new InvalidWriteError(field, `${JSON.stringify(path)}: ${viewName(view)} has ${view.steps.length} top-level step statement(s)`);
       if (entry.form === 'parallel') {
         throw new InvalidWriteError(field, `${JSON.stringify(path)} is a par block: a par block cannot go into a par block (LikeC4: Nested parallel blocks are not allowed)`);
       }
@@ -4666,7 +4693,7 @@ export class LikeC4Mutator {
 
   /** The file the declaration `view` is written in. */
   private viewFile(view: ViewDeclaration): string {
-    if (view.file === undefined) throw new Error(`Internal error: view '${view.id}' has no file`);
+    if (view.file === undefined) throw new Error(`Internal error: ${viewName(view)} has no file`);
     return view.file;
   }
 
@@ -4675,7 +4702,7 @@ export class LikeC4Mutator {
     oldResolver: ViewReferenceResolver,
     carried: readonly CarriedStep[],
   ): PairingOptions {
-    const view = dynamicView(this.views, before.id!);
+    const view = this.selectDynamicView(before.id!);
     const resolver = this.viewResolver();
     const oldPresence = oldResolver.stepContribution(before);
     const ranges = carried.map(({ statement, path, rendered, sameParent, field, branch }) => {
@@ -7835,6 +7862,16 @@ function parallelRemovalPaths(ledger: readonly ImplicitFlowRemoval[]): number[][
  * text (see {@link refusedOn}); the other writes keep it as a plain `Error`.
  */
 class EditRefusedError extends Error {}
+
+/**
+ * The selector that finds `view` again after an edit that keeps the order of
+ * its file's unnamed views: its id, or its address.
+ */
+function reselection(view: ViewDeclaration): ViewSelector {
+  if (view.id !== undefined) return view.id;
+  if (view.file === undefined || view.occurrence === undefined) throw new Error('Internal error: an unnamed view without an address');
+  return { file: view.file, occurrence: view.occurrence };
+}
 
 /** Run `write`, reporting a refused edit as an {@link InvalidWriteError} on `field`. */
 function refusedOn<T>(field: string, write: () => T): T {

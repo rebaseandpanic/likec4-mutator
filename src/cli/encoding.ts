@@ -21,6 +21,11 @@
  *   array (`'[]'` the empty list); any other value is a comma-separated list,
  *   segments trimmed and empty segments dropped; the empty value means the
  *   field is not given;
+ * - `viewSelector`: `--f <text>`, a view id taken literally, or
+ *   `--view-address <json>`, an unnamed view address `{ file, occurrence }`;
+ *   both together, or neither for a required selector, are a rejection on
+ *   `--f`; a rejection of the address or of its parts names `--view-address`
+ *   (`--view-address.file`, `--view-address.occurrence`);
  * - `json`: a JSON value given as the flag's string.
  *
  * A flag given twice takes its last value, for every kind (commander's
@@ -64,6 +69,14 @@ function textFlag(flag: string): string {
   return `${flag}-text`;
 }
 
+/** The flag of an unnamed view address, beside the view id flag of a `viewSelector` field. */
+const VIEW_ADDRESS_FLAG = 'view-address';
+
+/** The second flag of a field of `kind`, if any: the address flag of a view selector. */
+function addressFlag(kind: FieldKind): string | undefined {
+  return kind === 'viewSelector' ? VIEW_ADDRESS_FLAG : undefined;
+}
+
 function hasTextFlag(kind: FieldKind): boolean {
   return kind === 'text' || kind === 'nullableText';
 }
@@ -96,6 +109,8 @@ export function fieldFlags(
     const names = [flag];
     if (hasTextFlag(kind)) names.push(textFlag(flag));
     if (hasUnsetFlag(kind)) names.push(unsetFlag(flag));
+    const address = addressFlag(kind);
+    if (address !== undefined) names.push(address);
     for (const name of names) {
       if (taken.has(name)) throw new Error(`The flag --${name} of field '${field}' collides with another flag`);
       if (name.startsWith('no-')) throw new Error(`The flag --${name} of field '${field}' would read as a negation`);
@@ -120,6 +135,7 @@ const PLACEHOLDERS: Readonly<Record<Exclude<FieldKind, 'presenceBoolean'>, strin
   number: '<number>',
   nullableNumber: '<number>',
   tags: '<tags>',
+  viewSelector: '<id>',
   json: '<json>',
 };
 
@@ -135,6 +151,7 @@ const KIND_NOTES: Readonly<Record<FieldKind, string>> = {
   number: 'a number',
   nullableNumber: 'a number',
   tags: "a JSON array of strings, or a comma-separated list; '' means not given",
+  viewSelector: `a view id, taken literally; an unnamed view is selected with --${VIEW_ADDRESS_FLAG} instead`,
   json: 'a JSON value',
 };
 
@@ -153,8 +170,16 @@ export function addFieldOptions(
   for (const flag of flags) {
     const description = `${describe(flag)} (${KIND_NOTES[flag.kind]}${flag.required ? '; required' : ''})`;
     const syntax = flag.kind === 'presenceBoolean' ? `--${flag.flag}` : `--${flag.flag} ${PLACEHOLDERS[flag.kind]}`;
-    if (requiredOptions.has(flag.flag) && !hasTextFlag(flag.kind) && !hasUnsetFlag(flag.kind)) command.requiredOption(syntax, description);
-    else command.option(syntax, description);
+    const address = addressFlag(flag.kind);
+    if (requiredOptions.has(flag.flag) && !hasTextFlag(flag.kind) && !hasUnsetFlag(flag.kind) && address === undefined) {
+      command.requiredOption(syntax, description);
+    } else command.option(syntax, description);
+    if (address !== undefined) {
+      command.option(
+        `--${address} <json>`,
+        `The unnamed element view to select, as {"file":"…","occurrence":n}: its file and its 1-based position among the unnamed element views of that file (not together with --${flag.flag})`,
+      );
+    }
     if (hasTextFlag(flag.kind)) {
       command.option(`--${textFlag(flag.flag)} <json>`, `Tagged text for ${flag.field}, as {"md":"…"} or {"txt":"…"}`);
     }
@@ -192,10 +217,28 @@ function decodeTags(text: string): string[] | undefined {
   return text.split(',').map((segment) => segment.trim()).filter(Boolean);
 }
 
+/**
+ * A view selector from its flags: the literal id of `--<flag>`, or the
+ * address decoded from `--view-address` JSON.  Giving both is refused on
+ * `--<flag>`; invalid JSON, or JSON that is not an object, on
+ * `--view-address`.  The shape of the address is checked by the operation's
+ * rules (P6).
+ */
+function decodeViewSelector(flag: string, id: string | undefined, address: string | undefined): unknown {
+  if (address === undefined) return id;
+  if (id !== undefined) throw flagError(flag, `cannot be given together with --${VIEW_ADDRESS_FLAG}`);
+  const decoded = decodeJson(VIEW_ADDRESS_FLAG, address);
+  if (typeof decoded !== 'object' || decoded === null || Array.isArray(decoded)) {
+    throw flagError(VIEW_ADDRESS_FLAG, `expected an unnamed view address {"file":…,"occurrence":…}, got ${address}`);
+  }
+  return decoded;
+}
+
 /** The value of one flag from commander's option values, `undefined` when not given. */
 function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>): unknown {
   const value = options[optionKey(flag.flag)];
   if (flag.kind === 'presenceBoolean') return value === true ? true : undefined;
+  if (flag.kind === 'viewSelector') return decodeViewSelector(flag.flag, value as string | undefined, options[optionKey(VIEW_ADDRESS_FLAG)] as string | undefined);
   const unset = hasUnsetFlag(flag.kind) && options[optionKey(unsetFlag(flag.flag))] === true;
   const taggedFlag = textFlag(flag.flag);
   const tagged = hasTextFlag(flag.kind) ? options[optionKey(taggedFlag)] as string | undefined : undefined;
@@ -267,6 +310,9 @@ export function normalizeWriteFileSelectors(mutation: Mutation, separator: strin
   if ('position' in normalized && normalized.position) {
     normalized.position = { ...normalized.position, file: canonical(normalized.position.file) };
   }
+  if ('id' in normalized && typeof normalized.id === 'object' && normalized.id !== null && 'occurrence' in normalized.id) {
+    normalized.id = { ...normalized.id, file: canonical(normalized.id.file) };
+  }
   if ((normalized.op === 'removeImport' || normalized.op === 'removeLibraryIcon' ||
        normalized.op === 'updateDeploymentRelationship' || normalized.op === 'removeDeploymentRelationship') && normalized.address) {
     normalized.address = { ...normalized.address, file: canonical(normalized.address.file) };
@@ -289,9 +335,20 @@ function rejectionText(flags: readonly FieldFlag[], options: Readonly<Record<str
   const field = /^[A-Za-z0-9]+/.exec(rest)?.[0] ?? '';
   const spec = flags.find((f) => f.field === field);
   let flag = spec?.flag ?? kebabCase(field);
-  if (spec && hasTextFlag(spec.kind) && options[optionKey(textFlag(flag))] !== undefined) flag = textFlag(flag);
+  const address = spec ? addressFlag(spec.kind) : undefined;
+  if (address !== undefined && options[optionKey(address)] !== undefined) flag = address;
+  else if (spec && hasTextFlag(spec.kind) && options[optionKey(textFlag(flag))] !== undefined) flag = textFlag(flag);
   else if (spec && hasUnsetFlag(spec.kind) && options[optionKey(unsetFlag(flag))] === true) flag = unsetFlag(flag);
   return `--${flag}${rest.slice(field.length)}: ${detail}`;
+}
+
+/**
+ * A read command's refusal of its view selector (`error.field` is `id`,
+ * `id.file` or `id.occurrence`), naming the flag as an operation command's
+ * refusal does.
+ */
+export function selectorFlagError(flags: readonly FieldFlag[], options: Readonly<Record<string, unknown>>, error: InvalidWriteError): Error {
+  return new Error(rejectionText(flags, options, `${COMMAND_ROOT}.${error.field}`, error.detail));
 }
 
 const AUTHORED_EXTEND_OPERATIONS = new Set<string>([

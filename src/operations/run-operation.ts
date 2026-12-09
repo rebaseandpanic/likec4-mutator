@@ -7,6 +7,7 @@
 import type { CascadedReference, LikeC4Mutator } from '../mutator/mutator.js';
 import { deploymentRelationshipSelector, type Mutation } from '../mutations-file.js';
 import type { ImplicitFlowRemoval } from '../query/types.js';
+import { selectorText } from '../mutator/view-address.js';
 
 /** What {@link runOperation} did. */
 export interface OperationOutcome {
@@ -230,7 +231,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     case 'removeView': {
       const m = mutation;
       const result = mutator.removeView(m.id, { cascade: m.cascade === true });
-      return done(result, [`  removeView: removed '${m.id}'`], cascadedLines(m.op, result.cascaded));
+      return done(result, [`  removeView: removed ${selectorText(m.id)}`], cascadedLines(m.op, result.cascaded));
     }
     case 'addViewFlow':
       return done(mutator.addViewFlow(mutation.id, mutation.path, mutation.flow));

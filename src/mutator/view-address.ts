@@ -1,10 +1,11 @@
 /**
- * The address resolvers shared by the view writers (INV-3): the one named
- * view a write addresses (D28), a rule by index and text guard (D22), and a
+ * The address resolvers shared by the view writers (INV-3): the view a
+ * selector names — a view id or an unnamed view's address — in read and
+ * write mode (P6), a rule by index and text guard (D22), and a
  * step statement by path, chain segment and text guard (D24).  Every
  * failure is an {@link InvalidWriteError} naming the field.
  */
-import type { ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from '../query/types.js';
+import type { ViewAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from '../query/types.js';
 import type {
   ViewDeclaration,
   ViewIndex,
@@ -16,7 +17,7 @@ import type {
   ViewStepStatementEntry,
 } from '../query/view-index.js';
 import { stepSegmentText } from '../query/view-query.js';
-import { checkFile, InvalidWriteError } from './write-checks.js';
+import { checkFile, InvalidWriteError, ViewIdentityError } from './write-checks.js';
 
 const quote = (value: unknown): string => JSON.stringify(value);
 
@@ -26,41 +27,148 @@ function location(view: ViewDeclaration): string {
   return `${view.file ?? `document ${view.document}`}:${line}`;
 }
 
-/**
- * The one declaration of the named view `id`.  Unnamed views cannot be
- * addressed (D28): their LikeC4 ids depend on the document and position.
- *
- * @throws {InvalidWriteError} on `field` when no view is declared with the
- *   id, or when more than one is (a LikeC4 error; naming the declarations)
- */
-export function namedView(views: ViewIndex, id: string, field = 'id'): ViewDeclaration {
-  if (typeof id !== 'string' || id === '') {
-    throw new InvalidWriteError(field, `${quote(id)} is not a view id`);
-  }
-  const declarations = views.declarationsOf(id);
-  if (declarations.length === 0) {
-    throw new InvalidWriteError(field, `no view '${id}' is declared in the loaded files (unnamed views cannot be addressed)`);
-  }
-  if (declarations.length > 1) {
-    throw new InvalidWriteError(
-      field,
-      `view '${id}' is declared ${declarations.length} times (${declarations.map(location).join(', ')}); a write cannot tell which one is meant`,
-    );
-  }
-  return declarations[0]!;
+/** How a view selector is resolved against the loaded files. */
+export interface ViewSelectionContext {
+  /**
+   * The key of a file name, equal for a loaded name and an address naming
+   * that file (`virtualDocumentKey` in a flat mutator, `workspaceKey` in a
+   * bound one); throws for a name outside the workspace.
+   */
+  readonly fileKey: (file: string) => string;
+  /**
+   * Write mode, a string id with no authored declaration (P6, P3): whether
+   * LikeC4 generates a view with that id.  Absent until the generated-view
+   * projection exists: the miss is then the released "no such view".
+   */
+  readonly generatedView?: (id: string) => 'generated' | 'unprovable' | 'not-generated';
+}
+
+/** Whether `value` is a positive integer. */
+function isOccurrence(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
 }
 
 /**
- * The one declaration of the named view `id`, which must be a dynamic view:
- * only dynamic views have steps (D52).
+ * Check the shape of a view selector (P6): a string, or an object with
+ * exactly a string `file` and a positive integer `occurrence`.  Run before
+ * any other check of a call that selects a view, for reads and writes alike.
  *
- * @throws {InvalidWriteError} on `id` as {@link namedView} does, and when
- *   the view is an element or deployment view
+ * @throws {InvalidWriteError} without a reason on `field` (not a string or
+ *   an object, a wrong set of keys), `<field>.file` (not a string) or
+ *   `<field>.occurrence` (not a positive integer)
  */
-export function dynamicView(views: ViewIndex, id: string): ViewDeclaration {
-  const view = namedView(views, id);
+export function checkViewSelector(selector: unknown, field = 'id'): asserts selector is ViewSelector {
+  if (typeof selector === 'string') return;
+  if (typeof selector !== 'object' || selector === null || Array.isArray(selector)) {
+    throw new InvalidWriteError(field, `expected a view id or an unnamed view address { file, occurrence }, got ${quote(selector)}`);
+  }
+  const keys = Object.keys(selector);
+  if (keys.length !== 2 || !keys.includes('file') || !keys.includes('occurrence')) {
+    throw new InvalidWriteError(field, `expected an unnamed view address with exactly { file, occurrence }, got ${quote(selector)}`);
+  }
+  const { file, occurrence } = selector as Record<string, unknown>;
+  if (typeof file !== 'string') throw new InvalidWriteError(`${field}.file`, `expected a file name, got ${quote(file)}`);
+  if (!isOccurrence(occurrence)) {
+    throw new InvalidWriteError(`${field}.occurrence`, `expected a whole number from 1, got ${quote(occurrence)}`);
+  }
+}
+
+/** A selector for messages: `'id'`, or `<file> #<occurrence>`. */
+export function selectorText(selector: ViewSelector): string {
+  return typeof selector === 'string' ? `'${selector}'` : `${selector.file} #${selector.occurrence}`;
+}
+
+/** A view declaration for messages: `view 'id'`, or `view <file> #<occurrence>` for an unnamed one. */
+export function viewName(view: ViewDeclaration): string {
+  return view.id !== undefined
+    ? `view '${view.id}'`
+    : `view ${view.occurrence !== undefined && view.file !== undefined ? `${view.file} #${view.occurrence}` : `at ${location(view)}`}`;
+}
+
+/** The unnamed element view at `address`, or why there is none: `file` (not one loaded file) or `occurrence` (past the end). */
+function addressedView(views: ViewIndex, address: ViewAddress, ctx: ViewSelectionContext): ViewDeclaration | 'file' | 'occurrence' {
+  let key: string;
+  try {
+    key = ctx.fileKey(address.file);
+  } catch {
+    return 'file';
+  }
+  const files = views.documents.flatMap(({ file }) => (file !== undefined && ctx.fileKey(file) === key ? [file] : []));
+  if (files.length !== 1) return 'file';
+  return views.declarations().find((view) => view.file === files[0] && view.occurrence === address.occurrence) ?? 'occurrence';
+}
+
+/**
+ * The view a selector names (P6), in read mode: the first authored
+ * declaration of a string id, or the addressed unnamed element view;
+ * undefined when there is none.  Only the shape is refused, as
+ * {@link checkViewSelector} refuses it.
+ */
+export function selectView(views: ViewIndex, selector: unknown, ctx: ViewSelectionContext, mode: 'read'): ViewDeclaration | undefined;
+/**
+ * The view a selector names (P6), in write mode: the one authored
+ * declaration of a string id, or the addressed unnamed element view.
+ *
+ * @throws {InvalidWriteError} on `field` (or its parts) for a malformed
+ *   selector (see {@link checkViewSelector}); on `field` for an id declared
+ *   more than once (naming the declarations), an id LikeC4 generates
+ *   (`generated-view`), an id whose generation cannot be determined
+ *   (`generated-views-unavailable`) and an id no view has; on
+ *   `<field>.file` for an address whose file is not one loaded file and on
+ *   `<field>.occurrence` for one past the unnamed views of the file
+ */
+export function selectView(views: ViewIndex, selector: unknown, ctx: ViewSelectionContext, mode: 'write', field?: string): ViewDeclaration;
+export function selectView(
+  views: ViewIndex, selector: unknown, ctx: ViewSelectionContext, mode: 'read' | 'write', field = 'id',
+): ViewDeclaration | undefined {
+  checkViewSelector(selector, field);
+  if (typeof selector !== 'string') {
+    const found = addressedView(views, selector, ctx);
+    if (typeof found !== 'string') return found;
+    if (mode === 'read') return undefined;
+    if (found === 'file') throw new InvalidWriteError(`${field}.file`, `${quote(selector.file)} is not one loaded file`);
+    const count = views.declarations().filter((view) => view.occurrence !== undefined && view.file !== undefined &&
+      ctx.fileKey(view.file) === ctx.fileKey(selector.file)).length;
+    throw new InvalidWriteError(
+      `${field}.occurrence`,
+      `${selector.occurrence} is past the ${count} unnamed element view(s) of ${quote(selector.file)}`,
+    );
+  }
+  const declarations = views.declarationsOf(selector);
+  if (mode === 'read') return declarations[0];
+  if (declarations.length > 1) {
+    throw new InvalidWriteError(
+      field,
+      `view '${selector}' is declared ${declarations.length} times (${declarations.map(location).join(', ')}); a write cannot tell which one is meant`,
+    );
+  }
+  if (declarations.length === 1) return declarations[0]!;
+  const generated = selector === '' ? 'not-generated' : ctx.generatedView?.(selector) ?? 'not-generated';
+  if (generated === 'generated') {
+    throw new ViewIdentityError(field, 'generated-view', `view '${selector}' is generated by LikeC4 and has no authored declaration to write`);
+  }
+  if (generated === 'unprovable') {
+    throw new ViewIdentityError(
+      field, 'generated-views-unavailable', `whether LikeC4 generates a view '${selector}' cannot be determined from the loaded files`,
+    );
+  }
+  throw new InvalidWriteError(
+    field,
+    selector === ''
+      ? `${quote(selector)} is not a view id`
+      : `no view '${selector}' is declared in the loaded files (an unnamed view is selected by its address { file, occurrence })`,
+  );
+}
+
+/**
+ * Require the selected `view` to be a dynamic view: only dynamic views have
+ * steps (D52).
+ *
+ * @throws {InvalidWriteError} on `field` when it is an element or deployment view
+ */
+export function requireDynamicView(view: ViewDeclaration, field = 'id'): ViewDeclaration {
   if (view.type !== 'dynamic') {
-    throw new InvalidWriteError('id', `view '${id}' is a ${view.type} view; only dynamic views have steps`);
+    throw new InvalidWriteError(field, `${viewName(view)} is a ${view.type} view; only dynamic views have steps`);
   }
   return view;
 }
@@ -88,7 +196,7 @@ export function ruleAt(view: ViewDeclaration, address: ViewRuleAddress, field: s
     if (!Number.isInteger(index) || index < 0 || index >= view.rules.length) {
       throw new InvalidWriteError(
         `${field}.index`,
-        `${quote(index)} is not the index of a rule of view '${view.id}', which has ${view.rules.length} rule(s)`,
+        `${quote(index)} is not the index of a rule of ${viewName(view)}, which has ${view.rules.length} rule(s)`,
       );
     }
     rule = view.rules[index]!;
@@ -96,7 +204,7 @@ export function ruleAt(view: ViewDeclaration, address: ViewRuleAddress, field: s
   if (path !== undefined) {
     const found = ruleAtPath(view, path, `${field}.path`);
     if (rule && found !== rule) {
-      throw new InvalidWriteError(`${field}.path`, `${quote(path)} and index ${index} name different rules of view '${view.id}'`);
+      throw new InvalidWriteError(`${field}.path`, `${quote(path)} and index ${index} name different rules of ${viewName(view)}`);
     }
     rule = found;
   }
@@ -105,7 +213,7 @@ export function ruleAt(view: ViewDeclaration, address: ViewRuleAddress, field: s
     if (text !== actual) {
       throw new InvalidWriteError(
         `${field}.text`,
-        `${quote(text)} does not match rule ${quote(rule!.path)} of view '${view.id}', which reads ${quote(actual)}`,
+        `${quote(text)} does not match rule ${quote(rule!.path)} of ${viewName(view)}, which reads ${quote(actual)}`,
       );
     }
   }
@@ -124,7 +232,7 @@ function containerRules(view: ViewDeclaration, parentPath: readonly number[], fi
   parentPath.forEach((i, depth) => {
     const rule = rules[i];
     if (!rule) {
-      throw new InvalidWriteError(field, `${quote(path)}: ${quote(parentPath.slice(0, depth + 1))} is not a rule of view '${view.id}'`);
+      throw new InvalidWriteError(field, `${quote(path)}: ${quote(parentPath.slice(0, depth + 1))} is not a rule of ${viewName(view)}`);
     }
     if (rule.kind !== 'group') {
       throw new InvalidWriteError(field, `${quote(path)}: the rule at ${quote(rule.path)} is ${rule.kind === 'include' || rule.kind === 'exclude' ? 'an' : 'a'} ${rule.kind} rule, not a group; only groups hold rules`);
@@ -140,7 +248,7 @@ function ruleAtPath(view: ViewDeclaration, path: unknown, field: string): ViewRu
   if (!isRulePath(path)) throw new InvalidWriteError(field, `${quote(path)} is not a rule path: expected [i], [i, j], … with non-negative integers`);
   const { rules } = containerRules(view, path.slice(0, -1), field, path);
   const rule = rules[path[path.length - 1]!];
-  if (!rule) throw new InvalidWriteError(field, `${quote(path)} is not a rule of view '${view.id}'`);
+  if (!rule) throw new InvalidWriteError(field, `${quote(path)} is not a rule of ${viewName(view)}`);
   return rule;
 }
 
@@ -245,7 +353,7 @@ function writtenStepList(view: ViewDeclaration, path: readonly number[], field: 
   let list: WrittenStepList = { kind: 'statements', entries: view.steps };
   for (const index of path) {
     const parent: ViewStepParent | undefined = list.entries[index];
-    if (!parent) throw new InvalidWriteError(field, `${quote(path)} does not name a container in view '${view.id}'`);
+    if (!parent) throw new InvalidWriteError(field, `${quote(path)} does not name a container in ${viewName(view)}`);
     if ('form' in parent) {
       if (parent.form === 'step' || parent.form === 'chain') {
         throw new InvalidWriteError(field, `the statement at ${quote(parent.path)} has no child statements`);
@@ -277,7 +385,7 @@ function stepAddressList(
     }
   }
   if (scope === 'legacy' && (path.length > 2 || (path.length === 2 && view.steps[path[0]!]?.form !== 'parallel'))) {
-    throw new InvalidWriteError(field, `${quote(path)} is not a top-level or parallel step path in view '${view.id}'`);
+    throw new InvalidWriteError(field, `${quote(path)} is not a top-level or parallel step path in ${viewName(view)}`);
   }
   return writtenStepList(view, path.slice(0, -1), field);
 }
@@ -350,7 +458,7 @@ export function stepAt(
   const pathField = sub('path');
   const list = stepAddressList(view, path, pathField, scope, indexField);
   const statement = list.kind === 'statements' ? list.entries[path.at(-1)!] : undefined;
-  if (!statement) throw new InvalidWriteError(pathField, `${quote(path)} does not address a step statement in view '${view.id}'`);
+  if (!statement) throw new InvalidWriteError(pathField, `${quote(path)} does not address a step statement in ${viewName(view)}`);
   const parent = list.parent && 'form' in list.parent && list.parent.form === 'parallel' ? list.parent : undefined;
 
   let addressed: ViewStepSegment | undefined;

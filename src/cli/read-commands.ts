@@ -16,9 +16,10 @@ import { sep } from 'node:path';
 import type { Command } from 'commander';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import type { Mutation } from '../mutations-file.js';
-import { GeneratedViewsUnavailableError } from '../mutator/write-checks.js';
-import type { DeploymentEndpoint, ElementInfo } from '../query/types.js';
-import { addFieldOptions, decodeFieldOptions, type FieldFlag, fieldFlags } from './encoding.js';
+import { checkViewSelector } from '../mutator/view-address.js';
+import { GeneratedViewsUnavailableError, InvalidWriteError } from '../mutator/write-checks.js';
+import type { DeploymentEndpoint, ElementInfo, ViewAddress, ViewSelector } from '../query/types.js';
+import { addFieldOptions, decodeFieldOptions, type FieldFlag, fieldFlags, selectorFlagError } from './encoding.js';
 import { loadWorkspace } from './files.js';
 import type { OperationCommandContext } from './operation-commands.js';
 
@@ -43,15 +44,40 @@ export interface ReadCommand<M extends PublicMethod = PublicMethod> {
   /**
    * The parameters, by the name the method gives them (the field of the
    * filter, or the address); each one string flag, named by the parameter in
-   * kebab-case unless `flag` is given.
+   * kebab-case unless `flag` is given; a `viewSelector` parameter is a
+   * view selector (`--id` or `--view-address`, see `FieldKind`).
    */
-  readonly params: readonly { readonly name: string; readonly flag?: string; readonly description: string }[];
+  readonly params: readonly { readonly name: string; readonly flag?: string; readonly description: string; readonly kind?: 'viewSelector' }[];
   /** The reason a `get-*` command prints when the method finds nothing (`null`), naming the address */
   readonly notFound?: (address: string) => string;
   /** The text of a `null` value that is not a failure (`get-specification` of a model without one) */
   readonly nullText?: string;
   /** The text output of the method's value (a found value, for a `get-*` command) */
   readonly render: (value: NonNullable<ReturnType<LikeC4Mutator[M]>>) => string[];
+}
+
+/** An unnamed view address as the text output prints it: `<file> #<occurrence>`. */
+function addressText(address: ViewAddress): string {
+  return `${address.file} #${address.occurrence}`;
+}
+
+/**
+ * The view selector of a read command, checked as writes check it (P6):
+ * required, then well-formed; an address file has the host separator
+ * translated.  Refusals name the flag (`--id`, `--view-address`,
+ * `--view-address.file`, `--view-address.occurrence`).
+ */
+function readViewSelector(flags: readonly FieldFlag[], opts: Readonly<Record<string, unknown>>, selector: unknown): ViewSelector {
+  if (selector === undefined || selector === '') {
+    throw selectorFlagError(flags, opts, new InvalidWriteError('id', 'required: a view id, or an unnamed view address with --view-address'));
+  }
+  try {
+    checkViewSelector(selector, 'id');
+  } catch (err) {
+    if (err instanceof InvalidWriteError) throw selectorFlagError(flags, opts, err);
+    throw err;
+  }
+  return typeof selector === 'string' ? selector : { ...selector, file: selector.file.split(sep).join('/') };
 }
 
 /** A read entry, typed by its method. */
@@ -205,7 +231,7 @@ export const READ_COMMANDS = [
       { name: 'type', description: 'Filter by view type (element, dynamic or deployment)' },
       { name: 'file', description: 'Filter by the loaded file the view is declared in' },
     ],
-    render: listed('views', (v) => [v.id ?? '<unnamed>', `[${v.type}]`, ...quoted(v.title), `(${v.file})`].join('  ')),
+    render: listed('views', (v) => [v.id ?? (v.address ? addressText(v.address) : '<unnamed>'), `[${v.type}]`, ...quoted(v.title), `(${v.file})`].join('  ')),
   }),
   read({
     command: 'list-views-blocks',
@@ -243,13 +269,14 @@ export const READ_COMMANDS = [
   read({
     command: 'get-view',
     method: 'getView',
-    description: 'Get a single view by its id. JSON includes written dynamic flows',
+    description: 'Get a single view by its id, or an unnamed view by its address. JSON includes written dynamic flows',
     form: 'address',
-    params: [{ name: 'id', description: 'Id of the view' }],
+    params: [{ name: 'id', description: 'Id of the view', kind: 'viewSelector' }],
     notFound: (id) => `View '${id}' not found`,
     render: (v) =>
       fields([
         ['ID', v.id ?? undefined],
+        ['Address', v.address ? addressText(v.address) : undefined],
         ['Type', v.type],
         ['Title', v.title],
         ['Of', v.of?.text],
@@ -369,7 +396,7 @@ void EVERY_METHOD_CLASSIFIED;
 
 /** The flags of a read command's parameters. */
 export function readFlags(entry: ReadCommand): FieldFlag[] {
-  const specs = Object.fromEntries(entry.params.map((p) => [p.name, { kind: 'string' as const, ...(entry.form === 'address' && { required: true as const }) }]));
+  const specs = Object.fromEntries(entry.params.map((p) => [p.name, { kind: p.kind ?? 'string' as const, ...(entry.form === 'address' && { required: true as const }) }]));
   const renames = Object.fromEntries(entry.params.flatMap((p) => (p.flag !== undefined ? [[p.name, p.flag]] : [])));
   return fieldFlags(specs, renames);
 }
@@ -391,13 +418,15 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
         const given = decodeFieldOptions(flags, opts);
         if (entry.form === 'filter' && typeof given.file === 'string') given.file = given.file.split(sep).join('/');
         const args = entry.form === 'none' ? [] : entry.form === 'address' ? [given[flags[0].field]] : [given];
+        // A view selector is checked before the workspace is loaded (P6).
+        if (entry.form === 'address' && flags[0].kind === 'viewSelector') args[0] = readViewSelector(flags, opts, args[0]);
         const workspace = await loadWorkspace(opts.dir);
         const mutator = workspace.bind(opts.project);
         const method = sourceMode && opts.source ? 'getElementSource' : entry.method;
         // Awaited so that an asynchronous read (the generated views) is printed and fails here too.
         const value = await (mutator[method] as (...a: unknown[]) => unknown).apply(mutator, args);
         if (value === null && entry.notFound) {
-          io.stderr.write(`${entry.notFound(String(args[0]))}\n`);
+          io.stderr.write(`${entry.notFound(typeof args[0] === 'object' && args[0] !== null ? addressText(args[0] as ViewAddress) : String(args[0]))}\n`);
           return 1;
         }
         if (opts.json) {

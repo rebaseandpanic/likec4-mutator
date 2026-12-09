@@ -94,6 +94,7 @@ export function buildViewInfo(view: ViewDeclaration, resolver: ViewReferenceReso
   const variant = view.properties.variant[0]?.value;
   return {
     id: view.id ?? null,
+    ...(view.occurrence !== undefined && view.file !== undefined && { address: { file: view.file, occurrence: view.occurrence } }),
     type: view.type,
     ...(ofRef && { of: { text: ofRef.$cstNode?.text ?? '', target: resolver.viewOf(view) ?? null } }),
     ...(extendsText !== undefined && { extends: { text: extendsText, target: resolver.resolveViewText(extendsText, 'element') ?? null } }),

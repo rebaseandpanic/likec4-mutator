@@ -33,6 +33,9 @@ const rels = mutator.getRelationships({ sourceFqn: 'app' });
 const source = mutator.getElementSource('app');
 const spec = mutator.getSpecification();
 const views = mutator.listViews();
+// An unnamed view (`id: null`) is selected by the address it is listed with
+const unnamed = views.find((v) => v.address !== undefined);
+if (unnamed?.address) mutator.updateView(unnamed.address, { title: 'Overview' });
 const blocks = mutator.listViewsBlocks();
 const globals = mutator.getGlobals();
 

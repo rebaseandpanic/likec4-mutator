@@ -659,6 +659,24 @@ export interface DeploymentRelationshipInfo {
 export type ViewType = 'element' | 'dynamic' | 'deployment';
 
 /**
+ * The address of an authored unnamed element view: its loaded `file` and its
+ * 1-based `occurrence` among the authored unnamed element views of that
+ * file, in source order, over the whole file.  Not stable across edits:
+ * creating, removing or moving an unnamed view of the file, or changing its
+ * folder, renumbers the file.
+ */
+export interface ViewAddress {
+  file: string;
+  occurrence: number;
+}
+
+/**
+ * Selects one existing authored view: a view id, or the address of an
+ * unnamed element view (see {@link ViewAddress}).
+ */
+export type ViewSelector = string | ViewAddress;
+
+/**
  * A reference written in a view, with what it resolves to as LikeC4 scopes
  * it at that place: an element FQN (element and dynamic views), a
  * deployment target or a logical element (deployment views, the
@@ -1018,8 +1036,10 @@ export type ViewStepStatementInfo =
  * none.
  */
 export interface ViewInfo {
-  /** Declared id; `null` for an unnamed element view (read-only) */
+  /** Declared id; `null` for an unnamed element view, which is selected by its `address` */
   id: string | null;
+  /** Unnamed element views only: the view's address (see {@link ViewAddress}) */
+  address?: ViewAddress;
   type: ViewType;
   /** `view ... of X`: X as written and resolved */
   of?: ViewReference;

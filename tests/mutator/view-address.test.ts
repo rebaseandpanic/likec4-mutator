@@ -1,0 +1,218 @@
+/**
+ * The view selector of the SDK (lc4m-59 US-2, P6; rows R003–R006 and the
+ * flat half of R011 of the lc4m-59 test matrix): the shape check before any
+ * other check, the write mode selecting an unnamed element view by its
+ * address `{ file, occurrence }`, the dynamic-type refusal of the step, flow
+ * and parallel writes, and the address misses.
+ *
+ * Expected sides: the selector and its parts from the contract; which view
+ * an edit lands on from LikeC4 1.60.0's own parse of the written files
+ * (`parsedViews`), never from the library's reads.
+ */
+import { describe, expect, it } from 'vitest';
+import { InvalidWriteError, ViewIdentityError, type ViewSelector } from '../../src/index.js';
+import { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { expectValidLikeC4, parsedViews } from '../helpers/likec4-model.js';
+
+const SPEC = `specification {
+  element system
+  element container
+}
+model {
+  app = system {
+    web = container
+    api = container
+  }
+}
+`;
+
+/**
+ * Two unnamed element views with a named one between them: the second
+ * unnamed view (`of app.api`) has three rules, the first one rule, so a
+ * rule address of the second cannot land on the first.
+ */
+const VIEWS = `views {
+  view of app.web {
+    include *
+  }
+  view named {
+    include *
+  }
+  view of app.api {
+    include *
+    exclude app.web
+    style app.api {
+      color red
+    }
+  }
+}
+`;
+
+const FILES = { 'a.c4': `${SPEC}${VIEWS}` };
+const SECOND = { file: 'a.c4', occurrence: 2 } as const;
+
+/** The refusal `run` throws; fails when it throws nothing or something else. */
+function refusal(run: () => unknown): InvalidWriteError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof InvalidWriteError) return error;
+    throw error;
+  }
+  throw new Error('expected an InvalidWriteError');
+}
+
+/** LikeC4's parse of the unnamed views of `file`, in source order. */
+async function unnamedViews(files: Record<string, string>, file = 'a.c4') {
+  return (await parsedViews(files)).filter((entry) => entry.file === file && !entry.named).map((entry) => entry.view);
+}
+
+/** Every selecting write, with an argument after the selector that its own checks refuse. */
+const INVALID_ARGUMENTS: ReadonlyArray<readonly [string, (m: LikeC4Mutator, id: ViewSelector) => unknown]> = [
+  ['updateView', (m, id) => m.updateView(id, null as never)],
+  ['removeView', (m, id) => m.removeView(id, null as never)],
+  ['addViewRule', (m, id) => m.addViewRule(id, null as never)],
+  ['replaceViewRule', (m, id) => m.replaceViewRule(id, null as never, null as never)],
+  ['updateViewRule', (m, id) => m.updateViewRule(id, null as never, null as never)],
+  ['moveViewRule', (m, id) => m.moveViewRule(id, null as never, null as never)],
+  ['removeViewRule', (m, id) => m.removeViewRule(id, null as never)],
+  ['addViewFlow', (m, id) => m.addViewFlow(id, null as never, null as never)],
+  ['addViewFlowPart', (m, id) => m.addViewFlowPart(id, null as never, null as never)],
+  ['updateViewFlow', (m, id) => m.updateViewFlow(id, null as never, null as never)],
+  ['updateViewFlowPart', (m, id) => m.updateViewFlowPart(id, null as never, null as never)],
+  ['removeViewFlowPart', (m, id) => m.removeViewFlowPart(id, null as never)],
+  ['addViewStep', (m, id) => m.addViewStep(id, null as never)],
+  ['updateViewStep', (m, id) => m.updateViewStep(id, null as never, null as never)],
+  ['moveViewStep', (m, id) => m.moveViewStep(id, null as never, null as never)],
+  ['removeViewStep', (m, id) => m.removeViewStep(id, null as never)],
+  ['addViewParallel', (m, id) => m.addViewParallel(id, null as never)],
+];
+
+/** The ten step, flow and parallel writes, with arguments of the right shape. */
+const STEP_WRITES: ReadonlyArray<readonly [string, (m: LikeC4Mutator, id: ViewSelector) => unknown]> = [
+  ['addViewFlow', (m, id) => m.addViewFlow(id, [0], { keyword: 'alt', parts: [{ keyword: 'when', statements: [{ source: 'app.web', target: 'app.api' }] }] } as never)],
+  ['addViewFlowPart', (m, id) => m.addViewFlowPart(id, [0, 0], { keyword: 'else', statements: [{ source: 'app.web', target: 'app.api' }] } as never)],
+  ['updateViewFlow', (m, id) => m.updateViewFlow(id, { path: [0] }, { title: 'T' })],
+  ['updateViewFlowPart', (m, id) => m.updateViewFlowPart(id, { path: [0, 0] }, { title: 'T' })],
+  ['removeViewFlowPart', (m, id) => m.removeViewFlowPart(id, { path: [0, 0] })],
+  ['addViewStep', (m, id) => m.addViewStep(id, { source: 'app.web', target: 'app.api' })],
+  ['updateViewStep', (m, id) => m.updateViewStep(id, { path: [0] }, { title: 'T' })],
+  ['moveViewStep', (m, id) => m.moveViewStep(id, { path: [0] }, [1])],
+  ['removeViewStep', (m, id) => m.removeViewStep(id, { path: [0] })],
+  ['addViewParallel', (m, id) => m.addViewParallel(id, { steps: [{ source: 'app.web', target: 'app.api' }] })],
+];
+
+/** The seven writes that select any view type, valid for the second unnamed view. */
+const VIEW_WRITES: ReadonlyArray<readonly [string, (m: LikeC4Mutator, id: ViewSelector) => unknown]> = [
+  ['updateView', (m, id) => m.updateView(id, { title: 'Second' })],
+  ['removeView', (m, id) => m.removeView(id)],
+  ['addViewRule', (m, id) => m.addViewRule(id, { kind: 'exclude', expression: 'app' })],
+  ['replaceViewRule', (m, id) => m.replaceViewRule(id, { index: 1 }, { kind: 'include', expression: 'app.web' })],
+  ['updateViewRule', (m, id) => m.updateViewRule(id, { index: 2 }, { kind: 'style', style: { color: 'green' } })],
+  ['moveViewRule', (m, id) => m.moveViewRule(id, { index: 1 }, [0])],
+  ['removeViewRule', (m, id) => m.removeViewRule(id, { index: 1 })],
+];
+
+describe('R003: a malformed selector is refused before any other check, for writes and reads', () => {
+  const MALFORMED: ReadonlyArray<readonly [string, unknown, string]> = [
+    ['a number', 5, 'id'],
+    ['an array', [], 'id'],
+    ['null', null, 'id'],
+    ['an empty object', {}, 'id'],
+    ['an extra key', { file: 'a.c4', occurrence: 1, extra: true }, 'id'],
+    ['a file that is not a string', { file: 1, occurrence: 1 }, 'id.file'],
+    ['occurrence 0', { file: 'a.c4', occurrence: 0 }, 'id.occurrence'],
+    ['occurrence -1', { file: 'a.c4', occurrence: -1 }, 'id.occurrence'],
+    ['occurrence 1.5', { file: 'a.c4', occurrence: 1.5 }, 'id.occurrence'],
+    ["occurrence '1'", { file: 'a.c4', occurrence: '1' }, 'id.occurrence'],
+  ];
+
+  it.each(MALFORMED)('getView: %s on %s', (_, selector, field) => {
+    const error = refusal(() => LikeC4Mutator.fromFiles(FILES).getView(selector as ViewSelector));
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    expect(error.field).toBe(field);
+  });
+
+  it.each(INVALID_ARGUMENTS.flatMap(([op, write]) => MALFORMED.map(([what, selector, field]) => [op, what, selector, field, write] as const)))(
+    '%s: %s on %s, not on its other argument',
+    (_, __, selector, field, write) => {
+      const m = LikeC4Mutator.fromFiles(FILES);
+      const error = refusal(() => write(m, selector as ViewSelector));
+      expect(error).not.toBeInstanceOf(ViewIdentityError);
+      expect(error.field).toBe(field);
+      expect(m.serialize()).toEqual(FILES);
+    },
+  );
+});
+
+describe('R004: an address selects the addressed unnamed view in every view write', () => {
+  it.each(VIEW_WRITES)('%s edits only the second unnamed view', async (op, write) => {
+    await expectValidLikeC4(FILES);
+    const before = await unnamedViews(FILES);
+    expect(before.map((view) => view.viewOf)).toEqual(['app.web', 'app.api']);
+    const m = LikeC4Mutator.fromFiles(FILES);
+    write(m, SECOND);
+    const files = m.serialize();
+    await expectValidLikeC4(files);
+    const after = await unnamedViews(files);
+    // The named view between them is untouched.
+    const named = async (f: Record<string, string>) => (await parsedViews(f)).filter((entry) => entry.named).map((entry) => entry.view);
+    expect(await named(files)).toEqual(await named(FILES));
+    if (op === 'removeView') {
+      expect(after).toEqual([before[0]]);
+      return;
+    }
+    expect(after.map((view) => view.viewOf)).toEqual(['app.web', 'app.api']);
+    expect(after[0]).toEqual(before[0]);
+    if (op === 'updateView') expect(after[1]!.title).toBe('Second');
+    else expect(after[1]!.rules).not.toEqual(before[1]!.rules);
+  });
+});
+
+describe('R005: the step, flow and parallel writes refuse an addressed view as not dynamic', () => {
+  it.each(STEP_WRITES)('%s', (_, write) => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    const error = refusal(() => write(m, SECOND));
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    expect(error.field).toBe('id');
+    expect(error.detail).toContain('only dynamic views have steps');
+    expect(m.serialize()).toEqual(FILES);
+  });
+});
+
+describe('R006: a write refuses an address miss on its part', () => {
+  const WRITES = [...VIEW_WRITES, ...STEP_WRITES];
+  it.each(WRITES.flatMap(([op, write]) => [
+    [op, 'a file that is not loaded', { file: 'missing.c4', occurrence: 1 }, 'id.file', write],
+    [op, 'an occurrence past the end', { file: 'a.c4', occurrence: 3 }, 'id.occurrence', write],
+  ] as const))('%s: %s on %s', (_, __, selector, field, write) => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    const error = refusal(() => write(m, selector));
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    expect('reason' in error).toBe(false);
+    expect(error.field).toBe(field);
+    expect(m.serialize()).toEqual(FILES);
+  });
+});
+
+describe('R011 (flat): address files use the flat key normalization', () => {
+  const files = {
+    'model.c4': `${SPEC}views {\n  view of app.web {\n    include *\n  }\n}\n`,
+    'sub/model.c4': 'views {\n  view of app.api {\n    include *\n  }\n}\n',
+  };
+
+  it.each([
+    ['./tmp/../model.c4', 'model.c4'],
+    ['sub\\model.c4', 'sub/model.c4'],
+  ])('%s selects the unnamed view of %s, for reads and writes', async (given, loaded) => {
+    const m = LikeC4Mutator.fromFiles(files);
+    const view = m.getView({ file: given, occurrence: 1 });
+    expect(view).toEqual(m.listViews({ file: loaded })[0]);
+    expect(view!.address).toEqual({ file: loaded, occurrence: 1 });
+    expect(m.updateView({ file: given, occurrence: 1 }, { title: 'Picked' })).toEqual({ changedFiles: [loaded] });
+    const written = m.serialize();
+    await expectValidLikeC4(written);
+    const titles = Object.fromEntries((await parsedViews(written)).map((entry) => [entry.file, entry.view.title]));
+    expect(titles).toEqual(Object.fromEntries(Object.keys(files).map((file) => [file, file === loaded ? 'Picked' : null])));
+  });
+});

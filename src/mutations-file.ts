@@ -25,9 +25,10 @@ import { checkLogicalRelationshipEndpoint, checkRelationshipExtendPlacement, che
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
-import type { DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
+import type { DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
+import { checkViewSelector } from './mutator/view-address.js';
 import {
   checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkStructuredStep, checkViewFlowPartSpec, checkViewFlowSpec,
   type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
@@ -128,7 +129,7 @@ export interface AddViewMutation {
 /** `LikeC4Mutator.updateView`: `null` removes `title`, `description`, `autoLayout`. */
 export interface UpdateViewMutation {
   op: 'updateView';
-  id: string;
+  id: ViewSelector;
   title?: TextInput | null;
   description?: TextInput | null;
   tags?: string[];
@@ -143,7 +144,7 @@ export interface UpdateViewMutation {
 
 export interface AddViewRuleMutation {
   op: 'addViewRule';
-  id: string;
+  id: ViewSelector;
   rule: ViewRuleSpec;
   before?: ViewRuleAddress;
   into?: ViewRuleAddress;
@@ -151,28 +152,28 @@ export interface AddViewRuleMutation {
 
 export interface ReplaceViewRuleMutation {
   op: 'replaceViewRule';
-  id: string;
+  id: ViewSelector;
   address: ViewRuleAddress;
   rule: ViewRuleSpec;
 }
 
 export interface UpdateViewRuleMutation {
   op: 'updateViewRule';
-  id: string;
+  id: ViewSelector;
   address: ViewRuleAddress;
   patch: ViewRulePatch;
 }
 
 export interface MoveViewRuleMutation {
   op: 'moveViewRule';
-  id: string;
+  id: ViewSelector;
   from: ViewRuleAddress;
   to: number[];
 }
 
 export interface RemoveViewRuleMutation {
   op: 'removeViewRule';
-  id: string;
+  id: ViewSelector;
   address: ViewRuleAddress;
 }
 
@@ -285,75 +286,75 @@ export interface RemoveGlobalMutation {
 
 export interface RemoveViewMutation {
   op: 'removeView';
-  id: string;
+  id: ViewSelector;
   /** Remove the referring constructs instead of rejecting (lc4m-15.30 FR-001) */
   cascade?: boolean;
 }
 
 export interface AddViewFlowMutation {
   op: 'addViewFlow';
-  id: string;
+  id: ViewSelector;
   path: number[];
   flow: ViewFlowSpec;
 }
 
 export interface AddViewFlowPartMutation {
   op: 'addViewFlowPart';
-  id: string;
+  id: ViewSelector;
   path: number[];
   part: ViewFlowPartSpec;
 }
 
 export interface UpdateViewFlowMutation {
   op: 'updateViewFlow';
-  id: string;
+  id: ViewSelector;
   address: ViewFlowAddress;
   patch: ViewFlowTitlePatch;
 }
 
 export interface UpdateViewFlowPartMutation {
   op: 'updateViewFlowPart';
-  id: string;
+  id: ViewSelector;
   address: ViewFlowAddress;
   patch: ViewFlowTitlePatch;
 }
 
 export interface RemoveViewFlowPartMutation {
   op: 'removeViewFlowPart';
-  id: string;
+  id: ViewSelector;
   address: ViewFlowAddress;
 }
 
 export interface AddViewStepMutation {
   op: 'addViewStep';
-  id: string;
+  id: ViewSelector;
   step: ViewStepSpec;
   path?: number[];
 }
 
 export interface UpdateViewStepMutation {
   op: 'updateViewStep';
-  id: string;
+  id: ViewSelector;
   address: ViewStepAddress;
   patch: ViewStepPatch;
 }
 
 export interface MoveViewStepMutation {
   op: 'moveViewStep';
-  id: string;
+  id: ViewSelector;
   from: ViewStepAddress;
   to: number[];
 }
 
 export interface RemoveViewStepMutation {
   op: 'removeViewStep';
-  id: string;
+  id: ViewSelector;
   address: ViewStepAddress;
 }
 
 export interface AddViewParallelMutation {
   op: 'addViewParallel';
-  id: string;
+  id: ViewSelector;
   path?: number[];
   statements?: number[][];
   steps?: ViewStepSpec[];
@@ -871,6 +872,26 @@ function requireString(obj: JsonObject, key: string, path: string): void {
         : `expected a non-empty string, got ${describeValue(value)}`,
     );
   }
+}
+
+/** Whether `op` selects one existing view by its `id` (a view selector). */
+function selectsView(op: Mutation['op']): boolean {
+  const fields: Readonly<Record<string, FieldSpec>> = MUTATION_FIELDS[op];
+  return fields.id?.kind === 'viewSelector';
+}
+
+/**
+ * Check the view selector `id` of a mutation (P6): a non-empty view id, or a
+ * well-formed unnamed view address, refused on `id`, `id.file` or
+ * `id.occurrence`.
+ */
+function requireViewSelector(obj: JsonObject, op: Mutation['op'], path: string): void {
+  const value = obj.id;
+  if (value === undefined || typeof value === 'string') {
+    requireString(obj, 'id', path);
+    return;
+  }
+  formChecks(op, path, () => checkViewSelector(value, 'id'));
 }
 
 function optionalString(obj: JsonObject, key: string, path: string): void {
@@ -1442,12 +1463,14 @@ const VIEW_TYPES: ReadonlyArray<AddViewMutation['type']> = ['element', 'dynamic'
  * - `number`: a number;
  * - `nullableNumber`: as `number`, plus an `--unset-<field>` flag passing `null`;
  * - `tags`: the identifier list `tags` — a JSON array of strings, or a comma-separated list;
+ * - `viewSelector`: the view selector `id` — a view id, or an unnamed view address `{ file, occurrence }`
+ *   (CLI: `--id` as a literal string, or `--view-address` as JSON);
  * - `json`: a JSON value (every other list, every object).
  */
 export type FieldKind =
   | 'string' | 'nullableString' | 'text' | 'nullableText'
   | 'presenceBoolean' | 'valueBoolean' | 'nullableBoolean'
-  | 'number' | 'nullableNumber' | 'tags' | 'json';
+  | 'number' | 'nullableNumber' | 'tags' | 'viewSelector' | 'json';
 
 /** A field of an operation: its value kind, and `required` when the operation cannot omit it. */
 export interface FieldSpec {
@@ -1473,6 +1496,7 @@ type KindsFor<K, T> =
   : [T] extends [number] ? 'number'
   : [T] extends [number | null] ? 'nullableNumber'
   : K extends 'tags' ? ([T] extends [string[]] ? ([string[]] extends [T] ? 'tags' : never) : never)
+  : [T] extends [ViewSelector] ? ([ViewSelector] extends [T] ? 'viewSelector' : [T] extends [object] ? 'json' : never)
   : [T] extends [object] ? 'json'
   : never;
 
@@ -1500,6 +1524,7 @@ const valueBool = { kind: 'valueBoolean' } as const;
 const num = { kind: 'number' } as const;
 const tagList = { kind: 'tags' } as const;
 const json = { kind: 'json' } as const;
+const reqView = { kind: 'viewSelector', required: true } as const;
 const reqJson = { kind: 'json', required: true } as const;
 
 const relationshipExtendFields = {
@@ -1766,7 +1791,7 @@ export const MUTATION_FIELDS = {
   updateDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num, ...extendPatchFields },
   removeDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num },
   updateView: {
-    id: reqStr,
+    id: reqView,
     title: nullText,
     description: nullText,
     tags: tagList,
@@ -1777,11 +1802,11 @@ export const MUTATION_FIELDS = {
     variant: nullStr,
     folder: nullStr,
   },
-  addViewRule: { id: reqStr, rule: reqJson, before: json, into: json },
-  replaceViewRule: { id: reqStr, address: reqJson, rule: reqJson },
-  updateViewRule: { id: reqStr, address: reqJson, patch: reqJson },
-  moveViewRule: { id: reqStr, from: reqJson, to: reqJson },
-  removeViewRule: { id: reqStr, address: reqJson },
+  addViewRule: { id: reqView, rule: reqJson, before: json, into: json },
+  replaceViewRule: { id: reqView, address: reqJson, rule: reqJson },
+  updateViewRule: { id: reqView, address: reqJson, patch: reqJson },
+  moveViewRule: { id: reqView, from: reqJson, to: reqJson },
+  removeViewRule: { id: reqView, address: reqJson },
   updateViewsBlock: { block: reqJson, folder: nullStr },
   addViewsBlockStyle: { block: reqJson, rule: reqJson, before: json },
   updateViewsBlockStyle: { block: reqJson, address: reqJson, patch: reqJson },
@@ -1796,17 +1821,17 @@ export const MUTATION_FIELDS = {
   removeGlobalRule: { type: reqStr, name: reqStr, address: reqJson },
   renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
   removeGlobal: { type: reqStr, name: reqStr, cascade: presence },
-  removeView: { id: reqStr, cascade: presence },
-  addViewFlow: { id: reqStr, path: reqJson, flow: reqJson },
-  addViewFlowPart: { id: reqStr, path: reqJson, part: reqJson },
-  updateViewFlow: { id: reqStr, address: reqJson, patch: reqJson },
-  updateViewFlowPart: { id: reqStr, address: reqJson, patch: reqJson },
-  removeViewFlowPart: { id: reqStr, address: reqJson },
-  addViewStep: { id: reqStr, step: reqJson, path: json },
-  updateViewStep: { id: reqStr, address: reqJson, patch: reqJson },
-  moveViewStep: { id: reqStr, from: reqJson, to: reqJson },
-  removeViewStep: { id: reqStr, address: reqJson },
-  addViewParallel: { id: reqStr, path: json, statements: json, steps: json },
+  removeView: { id: reqView, cascade: presence },
+  addViewFlow: { id: reqView, path: reqJson, flow: reqJson },
+  addViewFlowPart: { id: reqView, path: reqJson, part: reqJson },
+  updateViewFlow: { id: reqView, address: reqJson, patch: reqJson },
+  updateViewFlowPart: { id: reqView, address: reqJson, patch: reqJson },
+  removeViewFlowPart: { id: reqView, address: reqJson },
+  addViewStep: { id: reqView, step: reqJson, path: json },
+  updateViewStep: { id: reqView, address: reqJson, patch: reqJson },
+  moveViewStep: { id: reqView, from: reqJson, to: reqJson },
+  removeViewStep: { id: reqView, address: reqJson },
+  addViewParallel: { id: reqView, path: json, statements: json, steps: json },
 } as const satisfies OperationFieldTable;
 
 /** The names `apply` accepts in a mutation of `op`: `op` and the operation's fields. */
@@ -1850,6 +1875,8 @@ export function deploymentRelationshipSelector(
  * the `apply` file), e.g. `mutations[2].links[0].url`.
  */
 export function validateMutation(m: JsonObject, path: string): void {
+  // The view selector is checked before anything else of its mutation (P6).
+  if (isKnownOp(m.op) && selectsView(m.op)) requireViewSelector(m, m.op, path);
   if (isKnownOp(m.op)) rejectUnknownFields(m, acceptedFields(m.op), path, `op '${m.op}'`);
   switch (m.op) {
     case 'addImport':
@@ -2123,7 +2150,6 @@ export function validateMutation(m: JsonObject, path: string): void {
       });
       return;
     case 'updateView':
-      requireString(m, 'id', path);
       optionalText(m, 'title', path, true);
       optionalText(m, 'description', path, true);
       optionalStringArray(m, 'tags', path);
@@ -2143,28 +2169,23 @@ export function validateMutation(m: JsonObject, path: string): void {
       });
       return;
     case 'addViewRule':
-      requireString(m, 'id', path);
       requireRule(m, 'rule', path);
       ruleAddressAt(m, 'before', path, false);
       ruleAddressAt(m, 'into', path, false);
       return;
     case 'replaceViewRule':
-      requireString(m, 'id', path);
       ruleAddressAt(m, 'address', path, true);
       requireRule(m, 'rule', path);
       return;
     case 'updateViewRule':
-      requireString(m, 'id', path);
       ruleAddressAt(m, 'address', path, true);
       requireRulePatch(m, 'patch', path);
       return;
     case 'moveViewRule':
-      requireString(m, 'id', path);
       ruleAddressAt(m, 'from', path, true);
       pathAt(m, 'to', path, true);
       return;
     case 'removeViewRule':
-      requireString(m, 'id', path);
       ruleAddressAt(m, 'address', path, true);
       return;
     case 'updateViewsBlock':
@@ -2245,12 +2266,10 @@ export function validateMutation(m: JsonObject, path: string): void {
       formChecks('addGlobalStyle', path, () => checkStyle(m.style as ElementStyle | undefined, 'element', undefined));
       return;
     case 'removeView':
-      requireString(m, 'id', path);
       optionalBoolean(m, 'cascade', path);
       return;
     case 'addViewFlow':
     case 'addViewFlowPart':
-      requireString(m, 'id', path);
       formChecks(m.op, path, () => {
         checkFlowPath(m.path, 'path');
         if (m.op === 'addViewFlow') checkViewFlowSpec(m.flow);
@@ -2259,37 +2278,30 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'updateViewFlow':
     case 'updateViewFlowPart':
-      requireString(m, 'id', path);
       formChecks(m.op, path, () => {
         checkFlowAddress(m.address);
         checkFlowTitlePatch(m.patch);
       });
       return;
     case 'removeViewFlowPart':
-      requireString(m, 'id', path);
       formChecks(m.op, path, () => checkFlowAddress(m.address));
       return;
     case 'addViewStep':
-      requireString(m, 'id', path);
       formChecks(m.op, path, () => checkStructuredStep(m.step, 'step'));
       pathAt(m, 'path', path, false);
       return;
     case 'updateViewStep':
-      requireString(m, 'id', path);
       requireStepAddress(m, 'address', path);
       formChecks(m.op, path, () => checkStructuredStep(m.patch, 'patch', true));
       return;
     case 'moveViewStep':
-      requireString(m, 'id', path);
       requireStepAddress(m, 'from', path);
       pathAt(m, 'to', path, true);
       return;
     case 'removeViewStep':
-      requireString(m, 'id', path);
       requireStepAddress(m, 'address', path);
       return;
     case 'addViewParallel':
-      requireString(m, 'id', path);
       pathAt(m, 'path', path, false);
       optionalStatements(m, path);
       optionalSteps(m, path);

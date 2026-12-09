@@ -165,6 +165,7 @@ A command's flags are its operation's fields in kebab-case (`viewId` → `--view
 | a switch that matters only when on (`cascade`, `bidirectional`, `shared`) | `--field`, without a value | `--cascade` |
 | a number (`occurrence`) | `--field <number>`, a JSON number | `--occurrence 2` |
 | `tags` | a value that is, as a whole, a JSON array of strings is that list; any other value is a comma-separated list, items trimmed and empty items dropped; `--tags ''` means not given; `--tags '[]'` is the empty list | `--tags internal,backend`, `--tags '["internal"]'` |
+| a view selector (`id` of the view writes) | `--id <text>`, a view id taken literally, or `--view-address <json>`, an unnamed view's address `{"file":…,"occurrence":…}`; both, or neither, are rejected on `--id`; invalid JSON or a wrong shape is rejected on `--view-address`, a bad part on `--view-address.file` or `--view-address.occurrence` | `update-view --view-address '{"file":"views.c4","occurrence":2}' --title Overview` |
 | any other list (`includes`, whose items may contain commas) and every object or list of objects (`links`, `metadata`, `style`, `patch`, `rule`, `step`, `steps`, `address`, `position`, endpoints) | the JSON value as the flag's text | `--links '[{"url":"https://example.com"}]'` |
 
 Use `--style '{"color":null}'` to clear an authored style field on `update-element`, `update-deployment-node`, `update-deployment-instance`, `update-relationship` or `update-deployment-relationship`. You can mix cleared fields and new values in the same JSON object.
@@ -253,7 +254,7 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 | `list-views` | `listViews` | `--type`, `--file` |
 | `list-views-blocks` | `listViewsBlocks` | `--file` |
 | `get-globals` | `getGlobals` | — |
-| `get-view` | `getView` | `--id` |
+| `get-view` | `getView` | `--id` or `--view-address` |
 | `list-deployment-nodes` | `listDeploymentNodes` | `--kind`, `--parent-id` |
 | `get-deployment-node` | `getDeploymentNode` | `--id` |
 | `get-deployment-node-kind` | `getDeploymentNodeKind` | `--kind` |
@@ -261,7 +262,7 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 | `get-deployment-instance` | `getDeploymentInstance` | `--id` |
 | `list-deployment-relationships` | `listDeploymentRelationships` | `--source`, `--target`, `--kind` |
 
-A `get-*` command whose construct does not exist exits 1 with the reason on stderr (`View 'nope' not found`) and nothing on stdout. `get-specification` of a model without a specification succeeds (`--json` prints `null`), and so does an empty list. An unnamed view is listed by `list-views` and cannot be addressed by `get-view`.
+A `get-*` command whose construct does not exist exits 1 with the reason on stderr (`View 'nope' not found`) and nothing on stdout. `get-specification` of a model without a specification succeeds (`--json` prints `null`), and so does an empty list. `list-views` prints an unnamed view's address `<file> #<occurrence>` in place of its id (`list-views-blocks` keeps `<unnamed>`); `get-view --view-address '{"file":"views.c4","occurrence":1}'` selects it and prints an `Address` line in that form instead of the `ID` line. An address past the end, or into a file that is not loaded, is not found (exit 1).
 
 `get-element --source` prints the exact declaration slice followed by a LF.
 With `--json` it prints the slice as a JSON string followed by a LF. The slice

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Select an unnamed element view by its address `{ file, occurrence }`, reported by `listViews` and `getView`, in `getView`, `updateView`, `removeView` and the rule writes through the SDK, CLI (`--view-address`) or batch; the CLI lists it as `<file> #<occurrence>`. (lc4m-59, lc4m-59.2.2.3)
 - Report view identity refusals as `ViewIdentityError` with a stable `reason` and the incompatible items or conflicting bindings, printed by the CLI and batch apply in the `[reason]` form; a failed generated-view read throws `GeneratedViewsUnavailableError`. (lc4m-59, lc4m-59.2.2.2)
 
 ## [0.21.0] - 2026-12-08

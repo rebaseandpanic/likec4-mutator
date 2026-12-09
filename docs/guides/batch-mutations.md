@@ -373,7 +373,7 @@ Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `o
 
 ### View operations
 
-Every view write of the library is an op with the same fields as its arguments — `id`, then its options (see [Views › Writing](views.md#writing-views) for what each write does and rejects):
+Every view write of the library is an op with the same fields as its arguments — `id`, then its options (see [Views › Writing](views.md#writing-views) for what each write does and rejects). `id` is the view selector: a view id, or an unnamed view's address `{ "file": "views.c4", "occurrence": 2 }` as `listViews` reports it. It is checked before every other field of its mutation, unknown fields included: a malformed selector is refused on `mutations[i].id`, `mutations[i].id.file` or `mutations[i].id.occurrence`. An address is resolved when its mutation runs, against the numbering left by the mutations before it: after `removeView` of `{ file: F, occurrence: 1 }`, the next mutation's `{ file: F, occurrence: 1 }` is the file's former second unnamed view.
 
 | op | fields besides `op` and `id` |
 | --- | --- |

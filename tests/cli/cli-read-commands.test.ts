@@ -3,7 +3,7 @@
  * mode prints with `--json` the value of the library method it maps to for
  * the same arguments (US-3, SC-008, D138, INV-6 exception 3), a missing
  * `get-*` construct exits 1 while an absent specification and empty lists
- * succeed (D148), an unnamed view is listed but not addressable, the new
+ * succeed (D148), an unnamed view is listed with its address (lc4m-59), the new
  * commands print readable text naming what they read, and `list-elements`
  * keeps its text (INV-6).  `list-views-blocks` and `get-globals` join
  * them (lc4m-15.32.1 rows 9, 11).
@@ -422,8 +422,8 @@ describe('row 28: a missing get-* exits 1; no specification and empty lists succ
 // Row 29: an unnamed view
 // ---------------------------------------------------------------------------
 
-describe('row 29: an unnamed view is listed and not addressable', SLOW, () => {
-  it('list-views holds it; get-view with the id it reports exits 1', async () => {
+describe('row 29: an unnamed view is listed with its address; the native id is not addressable', SLOW, () => {
+  it('list-views holds it; get-view with the id it reports exits 1, with its address prints it', async () => {
     const mutator = await mutatorOf(RICH);
     const views = mutator.listViews();
     const unnamed = views.filter((v) => v.id === null);
@@ -437,6 +437,12 @@ describe('row 29: an unnamed view is listed and not addressable', SLOW, () => {
     const get = await read(RICH, ['get-view', '--id', id]);
     expect(get.code).toBe(1);
     expect(get.stdout).toBe('');
+    // lc4m-59 US-2: the address it is listed with selects it.
+    const address = unnamed[0].address;
+    expect(address).toBeDefined();
+    const byAddress = await read(RICH, ['get-view', '--view-address', JSON.stringify(address), '--json']);
+    expect([byAddress.code, byAddress.stderr]).toEqual([0, '']);
+    expect(JSON.parse(byAddress.stdout)).toStrictEqual(asJson(unnamed[0]));
   });
 });
 

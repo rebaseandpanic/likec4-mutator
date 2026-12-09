@@ -163,6 +163,12 @@ export interface ViewDeclaration {
   document: number;
   /** How many declarations of the workspace carry this id (1 when unique; 1 for an unnamed view) */
   declarationCount: number;
+  /**
+   * Unnamed element views only: the 1-based position among the unnamed
+   * element views of its document, in source order over every `views` block
+   * of the document (its address with the file)
+   */
+  occurrence?: number;
   /** Body members merged in source order */
   members: ViewBodyMember[];
   /** Tag groups of the body's tag list in source order (`#a #b, #c` → `[['a', 'b'], ['c']]`) */
@@ -238,6 +244,7 @@ export class ViewIndex {
   constructor(documents: ReadonlyArray<WorkspaceDocumentAst | WorkspaceDocument>, fileKey?: (file: string) => string) {
     this.documents = mergeOrder(documents.map(toWorkspaceDocument), fileKey);
     this.documents.forEach(({ file, ast }, document) => {
+      let unnamed = 0;
       ((ast.views ?? []) as ViewsBlockNode[]).forEach((block, ordinal) => {
         const entry = readBlock(block, file, document, ordinal);
         this.blockList.push(entry);
@@ -245,6 +252,7 @@ export class ViewIndex {
           const type = VIEW_TYPES[node.$type ?? ''];
           if (!type) continue;
           const declaration = readDeclaration(node, type, entry, file, document);
+          if (declaration.id === undefined && type === 'element') declaration.occurrence = ++unnamed;
           entry.declarations.push(declaration);
           this.list.push(declaration);
           for (const statement of declaration.steps) indexStepReferences(statement, this.stepReferences);
