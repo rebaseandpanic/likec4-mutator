@@ -5,8 +5,10 @@
  * classified before the write and checked after it, per interpretation.
  *
  *  - **Interpretations.**  A flat mutator has one, `'default'`; a workspace
- *    mutator has one per project that reads an edited file
- *    ({@link ViewBindingCheck.affectedInterpretations}).
+ *    mutator checks each project that reads an edited file, and each other
+ *    project that reads a file one of them reads: a reference in a
+ *    read-only shared file is checked in every project that reads it
+ *    ({@link ViewBindingCheck.checkedInterpretations}).
  *  - **Physical keys (P2).**  A declaration is identified by its file and
  *    the offset of its name token — for an unnamed element view, the `view`
  *    keyword of its header — never by its id or FQN: two physical `app`
@@ -206,6 +208,20 @@ export class ViewBindingCheck {
   }
 
   /**
+   * The interpretations whose references a write of `files` is checked in
+   * (spec "Write permissions"): those of {@link affectedInterpretations},
+   * and every other project that reads a file one of them reads — a
+   * reference in a read-only shared file is one physical reference in
+   * every project that reads it, whose bindings must all be proven.
+   */
+  checkedInterpretations(files: Iterable<string>): string[] {
+    const affected = this.affectedInterpretations(files);
+    if (!this.projects) return affected;
+    const read = new Set(this.projects.filter(({ id }) => affected.includes(id)).flatMap(({ files: projectFiles }) => projectFiles));
+    return this.projects.filter(({ files: projectFiles }) => projectFiles.some((file) => read.has(file))).map(({ id }) => id);
+  }
+
+  /**
    * Apply the Binding rule to every reference of `before` that survives the
    * write (paired through `rewritten`; references in deleted text are left
    * out), and record each one's binding for
@@ -281,13 +297,17 @@ export class ViewBindingCheck {
   /**
    * Refuse what {@link requireBindingRule} recorded, on `field`: first, as a
    * {@link ViewIdentityError} `interpretation-conflict`, every physical
-   * reference the rule refuses in some interpretations that read it and
-   * accepts in others, with its binding in each; then the first reference
-   * it refuses in every interpretation that reads it, in the released form.
+   * reference the rule refuses in some interpretation while its bindings
+   * differ across the interpretations that read it (spec "Edge cases":
+   * `edited` in one, `other` or `none` in another, or two other
+   * declarations), with its binding in each; then the first reference it
+   * refuses, in the released form.
    */
   rejectDivergentBindings(field: string): void {
+    const differ = (bindings: readonly ReferenceBinding[]): boolean =>
+      new Set(bindings.map(({ project: _, ...binding }) => JSON.stringify(binding))).size > 1;
     const conflicts = [...this.references.values()]
-      .filter(({ bindings, refused }) => refused.size > 0 && refused.size < bindings.length)
+      .filter(({ bindings, refused }) => refused.size > 0 && differ(bindings))
       .map(({ item, bindings }): ConflictingReference => ({ ...item, bindings: [...bindings] }));
     if (conflicts.length > 0) {
       throw new ViewIdentityError(

@@ -6547,7 +6547,7 @@ export class LikeC4Mutator {
     }
     if (staged.size === 0) return [];
     const carry = carryLocations(copies, strict !== undefined || authored !== undefined);
-    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored, verifyProjects);
+    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored, verification);
     else if (verify || strict || authored || verifyProjects) {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
@@ -6562,7 +6562,7 @@ export class LikeC4Mutator {
         if (authored) requireAuthoredBindings(before, next, carry, field, 'default', authored, moved);
       }
     }
-    if (typeof verification === 'object') verification.complete();
+    else if (typeof verification === 'object') verification.complete();
     const previous = this.snapshot();
     try {
       for (const [file, doc] of staged) {
@@ -6618,8 +6618,8 @@ export class LikeC4Mutator {
 
   /**
    * The verification of a staged view identity write by `check` (pass it
-   * to {@link applyEditGroups}): in each interpretation that reads one of
-   * `files`, the Binding rule over the staged documents, with what `staged`
+   * to {@link applyEditGroups}): in each interpretation it checks for a
+   * write of `files` ({@link ViewBindingCheck.checkedInterpretations}), the Binding rule over the staged documents, with what `staged`
    * gives for the staged carry — the text moved and rewritten on purpose,
    * and the edited declaration's key token before and after the write;
    * then, after every interpretation, the refusals it recorded, on `field`.
@@ -6628,7 +6628,7 @@ export class LikeC4Mutator {
     check: ViewBindingCheck, field: string, files: Iterable<string>,
     staged: (carry: CarryReferenceLocation) => { rewritten: Omit<RewrittenText, 'carry'>; edited: EditedDeclaration },
   ): ProjectEditVerification {
-    const affected = new Set(check.affectedInterpretations(files));
+    const affected = new Set(check.checkedInterpretations(files));
     return {
       each: (project, current, prospective, before, after, carry) => {
         if (!affected.has(project)) return;
@@ -6653,8 +6653,12 @@ export class LikeC4Mutator {
     verify?: VerifyReferenceGeneration,
     strict?: DeclarationReferenceCheck,
     authored?: AuthoredReferenceCheck,
-    verifyProjects?: VerifyProjectEdit,
+    verification?: VerifyProjectEdit | ProjectEditVerification,
   ): void {
+    const verifyProjects = typeof verification === 'function' ? verification : verification?.each;
+    // A verification of every interpretation sees each project before any refusal of one (lc4m-59 P1).
+    const complete = typeof verification === 'object' ? verification.complete : undefined;
+    let deferred: InvalidWriteError | undefined;
     const documents = new Map([...this.documents, ...staged]);
     const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })), undefined, workspaceKey);
     const indexes = this.buildProjectIndexes(documents, workspace)!;
@@ -6669,20 +6673,27 @@ export class LikeC4Mutator {
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
       if (selected) verify?.(after.snapshot, after.catalogue, documents, after.workspace, after.deployments);
       verifyProjects?.(project.id, current, prospective, before.workspace, after.workspace, carry);
-      if (strict) this.rejectUnprovenDeclarationReferences(before, after, carry, strict, project.id);
-      if (authored) {
-        if (authored.checksUnresolvedReceivers) {
-          rejectNewExtensionReceivers(current, prospective, before.workspace, after.workspace, carry, field);
+      try {
+        if (strict) this.rejectUnprovenDeclarationReferences(before, after, carry, strict, project.id);
+        if (authored) {
+          if (authored.checksUnresolvedReceivers) {
+            rejectNewExtensionReceivers(current, prospective, before.workspace, after.workspace, carry, field);
+          }
+          requireAuthoredBindings(before, after, carry, field, project.id, selected ? authored : { ...authored, substitute: undefined }, moved);
+          continue;
         }
-        requireAuthoredBindings(before, after, carry, field, project.id, selected ? authored : { ...authored, substitute: undefined }, moved);
-        continue;
+        const offending = changedContributionReference(before.snapshot, after.snapshot, carry, entry =>
+          !isReplacedReference(entry, strict?.replaced) &&
+          (!selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item'), carryDeclaration);
+        if (!offending) continue;
+        throw projectReferenceError(project.id, field, offending.entry);
+      } catch (error) {
+        if (!complete || !(error instanceof InvalidWriteError)) throw error;
+        deferred ??= error;
       }
-      const offending = changedContributionReference(before.snapshot, after.snapshot, carry, entry =>
-        !isReplacedReference(entry, strict?.replaced) &&
-        (!selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item'), carryDeclaration);
-      if (!offending) continue;
-      throw projectReferenceError(project.id, field, offending.entry);
     }
+    complete?.();
+    if (deferred) throw deferred;
   }
 
   private applyAuthoredDeclarationUpdate(
