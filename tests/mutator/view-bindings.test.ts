@@ -169,3 +169,20 @@ describe('F2: an element reference whose name has several candidates is not prov
     expect(mutator.serialize()).toEqual({ 'a.c4': source });
   });
 });
+
+describe('F3: a reference keeps its pair when the view type changes its description', () => {
+  it('`include app` of `view v`, staged as `deployment view v`, still links to model app: the conversion passes the Binding rule', () => {
+    const source = 'specification { element system }\nmodel { app = system }\nviews {\n  view v {\n    include app\n  }\n}\n';
+    const mutator = LikeC4Mutator.fromFiles({ 'a.c4': source });
+    const key = viewKey(mutator, 'v');
+    const inserted = 'deployment ';
+    const converted = source.replace('  view v', `  ${inserted}view v`);
+    const after = { file: key.file, range: { offset: key.range.offset + inserted.length, end: key.range.end + inserted.length } };
+    const at = source.indexOf('  view v') + 2;
+
+    const error = stageVerified(mutator, 'type', { 'a.c4': [{ offset: at, end: at, newText: inserted }] }, { before: key, after });
+
+    expect(error).toBeUndefined();
+    expect(mutator.serialize()).toEqual({ 'a.c4': converted });
+  });
+});

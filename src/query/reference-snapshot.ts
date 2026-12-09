@@ -219,10 +219,13 @@ export interface LocationPairingOptions {
  * its location after the write (lc4m-59 P2): through `rewritten` for a
  * reference the write rewrites on purpose, else through the staged
  * `carry`, else through the moved-text carry; the reference of `after`
- * must start there and have the same role.  A reference none of them
+ * must start there and have the same structural role (`entry.role`: the
+ * description changes with the view type, e.g. on a conversion), and,
+ * when several do, the same text.  A reference none of the carries
  * carries lies in text the write deleted and is left out.  The second
  * member of a pair is undefined when the carried location holds no such
- * reference: the reference has no identifiable site after the write.
+ * reference, or several: the reference has no identifiable site after the
+ * write.  What it links to is for the caller to check on the pair.
  */
 export function pairReferencesByLocation(
   before: ReferenceSnapshot,
@@ -231,13 +234,19 @@ export function pairReferencesByLocation(
   options: LocationPairingOptions = {},
 ): Array<readonly [ReferenceRecord, ReferenceRecord | undefined]> {
   const site = (file: string, offset: number, role: string) => JSON.stringify([file, offset, role]);
-  const at = new Map(after.records.map((record) => [site(record.file, record.entry.range.offset, record.role), record]));
+  const at = new Map<string, ReferenceRecord[]>();
+  for (const record of after.records) {
+    const key = site(record.file, record.entry.range.offset, record.entry.role);
+    at.set(key, [...(at.get(key) ?? []), record]);
+  }
   const pairs: Array<readonly [ReferenceRecord, ReferenceRecord | undefined]> = [];
   for (const record of before.records) {
     const old = { file: record.file, range: record.entry.range };
     const location = options.rewritten?.get(referenceLocationKey(old)) ?? carry(old) ?? options.movedCarry?.(old);
     if (!location) continue;
-    pairs.push([record, at.get(site(location.file, location.range.offset, record.role))]);
+    const found = at.get(site(location.file, location.range.offset, record.entry.role)) ?? [];
+    const candidates = found.length > 1 ? found.filter(({ text }) => text === record.text) : found;
+    pairs.push([record, candidates.length === 1 ? candidates[0] : undefined]);
   }
   return pairs;
 }
