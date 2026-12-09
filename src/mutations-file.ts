@@ -1869,14 +1869,23 @@ export function deploymentRelationshipSelector(
 }
 
 /**
+ * Check the view selector `id` of a mutation whose operation selects a view
+ * (P6), the first check of {@link validateMutation}: a transport that
+ * decodes other fields first (the operation commands) calls it before them,
+ * so a malformed selector is refused before any other input (US-2).
+ */
+export function validateViewSelector(m: JsonObject, path: string): void {
+  if (isKnownOp(m.op) && selectsView(m.op)) requireViewSelector(m, m.op, path);
+}
+
+/**
  * Validate one mutation object: its fields and their shapes, unknown fields,
  * and the value checks that need no loaded files.  A violation is a
  * {@link MutationsFileError} whose path starts with `path` (`mutations[2]` in
  * the `apply` file), e.g. `mutations[2].links[0].url`.
  */
 export function validateMutation(m: JsonObject, path: string): void {
-  // The view selector is checked before anything else of its mutation (P6).
-  if (isKnownOp(m.op) && selectsView(m.op)) requireViewSelector(m, m.op, path);
+  validateViewSelector(m, path);
   if (isKnownOp(m.op)) rejectUnknownFields(m, acceptedFields(m.op), path, `op '${m.op}'`);
   switch (m.op) {
     case 'addImport':

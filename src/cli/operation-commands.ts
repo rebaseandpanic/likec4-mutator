@@ -14,7 +14,7 @@
  */
 import type { Command } from 'commander';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
-import { MUTATION_FIELDS, type Mutation, validateMutation } from '../mutations-file.js';
+import { MUTATION_FIELDS, type Mutation, validateMutation, validateViewSelector } from '../mutations-file.js';
 import { type OperationOutcome, runOperation } from '../operations/run-operation.js';
 import { addFieldOptions, asFlagError, COMMAND_ROOT, decodeFieldOptions, type FieldFlag, fieldFlags, kebabCase, normalizeWriteFileSelectors } from './encoding.js';
 import { loadWorkspace, writeWorkspaceOutput } from './files.js';
@@ -145,6 +145,8 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
     .option('--json', 'Print {"operation", "result"} as JSON instead of text')
     .action(context.action(async (opts: Record<string, unknown> & { dir: string; project?: string; output?: string; json?: boolean }) => {
       try {
+        // The view selector is decoded and checked before any other flag (US-2, INV-6).
+        validateViewSelector({ op, ...decodeFieldOptions(flags.filter(({ kind }) => kind === 'viewSelector'), opts) }, COMMAND_ROOT);
         const fields = { op, ...decodeFieldOptions(flags, opts) };
         validateMutation(fields, COMMAND_ROOT);
         const mutation = fields as Mutation;
