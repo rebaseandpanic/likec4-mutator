@@ -233,3 +233,7 @@ None.
 5. Cross-file move.
 6. Generated view reads and the `generated-view` refusal.
 7. CLI, batch, user guides and coverage matrix for all of the above.
+
+## Changelog
+
+- 2026-12-09 · Repair after READY (Stage 5 completeness critic, finding B1; owner decision A, coordinator). Changed: the "Write permissions" paragraph at the top of "Scenarios and acceptance"; the edge cases about shared files and moves between files; SC-001, SC-005, SC-006; the decision log. Why: a file read by several projects is always read-only under the released loader (src/workspace/discovery.ts:188-198), so scenarios that edited such a file were unreachable. Rebuilt below: plan T007-T009, gates and traceability; test rows R021-R024, R032-R034, R038, R043, R044, R047, R052, R076, R078; task bodies T007-T010, T013 (a032a4d and the Skein bodies). Re-check: the reviews of the waves with these tasks (residual ОСТ-5-1).
