@@ -197,6 +197,51 @@ export function changedContributionReference(
   return undefined;
 }
 
+/** The text of a location, for maps keyed by it: equal for equal files and ranges. */
+export function referenceLocationKey({ file, range }: ReferenceLocation): string {
+  return JSON.stringify([file, range.offset, range.end]);
+}
+
+/** How {@link pairReferencesByLocation} carries a reference of `before` to its location after the write. */
+export interface LocationPairingOptions {
+  /** Text moved to another file: its carry (`renderMovedDeclaration(...).carry`), tried when the staged carry has none */
+  movedCarry?: CarryReferenceLocation;
+  /**
+   * The references the write rewrites on purpose, keyed by
+   * {@link referenceLocationKey} of their location before the write: their
+   * location after it
+   */
+  rewritten?: ReadonlyMap<string, ReferenceLocation>;
+}
+
+/**
+ * Pair each reference of `before` with the reference of `after` written at
+ * its location after the write (lc4m-59 P2): through `rewritten` for a
+ * reference the write rewrites on purpose, else through the staged
+ * `carry`, else through the moved-text carry; the reference of `after`
+ * must start there and have the same role.  A reference none of them
+ * carries lies in text the write deleted and is left out.  The second
+ * member of a pair is undefined when the carried location holds no such
+ * reference: the reference has no identifiable site after the write.
+ */
+export function pairReferencesByLocation(
+  before: ReferenceSnapshot,
+  after: ReferenceSnapshot,
+  carry: CarryReferenceLocation,
+  options: LocationPairingOptions = {},
+): Array<readonly [ReferenceRecord, ReferenceRecord | undefined]> {
+  const site = (file: string, offset: number, role: string) => JSON.stringify([file, offset, role]);
+  const at = new Map(after.records.map((record) => [site(record.file, record.entry.range.offset, record.role), record]));
+  const pairs: Array<readonly [ReferenceRecord, ReferenceRecord | undefined]> = [];
+  for (const record of before.records) {
+    const old = { file: record.file, range: record.entry.range };
+    const location = options.rewritten?.get(referenceLocationKey(old)) ?? carry(old) ?? options.movedCarry?.(old);
+    if (!location) continue;
+    pairs.push([record, at.get(site(location.file, location.range.offset, record.role))]);
+  }
+  return pairs;
+}
+
 /** Translate an unchanged reference through the source spans the edit plan carried. */
 export function carryReferenceRange(
   range: TextRange,

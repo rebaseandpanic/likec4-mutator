@@ -35,7 +35,7 @@ import {
   type ViewRuleKeyword,
 } from '../parser/grammar.js';
 import { resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
-import type { GlobalType } from '../query/types.js';
+import type { GlobalType, SourceRange } from '../query/types.js';
 import type { CatalogueRole } from '../query/reference-catalogue.js';
 import type { LinkedTarget } from '../query/deployment-resolver.js';
 import type { KindPlaceRole } from '../query/kind-places.js';
@@ -231,6 +231,25 @@ export class GeneratedViewsUnavailableError extends Error {
     this.name = 'GeneratedViewsUnavailableError';
     this.detail = detail;
   }
+}
+
+/**
+ * The refusal of a write that would change, or cannot prove, what a
+ * reference links to in `project`: the reference with its role and 1-based
+ * position, then `detail`, and the reference as a related construct.
+ */
+export function projectReferenceError(
+  project: string, field: string, reference: { file: string; range: SourceRange; description: string; text: string },
+  detail = 'would lose its binding',
+): InvalidWriteError {
+  const { file, range, description, text } = reference;
+  const line = range.line + 1;
+  const column = range.column + 1;
+  return new InvalidWriteError(
+    field,
+    `the ${description} '${text}' in project '${project}' at '${file}:${line}:${column}' ${detail}`,
+    [{ project, file, line, column, range: { ...range }, construct: 'project-reference' }],
+  );
 }
 
 const quote = (value: unknown): string => JSON.stringify(value);

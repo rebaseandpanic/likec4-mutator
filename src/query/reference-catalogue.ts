@@ -171,6 +171,26 @@ export interface CatalogueEntry {
 }
 
 type DeclarationLocation = NonNullable<CatalogueEntry['declaration']>;
+
+/**
+ * What one reference links to by physical declaration (lc4m-59 P1, P2):
+ * the one candidate declaration, with the location of its key token (its
+ * file and the offset of its name token); none; or several candidates.
+ */
+export type PhysicalBinding =
+  | { readonly kind: 'target'; readonly location: DeclarationLocation }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'ambiguous' };
+
+/**
+ * The key token of a view declaration (lc4m-59 P2): its name token, or for
+ * an unnamed element view, which has none, the `view` keyword of its
+ * header.  Undefined for a declaration without a file or CST.
+ */
+export function viewDeclarationLocation(view: ViewDeclaration): DeclarationLocation | undefined {
+  const cst = view.node.$cstNode as CstNode | undefined;
+  return nameLocation(view.file, view.id !== undefined ? GrammarUtils.findNodeForProperty(cst, 'name') : GrammarUtils.findNodeForKeyword(cst, 'view'));
+}
 type DeploymentEvidence = ReadonlyArray<readonly [key: string, location: DeclarationLocation]>;
 
 /** The reference path without the trivia preserved in its authored range. */
@@ -209,6 +229,9 @@ const GLOBAL_DEFINITIONS: ReadonlySet<string> = new Set(['GlobalPredicateGroup',
 const ITEM_LISTS: ReadonlySet<string> = new Set(['Expressions', 'FqnExpressions']);
 
 const VIEW_REFERENCE_TYPES: ReadonlySet<string> = new Set(['ViewRef', 'DynamicViewRef', 'ElementViewRef']);
+
+/** The view types each view reference type accepts (LikeC4's scopes; see `ViewReferenceResolver`). */
+const VIEW_REFERENCE_ROLES: Readonly<Record<string, ViewTargetRole>> = { ViewRef: 'any', DynamicViewRef: 'dynamic', ElementViewRef: 'element' };
 
 /** The rule nodes that reference a global definition, with the reference kind and the property holding the name. */
 const GLOBAL_REFERENCE_TYPES: Readonly<Record<string, { kind: GlobalReferenceKind; property: string }>> = {
@@ -255,6 +278,19 @@ export class ReferenceCatalogue {
   /** Scope and dependency evidence for leaving an already ambiguous authored endpoint alone. */
   deploymentEndpointEvidence(entry: CatalogueEntry): DeploymentEvidence | undefined {
     return this.places.deploymentEndpointEvidence(entry);
+  }
+
+  /**
+   * What `entry` links to by physical declaration (lc4m-59 P1, P2).  The
+   * candidates are those its grammatical reference type admits: for a view
+   * reference, the authored views of its written id of the types the
+   * reference accepts; for an element, deployment or global reference, the
+   * declarations of what it resolves to (none when it does not resolve).
+   * A resolved reference whose declaration, or a declaration along its
+   * path, is not unique is `ambiguous`.
+   */
+  physicalTarget(entry: CatalogueEntry): PhysicalBinding {
+    return this.places.physicalTarget(entry);
   }
 
   /** Prove a deployment target and all physical declarations along its path. */
@@ -566,6 +602,19 @@ class PlaceResolver {
       terminal = entry.declaration ?? this.declarationAt(place, path, target);
     }
     return terminal && [...locations, terminal];
+  }
+
+  physicalTarget(entry: CatalogueEntry): PhysicalBinding {
+    const role = VIEW_REFERENCE_ROLES[entry.node.$type ?? ''];
+    if (role !== undefined) {
+      const candidates = this.viewResolver.viewCandidates(entry.text, role);
+      if (candidates.length === 0) return { kind: 'none' };
+      const location = candidates.length === 1 ? viewDeclarationLocation(candidates[0]!) : undefined;
+      return location ? { kind: 'target', location } : { kind: 'ambiguous' };
+    }
+    if (!entry.target) return { kind: 'none' };
+    const location = this.physicalBinding(entry, false)?.at(-1);
+    return location ? { kind: 'target', location } : { kind: 'ambiguous' };
   }
 
   deploymentTargetBinding({ deployment, element }: { deployment: string; element?: string }): readonly DeclarationLocation[] | undefined {

@@ -42,6 +42,7 @@ import {
 } from '../query/reference-snapshot.js';
 import { buildReferenceCatalogue, referencePath, type CatalogueEntry, type CatalogueRole, type CatalogueTarget, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import { affectedNameHits, newNameCaptures, unmodelledInventory, type UnmodelledName, type UnmodelledNameClass } from '../query/unmodelled.js';
+import { ViewBindingCheck, type EditedDeclaration, type Interpretation, type RewrittenText } from './view-bindings.js';
 import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
 import { isSameHierarchy } from '@likec4/core/utils';
 import type { LikeC4StyleDefaults } from '@likec4/core/styles';
@@ -379,6 +380,7 @@ import {
   checkRulePatch,
   dropsConsumingViews,
   isInRelationExpression,
+  projectReferenceError,
   type ViewRuleText,
 } from './write-checks.js';
 import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './rule-specs.js';
@@ -6514,8 +6516,9 @@ export class LikeC4Mutator {
   private applyEditGroups(
     editsByFile: Map<string, TextEdit[]>, field = 'file', moved?: MovedDeclarations, verify?: VerifyReferenceGeneration,
     strict?: DeclarationReferenceCheck, authored?: AuthoredReferenceCheck,
-    verifyProjects?: VerifyProjectEdit,
+    verification?: VerifyProjectEdit | ProjectEditVerification,
   ): string[] {
+    const verifyProjects = typeof verification === 'function' ? verification : verification?.each;
     for (const file of editsByFile.keys()) this.requireEditable(file, field);
     const staged = new Map<string, ParsedDocument>();
     const copies = new Map<string, SourceCopy[]>();
@@ -6543,11 +6546,12 @@ export class LikeC4Mutator {
         rejectNewExtensionReceivers(this.documents, documents, this.workspace, next.workspace, carry, field);
       }
       if (strict || authored) {
-        const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, deployments: this.deployments };
+        const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, deployments: this.deployments, views: this.views };
         if (strict) this.rejectUnprovenDeclarationReferences(before, next, carry, strict, 'default');
         if (authored) requireAuthoredBindings(before, next, carry, field, 'default', authored, moved);
       }
     }
+    if (typeof verification === 'object') verification.complete();
     const previous = this.snapshot();
     try {
       for (const [file, doc] of staged) {
@@ -6561,6 +6565,72 @@ export class LikeC4Mutator {
       throw error;
     }
     return [...staged.keys()];
+  }
+
+  /**
+   * The Binding rule check of one view identity write (lc4m-59 P1, P2):
+   * its interpretations are the flat `'default'`, or the projects of the
+   * workspace; an interpretation before the write is read from the current
+   * state (the selected project, a flat mutator) or planned from the
+   * project's documents.
+   */
+  private viewBindingCheck(): ViewBindingCheck {
+    const planned = new Map<string, Interpretation>();
+    const projects = this.boundProject ? this.projectInventory!.map(({ id, files }) => ({ id, files })) : undefined;
+    return new ViewBindingCheck(projects, (project) => {
+      let interpretation = planned.get(project);
+      if (!interpretation) {
+        interpretation = this.interpretationBefore(project);
+        planned.set(project, interpretation);
+      }
+      return interpretation;
+    });
+  }
+
+  /** The interpretation `project` (or the flat `'default'`) of the current documents. */
+  private interpretationBefore(project: string): Interpretation {
+    if (!this.boundProject || project === this.boundProject.id) {
+      return {
+        project, documents: this.boundProject ? this.projectDocuments(project, this.documents) : this.documents,
+        catalogue: this.referenceCatalogue(), snapshot: this.referenceSnapshot(), views: this.views, projectAware: this.boundProject !== undefined,
+      };
+    }
+    const documents = this.projectDocuments(project, this.documents);
+    return { project, documents, ...planGeneration(documents, this.projectIndexes!.get(project), project), projectAware: true };
+  }
+
+  /** The documents project `project` reads, from `documents` and the provider documents. */
+  private projectDocuments(project: string, documents: ReadonlyMap<string, ParsedDocument>): Map<string, ParsedDocument> {
+    const { files } = this.projectInventory!.find(({ id }) => id === project)!;
+    return new Map(files.map((file) => [file, documents.get(file) ?? this.providerDocuments.get(file)!]));
+  }
+
+  /**
+   * The verification of a staged view identity write by `check` (pass it
+   * to {@link applyEditGroups}): in each interpretation that reads one of
+   * `files`, the Binding rule over the staged documents, with what `staged`
+   * gives for the staged carry — the text moved and rewritten on purpose,
+   * and the edited declaration's key token before and after the write;
+   * then, after every interpretation, the refusals it recorded, on `field`.
+   */
+  private viewBindingVerification(
+    check: ViewBindingCheck, field: string, files: Iterable<string>,
+    staged: (carry: CarryReferenceLocation) => { rewritten: Omit<RewrittenText, 'carry'>; edited: EditedDeclaration },
+  ): ProjectEditVerification {
+    const affected = new Set(check.affectedInterpretations(files));
+    return {
+      each: (project, current, prospective, before, after, carry) => {
+        if (!affected.has(project)) return;
+        const projectAware = this.boundProject !== undefined;
+        const was = !this.boundProject || project === this.boundProject.id
+          ? this.interpretationBefore(project)
+          : { project, documents: current, ...planGeneration(current, before, project), projectAware };
+        const now = { project, documents: prospective, ...planGeneration(prospective, after, project), projectAware };
+        const { rewritten, edited } = staged(carry);
+        check.requireBindingRule(was, now, { ...rewritten, carry }, edited);
+      },
+      complete: () => check.rejectDivergentBindings(field),
+    };
   }
 
   /** Check all contributions against their own indexes before publishing the staged documents. */
@@ -6583,7 +6653,7 @@ export class LikeC4Mutator {
       const current = new Map(project.files.map(file => [file, this.documents.get(file) ?? this.providerDocuments.get(file)!]));
       const prospective = new Map(project.files.map(file => [file, documents.get(file) ?? this.providerDocuments.get(file)!]));
       const before = selected
-        ? { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, deployments: this.deployments }
+        ? { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, deployments: this.deployments, views: this.views }
         : planGeneration(current, this.projectIndexes!.get(project.id), project.id);
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
       if (selected) verify?.(after.snapshot, after.catalogue, documents, after.workspace, after.deployments);
@@ -7908,6 +7978,14 @@ type VerifyProjectEdit = (
   before: WorkspaceIndex, after: WorkspaceIndex, carry: CarryReferenceLocation,
 ) => void;
 
+/** A verification of every interpretation of a staged edit, completed before anything is published. */
+interface ProjectEditVerification {
+  /** Verify one interpretation: each project of a workspace mutator in turn, or the flat `'default'` */
+  readonly each: VerifyProjectEdit;
+  /** After every interpretation, before the staged documents are published */
+  readonly complete: () => void;
+}
+
 interface ElementMovePlan extends TextRange {
   file: string;
   destination: string;
@@ -8245,17 +8323,6 @@ function carryLocations(copies: ReadonlyMap<string, readonly SourceCopy[]>, uniq
   };
 }
 
-function projectReferenceError(project: string, field: string, entry: CatalogueEntry, detail = 'would lose its binding'): InvalidWriteError {
-  const { file, range, description, text } = entry;
-  const line = range.line + 1;
-  const column = range.column + 1;
-  return new InvalidWriteError(
-    field,
-    `the ${description} '${text}' in project '${project}' at '${file}:${line}:${column}' ${detail}`,
-    [{ project, file, line, column, range: { ...range }, construct: 'project-reference' }],
-  );
-}
-
 /** Append `edits` to the group of `file` (empty lists are ignored). */
 function addEditGroup(editsByFile: Map<string, TextEdit[]>, file: string, edits: TextEdit[]): void {
   if (edits.length === 0) return;
@@ -8288,11 +8355,12 @@ function planGeneration(
   documents: ReadonlyMap<string, ParsedDocument>,
   workspace: WorkspaceIndex = new WorkspaceIndex([...documents].map(([file, doc]) => ({ file, ast: doc.ast }))),
   project?: string,
-): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot; workspace: WorkspaceIndex; deployments: DeploymentIndex } {
+): { catalogue: ReferenceCatalogue; snapshot: ReferenceSnapshot; workspace: WorkspaceIndex; deployments: DeploymentIndex; views: ViewIndex } {
   const docs = [...documents].map(([file, doc]) => ({ file, ast: doc.ast }));
   const deployments = new DeploymentIndex(docs, workspace.fileKey);
-  const catalogue = buildReferenceCatalogue(workspace, deployments, new ViewIndex(docs, workspace.fileKey), project);
-  return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments), workspace, deployments };
+  const views = new ViewIndex(docs, workspace.fileKey);
+  const catalogue = buildReferenceCatalogue(workspace, deployments, views, project);
+  return { catalogue, snapshot: takeReferenceSnapshot(catalogue, deployments), workspace, deployments, views };
 }
 
 /** Throw on `type` when it is not a kind type (`element`, `relationship`, `deploymentNode`). */

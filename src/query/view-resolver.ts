@@ -232,8 +232,13 @@ export class ViewReferenceResolver {
 
   /** Physical declaration when only one of the named views can be the target. */
   uniqueViewDeclaration(text: string, role: ViewTargetRole): ViewDeclaration | undefined {
-    const candidates = this.views.declarationsOf(text).filter((d) => TARGET_TYPES[role].has(d.type));
+    const candidates = this.viewCandidates(text, role);
     return candidates.length === 1 ? candidates[0] : undefined;
+  }
+
+  /** The authored declarations of the view id `text` whose type a reference of `role` accepts (lc4m-59 P1). */
+  viewCandidates(text: string, role: ViewTargetRole): readonly ViewDeclaration[] {
+    return this.views.declarationsOf(text).filter((d) => TARGET_TYPES[role].has(d.type));
   }
 
   /**

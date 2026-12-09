@@ -7,6 +7,10 @@
 - Select an unnamed element view by its address `{ file, occurrence }`, reported by `listViews` and `getView`, in `getView`, `updateView`, `removeView` and the rule writes through the SDK, CLI (`--view-address`) or batch; the CLI lists it as `<file> #<occurrence>`. (lc4m-59, lc4m-59.2.2.3)
 - Report view identity refusals as `ViewIdentityError` with a stable `reason` and the incompatible items or conflicting bindings, printed by the CLI and batch apply in the `[reason]` form; a failed generated-view read throws `GeneratedViewsUnavailableError`. (lc4m-59, lc4m-59.2.2.2)
 
+### Changed
+
+- Prove what each view, element, deployment and global reference links to per project interpretation on physical declarations (file and name token), as the base of the view identity writes; a failed proof is refused in the released "cannot be proved to retain its original binding" form, a reference whose projects need different outcomes as `interpretation-conflict`. (lc4m-59, lc4m-59.2.2.4)
+
 ## [0.21.0] - 2026-12-08
 
 ### Added
