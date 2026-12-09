@@ -3539,11 +3539,22 @@ export class LikeC4Mutator {
     ];
     const carried = (record: ReferenceRecord): boolean =>
       record.file === file && record.offset !== undefined && record.offset >= moved.offset && record.offset < moved.end;
+    // The views after it in its own block with the same descriptor (`view:` for unnamed views) move up one ordinal.
+    const sourceBlock = `views#${blocks.indexOf(view.block)}`;
+    const descriptor = `view:${view.id ?? ''}`;
+    const position = (view.block.views ?? []).filter((other) => other['name'] === view.id).indexOf(view.node);
+    const shifted = (frames: readonly string[]): readonly string[] | undefined => {
+      const [block, frame] = frames;
+      if (block !== sourceBlock || frame === undefined || !frame.startsWith(`${descriptor}#`)) return undefined;
+      const ordinal = Number(frame.slice(descriptor.length + 1));
+      return ordinal > position ? [block, `${descriptor}#${ordinal - 1}`, ...frames.slice(2)] : undefined;
+    };
     this.writeViewEdits(file, edits, new Set(), 'folder', {
-      expectedPrefix: (record) =>
-        carried(record)
-          ? referencePrefix(record.file, relocated(record.frames), record.role, record.text)
-          : record.key.slice(0, record.key.lastIndexOf('#')),
+      expectedPrefix: (record) => {
+        if (carried(record)) return referencePrefix(record.file, relocated(record.frames), record.role, record.text);
+        const frames = record.file === file ? shifted(record.frames) : undefined;
+        return frames ? referencePrefix(record.file, frames, record.role, record.text) : record.key.slice(0, record.key.lastIndexOf('#'));
+      },
     });
   }
 

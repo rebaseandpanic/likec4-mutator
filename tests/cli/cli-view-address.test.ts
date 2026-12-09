@@ -10,6 +10,7 @@
  * 1.60.0's parse of the written files, and the contract's flag paths.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { expectValidLikeC4, parsedViews } from '../helpers/likec4-model.js';
@@ -218,7 +219,9 @@ describe('R007: a later batch step resolves addresses against the new numbering'
 
 describe('R010: the read commands', SLOW, () => {
   it('get-view --view-address prints getView of the address', async () => {
-    const expected = LikeC4Mutator.fromFiles(FILES).getView(SECOND);
+    // The CLI reads a directory as a workspace bound to its default project, as `get-view` does.
+    const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: FILES });
+    const expected = workspace.bind('default').getView(SECOND);
     expect(expected).not.toBeNull();
     const asJson = await runDeploymentWrite(FILES, { command: 'get-view', flags: [...ADDRESS, '--json'] });
     expect([asJson.code, asJson.stderr]).toEqual([0, '']);
