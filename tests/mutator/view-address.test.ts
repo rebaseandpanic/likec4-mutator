@@ -125,6 +125,9 @@ describe('R003: a malformed selector is refused before any other check, for writ
     ['occurrence -1', { file: 'a.c4', occurrence: -1 }, 'id.occurrence'],
     ['occurrence 1.5', { file: 'a.c4', occurrence: 1.5 }, 'id.occurrence'],
     ["occurrence '1'", { file: 'a.c4', occurrence: '1' }, 'id.occurrence'],
+    // Values JSON cannot write: the refusal is still an InvalidWriteError on the part.
+    ['occurrence 1n (a BigInt)', { file: 'a.c4', occurrence: 1n }, 'id.occurrence'],
+    ['a circular file', (() => { const file: Record<string, unknown> = {}; file.self = file; return { file, occurrence: 1 }; })(), 'id.file'],
   ];
 
   it.each(MALFORMED)('getView: %s on %s', (_, selector, field) => {

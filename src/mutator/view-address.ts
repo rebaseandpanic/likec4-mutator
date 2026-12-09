@@ -19,7 +19,28 @@ import type {
 import { stepSegmentText } from '../query/view-query.js';
 import { checkFile, InvalidWriteError, ViewIdentityError } from './write-checks.js';
 
-const quote = (value: unknown): string => JSON.stringify(value);
+/**
+ * A value for a message: its JSON text, or — for a value JSON cannot write
+ * (a `BigInt`, a symbol, a function, a circular object, `undefined`) — a
+ * description of it, so that a malformed selector is reported as such.
+ */
+function quote(value: unknown): string {
+  switch (typeof value) {
+    case 'bigint':
+      return `${value}n`;
+    case 'symbol':
+      return value.toString();
+    case 'function':
+      return 'a function';
+    case 'undefined':
+      return 'undefined';
+  }
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return Array.isArray(value) ? 'an array that cannot be written as JSON' : 'an object that cannot be written as JSON';
+  }
+}
 
 /** Where a file names the declaration: `file:line`, or the document position when it has no name. */
 function location(view: ViewDeclaration): string {
