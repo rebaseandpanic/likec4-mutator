@@ -16,6 +16,7 @@ import { sep } from 'node:path';
 import type { Command } from 'commander';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import type { Mutation } from '../mutations-file.js';
+import { GeneratedViewsUnavailableError } from '../mutator/write-checks.js';
 import type { DeploymentEndpoint, ElementInfo } from '../query/types.js';
 import { addFieldOptions, decodeFieldOptions, type FieldFlag, fieldFlags } from './encoding.js';
 import { loadWorkspace } from './files.js';
@@ -393,7 +394,8 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
         const workspace = await loadWorkspace(opts.dir);
         const mutator = workspace.bind(opts.project);
         const method = sourceMode && opts.source ? 'getElementSource' : entry.method;
-        const value = (mutator[method] as (...a: unknown[]) => unknown).apply(mutator, args);
+        // Awaited so that an asynchronous read (the generated views) is printed and fails here too.
+        const value = await (mutator[method] as (...a: unknown[]) => unknown).apply(mutator, args);
         if (value === null && entry.notFound) {
           io.stderr.write(`${entry.notFound(String(args[0]))}\n`);
           return 1;
@@ -409,6 +411,10 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
         }
         return 0;
       } catch (err) {
+        if (err instanceof GeneratedViewsUnavailableError) {
+          io.stderr.write(`Error: [${err.reason}] ${err.detail}\n`);
+          return 1;
+        }
         io.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
         return 1;
       }

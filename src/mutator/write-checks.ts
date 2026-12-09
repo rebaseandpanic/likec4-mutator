@@ -146,6 +146,93 @@ export class ReferencedRemovalError extends InvalidWriteError {
   }
 }
 
+/** The stable machine reasons of a {@link ViewIdentityError}. */
+export type ViewIdentityReason = 'generated-view' | 'generated-views-unavailable' | 'incompatible-conversion' | 'interpretation-conflict';
+
+/** What an item a type conversion cannot carry over is; see {@link IncompatibleItem}. */
+export type IncompatibleItemKind =
+  | 'property' | 'rule' | 'step' | 'clause' | 'reference' | 'shared-style' | 'incoming-reference' | 'unnamed';
+
+/**
+ * One item of the converted view, or one reference to it, that the final
+ * view type cannot hold: at its 1-based position before the write, with its
+ * source text.
+ */
+export interface IncompatibleItem {
+  file: string;
+  line: number;
+  column: number;
+  kind: IncompatibleItemKind;
+  text: string;
+}
+
+/**
+ * What one reference links to in one interpretation (project): the
+ * declaration the operation edits or selects, nothing, or another
+ * declaration at its 1-based position.
+ */
+export type ReferenceBinding =
+  | { project: string; binding: 'edited' | 'none' }
+  | { project: string; binding: 'other'; file: string; line: number; column: number };
+
+/**
+ * One physical reference whose interpretations need different outcomes:
+ * the existing reference's 1-based position and text, or, for a clause the
+ * operation adds, the view header's position and the proposed clause text
+ * (`of <target>`, `extends <parent>`); one binding per interpretation.
+ */
+export interface ConflictingReference {
+  file: string;
+  line: number;
+  column: number;
+  text: string;
+  bindings: ReferenceBinding[];
+}
+
+/**
+ * A refusal of a view identity write with a stable machine `reason`:
+ *  - `generated-view`: the selector names a view LikeC4 generates, which no
+ *    write can edit (on the selector field);
+ *  - `generated-views-unavailable`: whether the selector names a generated
+ *    view cannot be determined (on the selector field);
+ *  - `incompatible-conversion`: a type conversion that the view's content or
+ *    references do not allow; `incompatible` lists every item;
+ *  - `interpretation-conflict`: a reference whose interpretations need
+ *    different outcomes; `conflicts` lists each with its bindings.
+ */
+export class ViewIdentityError extends InvalidWriteError {
+  declare readonly incompatible?: readonly IncompatibleItem[];
+  declare readonly conflicts?: readonly ConflictingReference[];
+
+  constructor(
+    field: string,
+    readonly reason: ViewIdentityReason,
+    detail: string,
+    items: { incompatible?: readonly IncompatibleItem[]; conflicts?: readonly ConflictingReference[] } = {},
+  ) {
+    super(field, detail);
+    this.name = 'ViewIdentityError';
+    if (items.incompatible !== undefined) this.incompatible = items.incompatible;
+    if (items.conflicts !== undefined) this.conflicts = items.conflicts;
+  }
+}
+
+/**
+ * A generated-view read failed: LikeC4's model of the project could not be
+ * built, so its generated views cannot be listed.  Not a write refusal: it
+ * has no field.
+ */
+export class GeneratedViewsUnavailableError extends Error {
+  readonly reason = 'generated-views-unavailable' as const;
+  readonly detail: string;
+
+  constructor(detail: string) {
+    super(`[generated-views-unavailable] ${detail}`);
+    this.name = 'GeneratedViewsUnavailableError';
+    this.detail = detail;
+  }
+}
+
 const quote = (value: unknown): string => JSON.stringify(value);
 
 const ID_RULE =

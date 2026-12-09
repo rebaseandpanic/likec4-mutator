@@ -31,7 +31,7 @@
 import { sep } from 'node:path';
 import type { Command } from 'commander';
 import { type FieldKind, type FieldSpec, type Mutation, MutationsFileError, mutationFieldPath } from '../mutations-file.js';
-import { AuthoredExtendError, InvalidWriteError, ReferencedRemovalError } from '../mutator/write-checks.js';
+import { AuthoredExtendError, InvalidWriteError, ReferencedRemovalError, ViewIdentityError } from '../mutator/write-checks.js';
 
 /** The flags every operation command has besides its fields. */
 export const SHARED_FLAGS = ['dir', 'project', 'output', 'json'] as const;
@@ -307,8 +307,30 @@ function includesLocation(detail: string, location: string): boolean {
   return false;
 }
 
+/**
+ * The detail of a {@link ViewIdentityError}, for every operation: the detail
+ * prefixed with `[<reason>]`; then one indented line per `incompatible` item,
+ * `<file>:<line>:<column> <kind> <text>`; then one indented line per
+ * `conflicts` item, `<file>:<line>:<column> <text>`, each followed by one
+ * line per binding, `[<project>] <binding>` (`other` with the position of
+ * the other declaration).
+ */
+function viewIdentityDetail(error: ViewIdentityError): string {
+  const lines = [`[${error.reason}] ${error.detail}`];
+  for (const item of error.incompatible ?? []) lines.push(`  ${item.file}:${item.line}:${item.column} ${item.kind} ${item.text}`);
+  for (const item of error.conflicts ?? []) {
+    lines.push(`  ${item.file}:${item.line}:${item.column} ${item.text}`);
+    for (const binding of item.bindings) {
+      const at = binding.binding === 'other' ? ` ${binding.file}:${binding.line}:${binding.column}` : '';
+      lines.push(`    [${binding.project}] ${binding.binding}${at}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 /** Include the authored locations carried by selected writes and icon removal. */
 export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, extendPlacement = false): string {
+  if (error instanceof ViewIdentityError) return viewIdentityDetail(error);
   const selected = error instanceof AuthoredExtendError || extendPlacement || AUTHORED_EXTEND_OPERATIONS.has(op);
   if (!selected && op !== 'removeLibraryIcon' && op !== 'updateDeploymentNode' && op !== 'renameDeploymentNode' &&
       op !== 'moveDeploymentNode' && op !== 'renameDeploymentInstance' && op !== 'moveDeploymentInstance') return error.detail;

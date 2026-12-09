@@ -129,6 +129,20 @@ const records = await mutator.validateModel(); // as `likec4 validate` does: [] 
 const files = mutator.serialize(); // { 'model.c4': '...' }
 ```
 
+A rejected write throws an `InvalidWriteError` with `field` and `detail` and changes nothing ([Rejected writes](write-behavior.md#rejected-writes)). View identity refusals are a `ViewIdentityError`, an `InvalidWriteError` with a stable `reason` and, for some reasons, the `incompatible` items or `conflicts` it is about; a failed generated-view read throws a `GeneratedViewsUnavailableError` with no field ([Machine reasons](write-behavior.md#machine-reasons)).
+
+```typescript
+import { InvalidWriteError, ViewIdentityError } from 'likec4-mutator';
+
+try {
+  mutator.updateView('flow', { title: 'Flow' });
+} catch (error) {
+  if (error instanceof ViewIdentityError) console.error(error.field, error.reason, error.conflicts ?? error.incompatible);
+  else if (error instanceof InvalidWriteError) console.error(error.field, error.detail);
+  else throw error;
+}
+```
+
 ## Project configuration files
 
 Use a workspace to inspect project membership and bind a mutator to one project.

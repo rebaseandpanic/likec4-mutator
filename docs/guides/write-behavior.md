@@ -268,6 +268,34 @@ Writes LikeC4 would reject are refused the same way:
 
 Where new text goes is described in [Placement and file choice](#placement-and-file-choice).
 
+### Machine reasons
+
+Some refusals carry a stable machine `reason` besides `field` and `detail`. Refusals that existed before keep their shape: a plain `InvalidWriteError` has no `reason`, and `AuthoredExtendError` keeps its own reasons.
+
+View identity refusals are a `ViewIdentityError` (exported, an `InvalidWriteError`):
+
+| `reason` | Field | Listed items |
+| --- | --- | --- |
+| `generated-view` | the view selector (`id`) | — |
+| `generated-views-unavailable` | the view selector (`id`) | — |
+| `incompatible-conversion` | `id` for an unnamed source; else the clause (`target`, `extends`, `variant`) when every item is that one written clause; else `type` | `incompatible`: `{ file, line, column, kind, text }` per item, at its position before the write; `kind` is `property`, `rule`, `step`, `clause`, `reference`, `shared-style`, `incoming-reference` or `unnamed` |
+| `interpretation-conflict` | the input that caused the divergence (`newId`, `target`, `extends`, the selector or `file`) | `conflicts`: `{ file, line, column, text, bindings }` per reference — the existing reference's position and text, or for a clause the operation adds the view header's position and the proposed clause text; `bindings` holds one `{ project, binding }` per interpretation, `binding` being `edited` (links to the declaration the operation edits or selects), `none` (links to nothing) or `other` (links to another declaration, with its `file`, `line` and `column`) |
+
+Positions are 1-based. A failed generated-view read is not a write refusal: it throws a `GeneratedViewsUnavailableError` (exported) with `reason: 'generated-views-unavailable'`, a `detail` and no field.
+
+The CLI commands and `apply` print a `ViewIdentityError`, for every operation, on stderr with exit code 1: the field path, then the detail prefixed with `[<reason>]`, then one indented line per item:
+
+```text
+Error: --type: [incompatible-conversion] view 'flow' cannot become an element view
+  views.c4:4:5 step a -> b
+Error: mutations[0].newId: [interpretation-conflict] a reference would link to different declarations
+  shared/views.c4:3:17 navigateTo v
+    [app] edited
+    [lib] other lib/views.c4:2:8
+```
+
+An `incompatible` item reads `<file>:<line>:<column> <kind> <text>`; a `conflicts` item reads `<file>:<line>:<column> <text>`, followed by one line `[<project>] <binding>` per binding (`other` adds the other declaration's `<file>:<line>:<column>`). A failed generated-view read command prints `Error: [generated-views-unavailable] <detail>` and exits 1.
+
 Endpoints of `addRelationship` are resolved the way LikeC4 links them from the first `model` block of the chosen or default file: a name is looked up among the children of that block and the names unique below it, then the names unique across the file's model blocks, then the root elements of every loaded file; each further segment among the unique descendants of the previous one. So `addRelationship('app.gateway', 'app.cache')` is rejected when `cache` is declared only inside `app.gateway`: LikeC4 links `app.cache` to `app.gateway.cache`, a child of the source. `this` / `it` do not resolve at model level.
 
 A new element can change how LikeC4 links references that are already written: with `app = service { api = service }`, a model-level `api -> other` links `api` to `app.api`, the only element of that name; once `other.api` exists, `api` is ambiguous and LikeC4 reports `Could not resolve reference`. A new direct child can also shadow a unique descendant (`app.api` linking to `app.inner.api` would link to a new `app.api`). `addElement` therefore resolves every reference of every loaded file again with the new element in place — view rules, dynamic steps, `navigateTo` and style and `rank` targets included — and is rejected, with nothing changed, when one that resolved before then resolves to another element or not at all. `addView`, `addDeploymentNode` and `addDeploymentInstance` do the same (see [Every write keeps resolved references](#every-write-keeps-resolved-references)). References that did not resolve before the call are not considered.
