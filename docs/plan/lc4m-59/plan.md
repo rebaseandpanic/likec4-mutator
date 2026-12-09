@@ -98,7 +98,7 @@ Technical approach:
 | **Id collisions.** Checked against authored declarations in every interpretation that reads the relevant files, using the project inventory of the released contribution check. A generated-only id is not a collision (spec, Assumptions). | FOR-PLAN Grok r1 #2: uniqueness is a criterion separate from target change. | Checking only the selected project, which is the released creation gap (lc4m-60, out of scope). Counting generated ids. |
 | **Patch evaluation.** `updateView` evaluates the patch as one final declaration (`src/mutator/view-patch.ts`): final type, clauses, final block (P4) and references. The conversion and clause checks then run on that final declaration before any edit. | The US-5 Patch evaluation rules: `null` versus a value, and a clause value the final type lacks. US-4 judges incompatibility in the final declaration. | Applying fields one by one, which gives wrong results for `{ type, variant: null }` and similar patches. |
 | **`extends`: frames for bodies, a separate cycle check (P5).** Body references resolve through the released `frame`. Cycles are decided on the final edge graph of each interpretation. | FOR-PLAN Grok r1 #1 (reuse frame resolution for scopes). `extendsParent` walks from the chosen parent only and misses a direct self-extends, and an undefined `frame` does not prove a cycle. | Using `frame` or `extendsParent` as the cycle test. |
-| **Cross-file move.** It reuses `declarationText`, `renderMovedDeclaration` and `relativeValues` (released `moveElement`) and the folder rules of the released folder move (P4 for the destination file), staged as one `applyEditGroups` call. Coordinates of references inside the moved text come from `renderMovedDeclaration`'s `carry`. `MovedDeclarations` carries only the declaration name token. | US-6 requires the same carried text and folder rules as the released folder move, and multi-file atomic staging. | A remove-and-recreate, which loses comments and breaks references. |
+| **Cross-file move.** It reuses `declarationText`, `renderMovedDeclaration` and `relativeValues` (released `moveElement`) and the folder rules of the released folder move (P4 for the destination file), staged as one `applyEditGroups` call. Coordinates of references inside the moved text, and the header-keyword key of a moved unnamed view (P2), come from `renderMovedDeclaration`'s `carry`. `MovedDeclarations` carries only declaration name tokens. | US-6 requires the same carried text and folder rules as the released folder move, and multi-file atomic staging. | A remove-and-recreate, which loses comments and breaks references. |
 | **Asynchronous reads.** Sources are copied before the first `await`. Flat: the snapshot is loaded into Langium and built as `runCheck` does, and project `'default'` is read. Bound: `buildProjectWorkspace` and its registered id. Then `unsafeSyncJoinedModelData` is read. The document count is LikeC4's own for that project after the build. | FOR-PLAN Codex r1 #5 and Grok r1 #7: the public `parseModel` maps both failure and empty to EMPTY. The joined data is exactly what `parseModel` wraps. `initializeValidationServices` alone loads no sources. | Using only the public `parseModel`; services without a loaded snapshot. |
 | **Synchronous `generated-view` refusal (P3).** A projection module `src/query/generated-views.ts` replays the 1.60.0 drop and generation rules in the builder's document and element order. It mirrors the build and join throw points: it calls the same pure function for colours (`computeColorValues`) and evaluates the join condition from the same merged extend data. | Writes stay synchronous (US-7). In 1.60.0 `isValid` is always true, so the native input is the authored set minus the parse drops. A build or join that would throw leaves no generated set, which is "cannot be determined". | Making writes async; mirroring validators that do not drop views natively. |
 | **Error class.** One new `ViewIdentityError extends InvalidWriteError` with `reason: 'generated-view' \| 'generated-views-unavailable' \| 'incompatible-conversion' \| 'interpretation-conflict'` and optional `incompatible` / `conflicts`. A separate `GeneratedViewsUnavailableError` (not a write error, no field) is thrown by the async reads. | Machine reasons row: new refusals are `InvalidWriteError`s with a stable `reason`, and a failed read throws an error of its own type. Released error classes keep their shape. | Adding `reason` to `InvalidWriteError` itself, which changes the released shape of every refusal. |
@@ -125,6 +125,10 @@ Each predicate is defined here once. Tasks reference it by its P-id and do not r
     - `other`: another declaration, always with its `file`, `line` and `column`.
 - **P2 · Physical key and coordinate transfer** (defined in T004).
   - A target's key is its declaration's file plus the offset of its name token in the interpretation's documents: views via `ViewIndex`, elements via the workspace declaration of the FQN, deployment nodes and instances via `DeploymentIndex`, global definitions via `GlobalsIndex`.
+  - An unnamed element view has no name token: `ViewDeclaration.id` is undefined (`src/query/view-index.ts:148`), and `MovedDeclarations` carries `names` only.
+    - Its key is its file plus the offset of the `view` keyword of its header.
+    - Through edits and moves, the key is carried by the same `carry` as moved text (position and file both change). It is never derived from `occurrence`.
+    - Unnamed views have no id, so they are never reference targets. This key identifies only a P5 graph vertex and the declaration the operation selected or moved.
   - A "before" key maps to an "after" key through the staged `CarryReferenceLocation` for edited files, and through `renderMovedDeclaration(...).carry` for text moved to another file.
   - An interpretation with no "before" for a reference (it reads only the destination, or the clause is new) is compared against:
     - the keys proven in the interpretations that do have a "before" (moved text);
@@ -132,8 +136,10 @@ Each predicate is defined here once. Tasks reference it by its P-id and do not r
   - Two physical `app` declarations with one FQN have different keys.
 - **P3 · Native generated set, build and join throw points, and the decision for one id** (defined in T012).
   - **Scope.** P3 replays the selected project as the 1.60.0 builder sees it (see the LikeC4 facts in Technical context). It relies on `isValid` being always true. The version is pinned; the T012 equivalence table fails on an upgrade that changes this.
-  - **Document order.** The project's documents are sorted by `compareNaturalHierarchically('/')` of `@likec4/core/utils` over the URI paths that `documentUri` assigns. T011's loader uses the same URIs, so both paths see the same order.
-  - **Parsed views V**, in document order and source order: the authored declarations of every type that have a body. An element view with `extends` must also have a parent name that resolves to some view declaration, a bodyless one included. An element view has `viewOf` when its `of` resolves.
+  - **Document order.** The builder sorts a project's documents by `compareNaturalHierarchically('/')` (`@likec4/core/utils`) over their URI paths, so the order follows from the URIs each loader assigns. The two modes have different sources of order, and P3 mirrors each one:
+    - **Flat** (T011's shared loader, `documentUri` in `src/validation/likec4-check.ts:64–66`): every `/`-separated segment of the loaded file name gets the prefix `_`. P3 sorts by `compareNaturalHierarchically('/')` over those `documentUri` paths.
+    - **Bound** (`buildProjectWorkspace`, `src/validation/project-workspace.ts:46–55`): the first segment of each URI is `d` plus the file's index in `project.files`, padded to 12 digits. The path segments are hex-encoded behind it. That first segment decides the sort, so P3 takes the documents in `project.files` order.
+  - **Parsed views V**, in document order and source order: the authored declarations of every type that have a body. An element view with `extends` must also have a parent name that resolves to an element view. A bodyless element view counts as a resolved parent. A name held only by a dynamic or deployment view does not resolve, because `ElementViewRef.view` is a `Reference<ElementView>` (`generated/ast.d.mts:577`). The extending view then fails `invariant(extendsView?.name)` (`ViewsParser.mjs:88`) and is dropped. An element view has `viewOf` when its `of` resolves.
     - A bodyless view of any type is not in V. Its id does not suppress `index` or `__<fqn>`, and its `of` does not suppress `__<fqn>`.
     - Duplicates, reserved words, an unresolved `of` and `viewChecks` errors do not remove a view from V.
     - The later `resolveRulesExtendedViews` drop (missing parent, cycle) removes authored views only. It runs after generation, so it does not change the generated set.
@@ -187,7 +193,7 @@ Each predicate is defined here once. Tasks reference it by its P-id and do not r
 ## Complexity Tracking
 
 - **No new dependency.** Everything uses LikeC4 1.60.0 (`@likec4/core/styles` and `@likec4/core/utils` included), langium and commander, all already in the lockfile.
-- **Per-interpretation binding (T004).** It adds one module, extends `planGeneration` to expose its `ViewIndex`, and builds per-interpretation unmodelled inventories. This is needed because shared files are read by several projects and the spec demands one outcome per physical reference. The cost is bounded: only interpretations that read an edited, moved or affected file are built, as in the released staging.
+- **Per-interpretation binding (T004).** It adds one module, extends `planGeneration` to expose its `ViewIndex`, and builds per-interpretation unmodelled inventories. This is needed because a read-only shared file is read by several projects, and its references and their derived bindings must be checked in each of them (spec, Write permissions). An editable file is read by its owning interpretation only. The cost is bounded: only interpretations that read an edited, moved or affected file are built, as in the released staging.
 - **Internal LikeC4 entry points (T011).** `unsafeSyncJoinedModelData` and the builder's project document selection are not in the `LikeC4ModelBuilder` d.ts. They are reached through a narrow local interface type, pinned to 1.60.0, and covered by an oracle test against the public `parseModel`. An upgrade that removes them fails this test instead of failing silently.
 - **Two generated-view paths (T011 async, T012 sync).** Synchronous writes force the duplication. The T012 equivalence table contains it, with T011's joined data as the oracle.
 
@@ -196,7 +202,7 @@ Each predicate is defined here once. Tasks reference it by its P-id and do not r
 The phases are listed in build order.
 - **What each feature task ships.** The SDK, CLI and apply forwarding, its guide sections, coverage-matrix rows, JSDoc and `CHANGELOG.md` entry, all in the same change.
 - **Tests.** A `[TEST]` task also delivers its unit tests (Stage 4 designs them). Its **Paths** list its test files from the "Where" column of `tests.md`.
-- **Gates.** Each gate is checked by a narrow Progon run of the task's test files plus `npm run build` and `npm run lint`.
+- **Gates.** Per task, only `npm run build` and `npm run lint` run. A task closes on a passing build plus its `row → test` table. The numbers (executed, skipped, failed) come from the one full `progon likec4-mutator unit` run at the end of the wave, which also shows the released suites green.
 - **Refusal fields.** They are the ones the spec names: the US-1 rename paragraph, US-5, and US-6 ("A refusal whose field is not named above is reported on `file`"). Tasks reference these and do not restate them differently.
 - **Shared test files and their row owners:**
   - `tests/cli/cli-operation-commands.test.ts`: T007 (rename-view `CASES` / `REJECTIONS`), T008 (move-view), T013 (parity);
@@ -229,7 +235,7 @@ The phases are listed in build order.
   Apply (`program.ts`) and the operation commands already route through `writeErrorDetail`. Read commands print a caught `GeneratedViewsUnavailableError` as `Error: [generated-views-unavailable] <detail>` and exit 1.
 - **Gate (class: the error contract within its own boundary)**:
   - The types compile in `tests/types`.
-  - Released refusals (`AuthoredExtendError`, `ReferencedRemovalError`, plain `InvalidWriteError`) render unchanged, and the released CLI and apply suites stay green.
+  - Released refusals (`AuthoredExtendError`, `ReferencedRemovalError`, plain `InvalidWriteError`) render unchanged. The full unit run at the end of the wave shows the released CLI and apply suites green.
   - The rendering of each reason is observed through real operations in T007, T010, T011, T012 and T013.
 
 **T003 · View selector (P6), unnamed addresses and address-aware reads.** `[TEST]`
@@ -260,7 +266,7 @@ The phases are listed in build order.
   - `getView` keeps the released results: the first match on a duplicate id, and `null` for a string miss.
   - A batch step after a removal or folder change of an unnamed view resolves in the new numbering.
   - Every published description of the view selector is updated in this change: `views.md`, `view-rules.md`, `dynamic-view-steps.md`, `cli.md`, `batch-mutations.md`, `library.md`.
-  - All released view suites stay green.
+  - The full unit run at the end of the wave shows the released view suites green.
 
 **T004 · Per-interpretation binding proof (P1, P2).**
 - **Paths**:
@@ -275,7 +281,7 @@ The phases are listed in build order.
 - **Mechanism** (the planned API surface of the module, named here, not written):
   - `affectedInterpretations(files)`: the flat `'default'`, or each project of `projectInventory` that reads any of the files, provider projects included.
   - `proveBinding(entry, interpretation, edited)`: P1 with P2 keys.
-  - `carryKey(key, carry, movedCarry)`: P2.
+  - `carryKey(key, carry, movedCarry)`: P2, including the header-keyword key of an unnamed element view.
   - `requireBindingRule(before, after, rewritten, edited)`: the three-row Binding rule table over proven results, including "linked to one, would become ambiguous".
   - `rejectUnprovable(interpretation, names, field)`: the unprovable branch of P1. It uses `unmodelledInventory(documents, viewIndex)` per interpretation and `affectedNameHits` for the given names (old and new ids).
   - `rejectDivergentBindings(field)`: `ViewIdentityError('interpretation-conflict')`, with `conflicts` items as defined in T002.
@@ -284,8 +290,9 @@ The phases are listed in build order.
 - **Gate (class: the binding module within its own boundary)**:
   - The named functions exist with these signatures.
   - `npm run build` passes.
-  - All released write suites (`views-*`, `cli-project-*`, `project-view-references`) stay green.
+  - The full unit run at the end of the wave shows the released write suites (`views-*`, `cli-project-*`, `project-view-references`) green.
   - The per-interpretation decision classes are gated by T007, T008, T009 and T010.
+  - The unnamed-view key is observed through rows R037 (moved unnamed view), R041 (P5 vertex) and R077.
 
 ### Phase — US-2 — unnamed creation
 
@@ -363,17 +370,20 @@ The phases are listed in build order.
   - Manual layout snapshots are untouched. The guide states that a snapshot keyed by the old id no longer applies.
 - **Gate (class: every reference role × P1 outcome, per interpretation)**: SC-001 in full.
   - Element, dynamic and deployment renames rewrite every role and keep unrelated references with the same text.
-  - A shared-file reference that is `edited` in one project and `none` in another is rewritten while the new text still links nowhere there, per SC-001.
+  - A rename succeeds while a read-only shared file, read by several projects, holds references with the same text that link to other declarations or to nothing in each of them. Those references keep their text and targets.
   - A reference that is `none` in every interpretation keeps its text.
-  - A reference with two matching declarations in another project is unprovable and refuses before any bindings are formed.
-  - Unrecovered text in another project that names the old or the new id refuses.
-  - Each refusal leaves every file unchanged and is reported on the fields named above. The cases: a collision in another interpretation, a read-only reference, a reference that would become ambiguous, and `interpretation-conflict` with `edited` / `other` and the `other` coordinates.
+  - A reference in a read-only shared file is never rewritten:
+    - one that links to the renamed view in every project that reads it, and so would need rewriting, refuses as a read-only reference;
+    - one that links to the renamed view in one project and to another declaration in another refuses with `interpretation-conflict`, with `bindings` `edited` / `other` and the `other` coordinates.
+  - A reference with two matching declarations in an affected interpretation is unprovable and refuses before any bindings are formed.
+  - Unrecovered text in an affected interpretation that names the old or the new id refuses.
+  - Each refusal leaves every file unchanged and is reported on the fields named above. The cases: a new id taken by an authored view in the renamed view's project, a read-only reference, a reference that would become ambiguous, and the `interpretation-conflict` case above.
   - Reasons, items and their rendering are checked in all three transports.
   - The native reference oracle `linkedViewReferences` agrees after the write.
 
 ### Phase — US-6 — cross-file move
 
-**T008 · `moveView` between editable files of one project.** `[TEST]` Requires planning: the composite source/destination staging, and the proof assembly for interpretations that read only the destination.
+**T008 · `moveView` between editable files of one project.** `[TEST]` Requires planning: the composite source/destination staging.
 - **Paths**:
   - `src/mutator/mutator.ts`: `moveView(selector, { file, folder? })` returning `{ changedFiles, address? }`.
   - `src/mutator/view-ops.ts`: destination block by P4.
@@ -392,10 +402,11 @@ The phases are listed in build order.
   4. `./` or `../` values (`relativeValues`) in `icon` or `link`.
   5. `requireVisibleIn` for each interpretation that reads the source.
   6. `rejectDeclaredViewId` in the destination's interpretations.
-  7. Interpretations that read only the destination. Every reference in the moved text, `of` and `extends` included, must be P1-proven there. Its P2 key must equal the key proven in the source's interpretations, carried by the move `carry`. Otherwise the move refuses with `interpretation-conflict`. An unprovable reference refuses before any bindings are formed.
+  7. Defensive check, on the code path shared with P2. If an interpretation reads only the destination, every reference in the moved text, `of` and `extends` included, must be P1-proven there to the key proven in the source's interpretation, carried by the move `carry`. Otherwise the move refuses with `interpretation-conflict`. Under the released write permissions (spec, Write permissions) this cannot happen: source and destination are editable files of one project, read by that project only. It is not planned work and not tested.
 - **Staging**:
   - The cut and the insert go into one `applyEditGroups` call.
   - The `VerifyProjectEdit` adapter assembles the proofs of all source and destination interpretations before publication and applies `requireBindingRule`.
+  - A moved unnamed view is identified by its P2 header-keyword key, carried by the move `carry`; its reported address is reread from the rebuilt `ViewIndex` (rows R037, R077).
   - References that lose resolution from the destination, missing imports included, refuse.
   - Dangling references may start linking to the moved view only.
   - The source block stays.
@@ -404,7 +415,8 @@ The phases are listed in build order.
   - a named and an unnamed view, each on its own lines and sharing a line;
   - folder normalization and the choice of the first block;
   - every listed refusal on its spec field;
-  - a project that reads only the destination, where the moved `of` resolves to another physical `app` with the same FQN (refused), and one where it resolves nowhere (refused);
+  - references to the moved view from a read-only shared file, read by several projects, keep their targets in the moved view's project, and the file is not changed;
+  - a view declared in a read-only shared file refuses on the selector (INV-4);
   - moving with `/` and alias paths;
   - the drill-down example checked against the native `computedViews` oracle, with explicit `navigateTo` kept;
   - a moved unnamed view reporting its new address in every transport;
@@ -440,8 +452,10 @@ The phases are listed in build order.
 - **References**: explicit references of the view, of every direct or transitive child, and of the inherited scopes follow `requireBindingRule`, with scopes from `frame`. Wildcard anchors keep their target; a bare `*` follows the new scope.
 - **Gate (class: clause transitions × chain depth × interpretations)**: SC-005 in full, plus:
   - both-clause patches refused on the US-5 field, including the set-both case refused on `target`;
-  - a direct self-extends (`updateView('v', { extends: 'v' })`) and a cycle present in only one project, both refused on `extends`, naming the project;
-  - in a shared file, a new `target` that resolves to another physical `app` with the same FQN in another project, and one that resolves nowhere there, both refused with `interpretation-conflict`;
+  - a direct self-extends (`updateView('v', { extends: 'v' })`) refused on `extends`, naming the project;
+  - a new `extends` that closes a cycle through a view declared in a read-only shared file, refused on `extends`, naming the project;
+  - an update of a view declared in a read-only shared file, refused on the selector (INV-4);
+  - a changed explicit reference in a child declared in a read-only shared file, refused;
   - the Patch-evaluation examples of SC-004 that do not convert (`variant: null` on a non-dynamic view refuses as released).
 
   Native `parsedViews` agrees on `viewOf` / `extends` after each accepted write.
@@ -513,7 +527,9 @@ The phases are listed in build order.
   - `src/mutator/mutator.ts`: the project config `implicitViews` comes from the bound project and defaults to `false` in flat mode; per-interpretation `unmodelledInventory` for the unprovable branch.
   - Tests: `tests/mutator/generated-view-writes.test.ts`, `tests/query/generated-views-equivalence.test.ts`, `tests/cli/cli-generated-view-writes.test.ts`.
   - Docs: `docs/guides/views.md`, `docs/guides/write-behavior.md`, `CHANGELOG.md`.
-- **Mechanism**: implement P3. The implementer audits the 1.60.0 throw points of `buildModelData`, `buildModel` and the import join, and records each mirrored one in the module's JSDoc. The colour throw and the join throw are the known reachable ones.
+- **Mechanism**: implement P3. The implementer audits the 1.60.0 throw points of `buildModelData`, `buildModel` and the import join, and records each mirrored one in the module's JSDoc. The colour throw and the join throw are the known reachable ones. The R072 equivalence table gains two cases (the test-plan owner adds the rows):
+  - `index extends <name>`, where `<name>` is declared only as a dynamic view: the authored `index` is dropped at parse time, so the generated `index` stays in the native set, and a write by `index` selects the authored declaration;
+  - a bound project with several documents defining one custom colour, whose effective value depends on `project.files` order.
 - **Outcomes**:
   - `generated-view` on the selector field when P3 decides X is generated;
   - `generated-views-unavailable` when P3 decides X is unprovable;
@@ -570,7 +586,7 @@ The phases are listed in build order.
 **T015 · Final verification: full unit suite and mutation.** `[TEST]`
 - **Paths**: `.progon/accepted/likec4-mutator.json`, only if mutants are accepted.
 - **Mechanism**:
-  - Run `progon likec4-mutator unit` once on the final HEAD and compare with the T001 baseline.
+  - Run `progon likec4-mutator unit` once on the final HEAD and compare with the `[набор] likec4-mutator · база` record in the head task.
   - Then run the mutation command from the project's `## Тестирование` section. Check its scope against the fork point.
   - Triage each survivor: strengthen an existing test, or accept it with a reason specific to that mutant.
 - **Gate (class: test-suite sensitivity over the whole diff)**:
@@ -593,19 +609,20 @@ One executor owns the single stream. Groups and tasks run strictly in table orde
 
 ## Dependencies and build order
 
-- T001 → T002 → T003 → T004. These are the foundations; G2 and every later group depend on all four.
+- T001 → T002 → T003 → T004. These are the foundations. G2–G5 each depend only on the foundations they consume, as the per-task edges below list.
 - T005 ← T003 (selector and address), T002. T006 ← T005 (same `addView` path).
 - T007 ← T003, T004, T002. T008 ← T003, T004, T002. T008 takes no mechanism from T007.
 - T009 ← T003, T004. T010 ← T009 (patch evaluation, P4, P5), T004.
 - T011 ← T002. T012 ← T003 (the write-mode hook), T007 and T008 (rename and move under the refusal), T011 (oracle helper and reads).
 - T013 ← T005–T012. T014 ← T005–T012. T015 ← T013, T014.
-- Each group depends from outside only on the foundations (G1) and contracts. There are no cycles, and the build order equals the table order.
+- Each group depends from outside only on the foundations (G1) and contracts. There are no cycles.
+- The group order of the Streams table is the dispatcher's order for the single executor. The dispatcher forms waves in table order. The table order adds no dependency edges.
 
 ## Delivery strategy — MVP-first, STOP & VALIDATE points
 
 - **MVP = G1 + G2.** Unnamed views can be read and addressed by every selecting write, and created explicitly. Creation takes tags, links and variant.
-  - **STOP & VALIDATE**: narrow Progon runs of the view read and write suites and the CLI view tests; `npm run build` and `npm run lint`; the released view suites stay green.
-- **After G3, STOP & VALIDATE**: a shared-file workspace with two projects, where rename and move exercise `edited` / `none` / `other` and an unprovable reference, checked against the native reference oracle.
+  - **STOP & VALIDATE**: the full unit run at the end of the wave covers the view read and write suites and the CLI view tests; `npm run build` and `npm run lint`; the released view suites stay green.
+- **After G3, STOP & VALIDATE**: a workspace where a read-only shared file is read by two projects; rename exercises `edited` / `none` / `other` and an unprovable reference, and move keeps the shared references' targets, checked against the native reference oracle.
 - **After G4, STOP & VALIDATE**: conversion in all six directions against native `parsedViews`, a self-extends refused, and a `grandchild` chain change refused.
 - **After G5, STOP & VALIDATE**: the P3 equivalence table against the joined data is green, including the cases of the bodyless view types, the implicit-id collision, the colour override and invalid colour, and the join throw.
 - **Final (G6)**: the full unit suite against the baseline, then the mutation command from `## Тестирование`.
@@ -625,6 +642,7 @@ One executor owns the single stream. Groups and tasks run strictly in table orde
 | **ОСТ-3-1 · BLOCKER**: plan critique closed at its limit of one round. These later edits were not re-reviewed by a plan critic:<br>• **after plan critique**: P1–P6; the read and write selector modes; the binding proof on physical keys with coordinate transfer; the per-interpretation search of unrecovered text; the final-edge cycle check; the final-block rule; the flat loading and single error path of the asynchronous read; the joined-data oracle; the foundation gates of T002 and T004.<br>• **Stage 4 repair, round 1**: P3 rebuilt on the 1.60.0 parse drops (`isValid` always true) with throw-point mirrors; the invalid-colour state for T011 and T012; T012 expectations taken from the native set; the T002 gate narrowed; the refusal fields of T007, T008 and T009 tied to the spec.<br>• **Stage 4 repair, round 2**: the body requirement for all three view types; the builder's document and element order with the growing id set; the colour mirror on the effective merged map; the import-join throw mirror; classification compared only for ids with no authored declaration; rename into a generated-only id; the test paths and row owners per task; `moveView` address selection; the T011 snapshot and join-failure gate. | plan-critique limit (owner) | The test-plan critique (Stage 4) verifies each item against the code while designing the matrix. |
 | **ОСТ-3-2 · MAJOR**: P3 mirrors the colour throw and the import-join throw, plus whatever the T012 audit adds. These are not detected by P3:<br>• a reachable throw point of `buildModelData`, `buildModel` or the join beyond those;<br>• a throw while parsing one view, other than the body and `extends` invariants (it drops that view natively).<br>Such a case shows as a mismatch in the T012 equivalence table, but only for states the table contains. | plan limit | Test-plan critique (Stage 4); implementer of T012. |
 | **ОСТ-3-3 · resolved**: the failed-native-build input for SC-007 is the invalid-colour state (`color broken #1` followed by 100 zeros), plus the join throw state. Both are observed through the public contract in T011 and T012. | resolved | — |
+| **ОСТ-5-1 · MAJOR**: the owner decision on critic B1 (Stage 5; released write permissions kept: a file read by several projects is read-only) changed the spec's Write permissions paragraph, its edge cases and SC-001, SC-005 and SC-006 after all critique rounds. The matching plan edits are in T007, T008, T009 and the traceability rows, together with the Stage 5 fixes of P2 (unnamed-view key), P3 (element-view parent, flat and bound order) and the gate wording. Neither the spec change nor these plan edits were reviewed by a critic. | owner decision after critique | Review of the waves that contain T004, T007–T010, T012 and T013. |
 | The cross-project id check of named creation remains released behavior. | pre-existing defect, out of scope | lc4m-60. |
 
 ## Spec traceability
@@ -659,7 +677,7 @@ One executor owns the single stream. Groups and tasks run strictly in table orde
 | Assumption: rename or creation into a generated id | T004 (`rejectDeclaredViewId`), T007, T012 |
 | Out: `generateView` unchanged | T005, T006 |
 | Out: view-naming reference checks unchanged; `views`-block operations are not selectors | T003, T014 |
-| Edge cases (duplicates, shifting addresses, generated ids, syntax errors, shared files, incoming refs, chain retarget, unread destination, failed native build) | T003, T007, T008, T009, T010, T011, T012 |
+| Edge cases (duplicates, shifting addresses, generated ids, syntax errors, read-only shared files read by several projects, incoming refs, chain retarget, moves between editable files of one project, failed native build) | T003, T007, T008, T009, T010, T011, T012 |
 | Clarification: move visibility | T008 |
 | Clarification: drill-down | T008, T014 |
 | Clarification: conversion via `type` | T010 |
@@ -667,10 +685,10 @@ One executor owns the single stream. Groups and tasks run strictly in table orde
 | Clarification: selector flags | T003 |
 | Clarification: machine reasons | T002 |
 | Clarification: dangling references | T004, T007, T008 |
-| Clarification: new clause in a shared file | T009 |
+| Clarification: new clause in a shared file (unreachable under the released write permissions: a shared file is read-only; reachable form is the read-only shared cases of SC-005) | T009 |
 | Clarification: final-block styles | T010 |
 | Clarification: refused clause values | T009 |
-| Clarification: destination-only projects | T008 |
+| Clarification: destination-only projects (unreachable under the released write permissions; kept as the defensive step 7) | T008 |
 | FOR-PLAN Grok r1 #1 | T009 |
 | FOR-PLAN Grok r1 #2 | T004, T007, T008 |
 | FOR-PLAN Codex r1 #5, Grok r1 #7 | T011 |

@@ -54,5 +54,16 @@ Shared test paths (one stream, chained by edges): `tests/cli/cli-operation-comma
 | ОСТ-3-1 · BLOCKER — plan edits after plan critique and both Stage 4 repairs not re-reviewed | plan/test-plan critique limit | completeness critic round 1 (this stage); bodies of T003, T004, T007, T008, T009, T011, T012 (+ all row owners via the tests.md row); wave reviews |
 | ОСТ-3-2 · MAJOR — unmirrored build/join throw points beyond colour and join | plan limit | body of T012 (audit + R072 fixture per point) |
 
+## Completeness critic
+
+Round 1 of 1 (Codex): `critics/tasks-codex.md`, NOT-READY (6 BLOCKER, 1 MAJOR, 2 MINOR). B1 went to the owner (decision A: released write permissions kept). B1–B4 and M1 were repaired upstream in the spec, plan and test plan, B5 and B6 were partly accepted (plan wording; T015 acceptance), m1 was accepted and m2 rejected. The structural fixes were applied without a re-check at the owner limit: TASKS-READY (лимит владельца).
+
 ## Known residuals
-(filled at stage close)
+
+| Id | Severity | Finding | Fixed in | Carrier |
+|---|---|---|---|---|
+| ОСТ-5-1 | BLOCKER | B1: scenarios that edit a file several projects read were unreachable. The owner decision rewrote the spec («Write permissions», edge cases, SC-001/005/006), plan T007–T009 and rows R021–R024, R032–R034, R038, R043, R044, R047, R052, R076, R078. Not re-reviewed. | spec, plan, tests.md; bodies of lc4m-59.2.4.1 (T007), .2.4.2 (T008), .2.5.1 (T009), .2.5.2 (T010), .2.7.1 (T013) | Review of the waves with these tasks: check the bodies against the new spec text and rows, and that fixtures use public loading only |
+| ОСТ-5-2 | BLOCKER | B2 + B3: P3 element-view parent and flat/bound order; R072 split (duplicate refused, failed list rejects) and two new cases. Not re-reviewed. | plan P3, T012; R072; body of lc4m-59.2.6.2 (T012) | Review of the wave with T012 |
+| ОСТ-5-3 | BLOCKER | B4: R076(a) without the addressed `--type dynamic`; R076(c) replaced by addressed-move refusal parity. Not re-reviewed. | R076; body of lc4m-59.2.7.1 (T013) | Review of the wave with T013 |
+| ОСТ-5-4 | MAJOR | M1: physical key of an unnamed view (header `view` keyword, carried by `carry`). Not re-reviewed. | plan P2, T004, T008; bodies of lc4m-59.2.2.4 (T004), .2.4.2 (T008) | Review of wave 1 (T004) and of the wave with T008 |
+| ОСТ-5-5 | BLOCKER | B6: gate wording aligned to the one unit run per wave; T015 acceptance names the `[набор] … · база` record, not T001. | plan gates; bodies of lc4m-59.2.2.2–.2.2.4, .2.7.3 | Review of wave 1 (tree check: bodies of T002–T004) |

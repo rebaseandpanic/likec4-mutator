@@ -23,7 +23,8 @@ No test was run.
   - US-1: rename refusals on `newId`, selection on `id`.
   - US-5: the clause field a patch sets, or `target` when it sets both.
   - US-6: move refusals not otherwise named go on `file`.
-  - Machine reasons: conversion uses `id` for an unnamed source, the clause field when every item is that one clause, otherwise `type`. `interpretation-conflict` never uses `type`, so a reference that breaks in another interpretation during a conversion is an `incompatible-conversion` `reference` item (R052(e)).
+  - Machine reasons: conversion uses `id` for an unnamed source, the clause field when every item is that one clause, otherwise `type`. `interpretation-conflict` never uses `type`. A read-only shared reference that a conversion breaks is therefore an `incompatible-conversion` item (`incoming-reference` in R052(e)).
+- **Write permissions (B1, owner decision).** `src/workspace/discovery.ts:188–198` places a file under a project root only in that project, as editable. A file outside every root goes to each project whose `include.paths` covers it, and is read-only in all of them. So the only files several projects read are read-only. The rows that involve several projects (R021–R024, R032–R034, R043, R044, R052(e), R078) build that state with `LikeC4Workspace.fromFiles` and a `shared/` directory outside the roots. Positive cases keep the shared file byte-identical; refusals show that the shared file is checked.
 
 ## 2. Native oracles
 
@@ -40,7 +41,7 @@ No test was run.
 - **Second oracle.** R058 also compares the read with public `parseModel` views without `docUri` on successful builds. This pins the internal entry point (plan risk "Internal LikeC4 entry points").
 - **Other oracles.**
   - `computedViews` remains only the drill-down oracle (R036).
-  - Reference targets come from `linkedViewReferences` and `linkedCatalogueReferences`. View targets are keyed by name, and each document is parsed for one owner project. So per-interpretation `edited`/`none`/`other` and the coordinates (R023, R034, R044, R078) are literal fixture positions, as in `assertBlockedAt`.
+  - Reference targets come from `linkedViewReferences` and `linkedCatalogueReferences`. View targets are keyed by name, and each document is parsed for one owner project. So per-interpretation `edited`/`none`/`other` and the coordinates (R023, R024, R034, R078) are literal fixture positions, as in `assertBlockedAt`.
 - **Literal positive sets (M2; C1).** R072 writes each expected set literally as well as comparing it with the helper. An always-empty projection, or an always-empty helper, therefore fails.
 
 ## 3. Native facts verified this round, with fixture strings
@@ -127,6 +128,15 @@ For conversion, the spec is `'specification { element system\n deploymentNode no
 - `deployment view v { include prod }` resolves to the `DeploymentNode` (line 6).
 - A second `deployment { prod = node }` in `b.c4` gives the error diagnostic "Duplicate node name". Native picks the first. The mutator's binding rule counts two physical declarations as ambiguous.
 
+### Verified in the B2 repair (R072)
+
+- **`extends` naming a dynamic view.** `S + "views {\n dynamic view d {\n  title 'D'\n }\n view index extends d { include * }\n}\n"` gives native `index*, d`, with `c4Views` `["d"]` and the diagnostic "Could not resolve reference to ElementView named 'd'". The authored `index` is dropped, and the generated `index` stays.
+- **Bound colour order.** A project `app` is registered at `/w/app`. Files are added in the order `app/m10.c4`, `app/m9.c4`, with `BAD`/`GOOD` as in "Effective colour after merge", and `S` is in `m10`.
+  - `m10 = S + GOOD`, `m9 = BAD` gives `index*`.
+  - `m10 = S + BAD`, `m9 = GOOD` gives `null`.
+  - The builder therefore takes `m9` before `m10` (natural order), not insertion or lexicographic order.
+  - In the product, `project.files` has the same natural order (`compareNaturalHierarchically('/')` in `discovery.ts:18`), and `buildProjectWorkspace` keeps it through the `d<order>` URI prefix.
+
 ### Other facts used
 
 - **Shared styles.** `parseElementView` and `parseDynamicElementView` put the block's `additionalStyles` first in `rules`. `parseDeploymentView` takes none. This is the native evidence for R030 and R053(e).
@@ -152,8 +162,13 @@ The R072 fixtures for these cases keep their recorded native sets.
   - Hook left inert: R066 and R073.
 - **Transport routing (R008, R073).** A command that decodes the address but drops it before the call writes different files than the SDK.
 - **Path keys (R011).** The flat backslash form selects only through `virtualDocumentKey`. The bound backslash form selects only with the mocked `\\` separator, and is a miss without it.
-- **Physical keys (R023, R034, R044, R078).** The fixtures declare the same id or FQN in different projects. R078 is the accepted counterpart: a single physical declaration seen from a destination-only project.
-- **Per-interpretation checks (R021, R022, R024b/c/e, R032, R033, R043 bound `p2`, R052e).** The deciding fact lives only in a project that is not selected.
+- **Physical keys (R023, R034(b), R078).**
+  - R023 declares `v` in two projects, and a single read-only shared reference reaches both.
+  - R034(b) declares `app` twice in one project.
+  - R078 is the accepted counterpart: one physical declaration in a read-only shared file, reached from new coordinates.
+- **Read-only shared files (R021, R022, R024b/c/d, R032, R033, R034, R043, R044, R052e).** The deciding fact lives in a read-only shared file, the only multi-project file the released loader produces.
+  - Positive cases keep that file byte-identical, which catches "rewrite every match by text".
+  - Refusals catch an implementation that checks editable files only.
 - **Final edge graph (R041, R042, R043).**
   - The self-extend separates "walk from the parent".
   - Replacing `extends` separates "old edge kept".
@@ -235,7 +250,7 @@ None of these answers relies on breaking the product.
 | Finding | Rows |
 |---|---|
 | C1 | Preamble, R057–R064, R072 (oracle, classification domain, literal sets, reason and field, miss) |
-| C2 | R019, R022, R024(b, c, e), R034(d), R078, R079 |
+| C2 | R019, R022, R024(b, c, d), R034(b), R078, R079 |
 | C3 | R064(c), R065, R071, R072 |
 | C4 | R058, R060(d–g), R068, R071, R072 |
 | C5 | R041, R042, R043, R045 |
@@ -261,6 +276,15 @@ None of these answers relies on breaking the product.
 | G6 | R028, R040 |
 | G7 | R060(g), R072 |
 | G "ОСТ-3-2 clean" | Rejected by the lead (refuted by C3). |
+
+**Stage 5 completeness critic (`critics/tasks-codex.md`)**
+
+| Finding | Rows |
+|---|---|
+| B1 | R021, R022, R023 (read-only S stated), R024, R032, R033, R034, R038, R043, R044, R047, R052(e), R076(c), R078; "Not tested" (two bullets); Known residuals |
+| B2 | R072 (`index extends` a dynamic view; bound colour order) |
+| B3 | R072 (duplicate refused on `id`; joined read rejects for `failed` fixtures) |
+| B4 | R076(a), with the addressed conversion refusal left to R055(c) |
 
 ## 8. Why the rows exist (short)
 
