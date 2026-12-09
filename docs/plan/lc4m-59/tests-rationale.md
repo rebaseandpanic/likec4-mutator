@@ -1,163 +1,278 @@
 # Test plan rationale: View identity, reading and writing (lc4m-59)
 
-This file is for executors. It covers why each row exists, which patterns to use, the existing tests the change touches and how they were found, and what LikeC4 1.60.0 does in the generated-view cases.
+This file is for executors. It covers:
+- why each row exists and which critic finding it answers;
+- the patterns to follow and what they do not give;
+- the existing tests the change touches;
+- what LikeC4 1.60.0 does natively, with the exact fixture strings.
 
-"Verified" facts were observed in the checkout `.` (base `d642ba4`, with the spec and plan repair in the working tree) and in `./node_modules` (LikeC4 1.60.0, langium 4.4.0). No test was run.
+"Verified" facts were observed read-only:
+- in the checkout `.` (HEAD `cbdd3de`);
+- in `./node_modules` (LikeC4 1.60.0, langium 4.4.0), by `node --input-type=module -e` probes over in-memory language services, the way `tests/helpers/likec4-model.ts` builds them.
+
+No test was run.
 
 ## 1. Kinds and levels
 
-- Every row is **unit**: Vitest through Progon, under `tests/`. CLI rows use the in-process `buildProgram` patterns:
+- Every row is **unit**: Vitest through Progon, under `tests/`.
+- CLI rows use the released in-process `buildProgram` patterns over temporary directories. Per the triage, the project canon (AGENTS.md `## Тестирование`) puts library and CLI behaviour in unit, and C13 was rejected. Two files show the pattern:
   - `tests/cli/cli-operation-commands.test.ts`: `runCommand` and `runApply` over named models.
-  - `tests/cli/cli-authored-extends.test.ts`: standalone and apply routes over a temp directory.
-- No new `*.subprocess.test.ts` is needed: nothing in the contract depends on a separate process. Integration, e2e, smoke and artifact-contract tests are not provided by the project.
-- **When.** Every row is `волна`. All T013 rows are `волна` too, because T015 depends on T013. The full-suite run and mutation belong to T015's mechanism, not to rows.
-- Fields come from the spec's own statements:
-  - rename refusals are on `newId`, and selection is on `id`;
-  - a patch that leaves both clauses is refused on the clause field it sets, or on `target` when it sets both;
-  - move refusals not otherwise named are on `file`.
+  - `tests/cli/cli-authored-extends.test.ts`: standalone and apply routes.
+- **When.** Every row is `волна`, T013's included (T015 depends on T013). The full run and mutation belong to T015.
+- **Fields** come from the spec:
+  - US-1: rename refusals on `newId`, selection on `id`.
+  - US-5: the clause field a patch sets, or `target` when it sets both.
+  - US-6: move refusals not otherwise named go on `file`.
+  - Machine reasons: conversion uses `id` for an unnamed source, the clause field when every item is that one clause, otherwise `type`. `interpretation-conflict` never uses `type`, so a reference that breaks in another interpretation during a conversion is an `incompatible-conversion` `reference` item (R052(e)).
 
-## 2. Native oracles: what to use and what they cannot show
+## 2. Native oracles
 
-- **Generated set.** `Object.keys(await computedViews(files, project))` minus `(await parsedViews(files, project)).map(p => p.view.id)`, in `computedViews` order.
-  - `computeModel` indexes `values(parsedModelData.views)` in insertion order (`model-builder.mjs`, `unsafeSyncComputeModel`), so the key order is the parsed-model order.
-  - Titles: use the literals from `buildModel.mjs`, `"Landscape view"` and `` `Auto / ${title ?? fqn}` ``. This is an independent reference, and no new helper is needed.
-- **Failure state.** `computedViews` returns `{}` both for EMPTY and for a failed build. R064 therefore asserts the precondition "elements exist but native computes no view, not even `index`", which happens only when the build failed.
-- **Shared files across projects.** `linkedViewReferences` and `linkedCatalogueReferences` key view targets by name (`{ view: <name> }`) and record no physical declaration for view references: `catalogueEntries` passes `linked` only for `FqnRef` and icons. LikeC4 also parses each document for its single owner project. So per-interpretation `edited`/`none`/`other` and the `other` coordinates (R023, R034, R044) are asserted from **literal fixture positions**, as `assertBlockedAt` in `tests/mutator/project-reference-stability.test.ts` does. This satisfies TEST_GUIDELINES §2.3: the expected value is written before and independently of the code.
-- **Context7.** Not consulted. The rows use only Vitest APIs already present in the suite (`it.each`, `toMatchObject`, `rejects`, and `vi.mock` for the path separator as in `cli-deployment-relationship-address.test.ts`).
+- **Generated set (M1; C1, G1).** The helper `nativeGeneratedViews(files, options)` is added to `tests/helpers/likec4-model.ts` by T011 (plan PL6) and used by R057–R064 and R072. Its contract:
+  - It builds the files with the same language-service setup as the other helpers, then reads `ModelBuilder.unsafeSyncJoinedModelData(projectId)`.
+  - It returns one of three outcomes:
+    - `{ kind: 'views', views: [{ id, title, viewOf? }] }`: the views without `docUri`, in joined order.
+    - `{ kind: 'no-documents' }`.
+    - `{ kind: 'failed', cause: 'null' | 'throw', message }`: a `null` result with documents, or a throw from the join.
+- **Why not the old oracle.** `computedViews` minus `parsedViews` is replaced for three reasons:
+  - `computeModel` drops views whose compute fails.
+  - `computedViews` returns `{}` both on failure and when nothing was computed.
+  - `parsedViews` is the pre-`extends` `c4Views`.
+- **Second oracle.** R058 also compares the read with public `parseModel` views without `docUri` on successful builds. This pins the internal entry point (plan risk "Internal LikeC4 entry points").
+- **Other oracles.**
+  - `computedViews` remains only the drill-down oracle (R036).
+  - Reference targets come from `linkedViewReferences` and `linkedCatalogueReferences`. View targets are keyed by name, and each document is parsed for one owner project. So per-interpretation `edited`/`none`/`other` and the coordinates (R023, R034, R044, R078) are literal fixture positions, as in `assertBlockedAt`.
+- **Literal positive sets (M2; C1).** R072 writes each expected set literally as well as comparing it with the helper. An always-empty projection, or an always-empty helper, therefore fails.
 
-## 3. The failed native build state: invalid custom colour (verified, now in the plan)
+## 3. Native facts verified this round, with fixture strings
 
-**Chain:**
+`S = 'specification { element system }\nmodel { app = system }\n'` and `SP = 'specification { element system }\n'`. `impl` means a project registered with `implicitViews: true`. `*` marks a view without `docUri`.
 
-1. The `HexColor.hex = (Hex | Number)` grammar rule: `Number` (`/\b\d+\b/`) is declared before `Hex`, so an all-digit hex lexes as `Number`.
-2. langium `convertNumber` is `Number(input)`, so `#1` followed by 100 zeros gives `hex = 1e100`.
-3. `colorLiteralRuleChecks` measures `"1e+100".length === 6` and passes.
-4. `parseColorLiteral` returns `"#1e+100"`.
-5. `buildModelData` calls `computeColorValues`, which hits `invariant(chroma.valid(…))` and throws.
-6. `unsafeSyncParseModelData` catches the throw and returns `null` although documents exist.
+### Bodyless views of every type are dropped (C4, G7 → R060, R068, R072)
 
-**Verified by running:**
+`ViewsParser.parseDynamicElementView` and `DeploymentViewParser.parseDeploymentView` both `invariant(body)`.
 
-- `isValidColor('#1e+100') === false`, and `computeColorValues('#1e+100')` throws `Invalid color: #1e+100`.
-- Language services built over the fixture give `unsafeSyncJoinedModelData('default') === null`.
+| Fixture | Native result |
+|---|---|
+| `S + 'views {\n dynamic view index\n}\n'` | `index*` (no diagnostics) |
+| `S + 'views {\n deployment view index\n}\n'` | `index*` |
+| impl, `S + 'views {\n dynamic view __app\n}\n'` | `index*, __app* of app` |
+| impl, `S + 'views {\n view detail of app\n}\n'` | `index*, __app* of app` (a bodyless `of` does not suppress) |
 
-**Fixture string for R064, R065, R071 and R072:**
+### Implicit id collisions (C4 → R058, R072)
 
-```
-'specification {\n  element system\n  color broken #1' + '0'.repeat(100) + '\n}\nmodel {\n  app = system\n}\n'
-```
+`buildModel.mjs` builds elements with `sortParentsFirst`, reads candidates from the parsed views before `resolveRulesExtendedViews`, and grows `existingViewIds` with each generated id.
 
-**How the rows use it:**
+| Fixture (impl) | Native result |
+|---|---|
+| `SP + 'model {\n a = system { b = system }\n a_b = system\n}\n'` | `index*, __a* of a, __a_b* of a_b`. `a_b` wins although `a.b` is declared first. |
+| The same with `a_b` declared first | Same result. |
+| `SP + 'model {\n a = system { b = system }\n a_b = system\n}\nviews {\n view x of a_b { include * }\n}\n'` | `index*, x of a_b, __a* of a, __a_b* of a.b` |
+| `SP + 'model {\n a = system { b_c = system }\n a_b = system { c = system }\n}\n'` | `__a_b_c* of a.b_c` (same depth: `a.b_c` first) |
 
-- R064 and R065 observe the failure through the reads.
-- R071 observes it through a write: corrected P3 mirrors this throw point and decides "unprovable", which gives `generated-views-unavailable`.
-- R072 also has it in its table, so a wrong mirror (one missing, or one that over-fires on authored ids) is caught next to the other fixtures.
+### Effective colour after merge (C4 → R064, R071, R072)
 
-## 4. P3 against native in 1.60.0 (verified; the plan's P3 now follows this)
+Where it comes from:
+- `SpecificationParser` keeps the first definition within a document (the "already defined" branch continues).
+- `MergedSpecification` applies `Object.assign(specs.colors, spec.colors)` per document, so a later document overwrites.
+- `buildModel.mjs:25` calls `computeColorValues` on the merged map only.
 
-**Why diagnostics never drop a view.** `validation/index.mjs` `checksFromDiagnostics` marks a node invalid only through `doc.diagnostics[i].node`. langium 4.4.0 `DefaultDocumentValidator.toDiagnostic` builds diagnostics without `node`, and every error diagnostic built in the probe had `'node' in d === false`. So `isValid` is always `true`.
+With `BAD = 'specification {\n  color broken #1' + '0'.repeat(100) + '\n}\n'` and `GOOD = 'specification {\n  color broken #ff0000\n}\n'`:
 
-**What does drop views:**
+| Files | Native result |
+|---|---|
+| `a.c4 = S + BAD`, `b.c4 = GOOD` | `index*`, reads succeed |
+| `a.c4 = S + GOOD`, `b.c4 = BAD` | `null` (failed) |
+| One document with `color broken #ff0000` then the invalid colour | `index*` |
+| One document with the invalid colour then `#ff0000` | `null` |
 
-- `ViewsParser` drops a view only when its parse throws: an element view with no body, or an `extends` whose name is unresolved.
-- `resolveRulesExtendedViews` later drops extending views.
-- The corrected P3 uses exactly these rules, plus mirrors of the build throw points.
+Document order follows the file names, `a.c4` before `b.c4`.
 
-**Native outcomes** (verified with `unsafeSyncJoinedModelData`; `*` marks a generated view). Each one is a fixture of R072:
+### Import join DataCloneError (C3 → R064, R065, R071, R072)
 
-| Fixture | Native views | Wrong mirror it catches |
-|---|---|---|
-| `implicitViews`, `view detail of app` twice | `index*`, `detail of app` | a "declared once" filter (would generate `__app`) |
-| `implicitViews`, `view this of app` (reserved word) | `index*`, `this of app`, `__other*` | a reserved-word filter (would generate `__app`) |
-| `implicitViews`, `view v of nope {…}`, `view w extends missing {…}` | `index*`, `v` (no `viewOf`), `__app*`, `__other*` | a filter that drops `v`, or that keeps `w` |
-| `view index of nope { include * }` | `index` authored (title `Landscape view`), `__app*` | an "`of` resolves" filter (would generate `index`) |
-| bodyless `view index` | `index*` | not treating bodyless declarations as dropped |
-| `view parent` bodyless + `view index extends parent {…}` | (none) | a missing `resolveRulesExtendedViews` drop |
-| `x = nokind` with `implicitViews` | no `__x` | a missing element-kind filter |
-| authored `__app` | `__app` authored | a missing taken-id skip |
-| invalid custom colour | build fails (`null`) | a missing throw-point mirror |
+How it happens:
+- `MergedExtends.mergeMetadata` copies into `{ ...existing }` and reads `result['toString']`. That is `Object.prototype.toString`, not `undefined`, so the merged value list holds a function.
+- `unsafeSyncJoinedModelData` calls `structuredClone(imported)` outside the try of `unsafeSyncParseModelData`.
 
-**Reserved-word fixture: kept.** Native keeps a reserved-word view. A P3 that wrongly mirrors `viewChecks`' reserved-word error would flip `__app` to generated, and no other fixture in the table exercises that mirror. Removing it would let that mistake pass.
+Projects `provider` (folder `/w/provider`) and `consumer` (folder `/w/consumer`):
+- `provider/a.c4 = SP + "model {\n app = system\n lib = system\n}\nmodel {\n extend app {\n  metadata {\n   toString 'x'\n  }\n }\n}\n"`
+- `consumer/b.c4 = "import app from 'provider'\n" + SP + 'model {\n svc = system\n svc -> app\n}\n'`
 
-## 5. Discriminating answers for mechanism rows
+Results:
+- `consumer` joined data throws `DataCloneError: function toString() { [native code] } could not be cloned.`
+- The local parse of both projects succeeds, and there are no error diagnostics.
+- `provider` reads `index*`.
+- **Control:** `consumer/b.c4` with `import lib from 'provider'` and `svc -> lib` reads `index*`, with `imports: ['provider']`.
 
-- **Selector modes (R002, R003, R006, R066).**
+### The invalid custom colour (from the earlier round)
+
+`'specification {\n  element system\n  color broken #1' + '0'.repeat(100) + '\n}\nmodel {\n  app = system\n}\n'`. Why it fails:
+- `HexColor` lexes all-digit hex as `Number`, so the value becomes `1e100`.
+- The length check sees `"1e+100"`, length 6, and passes.
+- `computeColorValues('#1e+100')` throws `Invalid color`, so the joined data is `null` with documents.
+
+### Reference resolution under moves and conversion (C2, C7, G3, G4 → R052, R079)
+
+`q/q.c4` declares `app` and `ghost`. `p/a.c4` declares a local `app` and holds `view x { include app; include ghost }`. `p/b.c4` has `import { app, ghost } from 'q'` and the same view. Results:
+- In `a.c4`, `ghost` is unresolved.
+- In `b.c4`, `ghost` resolves to the `Imported` node of `b.c4`, so imports are per file.
+- In `b.c4`, `app` resolves to the local `p/a.c4` `app`: local wins over an import.
+
+With `ghost` declared in both `q` and `r`:
+- `import ghost from 'q'` in `a.c4` resolves to q's `ghost`.
+- `import ghost from 'r'` in `b.c4` resolves to r's `ghost`.
+- Both imports in `c.c4` leave `ghost` unresolved.
+
+For conversion, the spec is `'specification { element system\n deploymentNode node }\nmodel {\n prod = system\n}\ndeployment {\n prod = node\n}\n'`:
+- `view v { include prod }` resolves to the model `Element` (line 3).
+- `deployment view v { include prod }` resolves to the `DeploymentNode` (line 6).
+- A second `deployment { prod = node }` in `b.c4` gives the error diagnostic "Duplicate node name". Native picks the first. The mutator's binding rule counts two physical declarations as ambiguous.
+
+### Other facts used
+
+- **Shared styles.** `parseElementView` and `parseDynamicElementView` put the block's `additionalStyles` first in `rules`. `parseDeploymentView` takes none. This is the native evidence for R030 and R053(e).
+- **Imports name elements only.** `Imported.imported` has `referenceType: Element`, so no import names a view (see "Not tested").
+
+### From the earlier round, still valid
+
+- `isValid` is always true, because langium 4.4.0 `toDiagnostic` sets no `node`.
+- Duplicates, reserved words and an unresolved `of` survive.
+- An unresolved `extends` and a bodyless view are dropped.
+- `resolveRulesExtendedViews` drops children of dropped parents.
+
+The R072 fixtures for these cases keep their recorded native sets.
+
+**Reserved-word fixture: kept.** Native keeps `view this of app`. A P3 that wrongly mirrors `viewChecks`' reserved-word error would generate `__app`, and no other fixture catches that.
+
+## 4. Discriminating answers for mechanism rows
+
+- **Selector modes (R002, R003, R006, R066, R077).** Each wrong implementation is caught by a different row:
   - Absent: R004 and R002 fail.
-  - Built but not wired: the tables list all 17 selecting operations plus `getView`, `renameView` and `moveView`.
-  - Read mode wired as write mode: R002 expects `null` where write mode throws.
-  - Hook left inert: R066 expects `generated-view`.
-- **Occurrence keying (R001).** Each wrong scope gives different numbers: all views, per block, starting from 0, across files, after a filter.
-- **Physical key versus id or FQN (R023, R034, R044).** The fixtures use two declarations with the same name or FQN in different projects. A proof keyed by id or FQN lets the write pass.
-- **Per-interpretation versus selected project (R021, R024b, R032, R033, R043).** The deciding fact lives only in a project that is not selected.
-- **Final type versus source type (R046, R054).** `{ type: 'element', variant: 'sequence' }` and `{ type: 'deployment', target: null }` give different outcomes under the two keyings.
-- **Final block versus current block (R053).** Two `views 'Ops'` blocks with different styles.
-- **Clause field for both clauses (R042).** The set-both patch separates "the field it sets, `target` when both" from "always `extends`" and from "first field seen".
-- **Validation order (R003, R009, R010).** A malformed selector is paired with an input that fails a later check.
-- **Snapshot before `await` (R062).** A write happens between the call and the `await`.
-- **Batch state (R007, R016, R037, R069, R074).** The later step depends on the earlier step's result.
-- **Throw-point mirror (R071, R072).** The colour fixture separates mirror present / absent / over-applied.
+  - Not wired into an operation: the tables in R003, R008 and R077 cover every selecting operation, including `moveView`.
+  - Read mode wired as write mode: R002.
+  - Hook left inert: R066 and R073.
+- **Transport routing (R008, R073).** A command that decodes the address but drops it before the call writes different files than the SDK.
+- **Path keys (R011).** The flat backslash form selects only through `virtualDocumentKey`. The bound backslash form selects only with the mocked `\\` separator, and is a miss without it.
+- **Physical keys (R023, R034, R044, R078).** The fixtures declare the same id or FQN in different projects. R078 is the accepted counterpart: a single physical declaration seen from a destination-only project.
+- **Per-interpretation checks (R021, R022, R024b/c/e, R032, R033, R043 bound `p2`, R052e).** The deciding fact lives only in a project that is not selected.
+- **Final edge graph (R041, R042, R043).**
+  - The self-extend separates "walk from the parent".
+  - Replacing `extends` separates "old edge kept".
+  - The acyclic chain without `of` separates "undefined frame = cycle".
+- **Chain directions (R045).** Separate fixtures cover descendants (B → C, G) and inherited scope (C's new parent).
+- **Final type and final block (R046, R053, R054).**
+- **Move and conversion binding outcomes (R052, R079).** Each outcome is a separate fixture:
+  - stops resolving;
+  - dangling → other declaration;
+  - one target → another target;
+  - ambiguous or unresolved.
+- **P3 mirrors (R071, R072).**
+  - The colour pair (invalid then valid, valid then invalid) separates "effective map" from "every declaration".
+  - The `lib` control separates "join mirrored for the imported elements" from "every `extend` with metadata".
+- **Collision order (R058, R072).** `a.b` + `a_b` separates parent-first order from source order. The `view x of a_b` fixture separates "skip the explicit element only" from "skip the id".
+- **Snapshot (R062).** An edit happens before `await` for both reads.
+- **Addresses after rebuild (R007, R016, R037, R069, R074).** R037 uses a destination that already holds unnamed views and feeds the returned address into the next step.
 
 None of these answers relies on breaking the product.
 
-## 6. Existing tests the change touches
+## 5. Existing tests the change touches
 
 **Searches run** from the checkout root, with results:
 
-- `grep -rn "unnamed" tests --include=*.ts` → `cli-read-commands.test.ts` row 29; `views-read.test.ts` row 27; the generated-unnamed-id write tests in `views-update`, `views-remove`, `view-rules-*`, `view-steps-*` and `view-styles-write`.
+- `grep -rn "unnamed" tests --include=*.ts` → `cli-read-commands.test.ts` row 29; `views-read.test.ts` row 27; the generated-unnamed-id write tests.
 - `grep -rn "id: null\|<unnamed>\|cannot be addressed" tests`:
   - `views-read.test.ts:153` uses `toMatchObject` and stays green.
-  - `cli-apply-views.test.ts:273` `(g) null id` on `removeView` is still refused on `mutations[0].id`, as a wrong shape.
-- `grep -rnE "'index'" tests` → no released test writes by `index` when no authored `index` exists. `views-remove.test.ts:141` writes a declared `index`.
-- `grep -rn "'--help'\|Commands:" tests/cli`:
-  - `cli-operation-commands.test.ts` TC-051 goes red when `rename-view` (T007) and `move-view` (T008) appear. These are fix rows R028 and R040. `list-computed-views` and `get-computed-view` are excluded by its `/^(get|list)-/` filter.
-  - `cli-program.test.ts:148` (update-view has no `--unset-id`) stays green.
-- `grep -rnE "declared in the loaded files|cannot tell which one|only dynamic views have steps"` → `view-steps-move-remove.test.ts:1055`. The plan keeps the released message form, so it stays green.
+  - `cli-apply-views.test.ts:273` `(g) null id` is still refused on `mutations[0].id`.
+- `grep -rnE "'index'" tests` → no released write by `index` without an authored `index`.
+- `grep -n "^const CASES\|^const REJECTIONS\|row 8\|row 9\|row 10\|row 11" tests/cli/cli-operation-commands.test.ts`:
+  - `CASES` (`:1059`) feeds row 8 (`:1823`, TC-051 vs `--help` at `:1824`), row 9 (`:2585`, `output ?? ['<op>: done']`) and row 10 (`:2694`, `--json` vs the SDK `call`).
+  - Row 11 (`:3188`) asserts `REJECTIONS` vs `CASES` at `:3190` and runs each rejection.
+  - So `rename-view` (T007) and `move-view` (T008) each need a `CASES` entry with `output` and `call`, and a `REJECTIONS` entry: R028 and R040 (C11, G6).
+  - `list-computed-views` and `get-computed-view` are excluded by the `/^(get|list)-/` filter.
+- `grep -rn "virtualDocumentKey\|workspaceKey" src` → `src/query/workspace-index.ts:1220` (splits on both separators) and `src/workspace/paths.ts:34` (host `sep`). This is the basis for R011.
 - `grep -rn "MUTATION_FIELDS\|FieldKind\|KindsFor" tests` → none.
-- `grep -rn "listViews\|getView\|addView\|updateView\|removeView" tests/helpers` → only `view-writes.ts` `expectValidViewWrite`, which compares through `expectViewsAgreeWithLikeC4` field by field and ignores `address`. Its 26 user files stay green.
-- `grep -rlE "toStrictEqual\(asJson\(|getView\(.*\)\)\.toEqual\(" tests` → four files. Each compares library output to library output, or a named view to a literal, so all are unaffected.
+- `grep -rn "listViews\|getView\|addView\|updateView\|removeView" tests/helpers` → only `view-writes.ts` `expectValidViewWrite`, which compares field by field and ignores `address`.
+- `grep -rn "color " tests` → only valid colour literals. No released fixture enters a P3 failure state.
 
 **Verdicts:**
 
-- **fix** `tests/cli/cli-read-commands.test.ts` row 29 (R012). The title and file header say "not addressable", which is now false. The assertions themselves still pass.
-- **fix** `tests/cli/cli-operation-commands.test.ts` TC-051 / row 8: R028 (T007) and R040 (T008).
+- **fix** `tests/cli/cli-read-commands.test.ts` row 29 (R012).
+- **fix** `tests/cli/cli-operation-commands.test.ts` rows 8–11: the `rename-view` entries in T007 (R028) and the `move-view` entries in T008 (R040). T013 adds only its own `describe` (R076). These are the file's three owners (plan PL6).
 - **Unchanged and must stay green:**
-  - the generated-unnamed-id refusals (still "no such view" under US-2; R067 adds that no `reason` is set);
+  - the generated-unnamed-id refusals;
   - `views-read.test.ts` rows 27 and 28;
   - `cli-apply-views.test.ts` row 90;
   - `cli-apply-validation.test.ts`;
+  - `cli-program.test.ts:148`;
+  - `view-steps-move-remove.test.ts:1055`;
   - `codegen.test.ts` `generateView`;
   - `views-folders.test.ts`;
   - the `views-update.test.ts` variant refusals.
-- **Risk to watch.** Write mode consults P3 on every string miss. Corrected P3 can now also return "unprovable" when a mirrored throw point holds. A released fixture with an invalid custom colour plus a write by an unknown id would change its refusal; the search found none (`grep -rn "color " tests` shows only valid colour literals in fixtures). The T003/T012 gate "released view suites stay green" catches anything missed.
 
 **Call sites rewired by T003** (`grep -n "namedView(\|dynamicView(" src/mutator/mutator.ts`):
+- `namedView`: 3442, 3500, 3555, 3631, 3653, 3685, 3727, 3760.
+- `dynamicView`: 4159, 4173, 4200, 4211, 4299, 4335, 4418, 4496, 4504, 4540.
+- Re-selections: 4234, 4254, 4678.
+- T008 adds `moveView`, covered by R077.
 
-- `namedView`: `updateView` 3442, `moveViewToFolder` 3500, `removeView` 3555, `addViewRule` 3631, `replaceViewRule` 3653, `updateViewRule` 3685, `moveViewRule` 3727, `removeViewRule` 3760.
-- `dynamicView`: `addViewFlow` 4159, `addViewFlowPart` 4173, `updateViewFlow` 4200, `updateViewFlowPart` 4211, `addViewStep` 4299, `updateViewStep` 4335, `moveViewStep` 4418, `removeViewStep` 4496, `removeViewFlowPart` 4504, `addViewParallel` 4540.
-- Re-selections by `view.id!`: 4234, 4254, 4678.
-
-## 7. Patterns and what they do not give
+## 6. Patterns and what they do not give
 
 | Pattern | Used by | Does not give |
 |---|---|---|
-| `tests/cli/cli-deployment-relationship-address.test.ts` | R011 | `--view-address` flag paths, read `null` vs found, view numbering |
-| `tests/mutator/project-reference-stability.test.ts` (`assertBlockedAt`) | R021–R024, R032–R035, R043, R044 | `reason`, `conflicts` items, `bindings` values |
-| `tests/cli/cli-authored-extends.test.ts` | R026, R055, R073 | `conflicts` and `incompatible` item lines |
+| `tests/cli/cli-deployment-relationship-address.test.ts` (separator mock) | R011 | `--view-address` paths, read `null` vs found, the flat key |
+| `tests/mutator/project-reference-stability.test.ts` (`assertBlockedAt`, `declarationLocations`) | R021–R024, R032–R035, R043, R044, R078, R079 | `reason`, `conflicts`, `bindings` |
+| `tests/cli/cli-authored-extends.test.ts` | R026, R038, R047, R055, R073 | `conflicts` and `incompatible` item lines |
 | `tests/mutator/views-folders.test.ts` | R029, R030 | cross-file destination, same-line rule, two changed files |
-| `tests/mutator/globals-rename.test.ts` | R019 | view roles, namespaces shared with elements |
+| `tests/mutator/globals-rename.test.ts` | R019 | view roles |
 | `tests/mutator/bom-source-edits.test.ts`, `line-endings.test.ts` | R025, R039, R048, R056 | multi-file edits |
-| `tests/cli/cli-apply-publication.test.ts` P01 | R074 | view addresses, new operations |
-| `tests/mutator/move-element.test.ts` read-only fixtures (`include.paths ['../shared']`) | R024a, R031, R035 | view moves |
+| `tests/cli/cli-apply-publication.test.ts` P01 | R074 | addresses, new operations |
+| `tests/mutator/move-element.test.ts` (read-only fixtures, `include.paths ['../shared']`) | R024a, R031, R034, R078 | view moves |
+| `tests/mutator/project-reference-stability.test.ts:417` (`import client from 'app'`) | R064, R079 | view-level effects |
+
+## 7. Critic findings → rows
+
+**Codex**
+
+| Finding | Rows |
+|---|---|
+| C1 | Preamble, R057–R064, R072 (oracle, classification domain, literal sets, reason and field, miss) |
+| C2 | R019, R022, R024(b, c, e), R034(d), R078, R079 |
+| C3 | R064(c), R065, R071, R072 |
+| C4 | R058, R060(d–g), R068, R071, R072 |
+| C5 | R041, R042, R043, R045 |
+| C6 | R003, R008, R011, R073, R077 |
+| C7 | R050, R052, R053(e), R055 |
+| C8 | R013, R014, R017, R080 |
+| C9 | R030, R034, R037, R038 |
+| C10 | R059, R062. Accepted part only; the pre-build seam was rejected (see "Not tested"). |
+| C11 | R028, R040 |
+| C12 | R072 "Needed to run" T011, plus file owners (§5) |
+| C14 | R028, R040, R076 |
+| C13 | Rejected by the lead; no change. |
+
+**Grok**
+
+| Finding | Rows |
+|---|---|
+| G1 | Preamble, R064, R072 |
+| G2 | R077 |
+| G3 | R079 |
+| G4 | R052(c, d) |
+| G5 | R080 |
+| G6 | R028, R040 |
+| G7 | R060(g), R072 |
+| G "ОСТ-3-2 clean" | Rejected by the lead (refuted by C3). |
 
 ## 8. Why the rows exist (short)
 
-- **R001–R012 (T003):** every contract row of "View selector" and "Authored view read", per transport; the malformed-input-first rule; the read/write mode split.
-- **R013–R016 (T005):** SC-002 creation half; result shape.
-- **R017–R018 (T006):** SC-003.
-- **R019–R028 (T007):** SC-001 clause by clause, as corrected (one after-case for a shared-file reference); snapshot rule; transports.
-- **R029–R040 (T008):** SC-006 clause by clause, with the US-6 refusal fields.
-- **R041–R048 (T009):** SC-005, including the set-both patch on `target`; plan gates (self-extend, one-project cycle, same-FQN `app`); the non-converting SC-004 examples.
-- **R049–R056 (T010):** SC-004.
-- **R057–R065 (T011):** SC-007 reads, the empty project, and the failed build.
-- **R066–R073 (T012):** SC-007 writes; precedence and the suppression lifecycle; unprovable from text and from the throw point; P3 ≡ native.
-- **R074–R076 (T013):** INV-1, INV-2 and INV-6 over the whole new contract (SC-008).
+| Rows | Task | What they cover |
+|---|---|---|
+| R001–R012 | T003 | Selector and authored-read contract per transport; malformed-first; read/write modes; path keys. |
+| R013–R016 | T005 | SC-002 creation half, including refusals in every transport. |
+| R017–R018 | T006 | SC-003. |
+| R019–R028 | T007 | SC-001 clause by clause; snapshots; transports; the shared suite. |
+| R029–R040, R077–R079 | T008 | SC-006: selection, carried text, folders and styles, every binding outcome, accepted cross-interpretation move, addresses, transports. |
+| R041–R048 | T009 | SC-005: final edge graph, chain directions, non-converting SC-004 examples. |
+| R049–R056 | T010 | SC-004: every item kind, references under the target type, styles, transports. |
+| R057–R065 | T011 | SC-007 reads, with the native oracle, every native drop case, collisions, and the build, merge and join failures. |
+| R066–R073, R080 | T012 | SC-007 writes: precedence, lifecycle, unprovable cases, P3 ≡ native, routes, renaming into generated ids. |
+| R074–R076 | T013 | INV-1, INV-2, and the cross-transport cases no owner row asserts. |
