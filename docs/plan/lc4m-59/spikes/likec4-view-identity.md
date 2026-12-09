@@ -28,6 +28,6 @@ Source-reading spike against the pinned `@likec4/language-server` 1.60.0 distrib
 - The unnamed view address cannot use the native id: it is unstable under ordinary edits.
 - Unnamed authoring applies to element views only.
 - Computed views have no source declaration and no references can link to them from source.
-- An authored view whose id equals a generated id replaces it natively (`index`, an implicit id) only when it enters the parsed model; a bodyless one, or one whose `extends` does not resolve (the parser's invariant throws and the view is skipped), does not.
+- An authored view whose id equals a generated id suppresses generation only when it survives parsing (`ViewsParser`); a bodyless one, or one whose `extends` does not resolve (the parser's invariant throws and the view is skipped), does not. Generation (`buildModel`) runs before `resolveRulesExtendedViews` (`@likec4/core` compute-view), which drops an extending view whose parent was not parsed: `view index extends parent { … }` with a bodyless `parent` suppresses the generated `index` and is then dropped, so the final model has no `index`.
 - Automatic drill-down (`assignNavigateTo`, after `computeModel`): for a node without `navigateTo`, the first successfully computed element view with that `viewOf` and no `extends`, in parsed order, other than the node's own view.
 - Telling a failed build from an empty project needs more than the public `parseModel` result.
