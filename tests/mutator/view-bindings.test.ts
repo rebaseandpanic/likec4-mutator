@@ -6,9 +6,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Workspace } from '../../src/index.js';
-import type { LikeC4Mutator } from '../../src/mutator/mutator.js';
+import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import type { TextEdit } from '../../src/mutator/text-edit.js';
-import type { EditedDeclaration, RewrittenText, ViewBindingCheck } from '../../src/mutator/view-bindings.js';
+import { proveBinding, type EditedDeclaration, type Interpretation, type RewrittenText, type ViewBindingCheck } from '../../src/mutator/view-bindings.js';
 import { InvalidWriteError, ViewIdentityError } from '../../src/mutator/write-checks.js';
 import type { CarryReferenceLocation, ReferenceLocation } from '../../src/query/reference-snapshot.js';
 import { viewDeclarationLocation } from '../../src/query/reference-catalogue.js';
@@ -17,6 +17,7 @@ import type { ViewIndex } from '../../src/query/view-index.js';
 /** The internals a view identity operation drives (private members of the mutator). */
 interface Internals {
   views: ViewIndex;
+  interpretationBefore(project: string): Interpretation;
   viewBindingCheck(): ViewBindingCheck;
   viewBindingVerification(
     check: ViewBindingCheck, field: string, files: Iterable<string>,
@@ -45,9 +46,10 @@ function viewKey(mutator: LikeC4Mutator, id: string): ReferenceLocation {
  */
 function stageVerified(
   mutator: LikeC4Mutator, field: string, edits: Record<string, TextEdit[]>, edited: EditedDeclaration,
+  rewritten: Omit<RewrittenText, 'carry'> = {},
 ): unknown {
   const inner = internals(mutator);
-  const verification = inner.viewBindingVerification(inner.viewBindingCheck(), field, Object.keys(edits), () => ({ rewritten: {}, edited }));
+  const verification = inner.viewBindingVerification(inner.viewBindingCheck(), field, Object.keys(edits), () => ({ rewritten, edited }));
   try {
     inner.applyEditGroups(new Map(Object.entries(edits)), field, undefined, undefined, undefined, undefined, verification);
     return undefined;
@@ -117,9 +119,53 @@ describe('F1: a reference in a read-only shared file is checked in every project
   });
 });
 
+describe('F2: an element reference whose name has several candidates is not provable', () => {
+  const model = (api: string) => [
+    'specification { element system }',
+    'model {',
+    '  root = system {',
+    '    a = system {',
+    '      api = system',
+    '    }',
+    `    b = system {${api}}`,
+    '  }',
+    '}',
+  ].join('\n');
+  const views = (body: string) => `\nviews {\n  view v of root {\n${body}\n  }\n}\n`;
+  /** The proof of the reference written as `text` in the flat interpretation of `source`. */
+  const proofOf = (source: string, text: string) => {
+    const interpretation = internals(LikeC4Mutator.fromFiles({ 'a.c4': source })).interpretationBefore('default');
+    const entry = interpretation.catalogue.entries().find((candidate) => candidate.text === text);
+    if (!entry) throw new Error(`no reference '${text}'`);
+    return proveBinding(entry, interpretation);
+  };
+
+  it('`api` in `include api.*` of `view v of root` with root.a.api and root.b.api is unprovable, not none', () => {
+    expect(proofOf(model('\n      api = system\n    ') + views('    include api.*'), 'api')).toEqual({ kind: 'unprovable' });
+  });
+
+  it('with root.a.api alone, `api` is a proven target: the declaration of root.a.api (line 5)', () => {
+    expect(proofOf(model('') + views('    include api.*'), 'api')).toMatchObject({ kind: 'target', key: { file: 'a.c4' }, at: { line: 4 } });
+  });
+
+  it('a name no declaration bears is proven none', () => {
+    expect(proofOf(model('\n      api = system\n    ') + views('    include nothere'), 'nothere')).toEqual({ kind: 'none' });
+  });
+
+  it('retargeting `of`, which changes the scope of the ambiguous `api.*`, is refused as unprovable on the field, in the released form', () => {
+    const source = model('\n      api = system\n    ') + views('    include api.*');
+    const mutator = LikeC4Mutator.fromFiles({ 'a.c4': source });
+    const key = viewKey(mutator, 'v');
+    const body = { offset: source.indexOf('view v'), end: source.lastIndexOf('}') };
+    const error = stageVerified(mutator, 'target', { 'a.c4': [replaceIn(source, 'view v of', ' root', ' root.a')] }, { before: key, after: key }, {
+      rescoped: (entry) => entry.file === 'a.c4' && entry.range.offset > body.offset && entry.range.offset < body.end,
+    });
+
     expect(error).toBeInstanceOf(InvalidWriteError);
     expect(error).not.toBeInstanceOf(ViewIdentityError);
-    expect(error).toMatchObject({ field: 'newId', related: [{ project: 'app', file: 'shared/views.c4', line: 2, column: 22 }] });
-    expect(app.serialize()).toMatchObject(onlyApp);
+    // `    include api.*` is line 14 of the source: `api` starts at its 13th character.
+    expect(error).toMatchObject({ field: 'target', related: [{ file: 'a.c4', line: 14, column: 13 }] });
+    expect((error as Error).message).toContain('cannot be proved to retain its original binding');
+    expect(mutator.serialize()).toEqual({ 'a.c4': source });
   });
 });

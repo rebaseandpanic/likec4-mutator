@@ -132,6 +132,19 @@ export class DeploymentIndex {
     return [...this.byId.keys()];
   }
 
+  /**
+   * The names a deployment scope lookup may find ambiguous (lc4m-59 P1):
+   * the last segments borne by more than one node or instance declaration.
+   */
+  ambiguousNames(): ReadonlySet<string> {
+    const count = new Map<string, number>();
+    for (const [id, declarations] of this.byId) {
+      const name = id.slice(id.lastIndexOf('.') + 1);
+      count.set(name, (count.get(name) ?? 0) + declarations.length);
+    }
+    return new Set([...count].filter(([, n]) => n > 1).map(([name]) => name));
+  }
+
   /** True when at least one node or instance is declared with `id`. */
   has(id: string): boolean {
     return this.byId.has(id);

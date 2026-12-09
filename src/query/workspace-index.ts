@@ -275,6 +275,7 @@ export class WorkspaceIndex {
   private readonly declarationByNode = new WeakMap<object, { file: string; range: SourceRange }>();
   private readonly importOccurrences = new WeakMap<WorkspaceDocumentAst, ReadonlyMap<number, ImportItem>>();
   private readonly uniqueDescendantsCache = new Map<string, Map<string, string>>();
+  private ambiguous?: ReadonlySet<string>;
   private readonly importsByDocument = new Map<WorkspaceDocumentAst, ReadonlyMap<string, ImportItem>>();
   private providerIndexes?: ReadonlyMap<string, WorkspaceIndex>;
 
@@ -559,6 +560,7 @@ export class WorkspaceIndex {
     this.importsByDocument.set(ast, imports);
     this.importOccurrences.set(ast, new Map(declarations.flatMap(({ items }) => items.map(item => [item.range.offset, item] as const))));
     this.providerIndexes = providers;
+    this.ambiguous = undefined;
   }
 
   importOccurrence(ast: WorkspaceDocumentAst, offset: number): ImportItem | undefined {
@@ -583,6 +585,28 @@ export class WorkspaceIndex {
     if (!imported) return undefined;
     const binding = this.importsByDocument.get(ast)?.get(imported.localFqn.split('.')[0]!);
     return binding?.target?.project === imported.project ? binding : undefined;
+  }
+
+  /**
+   * The element names a scope lookup may find ambiguous (lc4m-59 P1): the
+   * last segments borne by more than one element declaration here or in a
+   * provider project.  Every name {@link uniqueDescendants} drops, in any
+   * scope, is one of them, so a reference that did not resolve and names
+   * none of them had no candidate to choose from.
+   */
+  ambiguousNames(): ReadonlySet<string> {
+    if (this.ambiguous) return this.ambiguous;
+    const count = new Map<string, number>();
+    for (const [fqn, declarations] of this.declarations) {
+      const name = lastSegment(fqn);
+      count.set(name, (count.get(name) ?? 0) + declarations);
+    }
+    const names = new Set([...count].filter(([, n]) => n > 1).map(([name]) => name));
+    for (const provider of new Set(this.providerIndexes?.values() ?? [])) {
+      if (provider !== this) for (const name of provider.ambiguousNames()) names.add(name);
+    }
+    this.ambiguous = names;
+    return names;
   }
 
   /**

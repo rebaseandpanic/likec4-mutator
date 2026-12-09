@@ -32,6 +32,7 @@ import type { ParsedDocument } from '../parser/types.js';
 import { referencePath, type CatalogueEntry, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import {
   pairReferencesByLocation,
+  referenceLocationKey,
   type CarryReferenceLocation,
   type ReferenceLocation,
   type ReferenceSnapshot,
@@ -101,6 +102,11 @@ export interface RewrittenText {
    * location after it
    */
   readonly sites?: ReadonlyMap<string, ReferenceLocation>;
+  /**
+   * The references whose scope the write changes (an `of` / `extends`
+   * change: the bodies of the edited view and of the views extending it)
+   */
+  readonly rescoped?: (entry: CatalogueEntry) => boolean;
 }
 
 /** Whether two key tokens are the same: same file, same start. */
@@ -190,6 +196,7 @@ interface PhysicalReference {
 export class ViewBindingCheck {
   private readonly references = new Map<string, PhysicalReference>();
   private readonly violations: Violation[] = [];
+  private readonly unprovable: Violation[] = [];
 
   /**
    * @param projects       - The projects of a workspace mutator; undefined for a flat one
@@ -232,7 +239,9 @@ export class ViewBindingCheck {
    *    ambiguous;
    *  - proven to link to nothing: must stay unresolved, or link to the
    *    edited declaration only;
-   *  - not provable: no requirement here; one the operation affects is
+   *  - not provable: refused when the write affects it (P1) — it lies in
+   *    text rewritten on purpose or moved, or its scope changes
+   *    (`rewritten.rescoped`); one affected by the old or new view id is
    *    refused by {@link rejectUnprovable}.
    *
    * @param before - The interpretation before the write
@@ -243,9 +252,20 @@ export class ViewBindingCheck {
       ...(rewritten.movedCarry && { movedCarry: rewritten.movedCarry }),
       ...(rewritten.sites && { rewritten: rewritten.sites }),
     });
+    const affected = (entry: CatalogueEntry): boolean => {
+      const location = { file: entry.file, range: entry.range };
+      return rewritten.sites?.has(referenceLocationKey(location)) === true
+        || (rewritten.carry(location) === undefined && rewritten.movedCarry?.(location) !== undefined)
+        || rewritten.rescoped?.(entry) === true;
+    };
     for (const [old, current] of pairs) {
       const was = proveBinding(old.entry, before);
-      if (was.kind === 'unprovable') continue;
+      if (was.kind === 'unprovable') {
+        if (affected(old.entry)) {
+          this.unprovable.push({ project: before.project, entry: old.entry, detail: 'cannot be proved to retain its original binding' });
+        }
+        continue;
+      }
       const reference = this.record(old.entry, bindingOf(before.project, was, edited.before));
       const refuse = (detail: string) => {
         reference.refused.add(before.project);
@@ -295,7 +315,8 @@ export class ViewBindingCheck {
   }
 
   /**
-   * Refuse what {@link requireBindingRule} recorded, on `field`: first, as a
+   * Refuse what {@link requireBindingRule} recorded, on `field`: first an
+   * affected reference that cannot be proved, in the released form; then, as a
    * {@link ViewIdentityError} `interpretation-conflict`, every physical
    * reference the rule refuses in some interpretation while its bindings
    * differ across the interpretations that read it (spec "Edge cases":
@@ -304,6 +325,9 @@ export class ViewBindingCheck {
    * refuses, in the released form.
    */
   rejectDivergentBindings(field: string): void {
+    // P1: an affected reference that cannot be proved refuses the write before any bindings are formed.
+    const [unprovable] = this.unprovable;
+    if (unprovable) throw projectReferenceError(unprovable.project, field, unprovable.entry, unprovable.detail);
     const differ = (bindings: readonly ReferenceBinding[]): boolean =>
       new Set(bindings.map(({ project: _, ...binding }) => JSON.stringify(binding))).size > 1;
     const conflicts = [...this.references.values()]

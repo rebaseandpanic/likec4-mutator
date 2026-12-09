@@ -612,7 +612,14 @@ class PlaceResolver {
       const location = candidates.length === 1 ? viewDeclarationLocation(candidates[0]!) : undefined;
       return location ? { kind: 'target', location } : { kind: 'ambiguous' };
     }
-    if (!entry.target) return { kind: 'none' };
+    if (!entry.target) {
+      // An element or deployment resolver reports a name with several candidates as unresolved: tell it from none.
+      if (GLOBAL_REFERENCE_TYPES[entry.node.$type ?? '']) return { kind: 'none' };
+      const ambiguous = [this.workspace.ambiguousNames(), this.deployments.ambiguousNames()];
+      return referencePath(entry).split('.').some((name) => ambiguous.some((names) => names.has(name)))
+        ? { kind: 'ambiguous' }
+        : { kind: 'none' };
+    }
     const location = this.physicalBinding(entry, false)?.at(-1);
     return location ? { kind: 'target', location } : { kind: 'ambiguous' };
   }
