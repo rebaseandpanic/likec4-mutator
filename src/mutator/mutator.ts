@@ -3416,7 +3416,9 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Update the own properties of the named view `id` (US-6, D33):
+   * Update the own properties of the view the selector `id` names — a view
+   * id, or an unnamed view's address `{ file, occurrence }` (US-6, D33,
+   * lc4m-59 P6):
    *  - `title`, `description`: REPLACE; `null` removes the property, `''` is
    *    written as an empty string;
    *  - `tags`, `links`: REPLACE the whole list (`[]` removes them);
@@ -3442,7 +3444,12 @@ export class LikeC4Mutator {
    * would leave the view's own file unparsable is refused.
    *
    * @returns `{ changedFiles }`: the view's file, or none when nothing changed
-   * @throws {InvalidWriteError} on `id` (not exactly one named view),
+   * @throws {InvalidWriteError} on `id` (the view selector `id` is malformed — not a string or an
+   *   object, an object with other keys than `file` and `occurrence` — names
+   *   no view, names a view declared more than once, or the view's file is
+   *   not editable), `id.file` (not a string, or an address whose file is
+   *   not loaded), `id.occurrence` (not a whole number from 1, or past the
+   *   unnamed views of the file),
    *   `title` / `description` (invalid text form), `tags` / `tags[i]`
    *   (not an array, an undeclared tag), `links` / `links[i].url`
    *   (not an array, an invalid URL), `autoLayout` (not a layout directive),
@@ -3559,7 +3566,9 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Remove the declaration of the named view `id` (US-8) and, by the
+   * Remove the declaration of the view the selector names — a view id, or
+   * an unnamed view's address `{ file, occurrence }` (US-8, lc4m-59 P6) —
+   * and, by the
    * reference policy of FR-001 (lc4m-15.30 US-2), reject or cascade the
    * references to it from outside the declaration.  A manual layout
    * snapshot of the view, if one exists, is not touched.
@@ -3586,8 +3595,13 @@ export class LikeC4Mutator {
    *   cascade removed
    * @throws {ReferencedRemovalError} on `id` for a removal the references
    *   reject
-   * @throws {InvalidWriteError} on `id` when `id` is not exactly one named
-   *   view, or when an edit would leave a file that does not parse
+   * @throws {InvalidWriteError} on `id` (the view selector `id` is malformed — not a string or an
+   *   object, an object with other keys than `file` and `occurrence` — names
+   *   no view, names a view declared more than once, or the view's file is
+   *   not editable), `id.file` (not a string, or an address whose file is
+   *   not loaded), `id.occurrence` (not a whole number from 1, or past the
+   *   unnamed views of the file), or when
+   *   an edit would leave a file that does not parse
    */
   removeView(selector: ViewSelector, options: RemoveOptions = {}): ViewWriteResult & { cascaded?: CascadedReference[] } {
     const view = this.selectWrittenView(selector);
@@ -3635,7 +3649,8 @@ export class LikeC4Mutator {
 
   /**
    * Add a rule of any kind but `autoLayout` (written with
-   * {@link updateView}) to the named view `id` (US-6, D177): an `include` /
+   * {@link updateView}) to the view the selector `id` names, as
+   * {@link updateView} selects it (US-6, D177): an `include` /
    * `exclude` by the expression written after the keyword; a `style` by its
    * targets text, style fields and notation; a `group` by its title, props
    * and nested rules; a `rank` by its value and targets text; an
@@ -3681,7 +3696,8 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Replace the rule at `address` of the named view `id` — of any kind,
+   * Replace the rule at `address` of the view the selector `id` names (as
+   * {@link updateView} selects it) — of any kind,
    * `autoLayout` included, at any depth — with a rule of any kind
    * {@link addViewRule} takes, checked as it checks it for the container of
    * the replaced rule.  A group goes with its nested rules.
@@ -3700,7 +3716,8 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Patch the rule at `address` of the named view `id`, in place (D187):
+   * Patch the rule at `address` of the view the selector `id` names (as
+   * {@link updateView} selects it), in place (D187):
    * - `style` — `targets` replaced, `style` merged per field (`null`
    *   removes the field; removing the last one leaves `{ }`), `notation`
    *   replaced (`null` removes it);
@@ -3748,7 +3765,8 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Move the rule at `from` of the named view `id` — any kind, `autoLayout`
+   * Move the rule at `from` of the view the selector `id` names (as
+   * {@link updateView} selects it) — any kind, `autoLayout`
    * included, at any depth — to the boundary `to` (D178, P19): parent path
    * plus terminal index, both in the pre-move state.  `to` is `[i]` before
    * the top-level rule `i` (`[n]` after the last one), `[i, j]` before rule
@@ -3789,7 +3807,8 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Remove the rule at `address` of the named view `id`: any kind of rule,
+   * Remove the rule at `address` of the view the selector `id` names (as
+   * {@link updateView} selects it): any kind of rule,
    * `autoLayout` included, at any depth (a group with its nested rules),
    * with the lines it fills; a trailing comma goes with it.
    *
