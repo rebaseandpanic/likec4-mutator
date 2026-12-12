@@ -131,8 +131,8 @@ describe('a moved unnamed view reports its new address in every transport (R037)
       m.updateView(FIRST, { description: 'former second' });
     }));
     const views = LikeC4Mutator.fromFiles(apply.files).listViews();
-    expect(views.find((view) => view.title === 'A1')).toMatchObject({ address: ADDRESS, description: 'moved' });
-    expect(views.find((view) => view.title === 'A2')).toMatchObject({ address: FIRST, description: 'former second' });
+    expect(views.find((view) => view.title === 'A1')).toMatchObject({ address: ADDRESS, description: { txt: 'moved' } });
+    expect(views.find((view) => view.title === 'A2')).toMatchObject({ address: FIRST, description: { txt: 'former second' } });
   });
 });
 

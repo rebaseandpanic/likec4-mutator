@@ -192,21 +192,24 @@ describe('refusals on the inputs (R031)', SLOW, () => {
     expectRefused(twice, 'id', () => twice.moveView('v', { file: 'b.c4' }));
   });
 
+  // A view's properties precede its rules (ElementViewBody): a link goes before `include *`, a style rule after it.
+  const body = (rule: string, property: string) => (rule ? `    include *\n${rule}` : `${property}    include *\n`);
+
   it.each([
-    { name: 'icon ./x.png', property: '    style app {\n      icon ./x.png\n    }\n' },
-    { name: 'link ../x', property: '    link ../x\n' },
-  ])('moved text holding $name is refused on file', ({ property }) => {
-    const m = LikeC4Mutator.fromFiles({ 'a.c4': A.replace('    include *\n', `    include *\n${property}`), 'b.c4': B });
+    { name: 'icon ./x.png', rule: '    style app {\n      icon ./x.png\n    }\n', property: '' },
+    { name: 'link ../docs/x.md', rule: '', property: '    link ../docs/x.md\n' },
+  ])('moved text holding $name is refused on file', ({ rule, property }) => {
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': A.replace('    include *\n', body(rule, property)), 'b.c4': B });
     expectRefused(m, 'file', () => m.moveView('v', { file: 'b.c4' }));
   });
 
   it.each([
-    { name: 'link /x.md', property: '    link /x.md\n', kept: 'link /x.md' },
-    { name: 'icon @alias/x.png', property: '    style app {\n      icon @alias/x.png\n    }\n', kept: 'icon @alias/x.png' },
-  ])('moved text holding $name resolves from the project and moves', ({ property, kept }) => {
-    const m = LikeC4Mutator.fromFiles({ 'a.c4': A.replace('    include *\n', `    include *\n${property}`), 'b.c4': B });
+    { name: 'link /x.md', rule: '', property: '    link /x.md\n', kept: 'link /x.md' },
+    { name: 'icon @alias/x.png', rule: '    style app {\n      icon @alias/x.png\n    }\n', property: '', kept: 'icon @alias/x.png' },
+  ])('moved text holding $name resolves from the project and moves', ({ rule, property, kept }) => {
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': A.replace('    include *\n', body(rule, property)), 'b.c4': B });
     expect(m.moveView('v', { file: 'b.c4' })).toEqual({ changedFiles: ['a.c4', 'b.c4'] });
-    expect(m.serialize()['b.c4']).toBe(`views {\n  view v of app {\n    include *\n${property}  }\n}\n`);
+    expect(m.serialize()['b.c4']).toBe(`views {\n  view v of app {\n${body(rule, property)}  }\n}\n`);
     expect(m.serialize()['b.c4']).toContain(kept);
   });
 });
