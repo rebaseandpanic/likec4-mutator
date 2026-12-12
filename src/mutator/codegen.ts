@@ -657,7 +657,17 @@ export function viewIncludeExpression(item: string, type?: IncludeViewType): str
  *   and when both `target` and `extends` are given
  */
 export function generateView(opts: GenerateViewOpts): string {
-  return generateViewInFile(opts, '\n');
+  // Only the fields of the released options: a value of a wider type keeps the released output (lc4m-59 Out).
+  const { indent, id, type, target, extends: parent, title, description, includes, autoLayout } = opts;
+  return generateViewInFile({
+    indent, id, type,
+    ...(target !== undefined && { target }),
+    ...(parent !== undefined && { extends: parent }),
+    ...(title !== undefined && { title }),
+    ...(description !== undefined && { description }),
+    ...(includes !== undefined && { includes }),
+    ...(autoLayout !== undefined && { autoLayout }),
+  }, '\n');
 }
 
 /**

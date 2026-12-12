@@ -859,3 +859,12 @@ describe('generateView autoLayout option', () => {
     expect(result).not.toContain('autoLayout');
   });
 });
+
+describe('generateView keeps its released output for a wider value (review G6)', () => {
+  it('tags, links and variant on a value of a wider type are not written', () => {
+    const released = { indent: '  ', id: 'v', type: 'dynamic' as const, title: 'T', includes: ['*'] };
+    const wider = { ...released, tags: ['t'], links: [{ url: 'https://example.com' }], variant: 'sequence' };
+    expect(generateView(wider)).toBe("  dynamic view v {\n    title 'T'\n    include *\n    autoLayout TopBottom\n  }");
+    expect(generateView(wider)).toBe(generateView(released));
+  });
+});
