@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { runDeploymentCli, runDeploymentWrite, sdkRefusalDetail } from '../helpers/deployment-cli.js';
 
 const SLOW = { timeout: 120_000 };
 
@@ -109,7 +109,7 @@ describe('clauses in apply and update-view (R047)', SLOW, () => {
       'shared/s.c4': 'views {\n  view C extends B {\n    include api\n  }\n}\n',
     };
     const detail = [
-      '[interpretation-conflict] a reference would need different outcomes in the projects that read it',
+      `[interpretation-conflict] ${await sdkRefusalDetail(files, 'p1', (m) => m.updateView('B', { target: 'other' }))}`,
       '  shared/s.c4:3:13 api',
       '    [p1] other p1/a.c4:4:5',
       '    [p2] none',

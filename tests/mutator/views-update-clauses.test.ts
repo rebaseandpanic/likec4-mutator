@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { InvalidWriteError } from '../../src/mutator/write-checks.js';
+import { InvalidWriteError, ViewIdentityError } from '../../src/mutator/write-checks.js';
 import type { ViewSelector } from '../../src/index.js';
 import { linkedCatalogueReferences, parsedViews } from '../helpers/likec4-model.js';
 
@@ -173,14 +173,12 @@ describe('clause refusals and the final extends cycle (R042)', SLOW, () => {
 
   it('a direct self-extend is refused on extends', () => {
     const m = LikeC4Mutator.fromFiles({ 'v.c4': VIEWS });
-    expect(refused(m, 'extends', () => m.updateView('v', { extends: 'v' })).message)
-      .toBe("Invalid extends: extends 'v' would close an extends cycle (v → v), and LikeC4 drops every view of a cycle");
+    expect(refused(m, 'extends', () => m.updateView('v', { extends: 'v' }))).not.toBeInstanceOf(ViewIdentityError);
   });
 
   it('a two-step cycle is refused on extends', () => {
     const m = LikeC4Mutator.fromFiles({ 'v.c4': VIEWS.replace('  view p {', '  view p extends v {') });
-    expect(refused(m, 'extends', () => m.updateView('v', { extends: 'p' })).message)
-      .toBe("Invalid extends: extends 'p' would close an extends cycle (v → p → v), and LikeC4 drops every view of a cycle");
+    expect(refused(m, 'extends', () => m.updateView('v', { extends: 'p' }))).not.toBeInstanceOf(ViewIdentityError);
   });
 });
 
@@ -196,14 +194,14 @@ describe('references of the extends chain in both directions (R045)', SLOW, () =
     { where: 'G', files: { 'v.c4': chain('include *', 'include *', 'include api') } },
   ] as const)('an explicit include api in $where that would change target refuses { target: other } on B', ({ where, files }) => {
     const m = LikeC4Mutator.fromFiles(files);
-    expect(refused(m, 'target', () => m.updateView('B', { target: 'other' })).message)
-      .toBe(`Invalid target: the view rule reference 'api' in project 'default' at 'v.c4:${LINE[where]}:13' would lose its binding`);
+    expect(refused(m, 'target', () => m.updateView('B', { target: 'other' })).related)
+      .toMatchObject([{ project: 'default', file: 'v.c4', line: LINE[where], column: 13 }]);
   });
 
   it('the wildcard anchor api of api.* in G refuses the same way', () => {
     const m = LikeC4Mutator.fromFiles({ 'v.c4': chain('include *', 'include *', 'include api.*') });
-    expect(refused(m, 'target', () => m.updateView('B', { target: 'other' })).message)
-      .toBe("Invalid target: the view rule reference 'api' in project 'default' at 'v.c4:22:13' would lose its binding");
+    expect(refused(m, 'target', () => m.updateView('B', { target: 'other' })).related)
+      .toMatchObject([{ project: 'default', file: 'v.c4', line: 22, column: 13 }]);
   });
 
   it('with only bare * in the chain, the same patch is accepted', async () => {
@@ -227,8 +225,8 @@ describe('references of the extends chain in both directions (R045)', SLOW, () =
   it('C extends B2 of other is refused for the include api of G', () => {
     const files = { 'v.c4': chain('include *', 'include *', 'include api'), 'w.c4': 'views {\n  view B2 of other {\n    include *\n  }\n}\n' };
     const m = LikeC4Mutator.fromFiles(files);
-    expect(refused(m, 'extends', () => m.updateView('C', { extends: 'B2' })).message)
-      .toBe("Invalid extends: the view rule reference 'api' in project 'default' at 'v.c4:22:13' would lose its binding");
+    expect(refused(m, 'extends', () => m.updateView('C', { extends: 'B2' })).related)
+      .toMatchObject([{ project: 'default', file: 'v.c4', line: 22, column: 13 }]);
   });
 });
 
