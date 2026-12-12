@@ -6572,6 +6572,8 @@ export class LikeC4Mutator {
       const next = planGeneration(documents);
       verify?.(next.snapshot, next.catalogue, documents, next.workspace, next.deployments);
       verifyProjects?.('default', this.documents, documents, this.workspace, next.workspace, carry);
+      // The only interpretation is verified: its refusals precede the other checks, as on the bound path.
+      if (typeof verification === 'object') verification.complete();
       if (authored?.checksUnresolvedReceivers) {
         rejectNewExtensionReceivers(this.documents, documents, this.workspace, next.workspace, carry, field);
       }
@@ -6581,7 +6583,6 @@ export class LikeC4Mutator {
         if (authored) requireAuthoredBindings(before, next, carry, field, 'default', authored, moved);
       }
     }
-    else if (typeof verification === 'object') verification.complete();
     const previous = this.snapshot();
     try {
       for (const [file, doc] of staged) {
