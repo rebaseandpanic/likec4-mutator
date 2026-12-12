@@ -257,3 +257,25 @@ describe('BOM and CRLF survive a move (R039)', SLOW, () => {
     }
   });
 });
+
+describe('where the moved text lands and the address it gets (review G1)', SLOW, () => {
+  /** An unnamed view without a body (`a.c4 #1`, written `  view`) and a named one. */
+  const A = `${SPEC}views {\n  view\n  view v {\n    include *\n  }\n}\n`;
+
+  it('a new block whose folder holds the moved text: the move lands after the header, at its returned address', () => {
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': 'views {\n  view x {\n    include *\n  }\n}\n' });
+    expect(m.moveView({ file: 'a.c4', occurrence: 1 }, { file: 'b.c4', folder: 'prefix  view suffix' }))
+      .toEqual({ changedFiles: ['a.c4', 'b.c4'], address: { file: 'b.c4', occurrence: 1 } });
+    expect(m.serialize()['b.c4']).toBe("views {\n  view x {\n    include *\n  }\n}\n\nviews 'prefix  view suffix' {\n  view\n}\n");
+    expect(m.getView({ file: 'b.c4', occurrence: 1 })).toMatchObject({ id: null, folder: 'prefix  view suffix' });
+  });
+
+  it('into an earlier block of the destination: the address counts the unnamed views before it, and a later one shifts', () => {
+    const B = "views 'Early' {\n  view of app {\n    include *\n  }\n}\nviews {\n  view of app {\n    title 'later'\n    include *\n  }\n}\n";
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': B });
+    expect(m.moveView({ file: 'a.c4', occurrence: 1 }, { file: 'b.c4', folder: 'Early' }))
+      .toEqual({ changedFiles: ['a.c4', 'b.c4'], address: { file: 'b.c4', occurrence: 2 } });
+    expect(m.serialize()['b.c4']).toBe(B.replace('    include *\n  }\n}\nviews {', '    include *\n  }\n  view\n}\nviews {'));
+    expect(m.getView({ file: 'b.c4', occurrence: 3 })).toMatchObject({ title: 'later' });
+  });
+});

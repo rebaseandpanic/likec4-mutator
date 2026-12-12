@@ -3911,25 +3911,32 @@ export class LikeC4Mutator {
     const blockCst = block?.$cstNode as CstNodeLike | undefined;
     let moved: ReturnType<typeof renderMovedDeclaration>;
     let insertion: TextEdit[];
+    // How the insertion ends after the moved text: an existing block's closing line keeps its
+    // indentation (or nothing, where the block's lines are left as they are); a new block closes with `}`.
+    let endings: Array<{ text: string; tail: string }>;
     if (block && blockCst) {
-      const inserts = BodyInsertions.forBlock(blockCst, destination.fullText, getNodeIndent(block, destination.fullText), eol);
+      const blockIndent = getNodeIndent(block, destination.fullText);
+      const inserts = BodyInsertions.forBlock(blockCst, destination.fullText, blockIndent, eol);
       moved = renderMovedDeclaration(carried, inserts.innerIndent, eol, source.fullText);
       inserts.append(moved.text + eol);
       insertion = inserts.apply([]);
+      endings = [{ text: moved.text + eol, tail: blockIndent }, { text: moved.text + eol, tail: '' }];
     } else {
       moved = renderMovedDeclaration(carried, '  ', eol, source.fullText);
       const header = viewsFolder(folder) === undefined ? {} : { folder: folder as string };
       insertion = [blockInsertEdit('views', destination, {}, () => moved.text, { ...header, preserveSnippetLineEndings: true })];
+      endings = [{ text: moved.text, tail: `${eol}}${eol}` }];
     }
-    // P2: where the moved text starts in the destination after the write.
+    // P2: where the moved text starts in the destination after the write, from how the insertion is
+    // built — its last lines, followed only by the tail — never by searching the inserted text.
     let base: number | undefined;
     let shift = 0;
     for (const edit of withLineEnding(insertion, eol).sort((a, b) => a.offset - b.offset)) {
-      const at = edit.newText.indexOf(moved.text);
-      if (base === undefined && at !== -1) base = edit.offset + shift + at;
+      const ending = endings.find(({ text, tail }) => edit.newText.endsWith(text + tail));
+      if (ending) base = edit.offset + shift + edit.newText.length - ending.tail.length - ending.text.length;
       shift += edit.newText.length - (edit.end - edit.offset);
     }
-    if (base === undefined) throw new Error(`Internal error: the moved text of ${viewName(view)} is not in its insertion`);
+    if (base === undefined) throw new Error(`Internal error: the moved text of ${viewName(view)} does not end its insertion`);
     const start = base;
     const movedCarry: CarryReferenceLocation = (old) => {
       if (old.file !== from) return undefined;
@@ -3943,12 +3950,21 @@ export class LikeC4Mutator {
     const verification = this.viewBindingVerification(check, 'file', [from, file], () => ({
       rewritten: { movedCarry }, edited: { before: key, after },
     }));
+    // An unnamed view's address after the move, known before the write: one past the unnamed element
+    // views of the destination before the end of the block it joins (every one, for a new block at the end).
+    const bound = blockCst ? blockCst.end : Infinity;
+    const occurrence = view.id !== undefined ? undefined : 1 + this.views.declarations().filter((declaration) =>
+      declaration.file === file && declaration.occurrence !== undefined && (declaration.node.$cstNode?.offset ?? Infinity) < bound).length;
+    const snapshot = this.snapshot();
     const changedFiles = refusedOn('file', () => this.applyEditGroups(edits, 'file', undefined, undefined, undefined, undefined, verification));
-    if (view.id !== undefined) return { changedFiles };
+    if (occurrence === undefined) return { changedFiles };
     const placed = this.views.declarations().find((declaration) =>
       declaration.file === file && declaration.occurrence !== undefined && viewDeclarationLocation(declaration)?.range.offset === after.range.offset);
-    if (!placed?.occurrence) throw new Error(`Internal error: the moved unnamed view is not found in '${file}'`);
-    return { changedFiles, address: { file, occurrence: placed.occurrence } };
+    if (placed?.occurrence !== occurrence) {
+      this.restore(snapshot);
+      throw new Error(`Internal error: the moved unnamed view is not at ${file} #${occurrence} after the write; nothing was written`);
+    }
+    return { changedFiles, address: { file, occurrence } };
   }
 
   /** How view selectors are resolved in this mutator (P6). */
