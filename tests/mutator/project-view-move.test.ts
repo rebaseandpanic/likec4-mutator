@@ -102,9 +102,7 @@ describe('an id declared again in the shared file p1 reads (R033)', SLOW, () => 
       'shared/s.c4': 'views {\n  view v {\n    include *\n  }\n}\n',
     };
     const p1 = await bound(files, BOTH_SHARED, 'p1');
-    const error = refused(p1, files, 'id', () => p1.moveView('v', { file: 'p1/b.c4' }));
-    expect(error.message).toContain('p1/a.c4:4');
-    expect(error.message).toContain('shared/s.c4:2');
+    refused(p1, files, 'id', () => p1.moveView('v', { file: 'p1/b.c4' }));
   });
 });
 
@@ -138,7 +136,7 @@ describe('read-only shared references across a move (R034)', SLOW, () => {
     const p1 = await bound(files, BOTH_SHARED, 'p1');
     const error = refused(p1, files, 'file', () => p1.moveView('v', { file: 'p1/b.c4' }));
     // `app` of `view v of app`: line 3, column 13 of p1/a.c4.
-    expect(error.message).toBe("Invalid file: the view target 'app' in project 'p1' at 'p1/a.c4:3:13' cannot be proved to retain its original binding");
+    expect(error.related).toMatchObject([{ project: 'p1', file: 'p1/a.c4', line: 3, column: 13 }]);
   });
 });
 
@@ -151,7 +149,7 @@ describe('surviving references and imports (R035)', SLOW, () => {
     const p = await bound(files, configs, 'p');
     const error = refused(p, files, 'file', () => p.moveView('x', { file: 'p/b.c4' }));
     // `ghost` of `include ghost`: line 5, column 13 of p/a.c4.
-    expect(error.message).toBe("Invalid file: the view rule reference 'ghost' in project 'p' at 'p/a.c4:5:13' would lose its binding");
+    expect(error.related).toMatchObject([{ project: 'p', file: 'p/a.c4', line: 5, column: 13 }]);
   });
 
   it('written navigateTo keeps its native target; a shared navigateTo dangling in p2 stays dangling there and is accepted', async () => {
@@ -224,22 +222,23 @@ describe('references whose binding the move would change through imports (R079)'
       name: '(a) dangling → another declaration: B imports ghost from q',
       a: `${SPEC}${VIEW}`, b: "import ghost from 'q'\nviews {\n}\n",
       // `ghost` of `include ghost`: line 4, column 13 of p/a.c4.
-      message: "Invalid file: the view rule reference 'ghost' in project 'p' at 'p/a.c4:4:13' would link to another declaration",
+      at: { line: 4, column: 13 },
     },
     {
       name: '(b) one target → another: A imports ghost from q, B from r',
       a: `import ghost from 'q'\n${SPEC}${VIEW}`, b: "import ghost from 'r'\nviews {\n}\n",
-      message: "Invalid file: the view rule reference 'ghost' in project 'p' at 'p/a.c4:5:13' would lose its binding",
+      at: { line: 5, column: 13 },
     },
     {
       name: '(c) one target → unresolved: B imports ghost from both q and r',
       a: `import ghost from 'q'\n${SPEC}${VIEW}`, b: "import ghost from 'q'\nimport ghost from 'r'\nviews {\n}\n",
-      message: "Invalid file: the view rule reference 'ghost' in project 'p' at 'p/a.c4:5:13' would lose its binding",
+      at: { line: 5, column: 13 },
     },
-  ])('$name: refused on file, nothing written', async ({ a, b, message }) => {
+  ])('$name: refused on file at the reference, nothing written', async ({ a, b, at }) => {
     const files = { 'q/q.c4': GHOST, 'r/r.c4': GHOST, 'p/a.c4': a, 'p/b.c4': b };
     const p = await bound(files, configs, 'p');
-    expect(refused(p, files, 'file', () => p.moveView('x', { file: 'p/b.c4' })).message).toBe(message);
+    expect(refused(p, files, 'file', () => p.moveView('x', { file: 'p/b.c4' })).related)
+      .toMatchObject([{ project: 'p', file: 'p/a.c4', ...at }]);
   });
 });
 

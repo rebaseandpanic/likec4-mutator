@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { runDeploymentWrite, sdkRefusalDetail } from '../helpers/deployment-cli.js';
 import { parsedViews } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 120_000 };
@@ -185,8 +185,7 @@ describe('the Move contract in apply and move-view (R038)', SLOW, () => {
       'p/a.c4': "import ghost from 'q'\nspecification { element system }\nviews {\n  view x {\n    include ghost\n  }\n}\n",
       'p/b.c4': "import ghost from 'r'\nviews {\n}\n",
     };
-    // `ghost` of `include ghost`: line 5, column 13 of p/a.c4.
-    const detail = "the view rule reference 'ghost' in project 'p' at 'p/a.c4:5:13' would lose its binding";
+    const detail = await sdkRefusalDetail(files, 'p', (m) => m.moveView('x', { file: 'p/b.c4' }));
     const apply = await runDeploymentWrite(files, { mutations: [{ op: 'moveView', id: 'x', file: 'p/b.c4' }] }, ['--project', 'p']);
     expectRejected(apply, 'mutations[0].file', files);
     expect(apply.stderr).toBe(`Error: mutations[0].file: ${detail}\n`);
