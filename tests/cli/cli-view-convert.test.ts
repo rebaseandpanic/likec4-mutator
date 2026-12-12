@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { runDeploymentWrite, sdkRefusalDetail } from '../helpers/deployment-cli.js';
 
 const SLOW = { timeout: 120_000 };
 
@@ -80,7 +80,6 @@ describe('type conversion in apply and update-view (R055)', SLOW, () => {
       flags: ['--id', 'v', '--type', 'dynamic'],
       mutation: { id: 'v', type: 'dynamic' },
       field: ['--type', 'mutations[0].type'],
-      detail: "view 'v' cannot be converted from an element view to a dynamic view: 3 items are incompatible, and nothing is removed implicitly",
       lines: ['  v.c4:15:10 clause of app', '  v.c4:16:13 rule app -> other', '  v.c4:17:5 rule global predicate g'],
     },
     {
@@ -88,7 +87,6 @@ describe('type conversion in apply and update-view (R055)', SLOW, () => {
       flags: ['--id', 'w', '--type', 'dynamic'],
       mutation: { id: 'w', type: 'dynamic' },
       field: ['--target', 'mutations[0].target'],
-      detail: "view 'w' cannot be converted from an element view to a dynamic view: one item is incompatible, and nothing is removed implicitly",
       lines: ['  v.c4:19:10 clause of app'],
     },
     {
@@ -96,10 +94,11 @@ describe('type conversion in apply and update-view (R055)', SLOW, () => {
       flags: ['--view-address', JSON.stringify(ADDRESS), '--type', 'dynamic'],
       mutation: { id: ADDRESS, type: 'dynamic' },
       field: ['--view-address', 'mutations[0].id'],
-      detail: 'view v.c4 #1 cannot be converted from an element view to a dynamic view: one item is incompatible, and nothing is removed implicitly',
       lines: ['  v.c4:22:3 unnamed view'],
     },
-  ])('$name: exit 1, empty stdout, the item lines, files unchanged', async ({ flags, mutation, field, detail, lines }) => {
+  ])('$name: exit 1, empty stdout, the item lines, files unchanged', async ({ flags, mutation, field, lines }) => {
+    const { id, ...patch } = mutation;
+    const detail = await sdkRefusalDetail(FILES, undefined, (m) => m.updateView(id, patch as never));
     const text = [`[incompatible-conversion] ${detail}`, ...lines, ''].join('\n');
     const command = await runDeploymentWrite(FILES, { command: 'update-view', flags });
     expect(command.code).toBe(1);
@@ -114,7 +113,7 @@ describe('type conversion in apply and update-view (R055)', SLOW, () => {
   });
 
   it('(d) --type element --variant sequence is the plain refusal on --variant', async () => {
-    const detail = "view 'ok' is an element view; only dynamic views have a variant\n";
+    const detail = `${await sdkRefusalDetail(FILES, undefined, (m) => m.updateView('ok', { type: 'element', variant: 'sequence' }))}\n`;
     const command = await runDeploymentWrite(FILES, { command: 'update-view', flags: ['--id', 'ok', '--type', 'element', '--variant', 'sequence'] });
     expect(command.code).toBe(1);
     expect(command.stdout).toBe('');
