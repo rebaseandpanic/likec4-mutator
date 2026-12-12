@@ -1754,6 +1754,13 @@ const CASES: Case[] = [
     },
   },
   {
+    // lc4m-59 R040: `landing` leaves the 'Platform' block of platform.c4 for a new 'Platform' block at the end of flows.c4.
+    model: 'flows',
+    args: ['move-view', '--id', 'landing', '--file', 'flows.c4'],
+    mutation: { op: 'moveView', id: 'landing', file: 'flows.c4' },
+    call: (m) => m.moveView('landing', { file: 'flows.c4' }),
+  },
+  {
     model: 'flows',
     args: ['add-view-step', '--id', 'delivery', '--step', '{"source":"mailer","target":"portal.worker","title":"bounces"}', '--path', '[2]'],
     mutation: { op: 'addViewStep', id: 'delivery', step: { source: 'mailer', target: 'portal.worker', title: 'bounces' }, path: [2] },
@@ -3153,6 +3160,14 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'renameView', id: 'delivery', newId: 'landing' },
     field: 'newId',
     flag: 'new-id',
+  },
+  {
+    // lc4m-59 R040: `landing` is declared in platform.c4.
+    model: 'flows',
+    args: ['move-view', '--id', 'landing', '--file', 'platform.c4'],
+    mutation: { op: 'moveView', id: 'landing', file: 'platform.c4' },
+    field: 'file',
+    flag: 'file',
   },
   {
     model: 'groups',

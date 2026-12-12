@@ -1203,6 +1203,23 @@ export interface ViewWriteResult {
   changedFiles: string[];
 }
 
+/** Options of `moveView` (lc4m-59 US-6). */
+export interface MoveViewOptions {
+  /** The loaded editable file of the same project the declaration moves to; not its current file */
+  file: string;
+  /**
+   * The folder of the destination `views` block: omitted keeps the
+   * effective folder of the view's current block; `null`, `''` or a blank
+   * folder mean a block without folder
+   */
+  folder?: string | null;
+}
+
+/** Result of `moveView`: the changed files and, for an unnamed view, its address after the move. */
+export interface MoveViewResult extends ViewWriteResult {
+  address?: ViewAddress;
+}
+
 /** Result of a write of a global definition or of a rule inside one. */
 export interface GlobalWriteResult {
   /** Files whose text changed, without duplicates.  Describes the in-memory state: nothing is written to disk. */

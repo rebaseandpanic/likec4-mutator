@@ -82,6 +82,8 @@ export type {
   ViewWithProperties,
   ViewsBlockInfo,
   ViewWriteResult,
+  MoveViewOptions,
+  MoveViewResult,
   GlobalWriteResult,
 } from './query/types.js';
 export type { DeploymentTarget, LinkedTarget } from './query/deployment-resolver.js';

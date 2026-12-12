@@ -596,17 +596,24 @@ export class WorkspaceIndex {
    */
   ambiguousNames(): ReadonlySet<string> {
     if (this.ambiguous) return this.ambiguous;
+    const names = new Set(this.ownAmbiguousNames());
+    // The provider map of a project lists every project, this one included, and theirs list this one:
+    // each provider contributes its own names, so the union does not follow the providers' providers.
+    for (const provider of new Set(this.providerIndexes?.values() ?? [])) {
+      if (provider !== this) for (const name of provider.ownAmbiguousNames()) names.add(name);
+    }
+    this.ambiguous = names;
+    return names;
+  }
+
+  /** The last segments borne by more than one element declaration of this index alone. */
+  private ownAmbiguousNames(): string[] {
     const count = new Map<string, number>();
     for (const [fqn, declarations] of this.declarations) {
       const name = lastSegment(fqn);
       count.set(name, (count.get(name) ?? 0) + declarations);
     }
-    const names = new Set([...count].filter(([, n]) => n > 1).map(([name]) => name));
-    for (const provider of new Set(this.providerIndexes?.values() ?? [])) {
-      if (provider !== this) for (const name of provider.ambiguousNames()) names.add(name);
-    }
-    this.ambiguous = names;
-    return names;
+    return [...count].filter(([, n]) => n > 1).map(([name]) => name);
   }
 
   /**

@@ -29,7 +29,7 @@
  *    `interpretation-conflict` ({@link ViewBindingCheck.rejectDivergentBindings}).
  */
 import type { ParsedDocument } from '../parser/types.js';
-import { referencePath, type CatalogueEntry, type ReferenceCatalogue } from '../query/reference-catalogue.js';
+import { referencePath, viewDeclarationLocation, type CatalogueEntry, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import {
   pairReferencesByLocation,
   referenceLocationKey,
@@ -386,11 +386,15 @@ export class ViewBindingCheck {
   /**
    * Refuse on `field` when a view `id` is declared in an interpretation
    * that reads any of `files`: an authored declaration only — an id LikeC4
-   * generates (an implicit view, an undeclared `index`) is not a collision.
+   * generates (an implicit view, an undeclared `index`) is not a collision,
+   * nor is the declaration keyed `except` (P2): the view a move carries.
    */
-  rejectDeclaredViewId(id: string, files: Iterable<string>, field: string): void {
+  rejectDeclaredViewId(id: string, files: Iterable<string>, field: string, except?: ReferenceLocation): void {
     for (const project of this.affectedInterpretations(files)) {
-      const [declared] = this.interpretation(project).views.declarationsOf(id);
+      const [declared] = this.interpretation(project).views.declarationsOf(id).filter((declaration) => {
+        const location = except && viewDeclarationLocation(declaration);
+        return !location || !sameKey(location, except!);
+      });
       if (!declared) continue;
       const where = this.projects ? ` of project '${project}'` : '';
       throw new InvalidWriteError(field, `a view '${id}' is already declared (in a loaded file${where}: '${declared.file}')`);

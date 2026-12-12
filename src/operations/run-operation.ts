@@ -249,6 +249,11 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const result = mutator.renameView(m.id, m.newId);
       return done(result, result.changedFiles.length > 0 ? [`  renameView: renamed '${m.id}' to '${m.newId}'`] : []);
     }
+    case 'moveView': {
+      const m = mutation;
+      const result = mutator.moveView(m.id, { file: m.file, ...(m.folder !== undefined && { folder: m.folder }) });
+      return done(result, [], [], result.address ? [addressLine(result.address)] : []);
+    }
     case 'removeView': {
       const m = mutation;
       const result = mutator.removeView(m.id, { cascade: m.cascade === true });

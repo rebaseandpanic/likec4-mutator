@@ -60,7 +60,7 @@ import {
   type ExtendRelationBlockRef,
   type ResolvedRelation,
 } from '../query/workspace-index.js';
-import { buildRemovalEdit, collectLeaves, composeEdits, removalEditsForRanges } from './cst-helpers.js';
+import { buildRemovalEdit, collectLeaves, composeEdits, removalEditsForRanges, type CstNodeLike } from './cst-helpers.js';
 import {
   carryRewrittenReference,
   declarationText,
@@ -109,6 +109,8 @@ import type {
   ViewStepWriteResult,
   ViewType,
   ViewWriteResult,
+  MoveViewOptions,
+  MoveViewResult,
 } from '../query/types.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { checkLikeC4, checkProjectWorkspace, type ValidationRecord } from '../validation/likec4-check.js';
@@ -3656,6 +3658,125 @@ export class LikeC4Mutator {
     const changedFiles = refusedOn('newId', () =>
       this.applyEditGroups(edits, 'newId', undefined, undefined, undefined, undefined, verification));
     return { changedFiles };
+  }
+
+  /**
+   * Move the declaration of the view `selector` names — a view id, or an
+   * unnamed view's address — into another loaded editable file of the same
+   * project (lc4m-59 US-6).  The move carries the text of the released
+   * folder move: on lines of its own, the declaration with its directly
+   * attached leading comments and the trailing comment of its last line;
+   * sharing a line with other code, the declaration alone.  It goes to the
+   * end of the destination's first `views` block with the requested
+   * `folder` (an omitted folder keeps the effective folder of its current
+   * block; `null`, `''` or a blank folder mean a block without folder), or
+   * into a new block at the end of the file; the source block stays, even
+   * when empty.  Type, id, header and body are kept, re-indented.  Shared
+   * styles of the destination block apply to element and dynamic views.
+   *
+   * Every reference in the files the move edits keeps what it links to,
+   * per interpretation that reads them (Binding rule): those in the moved
+   * text included, through the move's carry (P2); a reference that linked to
+   * nothing may start linking to the moved view only.  LikeC4 picks the
+   * automatic drill-down of an element node among the element views of that
+   * element in the parsed model's order, so a move may change which view it
+   * picks; written `navigateTo` keeps its target.  Imports and manual
+   * layout snapshots are not touched.
+   *
+   * The move is refused, with no file changed:
+   *  - on `id` (the selector): as {@link updateView} selects; the source is
+   *    read-only, or holds text the parser could not recover;
+   *  - on `folder`: a folder with a line break;
+   *  - on `file`: the destination is not loaded, read-only or the current
+   *    file; the moved text holds an `icon` or `link` value starting with
+   *    `./` or `../`; an interpretation that reads the source does not read
+   *    the destination; the view's id is declared by another authored view
+   *    in an interpretation that reads the destination; a reference would
+   *    lose its binding, link to another declaration or become ambiguous
+   *    (an import the destination lacks included), or cannot be proved; or
+   *    a reference needs different outcomes in different interpretations
+   *    (`interpretation-conflict`).
+   *
+   * @returns `{ changedFiles }` (both files, in load order) and, for an
+   *   unnamed view, its new `address`
+   */
+  moveView(selector: ViewSelector, options: MoveViewOptions): MoveViewResult {
+    const view = this.selectWrittenView(selector);
+    const from = this.viewFile(view);
+    this.requireEditable(from, 'id');
+    const cst = view.node.$cstNode;
+    const source = this.document(from);
+    if (!cst || source.errors.some(({ offset, length }) => offset < cst.end && offset + Math.max(1, length) > cst.offset)) {
+      throw new InvalidWriteError('id', `${viewName(view)} holds text the parser could not recover and cannot be moved`);
+    }
+    if (typeof options !== 'object' || options === null) {
+      throw new InvalidWriteError('file', `expected the options { file, folder? }, got ${JSON.stringify(options)}`);
+    }
+    const { file } = options;
+    checkFile(file, this.documents.keys());
+    this.requireEditable(file, 'file');
+    if (file === from) {
+      throw new InvalidWriteError('file', `'${file}' is the file ${viewName(view)} is declared in; updateView({ folder }) moves it to another block of its file`);
+    }
+    checkViewsFolder(options.folder);
+    const folder = options.folder === undefined ? viewsFolder(view.block.folder) : options.folder;
+    const [relative] = relativeValues(view.node);
+    if (relative) {
+      throw new InvalidWriteError('file', `moving ${viewName(view)} would change its relative ${relative.kind} '${relative.value}', which LikeC4 resolves from the declaring file`);
+    }
+    const location = viewDeclarationLocation(view);
+    if (!location) throw new Error(`Internal error: ${viewName(view)} in '${from}' has no key token`);
+    const key: ReferenceLocation = { file: from, range: { offset: location.range.offset, end: location.range.end } };
+    const check = this.viewBindingCheck();
+    check.requireVisibleIn(from, file, 'file');
+    if (view.id !== undefined) check.rejectDeclaredViewId(view.id, [file], 'file', key);
+
+    const destination = this.document(file);
+    const eol = lineEndingOf(destination.fullText);
+    const carried = declarationText(source.fullText, cst.offset, cst.end);
+    const cut = buildRemovalEdit(source.fullText, carried.offset, carried.end);
+    const block = viewsBlockByFolder<ViewsBlockNode>(destination, folder);
+    const blockCst = block?.$cstNode as CstNodeLike | undefined;
+    let moved: ReturnType<typeof renderMovedDeclaration>;
+    let insertion: TextEdit[];
+    if (block && blockCst) {
+      const inserts = BodyInsertions.forBlock(blockCst, destination.fullText, getNodeIndent(block, destination.fullText), eol);
+      moved = renderMovedDeclaration(carried, inserts.innerIndent, eol, source.fullText);
+      inserts.append(moved.text + eol);
+      insertion = inserts.apply([]);
+    } else {
+      moved = renderMovedDeclaration(carried, '  ', eol, source.fullText);
+      const header = viewsFolder(folder) === undefined ? {} : { folder: folder as string };
+      insertion = [blockInsertEdit('views', destination, {}, () => moved.text, { ...header, preserveSnippetLineEndings: true })];
+    }
+    // P2: where the moved text starts in the destination after the write.
+    let base: number | undefined;
+    let shift = 0;
+    for (const edit of withLineEnding(insertion, eol).sort((a, b) => a.offset - b.offset)) {
+      const at = edit.newText.indexOf(moved.text);
+      if (base === undefined && at !== -1) base = edit.offset + shift + at;
+      shift += edit.newText.length - (edit.end - edit.offset);
+    }
+    if (base === undefined) throw new Error(`Internal error: the moved text of ${viewName(view)} is not in its insertion`);
+    const start = base;
+    const movedCarry: CarryReferenceLocation = (old) => {
+      if (old.file !== from) return undefined;
+      const range = moved.carry(old.range);
+      return range && { file, range: { offset: start + range.offset, end: start + range.end } };
+    };
+    const after = movedCarry(key);
+    if (!after) throw new Error(`Internal error: the key token of ${viewName(view)} is not carried by the move`);
+
+    const edits = new Map<string, TextEdit[]>([[from, [{ offset: cut.offset, end: cut.end, newText: cut.newText }]], [file, insertion]]);
+    const verification = this.viewBindingVerification(check, 'file', [from, file], () => ({
+      rewritten: { movedCarry }, edited: { before: key, after },
+    }));
+    const changedFiles = refusedOn('file', () => this.applyEditGroups(edits, 'file', undefined, undefined, undefined, undefined, verification));
+    if (view.id !== undefined) return { changedFiles };
+    const placed = this.views.declarations().find((declaration) =>
+      declaration.file === file && declaration.occurrence !== undefined && viewDeclarationLocation(declaration)?.range.offset === after.range.offset);
+    if (!placed?.occurrence) throw new Error(`Internal error: the moved unnamed view is not found in '${file}'`);
+    return { changedFiles, address: { file, occurrence: placed.occurrence } };
   }
 
   /** How view selectors are resolved in this mutator (P6). */

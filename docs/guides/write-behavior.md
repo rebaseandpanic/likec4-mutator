@@ -88,6 +88,7 @@ Every reference class the library models in views is modelled inside `global { }
 | deployment node or instance declared in the removed `extend` block | `removeDeploymentExtend` | rejected (no cascade mode) | — |
 | `navigateTo` in a `with { }` of a global predicate | `removeView` | rejected, listing it | the `navigateTo` is removed; a `with { }` it empties goes with it |
 | `navigateTo` in a `with { }` of a global predicate | `renameView` | rewritten when it links to the renamed view, like references in views | — |
+| `navigateTo` in a `with { }` of a global predicate | `moveView` | kept: it links to the moved view by its id, which the move keeps | — |
 | kind and tag (`element.kind`, `element.tag`, `where kind is …`, `where tag is …`, negated and participant forms) | `renameKind`, `renameTag` | rewritten, with the protections of views | — |
 | kind and tag | `removeKind`, `removeTag` | rejected while used, the use named as a modelled place | — |
 
@@ -190,6 +191,8 @@ What LikeC4 derives from the hierarchy changes with a move, as it would by hand:
 
 **Manual layouts.** The library reads and writes `.c4` sources only. A manual layout that LikeC4's tooling saved for a view (a `.likec4.snap` file) is neither read nor updated by a rename, a move or a removal; after `renameView`, a snapshot keyed by the old id no longer applies to the view.
 
+**Drill-down after a move.** LikeC4 gives a computed element node that has no `navigateTo` its drill-down when it computes the views: among the successfully computed element views whose `of` is that element and that have no `extends`, implicit views included, in the parsed model's order, it takes the first one other than the view the node is in. `moveView` changes the order of the files' views, so it may change the view LikeC4 picks; this is allowed. A written `navigateTo` and every other written reference keep their targets. See [Moving views to another file](views.md#moving-views-to-another-file).
+
 Rejected, with nothing changed (`InvalidWriteError`):
 
 | Field | When |
@@ -250,6 +253,7 @@ Writes LikeC4 would reject are refused the same way:
 | `addViewFlow`, `addViewFlowPart`, `updateViewFlow`, `updateViewFlowPart` | an invalid boundary, stale source guard, unrepresentable title, malformed nested input, illegal placement or authored body that gives the view no steps. [Flow creation and title editing](dynamic-view-steps.md#creating-flows-and-editing-titles) |
 | `moveViewStep`, `removeViewStep`, `removeViewFlowPart`, `addViewParallel` | an invalid address or guard, a move inside the source itself, a lost or invalid computed step, a body that would lose its contribution with unselected written content, or new illegal placement of a selected grouping statement. [Dynamic flow error fields](dynamic-view-steps.md#error-fields) |
 | `renameView` | `id` names no view, a view declared more than once, an unnamed view or a view in a file the mutator cannot edit (`id`); a `newId` that is not one identifier or is declared by an authored view in a project that reads an edited file, a reference that must be rewritten in a read-only source, unrecovered text or an ambiguous view reference naming the old or new id, or a reference that would lose its binding (`newId`); `interpretation-conflict` (`newId`). See [Renaming views](views.md#renaming-views). |
+| `moveView` | the view selector `id` as for `updateView`, a view in a file the mutator cannot edit or one holding unrecovered text (`id`); a `folder` with a line break (`folder`); a `file` that is not loaded, read-only or the view's current file, moved text with an `icon` or `link` value starting with `./` or `../`, a project that reads the old file but not `file`, the id declared by another authored view in a project that reads `file`, a reference that would lose its binding, link to another declaration or become ambiguous, or cannot be proved, and `interpretation-conflict` (`file`). See [Moving views to another file](views.md#moving-views-to-another-file). |
 | `removeView` | `id` names no view or a view declared more than once (`InvalidWriteError`); a reference to the view that the mode does not remove (`ReferencedRemovalError`, see [Removing views](views.md#removing-views)). |
 | every view write | the edited file would not parse; a surviving reference would link to something else (see [Views › Writing](views.md#writing-views)). |
 | `addDeploymentNode` | `kind` is not declared as a deployment node kind (`deploymentNode vm`); a tag is not declared; the new node would change what an existing reference links to, or its name is written where the library does not resolve references (field `name`, see [Adding nodes](deployment-writes.md#adding-nodes) and [Reference policy](#reference-policy)). |

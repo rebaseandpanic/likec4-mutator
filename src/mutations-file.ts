@@ -158,6 +158,15 @@ export interface RenameViewMutation {
   newId: string;
 }
 
+/** `LikeC4Mutator.moveView`: the view the selector names, moved to `file` into the block of `folder`. */
+export interface MoveViewMutation {
+  op: 'moveView';
+  id: ViewSelector;
+  file: string;
+  /** The destination block's folder; omitted keeps the current block's folder; `null` or `''`: a block without folder */
+  folder?: string | null;
+}
+
 export interface AddViewRuleMutation {
   op: 'addViewRule';
   id: ViewSelector;
@@ -795,6 +804,7 @@ export type Mutation =
   | RemoveDeploymentExtendMutation
   | UpdateViewMutation
   | RenameViewMutation
+  | MoveViewMutation
   | AddViewRuleMutation
   | ReplaceViewRuleMutation
   | UpdateViewRuleMutation
@@ -1846,6 +1856,7 @@ export const MUTATION_FIELDS = {
   renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
   removeGlobal: { type: reqStr, name: reqStr, cascade: presence },
   renameView: { id: reqStr, newId: reqStr },
+  moveView: { id: reqView, file: reqStr, folder: nullStr },
   removeView: { id: reqView, cascade: presence },
   addViewFlow: { id: reqView, path: reqJson, flow: reqJson },
   addViewFlowPart: { id: reqView, path: reqJson, part: reqJson },
@@ -2313,6 +2324,11 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireString(m, 'id', path);
       requireString(m, 'newId', path);
       formChecks('renameView', path, () => checkViewId(m.newId as string, 'newId'));
+      return;
+    case 'moveView':
+      requireString(m, 'file', path);
+      optionalNullableString(m, 'folder', path);
+      formChecks('moveView', path, () => checkViewsFolder(m.folder));
       return;
     case 'removeView':
       optionalBoolean(m, 'cascade', path);

@@ -90,6 +90,9 @@ const { address } = mutator.addView({ id: null, type: 'element', target: 'app.ap
 // Rename a view: its declaration and every view reference that links to it
 mutator.renameView('appView', 'appOverview'); // { changedFiles: [...] }
 
+// Move a view to another file of the project, into its block for `folder`
+mutator.moveView('appOverview', { file: 'views/ops.c4', folder: 'Ops' }); // { changedFiles: [...] }
+
 // Update element (only specified fields are changed).  tags / links / metadata
 // apply to the effective values, including `extend` blocks — see "`extend` blocks".
 const { changedFiles } = mutator.updateElement('app.db', {
