@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import { runDeploymentWrite } from '../helpers/deployment-cli.js';
+import { runDeploymentWrite, sdkRefusalDetail } from '../helpers/deployment-cli.js';
 
 const SLOW = { timeout: 120_000 };
 
@@ -68,18 +68,19 @@ describe('rename-view and apply write the SDK files (R026)', SLOW, () => {
     'shared/s.c4': 'views {\n  view x {\n    include s with { navigateTo v }\n  }\n}\n',
   };
   // `navigateTo v` in shared/s.c4: line 3, column 33; `  view v {` in p2/a.c4: line 4, column 8.
-  const DETAIL = [
-    '[interpretation-conflict] a reference would need different outcomes in the projects that read it',
+  const rename = (m: LikeC4Mutator) => m.renameView('v', 'w');
+  const conflict = async (files: Record<string, string>, bindings: string[]) => [
+    `[interpretation-conflict] ${await sdkRefusalDetail(files, 'p1', rename)}`,
     '  shared/s.c4:3:33 v',
-    '    [p1] edited',
-    '    [p2] other p2/a.c4:4:8',
+    ...bindings,
     '',
   ].join('\n');
 
   it('the interpretation-conflict refusal prints its reason, the reference and each binding, and writes nothing', async () => {
     const { 'p1/likec4.config.json': c1, 'p2/likec4.config.json': c2, ...files } = CONFLICT;
     const p1 = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: { 'p1/likec4.config.json': c1, 'p2/likec4.config.json': c2 } })).bind('p1');
-    expect(() => p1.renameView('v', 'w')).toThrow(/interpretation-conflict|different outcomes/);
+    expect(() => p1.renameView('v', 'w')).toThrow(expect.objectContaining({ reason: 'interpretation-conflict', field: 'newId' }));
+    const DETAIL = await conflict(CONFLICT, ['    [p1] edited', '    [p2] other p2/a.c4:4:8']);
 
     const command = await runDeploymentWrite(CONFLICT, { command: 'rename-view', flags: ['--id', 'v', '--new-id', 'w'] }, ['--project', 'p1']);
     expect([command.code, command.stdout, command.stderr]).toEqual([1, '', `Error: --new-id: ${DETAIL}`]);
@@ -92,13 +93,7 @@ describe('rename-view and apply write the SDK files (R026)', SLOW, () => {
 
   it('a shared reference to rewrite that links to nothing in p2 prints the conflict with edited and none, and writes nothing', async () => {
     const files = { ...CONFLICT, 'p2/a.c4': HEAD };
-    const detail = [
-      '[interpretation-conflict] a reference would need different outcomes in the projects that read it',
-      '  shared/s.c4:3:33 v',
-      '    [p1] edited',
-      '    [p2] none',
-      '',
-    ].join('\n');
+    const detail = await conflict(files, ['    [p1] edited', '    [p2] none']);
     const command = await runDeploymentWrite(files, { command: 'rename-view', flags: ['--id', 'v', '--new-id', 'w'] }, ['--project', 'p1']);
     expect([command.code, command.stdout, command.stderr]).toEqual([1, '', `Error: --new-id: ${detail}`]);
     expect(command.files).toEqual(files);

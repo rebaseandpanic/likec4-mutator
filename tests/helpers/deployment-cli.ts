@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildProgram } from '../../src/cli/program.js';
-import { InvalidWriteError, LikeC4Workspace, type LikeC4Mutator } from '../../src/index.js';
+import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { MutationsFileError, parseMutationsFile } from '../../src/mutations-file.js';
 import { expect } from 'vitest';
 
@@ -102,4 +102,30 @@ export async function runDeploymentWrite(
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+/**
+ * The detail of the SDK's refusal of `write` on `files`: in project
+ * `project` of a workspace whose `likec4.config.json` files are among
+ * `files`, or on a flat mutator when `project` is omitted.  The transports
+ * print it after the field path; the tests compare that, not a wording the
+ * spec does not name.
+ */
+export async function sdkRefusalDetail(
+  files: Record<string, string>,
+  project: string | undefined,
+  write: (mutator: LikeC4Mutator) => unknown,
+): Promise<string> {
+  const configs = Object.fromEntries(Object.entries(files).filter(([file]) => file.endsWith('likec4.config.json')));
+  const sources = Object.fromEntries(Object.entries(files).filter(([file]) => !file.endsWith('likec4.config.json')));
+  const mutator = project === undefined
+    ? LikeC4Mutator.fromFiles(sources)
+    : (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: sources, configs })).bind(project);
+  try {
+    write(mutator);
+  } catch (error) {
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    return (error as InvalidWriteError).detail;
+  }
+  throw new Error('the SDK accepted the write');
 }

@@ -139,7 +139,6 @@ describe('protected and unprovable references (R024)', SLOW, () => {
     const error = refused(p1, files, 'newId', () => p1.renameView('v', 'w'));
 
     expect(error).not.toBeInstanceOf(ViewIdentityError);
-    expect(error.message).toContain('cannot be proved to retain its original binding');
     expect(error.related).toMatchObject([{ project: 'p1', file: 'shared/s.c4', line: 3 }]);
   });
 
@@ -154,7 +153,6 @@ describe('protected and unprovable references (R024)', SLOW, () => {
     const error = refused(p1, files, 'newId', () => p1.renameView('v', 'w'));
 
     expect(error).not.toBeInstanceOf(ViewIdentityError);
-    expect(error.message).toContain('cannot be proved to retain its original binding');
     expect(error.related).toMatchObject([{ project: 'p2', file: 'shared/s.c4', line: 3, column: 33 }]);
   });
 });
