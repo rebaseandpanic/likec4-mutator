@@ -444,41 +444,29 @@ export class ViewBindingCheck {
   rejectExtendsCycle(edited: ReferenceLocation, parentId: string, files: Iterable<string>, field: string): void {
     for (const project of this.affectedInterpretations(files)) {
       const interpretation = this.interpretation(project);
-      const elementViews = new Map<string, ViewDeclaration>();
-      for (const declaration of interpretation.views.declarations()) {
-        const location = declaration.type === 'element' ? viewDeclarationLocation(declaration) : undefined;
-        if (location) elementViews.set(referenceLocationKey(location), declaration);
-      }
       const [parent, ...others] = interpretation.views.declarationsOf(parentId).filter((declaration) => declaration.type === 'element');
       const parentKey = parent && others.length === 0 ? viewDeclarationLocation(parent) : undefined;
-      const edgeOf = (key: ReferenceLocation): ReferenceLocation | undefined => {
-        if (sameKey(key, edited)) return parentKey;
-        const declaration = elementViews.get(referenceLocationKey(key));
-        const extendsCst = (declaration?.node as { extends?: { $cstNode?: { offset: number } } } | undefined)?.extends?.$cstNode;
-        if (!declaration || !extendsCst) return undefined;
-        const entry = interpretation.catalogue.entries().find((candidate) =>
-          candidate.role === 'view-extends' && candidate.file === declaration.file && candidate.offset === extendsCst.offset);
-        const proof = entry && proveBinding(entry, interpretation);
-        return proof?.kind === 'target' ? proof.key : undefined;
-      };
-      const nameAt = (key: ReferenceLocation): string => {
-        const declaration = elementViews.get(referenceLocationKey(key));
-        return declaration?.id ?? `${declaration?.file ?? key.file} #${declaration?.occurrence ?? '?'}`;
-      };
-      const path: ReferenceLocation[] = [edited];
-      for (let current = edgeOf(edited); current; current = edgeOf(current)) {
-        const repeated = path.findIndex((key) => sameKey(key, current!));
-        if (repeated !== -1) {
-          const cycle = [...path.slice(repeated), current].map(nameAt).join(' → ');
-          const where = this.projects ? ` in project '${project}'` : '';
-          throw new InvalidWriteError(
-            field,
-            `extends '${parentId}' would close an extends cycle${where} (${repeated === 0 ? cycle : `${path.slice(0, repeated).map(nameAt).join(' → ')} → ${cycle}`}), and LikeC4 drops every view of a cycle`,
-          );
-        }
-        path.push(current);
-      }
+      const cycle = extendsCycle(interpretation, edited, { parent: parentKey });
+      if (cycle) throw this.cycleError(cycle, parentId, project, field);
     }
+  }
+
+  /**
+   * P5 on the final declarations: the extends cycle through the view keyed
+   * `edited` in `interpretation`, a prospective interpretation after every
+   * field of the write (a type conversion makes the edges to and from the
+   * view live or dead), with every edge — the edited view's included — its
+   * written `extends` as P1 proves it there; undefined when there is none.
+   * The error names the project and the cycle, on `field`.
+   */
+  finalExtendsCycle(interpretation: Interpretation, edited: ReferenceLocation, parentId: string, field: string): InvalidWriteError | undefined {
+    const cycle = extendsCycle(interpretation, edited, {});
+    return cycle === undefined ? undefined : this.cycleError(cycle, parentId, interpretation.project, field);
+  }
+
+  private cycleError(cycle: string, parentId: string, project: string, field: string): InvalidWriteError {
+    const where = this.projects ? ` in project '${project}'` : '';
+    return new InvalidWriteError(field, `extends '${parentId}' would close an extends cycle${where} (${cycle}), and LikeC4 drops every view of a cycle`);
   }
 
   /**
@@ -624,4 +612,51 @@ export class ViewBindingCheck {
     reference.bindings.push(binding);
     return reference;
   }
+}
+
+/**
+ * The extends cycle reached from the element view keyed `edited` in
+ * `interpretation`, as `a → b → … → a` (with the path into it when the
+ * cycle does not pass through `edited`); undefined when the walk ends.  The
+ * graph is that of the element-view declarations by their keys (P2): every
+ * edge is the view's written `extends` as P1 proves it, except the edited
+ * view's when `override.parent` is given — then that key (or none) is its
+ * edge.  A parent the interpretation does not resolve to one element view
+ * ends the walk there.
+ */
+function extendsCycle(
+  interpretation: Interpretation,
+  edited: ReferenceLocation,
+  override: { parent?: ReferenceLocation },
+): string | undefined {
+  const elementViews = new Map<string, ViewDeclaration>();
+  for (const declaration of interpretation.views.declarations()) {
+    const location = declaration.type === 'element' ? viewDeclarationLocation(declaration) : undefined;
+    if (location) elementViews.set(referenceLocationKey(location), declaration);
+  }
+  const overridden = 'parent' in override;
+  const edgeOf = (key: ReferenceLocation): ReferenceLocation | undefined => {
+    if (overridden && sameKey(key, edited)) return override.parent;
+    const declaration = elementViews.get(referenceLocationKey(key));
+    const extendsCst = (declaration?.node as { extends?: { $cstNode?: { offset: number } } } | undefined)?.extends?.$cstNode;
+    if (!declaration || !extendsCst) return undefined;
+    const entry = interpretation.catalogue.entries().find((candidate) =>
+      candidate.role === 'view-extends' && candidate.file === declaration.file && candidate.offset === extendsCst.offset);
+    const proof = entry && proveBinding(entry, interpretation);
+    return proof?.kind === 'target' ? proof.key : undefined;
+  };
+  const nameAt = (key: ReferenceLocation): string => {
+    const declaration = elementViews.get(referenceLocationKey(key));
+    return declaration?.id ?? `${declaration?.file ?? key.file} #${declaration?.occurrence ?? '?'}`;
+  };
+  const path: ReferenceLocation[] = [edited];
+  for (let current = edgeOf(edited); current; current = edgeOf(current)) {
+    const repeated = path.findIndex((key) => sameKey(key, current!));
+    if (repeated !== -1) {
+      const cycle = [...path.slice(repeated), current].map(nameAt).join(' → ');
+      return repeated === 0 ? cycle : `${path.slice(0, repeated).map(nameAt).join(' → ')} → ${cycle}`;
+    }
+    path.push(current);
+  }
+  return undefined;
 }

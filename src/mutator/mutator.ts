@@ -3625,10 +3625,12 @@ export class LikeC4Mutator {
     const check = this.viewBindingCheck();
     let clause = clauses.finalClause;
     let parentKey: ReferenceLocation | undefined;
+    let extendsParent: string | undefined;
     if (clauses.target.kind === 'set') {
       clause = { keyword: 'of', text: this.resolveWritten(doc, file, clauses.target.value, 'target', 'views').spelling };
     } else if (clauses.extends.kind === 'set') {
       const parentId = clauses.extends.value;
+      extendsParent = parentId;
       checkViewId(parentId, 'extends');
       const parent = extendsParentDeclaration(this.views, parentId, 'extends');
       const parentLocation = viewDeclarationLocation(parent);
@@ -3668,7 +3670,11 @@ export class LikeC4Mutator {
         }, conversion && (() => {
           if (clauses.field) check.rejectNewClause(clauses.field);
           conversion.refuse(check.recordedViolations());
-        }));
+        }), extendsParent === undefined ? undefined : (now, carry) => {
+          // P5 on the final declaration: a conversion makes edges to and from the view live or dead.
+          const after = carry(key);
+          return after && check.finalExtendsCycle(now, after, extendsParent, 'extends');
+        });
         refusedOn(field, () => this.applyEditGroups(new Map([[file, [...headerEdits, ...edits, ...trial]]]), field, undefined, undefined, undefined, undefined, verification));
       },
     };
@@ -7109,8 +7115,11 @@ export class LikeC4Mutator {
     check: ViewBindingCheck, field: string, files: Iterable<string>,
     staged: (carry: CarryReferenceLocation) => { rewritten: Omit<RewrittenText, 'carry'>; edited: EditedDeclaration; newClause?: NewClause },
     complete?: () => void,
+    inspect?: (now: Interpretation, carry: CarryReferenceLocation) => InvalidWriteError | undefined,
   ): ProjectEditVerification {
     const affected = new Set(check.checkedInterpretations(files));
+    // A refusal `inspect` finds in a prospective interpretation precedes every other.
+    let inspected: InvalidWriteError | undefined;
     return {
       each: (project, current, prospective, before, after, carry) => {
         if (!affected.has(project)) return;
@@ -7122,11 +7131,16 @@ export class LikeC4Mutator {
         const { rewritten, edited, newClause } = staged(carry);
         check.requireBindingRule(was, now, { ...rewritten, carry }, edited);
         if (newClause && check.affectedInterpretations([newClause.view.file]).includes(project)) check.recordNewClause(now, newClause);
+        inspected ??= inspect?.(now, carry);
       },
-      complete: complete ?? (() => {
-        check.rejectNewClause(field);
-        check.rejectDivergentBindings(field);
-      }),
+      complete: () => {
+        if (inspected) throw inspected;
+        if (complete) complete();
+        else {
+          check.rejectNewClause(field);
+          check.rejectDivergentBindings(field);
+        }
+      },
     };
   }
 

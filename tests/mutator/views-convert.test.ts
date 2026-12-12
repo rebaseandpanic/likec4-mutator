@@ -385,3 +385,17 @@ describe('INV-3 for conversion (R056)', SLOW, () => {
     expect(after).toBe(source.replace('  view v { // header', '  dynamic view v { // header'));
   });
 });
+
+describe('the extends cycle of the final declaration (review G2)', SLOW, () => {
+  /** `p extends v` is dead while `v` is dynamic: an element view's extends links only to an element view. */
+  const files = views('  dynamic view v {\n    include app\n  }\n  view p extends v {\n    include *\n  }\n  view q {\n    include *\n  }\n');
+
+  it('{ type: element, extends: p } would make p → v live and close v → p → v: refused on extends', () => {
+    refusedPlain(files, 'v', { type: 'element', extends: 'p' }, 'extends');
+  });
+
+  it('{ type: element, extends: q } closes no cycle and is written', () => {
+    expect(converted(files, 'v', { type: 'element', extends: 'q' })['v.c4'])
+      .toBe(files['v.c4']!.replace('  dynamic view v {', '  view v extends q {'));
+  });
+});
