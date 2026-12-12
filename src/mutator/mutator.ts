@@ -3811,7 +3811,7 @@ export class LikeC4Mutator {
     check.rejectDeclaredViewId(newId, files, 'newId');
     for (const entry of references) {
       if (this.editableFiles && !this.editableFiles.has(entry.file)) {
-        throw projectReferenceError(this.boundProject!.id, 'newId', entry, `links to '${view.id}' but lies in a read-only source, which the rename would need to rewrite`);
+        check.rejectReadOnlyRename(entry, editedKey, 'newId', `links to '${view.id}' but lies in a read-only source, which the rename would need to rewrite`, this.boundProject!.id);
       }
     }
     for (const project of check.checkedInterpretations(files)) {

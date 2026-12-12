@@ -89,6 +89,23 @@ describe('rename-view and apply write the SDK files (R026)', SLOW, () => {
     expect([apply.code, apply.stdout, apply.stderr]).toEqual([1, '', `Error: mutations[0].newId: ${DETAIL}`]);
     expect(apply.files).toEqual(CONFLICT);
   });
+
+  it('a shared reference to rewrite that links to nothing in p2 prints the conflict with edited and none, and writes nothing', async () => {
+    const files = { ...CONFLICT, 'p2/a.c4': HEAD };
+    const detail = [
+      '[interpretation-conflict] a reference would need different outcomes in the projects that read it',
+      '  shared/s.c4:3:33 v',
+      '    [p1] edited',
+      '    [p2] none',
+      '',
+    ].join('\n');
+    const command = await runDeploymentWrite(files, { command: 'rename-view', flags: ['--id', 'v', '--new-id', 'w'] }, ['--project', 'p1']);
+    expect([command.code, command.stdout, command.stderr]).toEqual([1, '', `Error: --new-id: ${detail}`]);
+    expect(command.files).toEqual(files);
+    const apply = await runDeploymentWrite(files, { mutations: [{ op: 'renameView', id: 'v', newId: 'w' }] }, ['--project', 'p1']);
+    expect([apply.code, apply.stdout, apply.stderr]).toEqual([1, '', `Error: mutations[0].newId: ${detail}`]);
+    expect(apply.files).toEqual(files);
+  });
 });
 
 describe('manual layout snapshots stay untouched (R027)', SLOW, () => {

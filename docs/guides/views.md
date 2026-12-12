@@ -168,7 +168,7 @@ mutator.renameView('checkout', 'payment');
 // { changedFiles: ['model.c4', 'views.c4'] }
 ```
 
-- **Per project.** In a workspace, a reference is checked in every project that reads its file. It is rewritten when one project links it to the renamed declaration and every other project links it to that declaration or to nothing. Every other reference of those projects must keep what it links to ([Reference policy](write-behavior.md#reference-policy)). A file read by several projects is read-only, so a reference there that must be rewritten refuses the rename.
+- **Per project.** In a workspace, a reference is checked in every project that reads its file. It is rewritten when one project links it to the renamed declaration and every other project links it to that declaration or to nothing. Every other reference of those projects must keep what it links to ([Reference policy](write-behavior.md#reference-policy)). A file read by several projects is read-only, so a reference there that must be rewritten refuses the rename: as `interpretation-conflict`, with each project's binding, when the projects that read it bind it differently (the renamed view in one, nothing or another view in another), else in the read-only form.
 - **No-op.** Renaming a view to its own id changes nothing.
 - **Unnamed views** have no id and are not renamed.
 - **Manual layouts.** A manual layout snapshot keyed by the old id is not touched and no longer applies to the renamed view.

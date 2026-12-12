@@ -401,6 +401,31 @@ export class ViewBindingCheck {
   }
 
   /**
+   * Refuse on `field` a reference in a read-only file that a rename of the
+   * view keyed `edited` would need to rewrite (spec "Edge cases"): when the
+   * interpretations that read the file bind it differently — the renamed
+   * view in one, nothing or another declaration in another — as a
+   * {@link ViewIdentityError} `interpretation-conflict` with each project's
+   * binding; else in the released read-only form, naming the `selected` project.
+   */
+  rejectReadOnlyRename(entry: CatalogueEntry, edited: ReferenceLocation, field: string, detail: string, selected: string): never {
+    const bindings: ReferenceBinding[] = [];
+    for (const project of this.affectedInterpretations([entry.file])) {
+      const interpretation = this.interpretation(project);
+      const same = interpretation.catalogue.entries().find((candidate) =>
+        candidate.file === entry.file && candidate.offset === entry.offset && candidate.role === entry.role);
+      const proof: BindingProof = same ? proveBinding(same, interpretation) : { kind: 'none' };
+      bindings.push(proof.kind === 'unprovable' ? { project, binding: 'none' } : bindingOf(project, proof, edited));
+    }
+    if (new Set(bindings.map(({ project: _, ...binding }) => JSON.stringify(binding))).size > 1) {
+      throw new ViewIdentityError(field, 'interpretation-conflict', 'a reference would need different outcomes in the projects that read it', {
+        conflicts: [{ file: entry.file, line: entry.range.line + 1, column: entry.range.column + 1, text: entry.text, bindings }],
+      });
+    }
+    throw projectReferenceError(selected, field, entry, detail);
+  }
+
+  /**
    * Refuse on `field` when a view `id` is declared in an interpretation
    * that reads any of `files`: an authored declaration only — an id LikeC4
    * generates (an implicit view, an undeclared `index`) is not a collision,

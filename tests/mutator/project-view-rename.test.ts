@@ -107,9 +107,23 @@ describe('interpretation-conflict (R023)', SLOW, () => {
 });
 
 describe('protected and unprovable references (R024)', SLOW, () => {
-  it('(a) a reference to rewrite in the read-only shared file is refused on newId, naming its location', async () => {
+  it('(a) a shared reference to rewrite, edited in p1 and none in p2: interpretation-conflict on newId with both bindings', async () => {
     const files = { 'p1/a.c4': HEAD + VIEW('v'), 'p2/a.c4': HEAD, 'shared/s.c4': NAVIGATE('v') };
     const p1 = await bound(files, BOTH_SHARED, 'p1');
+    const error = refused(p1, files, 'newId', () => p1.renameView('v', 'w'));
+
+    expect(error).toBeInstanceOf(ViewIdentityError);
+    expect((error as ViewIdentityError).reason).toBe('interpretation-conflict');
+    expect((error as ViewIdentityError).conflicts).toEqual([{
+      file: 'shared/s.c4', line: 3, column: 33, text: 'v',
+      bindings: [{ project: 'p1', binding: 'edited' }, { project: 'p2', binding: 'none' }],
+    }]);
+  });
+
+  it('(a′) a reference to rewrite in a read-only file only p1 reads: the released read-only refusal, naming its location', async () => {
+    const files = { 'p1/a.c4': HEAD + VIEW('v'), 'p2/a.c4': HEAD, 'shared/s.c4': NAVIGATE('v') };
+    const configs = { 'p1/likec4.config.json': config('p1', true), 'p2/likec4.config.json': config('p2', false) };
+    const p1 = await bound(files, configs, 'p1');
     const error = refused(p1, files, 'newId', () => p1.renameView('v', 'w'));
 
     expect(error).not.toBeInstanceOf(ViewIdentityError);
