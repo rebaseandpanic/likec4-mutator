@@ -156,7 +156,7 @@ describe('the six directions on compatible content (R049)', SLOW, () => {
 describe('the incompatibility inventory, one item kind at a time (R050)', SLOW, () => {
   it('a relation predicate into dynamic: rule, on type', () => {
     const files = views('  view v {\n    include app -> other\n  }\n');
-    expect(incompatible(files, 'v', { type: 'dynamic' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'rule', 'app -> other')]);
+    expect(incompatible(files, 'v', { type: 'dynamic' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'rule', 'app -> other', 1)]);
   });
 
   it("include * with { color red } into dynamic — grammar-accepted, refused by the rule check: rule", () => {
@@ -188,7 +188,7 @@ describe('the incompatibility inventory, one item kind at a time (R050)', SLOW, 
 
   it('a step into element: step', () => {
     const files = views('  dynamic view v {\n    app -> other\n  }\n');
-    expect(incompatible(files, 'v', { type: 'element' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'step', 'app -> other')]);
+    expect(incompatible(files, 'v', { type: 'element' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'step', 'app -> other', 1)]);
   });
 
   it('a dynamic-only property: LikeC4 1.60.0 has none besides variant, a clause; every other property converts', () => {
@@ -245,7 +245,7 @@ describe('completeness: one refusal lists every item (R051)', SLOW, () => {
     const files = views('  view v of app {\n    include app -> other\n    global predicate g\n  }\n');
     expect(incompatible(files, 'v', { type: 'dynamic' }, 'type').incompatible).toEqual([
       item(files, 'v.c4', 'clause', 'of app'),
-      item(files, 'v.c4', 'rule', 'app -> other'),
+      item(files, 'v.c4', 'rule', 'app -> other', 1),
       item(files, 'v.c4', 'rule', 'global predicate g'),
     ]);
   });
