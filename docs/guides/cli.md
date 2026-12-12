@@ -96,6 +96,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `removeRelationship` | `remove-relationship` |
 | `addView` | `add-view` |
 | `updateView` | `update-view` |
+| `renameView` | `rename-view` |
 | `removeView` | `remove-view` |
 | `addViewRule` | `add-view-rule` |
 | `updateViewRule` | `update-view-rule` |
@@ -170,6 +171,8 @@ A command's flags are its operation's fields in kebab-case (`viewId` → `--view
 | any other list (`includes`, whose items may contain commas) and every object or list of objects (`links`, `metadata`, `style`, `patch`, `rule`, `step`, `steps`, `address`, `position`, endpoints) | the JSON value as the flag's text | `--links '[{"url":"https://example.com"}]'` |
 
 Use `--style '{"color":null}'` to clear an authored style field on `update-element`, `update-deployment-node`, `update-deployment-instance`, `update-relationship` or `update-deployment-relationship`. You can mix cleared fields and new values in the same JSON object.
+
+`rename-view --id checkout --new-id payment` renames a named view and rewrites the view references that link to it; text mode prints `  renameView: renamed 'checkout' to 'payment'`, `--json` prints `{"operation": "renameView", "result": {"changedFiles": [...]}}`. A refusal on `--new-id` with reason `interpretation-conflict` lists the reference and each project's binding ([Machine reasons](write-behavior.md#machine-reasons)). Manual layout files are not touched. [Renaming views](views.md#renaming-views)
 
 `add-view` takes the creation fields `--tags`, `--links <json>` and, for a dynamic view, `--variant diagram` or `--variant sequence`, with the checks of `update-view`: `add-view --id checkout --type dynamic --tags critical --links '[{"url":"https://example.com","label":"Docs"}]' --variant sequence`. An undeclared tag is refused on `--tags[i]`, an invalid URL on `--links[i].url`, a variant on a non-dynamic view or outside the two values on `--variant`, with nothing written.
 

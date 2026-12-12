@@ -117,6 +117,21 @@ mutator.updateView('appView', { title: 'App', tags: ['next'], autoLayout: 'LeftR
 
 Properties go where the grammar puts them: tags first in the body, then the other properties, before any rule or step; a view declared without a body (`view v`) gets one, and LikeC4 then makes it a view. Other text and comments of the body are kept. The update is allowed while another loaded file has syntax errors; an edit that would leave the view's own file unparsable is refused, on `id`. Rejected, with nothing changed: an `id` that names no view or a view declared more than once, a read-only file (`id`); an address miss (`id.file`, `id.occurrence`); an undeclared tag (`tags[i]`); an invalid link URL (`links[i].url`); an invalid `autoLayout`, `''` included (`autoLayout`); an `order` that is negative, not an integer or not a safe integer (`order`); another `routing` (`routing`); another `variant`, or a `variant` of an element or deployment view (`variant`); a `folder` with a line break, or a move that would change what a reference links to (`folder`).
 
+### Renaming views
+
+`renameView(id, newId)` renames the element, dynamic or deployment view declared once as `id` and returns `{ changedFiles }`, in load order. The declaration's name and every view reference that links to that declaration are rewritten in one write: `navigateTo` in an element or relation predicate's `with { }`, in a dynamic step, in a model or deployment relationship body and in a global predicate's `with { }`, and `extends` of element views. Other text with the same spelling stays: an element named like the view, a title, a comment, and a view reference that links to another view or to nothing.
+
+```typescript
+mutator.renameView('checkout', 'payment');
+// { changedFiles: ['model.c4', 'views.c4'] }
+```
+
+- **Per project.** In a workspace, a reference is checked in every project that reads its file. It is rewritten when one project links it to the renamed declaration and every other project links it to that declaration or to nothing. Every other reference of those projects must keep what it links to ([Reference policy](write-behavior.md#reference-policy)). A file read by several projects is read-only, so a reference there that must be rewritten refuses the rename.
+- **No-op.** Renaming a view to its own id changes nothing.
+- **Unnamed views** have no id and are not renamed.
+- **Manual layouts.** A manual layout snapshot keyed by the old id is not touched and no longer applies to the renamed view.
+- **Rejected**, with nothing changed: no view `id`, an `id` declared more than once, an unnamed view's address, or a view in a file the mutator cannot edit (`id`); a `newId` that is not one identifier, that an authored view (with or without a body) already declares in a project that reads an edited file, a reference that must be rewritten in a read-only source, text the parser could not recover or an ambiguous view reference that names `id` or `newId` (the "cannot be proved" form), or a reference that would lose its binding or become ambiguous (`newId`). A reference that links to the renamed view in one project and to another view in another is refused as a `ViewIdentityError` with `reason: 'interpretation-conflict'` and its `conflicts`: the reference and each project's binding (`edited`, `none`, or `other` with the declaration's position).
+
 ### View folders and views blocks
 
 LikeC4 takes a view's folder from its `views` block: `views 'Ops' { view a { … } }` is the view `a` in the folder `Ops`, and LikeC4 shows its title as `Ops / <title or id>`. A folder that is absent, `''` or blank is no folder. So a view changes folder by moving: `updateView(id, { folder })` moves the view's declaration — its text as written, with the comments directly above it, re-indented — to the end of the first `views` block of the same file whose folder is `folder` as LikeC4 reads both, or into a new `views '<folder>' { … }` block at the end of the file when there is none. `null`, `''` and a blank folder choose the first block without folder, or a new `views { … }` block. Views never move to another file.

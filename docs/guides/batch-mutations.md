@@ -385,6 +385,7 @@ Every view write of the library is an op with the same fields as its arguments â
 | `updateViewRule` | `address`, `patch` (see [Writing rules](view-rules.md#writing-rules): `kind` and only the fields of that kind; `null` removes) |
 | `moveViewRule` | `from` `{ index?, path?, text? }`, `to` (a boundary path) |
 | `removeViewRule` | `address` |
+| `renameView` | `newId`; `id` is a view id only (an unnamed view has none to rename); prints `  renameView: renamed '<id>' to '<newId>'` (see [Renaming views](views.md#renaming-views)) |
 | `removeView` | `cascade` (boolean) |
 | `addViewFlow` | Required `path` and `flow` (see [Creating flows and editing titles](dynamic-view-steps.md#creating-flows-and-editing-titles)) |
 | `addViewFlowPart` | Required `path` and `part` (`keyword`, optional `title`, and `statements`) |

@@ -87,6 +87,7 @@ Every reference class the library models in views is modelled inside `global { }
 | deployment node or instance | `removeDeploymentNode`, `removeDeploymentInstance` | rejected, listing them | the item or target is removed |
 | deployment node or instance declared in the removed `extend` block | `removeDeploymentExtend` | rejected (no cascade mode) | — |
 | `navigateTo` in a `with { }` of a global predicate | `removeView` | rejected, listing it | the `navigateTo` is removed; a `with { }` it empties goes with it |
+| `navigateTo` in a `with { }` of a global predicate | `renameView` | rewritten when it links to the renamed view, like references in views | — |
 | kind and tag (`element.kind`, `element.tag`, `where kind is …`, `where tag is …`, negated and participant forms) | `renameKind`, `renameTag` | rewritten, with the protections of views | — |
 | kind and tag | `removeKind`, `removeTag` | rejected while used, the use named as a modelled place | — |
 
@@ -187,7 +188,7 @@ The element and everything below it get new FQNs. Every reference to them, in ev
 
 What LikeC4 derives from the hierarchy changes with a move, as it would by hand: with `app.api` moved to the top level, `include app.*` no longer shows `api`, and wildcards in scoped views, `x.**`, `x._` and implicit relationships follow the new tree. The explicit relationships, the element's properties and every written reference keep their targets. A move is not rejected because such derived view contents change.
 
-**Manual layouts.** The library reads and writes `.c4` sources only. A manual layout that LikeC4's tooling saved for a view (a `.likec4.snap` file) is neither read nor updated by a rename, a move or a removal.
+**Manual layouts.** The library reads and writes `.c4` sources only. A manual layout that LikeC4's tooling saved for a view (a `.likec4.snap` file) is neither read nor updated by a rename, a move or a removal; after `renameView`, a snapshot keyed by the old id no longer applies to the view.
 
 Rejected, with nothing changed (`InvalidWriteError`):
 
@@ -248,6 +249,7 @@ Writes LikeC4 would reject are refused the same way:
 | `addViewStep`, `updateViewStep` | `id` as for `updateView`, or a view that is not a dynamic view; an endpoint does not resolve in the view's document; a parent and its descendant; an undeclared kind, or a kind on a backward step; an endpoint or direction change of a chain segment; an invalid path or style value (see [Dynamic view steps](dynamic-view-steps.md#writing-steps)). |
 | `addViewFlow`, `addViewFlowPart`, `updateViewFlow`, `updateViewFlowPart` | an invalid boundary, stale source guard, unrepresentable title, malformed nested input, illegal placement or authored body that gives the view no steps. [Flow creation and title editing](dynamic-view-steps.md#creating-flows-and-editing-titles) |
 | `moveViewStep`, `removeViewStep`, `removeViewFlowPart`, `addViewParallel` | an invalid address or guard, a move inside the source itself, a lost or invalid computed step, a body that would lose its contribution with unselected written content, or new illegal placement of a selected grouping statement. [Dynamic flow error fields](dynamic-view-steps.md#error-fields) |
+| `renameView` | `id` names no view, a view declared more than once, an unnamed view or a view in a file the mutator cannot edit (`id`); a `newId` that is not one identifier or is declared by an authored view in a project that reads an edited file, a reference that must be rewritten in a read-only source, unrecovered text or an ambiguous view reference naming the old or new id, or a reference that would lose its binding (`newId`); `interpretation-conflict` (`newId`). See [Renaming views](views.md#renaming-views). |
 | `removeView` | `id` names no view or a view declared more than once (`InvalidWriteError`); a reference to the view that the mode does not remove (`ReferencedRemovalError`, see [Removing views](views.md#removing-views)). |
 | every view write | the edited file would not parse; a surviving reference would link to something else (see [Views › Writing](views.md#writing-views)). |
 | `addDeploymentNode` | `kind` is not declared as a deployment node kind (`deploymentNode vm`); a tag is not declared; the new node would change what an existing reference links to, or its name is written where the library does not resolve references (field `name`, see [Adding nodes](deployment-writes.md#adding-nodes) and [Reference policy](#reference-policy)). |

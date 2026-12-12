@@ -1741,6 +1741,19 @@ const CASES: Case[] = [
     call: (m) => m.removeView('delivery', { cascade: true }),
   },
   {
+    // lc4m-59 R028: the declaration and both `navigateTo delivery` (flows.c4:28 and :79) are rewritten.
+    model: 'flows',
+    args: ['rename-view', '--id', 'delivery', '--new-id', 'shipping'],
+    mutation: { op: 'renameView', id: 'delivery', newId: 'shipping' },
+    output: ["  renameView: renamed 'delivery' to 'shipping'"],
+    call: (m) => m.renameView('delivery', 'shipping'),
+    expected: {
+      file: 'flows.c4',
+      edit: (source) => source.replaceAll('navigateTo delivery\n', 'navigateTo shipping\n').replace('dynamic view delivery {', 'dynamic view shipping {'),
+      result: { changedFiles: ['flows.c4'] },
+    },
+  },
+  {
     model: 'flows',
     args: ['add-view-step', '--id', 'delivery', '--step', '{"source":"mailer","target":"portal.worker","title":"bounces"}', '--path', '[2]'],
     mutation: { op: 'addViewStep', id: 'delivery', step: { source: 'mailer', target: 'portal.worker', title: 'bounces' }, path: [2] },
@@ -3132,6 +3145,14 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'renameGlobal', type: 'styleGroup', name: 'sg', newName: 'hot' },
     field: 'newName',
     flag: 'new-name',
+  },
+  {
+    // lc4m-59 R028: `landing` is declared in platform.c4.
+    model: 'flows',
+    args: ['rename-view', '--id', 'delivery', '--new-id', 'landing'],
+    mutation: { op: 'renameView', id: 'delivery', newId: 'landing' },
+    field: 'newId',
+    flag: 'new-id',
   },
   {
     model: 'groups',

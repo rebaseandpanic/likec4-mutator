@@ -30,6 +30,7 @@ import {
   changedRequiredReference,
   compareReferenceSnapshots,
   pairReferenceSnapshots,
+  referenceLocationKey,
   referencePrefix,
   sameReferenceLocation,
   takeReferenceSnapshot,
@@ -40,7 +41,7 @@ import {
   type ReferenceSnapshot,
   type TextRange,
 } from '../query/reference-snapshot.js';
-import { buildReferenceCatalogue, referencePath, type CatalogueEntry, type CatalogueRole, type CatalogueTarget, type ReferenceCatalogue } from '../query/reference-catalogue.js';
+import { buildReferenceCatalogue, referencePath, viewDeclarationLocation, type CatalogueEntry, type CatalogueRole, type CatalogueTarget, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import { affectedNameHits, newNameCaptures, unmodelledInventory, type UnmodelledName, type UnmodelledNameClass } from '../query/unmodelled.js';
 import { ViewBindingCheck, type EditedDeclaration, type Interpretation, type RewrittenText } from './view-bindings.js';
 import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
@@ -3569,6 +3570,92 @@ export class LikeC4Mutator {
       throw err;
     }
     return { changedFiles: this.sources.get(file) === before ? [] : [file] };
+  }
+
+  /**
+   * Rename the view declared once as `id` to `newId` (lc4m-59 US-1): the
+   * declaration's name and every view reference that links to that
+   * physical declaration — `navigateTo` in predicate `with` bodies,
+   * relation predicates, dynamic steps, model and deployment relationship
+   * bodies and global predicates, and `extends` of element views — are
+   * rewritten in one write, in every loaded interpretation that reads an
+   * edited file.  A physical reference is rewritten when one interpretation
+   * that reads it proves a link to the renamed declaration and every other
+   * proves a link to it or to nothing (P1, P2); any other reference with
+   * the same text — one that links to another view, or to nothing in every
+   * interpretation, an element named like the view, a title, a comment —
+   * stays as written.  Every other reference of those interpretations
+   * follows the Binding rule (INV-3).  Renaming to the current id changes
+   * nothing.  Manual layout snapshots are not touched: a snapshot keyed by
+   * the old id no longer applies.  Only a named view is renamed.
+   *
+   * The rename is refused, with no file changed:
+   *  - on `id`: no authored view `id`, an id declared more than once, an
+   *    unnamed view's address, or a view declared in a file the mutator
+   *    cannot edit;
+   *  - on `newId`: not one identifier; declared by an authored view (with
+   *    or without a body) in an interpretation that reads an edited file; a
+   *    reference that must be rewritten lies in a read-only source; text
+   *    the parser could not recover, or a view reference with several
+   *    candidates, in a checked interpretation names `id` or `newId` (the
+   *    released "cannot be proved" form); a reference that links to the
+   *    renamed view in one interpretation and to another declaration (or to
+   *    another after the new text) in another — a {@link ViewIdentityError}
+   *    `interpretation-conflict` with each project's binding; or a
+   *    reference that would lose its binding or become ambiguous.
+   *
+   * @returns `{ changedFiles }`, in load order
+   */
+  renameView(id: string, newId: string): ViewWriteResult {
+    const view = this.selectWrittenView(id);
+    if (view.id === undefined) {
+      throw new InvalidWriteError('id', 'an unnamed view has no id to rename; renameView renames a named view');
+    }
+    const file = this.viewFile(view);
+    this.requireEditable(file, 'id');
+    checkViewId(newId, 'newId');
+    if (newId === view.id) return { changedFiles: [] };
+    const location = viewDeclarationLocation(view);
+    if (!location) throw new Error(`Internal error: the view '${view.id}' in '${file}' has no name token`);
+    const editedKey: ReferenceLocation = { file, range: { offset: location.range.offset, end: location.range.end } };
+
+    const check = this.viewBindingCheck();
+    const references = check.referencesToRename(view.id, editedKey, [file]);
+    const edits = new Map<string, TextEdit[]>();
+    const rewrite = (at: string, offset: number, end: number): void => {
+      edits.set(at, [...(edits.get(at) ?? []), { offset, end, newText: newId }]);
+    };
+    rewrite(file, editedKey.range.offset, editedKey.range.end);
+    for (const entry of references) rewrite(entry.file, entry.range.offset, entry.range.end);
+    const files = [...edits.keys()];
+    check.rejectDeclaredViewId(newId, files, 'newId');
+    for (const entry of references) {
+      if (this.editableFiles && !this.editableFiles.has(entry.file)) {
+        throw projectReferenceError(this.boundProject!.id, 'newId', entry, `links to '${view.id}' but lies in a read-only source, which the rename would need to rewrite`);
+      }
+    }
+    for (const project of check.checkedInterpretations(files)) {
+      check.rejectUnprovable(this.interpretationBefore(project), new Set([view.id, newId]), 'newId');
+    }
+
+    // P2: where each rewritten token starts after the write, keyed by its location before it.
+    const after = new Map<string, ReferenceLocation>();
+    for (const [at, fileEdits] of edits) {
+      let shift = 0;
+      for (const { offset, end } of [...fileEdits].sort((a, b) => a.offset - b.offset)) {
+        after.set(referenceLocationKey({ file: at, range: { offset, end } }), { file: at, range: { offset: offset + shift, end: offset + shift + newId.length } });
+        shift += newId.length - (end - offset);
+      }
+    }
+    const sites = new Map(references.map((entry) => {
+      const key = referenceLocationKey({ file: entry.file, range: entry.range });
+      return [key, after.get(key)!] as const;
+    }));
+    const edited = { before: editedKey, after: after.get(referenceLocationKey(editedKey))! };
+    const verification = this.viewBindingVerification(check, 'newId', files, () => ({ rewritten: { sites }, edited }));
+    const changedFiles = refusedOn('newId', () =>
+      this.applyEditGroups(edits, 'newId', undefined, undefined, undefined, undefined, verification));
+    return { changedFiles };
   }
 
   /** How view selectors are resolved in this mutator (P6). */

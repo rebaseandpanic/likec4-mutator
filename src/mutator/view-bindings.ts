@@ -345,6 +345,45 @@ export class ViewBindingCheck {
   }
 
   /**
+   * The view references a rename of the declaration keyed `edited`, whose
+   * id is `id`, rewrites (US-1): each physical `ViewRef` / `ElementViewRef`
+   * / `DynamicViewRef` occurrence written as `id` in an interpretation that
+   * a write of `files` checks ({@link checkedInterpretations}) whose proofs
+   * (P1) link it to the edited declaration in at least one interpretation
+   * that reads its file, and to it or to nothing in every other.  Any other
+   * occurrence stays as written: one that links to another declaration in
+   * some interpretation and to the edited one in another is refused by the
+   * write's verification ({@link requireBindingRule}, then
+   * {@link rejectDivergentBindings}, `interpretation-conflict`), one that
+   * cannot be proved by {@link rejectUnprovable}.  Whether a `none` stays
+   * `none` or links to the edited declaration after the new text is checked
+   * after the write, by {@link requireBindingRule}.
+   *
+   * @returns The occurrences to rewrite, each once, in the order the
+   *   interpretations list them
+   */
+  referencesToRename(id: string, edited: ReferenceLocation, files: Iterable<string>): CatalogueEntry[] {
+    const occurrences = new Map<string, { entry: CatalogueEntry; proofs: BindingProof[] }>();
+    for (const project of this.checkedInterpretations(files)) {
+      const interpretation = this.interpretation(project);
+      for (const entry of interpretation.catalogue.entries()) {
+        if (!VIEW_REFERENCES.has(entry.node.$type ?? '') || entry.text !== id) continue;
+        const key = JSON.stringify([entry.file, entry.range.offset, entry.role]);
+        let occurrence = occurrences.get(key);
+        if (!occurrence) {
+          occurrence = { entry, proofs: [] };
+          occurrences.set(key, occurrence);
+        }
+        occurrence.proofs.push(proveBinding(entry, interpretation));
+      }
+    }
+    const linksEdited = (proof: BindingProof): boolean => proof.kind === 'target' && sameKey(proof.key, edited);
+    return [...occurrences.values()]
+      .filter(({ proofs }) => proofs.some(linksEdited) && proofs.every((proof) => proof.kind === 'none' || linksEdited(proof)))
+      .map(({ entry }) => entry);
+  }
+
+  /**
    * Refuse on `field` when a view `id` is declared in an interpretation
    * that reads any of `files`: an authored declaration only — an id LikeC4
    * generates (an implicit view, an undeclared `index`) is not a collision.

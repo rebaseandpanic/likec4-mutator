@@ -87,6 +87,9 @@ mutator.addView({
 // Add an unnamed element view: `id: null` returns its address `{ file, occurrence }`
 const { address } = mutator.addView({ id: null, type: 'element', target: 'app.api' });
 
+// Rename a view: its declaration and every view reference that links to it
+mutator.renameView('appView', 'appOverview'); // { changedFiles: [...] }
+
 // Update element (only specified fields are changed).  tags / links / metadata
 // apply to the effective values, including `extend` blocks — see "`extend` blocks".
 const { changedFiles } = mutator.updateElement('app.db', {

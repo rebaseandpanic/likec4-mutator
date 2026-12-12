@@ -151,6 +151,13 @@ export interface UpdateViewMutation {
   folder?: string | null;
 }
 
+/** `LikeC4Mutator.renameView`: a named view's id and the id it is renamed to. */
+export interface RenameViewMutation {
+  op: 'renameView';
+  id: string;
+  newId: string;
+}
+
 export interface AddViewRuleMutation {
   op: 'addViewRule';
   id: ViewSelector;
@@ -787,6 +794,7 @@ export type Mutation =
   | UpdateDeploymentExtendMutation
   | RemoveDeploymentExtendMutation
   | UpdateViewMutation
+  | RenameViewMutation
   | AddViewRuleMutation
   | ReplaceViewRuleMutation
   | UpdateViewRuleMutation
@@ -1837,6 +1845,7 @@ export const MUTATION_FIELDS = {
   removeGlobalRule: { type: reqStr, name: reqStr, address: reqJson },
   renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
   removeGlobal: { type: reqStr, name: reqStr, cascade: presence },
+  renameView: { id: reqStr, newId: reqStr },
   removeView: { id: reqView, cascade: presence },
   addViewFlow: { id: reqView, path: reqJson, flow: reqJson },
   addViewFlowPart: { id: reqView, path: reqJson, part: reqJson },
@@ -2298,6 +2307,12 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalText(m, 'notation', path);
       optionalString(m, 'file', path);
       formChecks('addGlobalStyle', path, () => checkStyle(m.style as ElementStyle | undefined, 'element', undefined));
+      return;
+    case 'renameView':
+      // A named view only: `id` is a view id, not an address (lc4m-59 US-1).
+      requireString(m, 'id', path);
+      requireString(m, 'newId', path);
+      formChecks('renameView', path, () => checkViewId(m.newId as string, 'newId'));
       return;
     case 'removeView':
       optionalBoolean(m, 'cascade', path);
