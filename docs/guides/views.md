@@ -61,6 +61,21 @@ await mutator.getComputedView('index'); // the first entry, or null
 
 The CLI reads are `list-computed-views` and `get-computed-view --id <id>` ([CLI](cli.md)). They are not operations of `apply`, which carries writes only.
 
+#### Writes by a generated id
+
+A generated view has no declaration to write. Every write that selects a view by id (`updateView`, `removeView`, `renameView`, `moveView`, the rule, step, flow and parallel writes, in the SDK, the CLI and `apply`) first selects the authored declaration with that id; an authored declaration, with or without a body, always wins. When no authored declaration has the id, the write is decided synchronously from the sources as the write sees them, earlier batch steps included:
+
+- the id is one LikeC4 generates for the selected project: refused with `ViewIdentityError` reason `generated-view` on the selector (`id`), not as a missing view. A flat mutator generates `index` only; a bound project with `implicitViews: true` also generates its `__…` ids;
+- whether LikeC4 generates it cannot be decided: refused with reason `generated-views-unavailable` on the selector. That is the case when LikeC4 cannot build the project's model (the states in which the reads above reject), and when text the parser could not recover names the id, an element name it is made of, or declares a custom color or an import;
+- otherwise the released "no such view" refusal, without a reason — also for LikeC4's id of an unnamed view (`view_…`).
+
+```typescript
+mutator.updateView('index', { title: 'Overview' });
+// ViewIdentityError: field 'id', reason 'generated-view' — no authored `index`
+```
+
+Creating a view or renaming one to a generated id is not refused: once the declaration survives LikeC4's parsing it replaces the generated view, as LikeC4 does (after `addView({ id: 'index', type: 'element' })`, `listComputedViews()` no longer lists `index`; after removing it, `index` is generated again).
+
 In a bound project, a `group` rule also reports `effectiveStyle` with its color, border and opacity. The authored `opacity` keeps its spelling, and the effective percentage is limited to 0–100 as in LikeC4. Missing fields use the configured group defaults, and a missing group color falls back to the project element color.
 
 ### `views` blocks

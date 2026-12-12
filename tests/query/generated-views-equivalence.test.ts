@@ -1,0 +1,184 @@
+/**
+ * P3 ≡ LikeC4 (lc4m-59 P3, FOR-PLAN Codex r1 #7, ОСТ-3-2; row R072 of the
+ * lc4m-59 test matrix): the synchronous classification of a write's id
+ * (`src/query/generated-views.ts`) against the views LikeC4 1.60.0
+ * generates for the same sources.
+ *
+ * Expected sides: per fixture, the native set written literally, and the
+ * same set read from LikeC4's joined model data ({@link nativeGeneratedViews},
+ * the views without `docUri`).  Classification is compared only for
+ * candidates with no authored declaration: in the set → `generated-view`,
+ * not in it → the released "no such view", a failed native build →
+ * `generated-views-unavailable`; a candidate with one authored declaration
+ * is selected, a duplicated one is refused by P6 as a duplicate.
+ */
+import { describe, expect, it } from 'vitest';
+import { GeneratedViewsUnavailableError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, ViewIdentityError } from '../../src/index.js';
+import { nativeGeneratedViews } from '../helpers/likec4-model.js';
+
+const SLOW = { timeout: 120_000 };
+
+type Files = Record<string, string>;
+
+const SP = 'specification { element system }\n';
+const S = SP + 'model { app = system }\n';
+const SO = SP + 'model {\n  app = system\n  other = system\n}\n';
+const AB = SP + 'model {\n  a = system {\n    b = system\n  }\n  a_b = system\n}\n';
+const BAD_COLOUR = 'specification {\n  color broken #1' + '0'.repeat(100) + '\n}\n';
+const GOOD_COLOUR = 'specification {\n  color broken #ff0000\n}\n';
+
+/** A provider whose `target` has an `extend` with metadata key `key`, imported by `consumer`. */
+const provider = (key: string, target = 'app') =>
+  SP + `model {\n  app = system {\n    inner = system\n  }\n  lib = system\n}\nmodel {\n  extend ${target} {\n    metadata {\n      ${key} 'x'\n    }\n  }\n}\n`;
+const consumer = (imported: string) => `import ${imported} from 'provider'\n` + SP + `model {\n  svc = system\n  svc -> ${imported}\n}\n`;
+
+interface ProjectFixture {
+  name: string;
+  implicitViews?: boolean;
+  files: Files;
+}
+
+interface Fixture {
+  name: string;
+  /** Flat sources; otherwise a workspace of `projects` bound to `select` */
+  flat?: Files;
+  projects?: ProjectFixture[];
+  select?: string;
+  /** The native generated ids in LikeC4's order, or `failed` */
+  expected: string[] | 'failed';
+}
+
+/** One project `app` with `implicitViews: true`. */
+const implicit = (source: string): Pick<Fixture, 'projects' | 'select'> => ({ projects: [{ name: 'app', implicitViews: true, files: { 'm.c4': source } }], select: 'app' });
+
+const join = (name: string, key: string, imported: string, expected: Fixture['expected'], target = 'app', extra = ''): Fixture => ({
+  name,
+  projects: [{ name: 'provider', files: { 'a.c4': provider(key, target) + extra } }, { name: 'consumer', files: { 'b.c4': consumer(imported) } }],
+  select: 'consumer',
+  expected,
+});
+
+const FIXTURES: Fixture[] = [
+  { name: 'view detail of app twice, impl', ...implicit(S + 'views {\n  view detail of app { include * }\n  view detail of app { include * }\n}\n'), expected: ['index'] },
+  { name: 'view this of app with element other, impl', ...implicit(SO + 'views {\n  view this of app { include * }\n}\n'), expected: ['index', '__other'] },
+  { name: 'an unresolved of and an unresolved extends stay, impl', ...implicit(SO + 'views {\n  view v of nope { include * }\n  view w extends missing { include * }\n}\n'), expected: ['index', '__app', '__other'] },
+  { name: 'view index of nope, impl', ...implicit(S + 'views {\n  view index of nope { include * }\n}\n'), expected: ['__app'] },
+  { name: 'an element of an undeclared kind, impl', ...implicit(SP + 'model {\n  app = system\n  x = undeclared\n}\n'), expected: ['index', '__app'] },
+  { name: 'an authored __app, impl', ...implicit(S + 'views {\n  view __app { include * }\n}\n'), expected: ['index'] },
+  { name: 'a bodyless view index', flat: { 'a.c4': S + 'views {\n  view index\n}\n' }, expected: ['index'] },
+  { name: 'index extends missing', flat: { 'a.c4': S + 'views {\n  view index extends missing { include * }\n}\n' }, expected: ['index'] },
+  { name: 'index extends a bodyless parent', flat: { 'a.c4': S + 'views {\n  view parent\n  view index extends parent { include * }\n}\n' }, expected: [] },
+  { name: 'a bodyless dynamic view index', flat: { 'a.c4': S + 'views {\n  dynamic view index\n}\n' }, expected: ['index'] },
+  { name: 'a bodyless deployment view index', flat: { 'a.c4': S + 'views {\n  deployment view index\n}\n' }, expected: ['index'] },
+  { name: 'a bodyless dynamic view __app, impl', ...implicit(S + 'views {\n  dynamic view __app\n}\n'), expected: ['index', '__app'] },
+  { name: 'a bodyless view detail of app, impl', ...implicit(S + 'views {\n  view detail of app\n}\n'), expected: ['index', '__app'] },
+  { name: 'a.b and a_b, impl', ...implicit(AB), expected: ['index', '__a', '__a_b'] },
+  { name: 'a.b and a_b with view x of a_b, impl', ...implicit(AB + 'views {\n  view x of a_b { include * }\n}\n'), expected: ['index', '__a', '__a_b'] },
+  {
+    name: 'a semantic error and a recovered syntax error',
+    flat: { 'a.c4': SP + 'model {\n  app = system\n  ghost = unknownkind\n}\nviews {\n  view v {\n    include *\n  }\n}\n', 'b.c4': 'model {\n  app ->\n}\n' },
+    expected: ['index'],
+  },
+  { name: 'an invalid custom colour', flat: { 'a.c4': S + BAD_COLOUR }, expected: 'failed' },
+  { name: 'a colour invalid, then valid in a later file', flat: { 'a.c4': S + BAD_COLOUR, 'b.c4': GOOD_COLOUR }, expected: ['index'] },
+  { name: 'a colour valid, then invalid in a later file', flat: { 'a.c4': S + GOOD_COLOUR, 'b.c4': BAD_COLOUR }, expected: 'failed' },
+  join('the join of an extend with metadata key toString', 'toString', 'app', 'failed'),
+  join('the join control importing lib', 'toString', 'lib', ['index']),
+  join('the join of a descendant extend with metadata key constructor (audit)', 'constructor', 'app', 'failed', 'app.inner'),
+  join('the join with metadata key __proto__ (audit)', '__proto__', 'app', ['index']),
+  join('the join from a provider whose own build fails (audit)', 'toString', 'app', ['index'], 'app', BAD_COLOUR),
+  {
+    name: 'index extends a name only a dynamic view declares',
+    flat: { 'a.c4': S + "views {\n  dynamic view d { title 'D' }\n  view index extends d { include * }\n}\n" },
+    expected: ['index'],
+  },
+  {
+    name: 'bound colour order: m9 invalid, m10 valid',
+    projects: [{ name: 'app', files: { 'm10.c4': S + GOOD_COLOUR, 'm9.c4': BAD_COLOUR } }],
+    select: 'app',
+    expected: ['index'],
+  },
+  {
+    name: 'bound colour order: m9 valid, m10 invalid',
+    projects: [{ name: 'app', files: { 'm10.c4': S + BAD_COLOUR, 'm9.c4': GOOD_COLOUR } }],
+    select: 'app',
+    expected: 'failed',
+  },
+  { name: 'elements named toString and __proto__, impl (audit)', ...implicit(SP + 'model {\n  toString = system\n  __proto__ = system\n}\n'), expected: ['index', '__toString'] },
+  { name: 'a child of __proto__, impl (audit)', ...implicit(SP + 'model {\n  __proto__ = system {\n    x = system\n  }\n}\n'), expected: ['index', '____proto___x'] },
+];
+
+/** The fixture's mutator, and the native outcome of the same sources. */
+async function load(fixture: Fixture) {
+  if (fixture.flat) return { mutator: LikeC4Mutator.fromFiles(fixture.flat), native: await nativeGeneratedViews(fixture.flat) };
+  const files: Files = {};
+  const configs: Files = {};
+  const configured = fixture.projects!.map((project) => ({
+    root: project.name,
+    config: { name: project.name, ...(project.implicitViews !== undefined && { implicitViews: project.implicitViews }) },
+  }));
+  for (const { root, config } of configured) configs[`${root}/likec4.config.json`] = JSON.stringify(config);
+  for (const project of fixture.projects!) {
+    for (const [file, source] of Object.entries(project.files)) files[`${project.name}/${file}`] = source;
+  }
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+  return {
+    mutator: workspace.bind(fixture.select),
+    native: await nativeGeneratedViews(files, { select: fixture.select, configuredProjects: configured }),
+  };
+}
+
+/** The error `write` throws; fails when it throws none. */
+function refusal(write: () => unknown): unknown {
+  try {
+    write();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected the write to be refused');
+}
+
+describe('P3 classifies ids as LikeC4 generates them (R072)', SLOW, () => {
+  it.each(FIXTURES.map((fixture) => [fixture.name, fixture] as const))('%s', async (_name, fixture) => {
+    const { mutator, native } = await load(fixture);
+    if (fixture.expected === 'failed') {
+      expect(native.kind).toBe('failed');
+      await expect(mutator.listComputedViews()).rejects.toBeInstanceOf(GeneratedViewsUnavailableError);
+    } else {
+      expect(native).toMatchObject({ kind: 'views' });
+      expect(native.kind === 'views' && native.views.map((view) => view.id)).toEqual(fixture.expected);
+      expect((await mutator.listComputedViews()).map((view) => view.id)).toEqual(fixture.expected);
+    }
+
+    const authored = new Map<string, number>();
+    for (const block of mutator.listViewsBlocks()) {
+      for (const id of block.views) if (id !== null) authored.set(id, (authored.get(id) ?? 0) + 1);
+    }
+    const candidates = new Set(['index', 'nope', ...mutator.listElements().map((element) => `__${element.fqn.replaceAll('.', '_')}`), ...authored.keys()]);
+    const files = mutator.serialize();
+    for (const id of candidates) {
+      const count = authored.get(id) ?? 0;
+      if (count === 0) {
+        const error = refusal(() => mutator.removeView(id));
+        expect(error, id).toBeInstanceOf(InvalidWriteError);
+        expect(error, id).toMatchObject({ field: 'id' });
+        if (fixture.expected === 'failed') expect(error, id).toMatchObject({ reason: 'generated-views-unavailable' });
+        else if (fixture.expected.includes(id)) expect(error, id).toMatchObject({ reason: 'generated-view' });
+        else {
+          expect(error, id).not.toBeInstanceOf(ViewIdentityError);
+          expect(error, id).not.toHaveProperty('reason');
+        }
+      } else if (count > 1) {
+        const error = refusal(() => mutator.updateView(id, { title: 'Edited' }));
+        expect(error, id).toBeInstanceOf(InvalidWriteError);
+        expect(error, id).not.toBeInstanceOf(ViewIdentityError);
+        expect(error, id).toMatchObject({ field: 'id' });
+      } else {
+        const { mutator: fresh } = await load(fixture);
+        fresh.updateView(id, { title: 'Edited' });
+        expect(fresh.getView(id), id).toMatchObject({ id, title: 'Edited' });
+      }
+    }
+    expect(mutator.serialize()).toEqual(files);
+  });
+});

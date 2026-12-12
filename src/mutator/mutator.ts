@@ -126,6 +126,7 @@ import type {
 import type { ParsedDocument } from '../parser/types.js';
 import { checkLikeC4, checkProjectWorkspace, type ValidationRecord } from '../validation/likec4-check.js';
 import { readGeneratedViews, type GeneratedViewsProject } from '../validation/generated-views-read.js';
+import { flatDocumentOrder, GeneratedViewProjection, type GeneratedViewsProvider } from '../query/generated-views.js';
 import { randomUUID } from 'node:crypto';
 import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, withLineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
@@ -724,6 +725,8 @@ export class LikeC4Mutator {
   private catalogue: ReferenceCatalogue | undefined;
   /** Unmodelled-name inventory of the current documents; dropped when they are reparsed */
   private unmodelled: UnmodelledName[] | undefined;
+  /** P3 over the state of the view index it was built for */
+  private generatedViews: { views: ViewIndex; projection: GeneratedViewProjection } | undefined;
   /** Reads of the deployment model */
   private deploymentQuery: DeploymentQuery;
 
@@ -4025,7 +4028,56 @@ export class LikeC4Mutator {
 
   /** How view selectors are resolved in this mutator (P6). */
   private viewSelection(): ViewSelectionContext {
-    return { fileKey: this.workspace.fileKey };
+    return { fileKey: this.workspace.fileKey, generatedView: (id) => this.generatedViewProjection().classify(id) };
+  }
+
+  /**
+   * P3 over the current state (lc4m-59): the views LikeC4 generates for the
+   * selected project — the flat one, without implicit views, or the bound
+   * one with its `implicitViews` setting — built once per rebuild of the
+   * indices, so a batch step sees the results of the earlier steps.
+   */
+  private generatedViewProjection(): GeneratedViewProjection {
+    if (this.generatedViews?.views === this.views) return this.generatedViews.projection;
+    const documents = this.boundProject
+      ? this.boundProject.files.map((file) => this.document(file))
+      : flatDocumentOrder(this.documents).map(([, document]) => document);
+    this.unmodelled ??= unmodelledInventory([...this.documents].map(([file, parsed]) => ({ file, parsed })), this.views, this.boundProject !== undefined);
+    const resolver = this.viewResolver();
+    const projection = new GeneratedViewProjection({
+      documents: documents.map((document) => document.ast),
+      workspace: this.workspace,
+      views: this.views,
+      viewOf: (view) => resolver.viewOf(view),
+      implicitViews: this.boundProject?.config.implicitViews === true,
+      inventory: this.unmodelled,
+    }, this.generatedViewProviders());
+    this.generatedViews = { views: this.views, projection };
+    return projection;
+  }
+
+  /** The provider projects the selected project imports from, with the FQNs its imports request (the join of P3). */
+  private generatedViewProviders(): GeneratedViewsProvider[] {
+    if (!this.boundProject || !this.projectInventory || !this.projectIndexes) return [];
+    const requested = new Map<string, string[]>();
+    for (const declaration of this.listImports()) {
+      for (const { target } of declaration.items) {
+        if (!target) continue;
+        const roots = requested.get(target.project);
+        if (roots) roots.push(target.localFqn);
+        else requested.set(target.project, [target.localFqn]);
+      }
+    }
+    return [...requested].map(([project, roots]) => {
+      const { files } = this.projectInventory!.find(({ id }) => id === project)!;
+      const documents = files.map((file) => ({ file, parsed: this.documents.get(file) ?? this.providerDocuments.get(file)! }));
+      return {
+        documents: documents.map(({ parsed }) => parsed.ast),
+        workspace: this.projectIndexes!.get(project)!,
+        requested: roots,
+        unrecovered: unmodelledInventory(documents, undefined, true).some((name) => name.place === 'unrecovered'),
+      };
+    });
   }
 
   /** The one authored view `selector` names, in write mode (P6); refusals on `id`. */
