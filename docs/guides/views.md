@@ -34,9 +34,32 @@ A view reports its own values, as LikeC4 parses the declaration:
 
 `order`, `routing` and `variant` are read from their first occurrence, as LikeC4 reads them; a view that `extends` another reports only its own.
 
-Absent fields mean the view declares none.  Values a view gets through `extends` from its parent, the element title LikeC4 shows for an untitled `view of X`, and the default title of `index` are not applied.  Views LikeC4 generates — an `index` when none is declared, implicit views — are not listed.  An id declared more than once (a LikeC4 error) is listed once per declaration; `getView` reports its first declaration in LikeC4 document order.
+Absent fields mean the view declares none.  Values a view gets through `extends` from its parent, the element title LikeC4 shows for an untitled `view of X`, and the default title of `index` are not applied.  Views LikeC4 generates — an `index` when none is declared, implicit views — are not listed; [Generated views](#generated-views) reads them.  An id declared more than once (a LikeC4 error) is listed once per declaration; `getView` reports its first declaration in LikeC4 document order.
 
 Reads are best effort on files with syntax errors: views the parser recovers are listed.
+
+### Generated views
+
+`listComputedViews()` lists the views LikeC4 generates for the selected project (the bound project, or the files of a flat mutator), and `getComputedView(id)` returns the one with that id, or `null` when no generated view has it (the id of an authored view included). Both are asynchronous. The source is LikeC4's own parsed model of the project, built from the sources as they are when the call starts: writes made while the call is pending do not change its result.
+
+```typescript
+await mutator.listComputedViews();
+// [{ id: 'index', type: 'element', title: 'Landscape view', provenance: { kind: 'generated-index' } },
+//  { id: '__app_api', type: 'element', title: 'Auto / API', provenance: { kind: 'implicit', element: 'app.api' } }]
+await mutator.getComputedView('index'); // the first entry, or null
+```
+
+- A view is generated when it is in LikeC4's model and has no source document. Each result has `id`, `type`, `title` as LikeC4's model gives it, and `provenance`: `{ kind: 'implicit', element }` or `{ kind: 'generated-index' }`. There is no file, source range, address, rules or graph, and authored views never appear; `listViews` and `getView` read those.
+- The list is in the order of LikeC4's model. A project with no source files lists nothing. Syntax or semantic errors in the sources do not fail the read: the result is what LikeC4 builds.
+- Implicit views appear only when the project's `implicitViews` setting is `true`. The default is `false`, and a flat mutator, which has no project configuration, uses the default. LikeC4 builds no implicit view for an element that is the `of` of an authored view, for an imported element, or when the id is taken; the id is `__` and the element's FQN with `.` replaced by `_`, and when two elements give one id, the element LikeC4 builds first (parents before children) gets it.
+- LikeC4 suppresses a generated view when an authored declaration with that id survives its parsing, which requires a body and, for `extends`, a parent name that resolves to an element view. It later drops an extending view whose parent did not survive. So:
+  - a bodyless `view index` (or `dynamic view index`, `deployment view index`), or `view index extends missing { include * }`: the generated `index` stays listed;
+  - `view index extends parent { include * }` with a bodyless `parent`: no generated `index` is built and the authored one is dropped, so the list has no `index` and `getComputedView('index')` is `null`.
+
+  In every case `getView('index')` reports the declaration and a write by `index` selects it.
+- When LikeC4 cannot build the project's model — for example an invalid custom color as the effective value, or an imported element whose `extend` has a metadata key LikeC4 cannot copy — both reads reject with a `GeneratedViewsUnavailableError` (`reason: 'generated-views-unavailable'`, no field), never an empty list or `null` ([Machine reasons](write-behavior.md#machine-reasons)).
+
+The CLI reads are `list-computed-views` and `get-computed-view --id <id>` ([CLI](cli.md)). They are not operations of `apply`, which carries writes only.
 
 In a bound project, a `group` rule also reports `effectiveStyle` with its color, border and opacity. The authored `opacity` keeps its spelling, and the effective percentage is limited to 0–100 as in LikeC4. Missing fields use the configured group defaults, and a missing group color falls back to the project element color.
 

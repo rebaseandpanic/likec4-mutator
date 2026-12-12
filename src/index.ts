@@ -47,6 +47,8 @@ export type {
   ViewElementExpression,
   ViewGlobalReference,
   ViewInfo,
+  ComputedViewInfo,
+  ComputedViewProvenance,
   ViewLayoutDirection,
   ViewOpaqueRuleKind,
   ViewPredicateItem,

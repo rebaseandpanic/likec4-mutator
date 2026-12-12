@@ -18,7 +18,7 @@ import type { LikeC4Mutator } from '../mutator/mutator.js';
 import type { Mutation } from '../mutations-file.js';
 import { checkViewSelector } from '../mutator/view-address.js';
 import { GeneratedViewsUnavailableError, InvalidWriteError } from '../mutator/write-checks.js';
-import type { DeploymentEndpoint, ElementInfo, ViewAddress, ViewSelector } from '../query/types.js';
+import type { ComputedViewProvenance, DeploymentEndpoint, ElementInfo, ViewAddress, ViewSelector } from '../query/types.js';
 import { addFieldOptions, decodeFieldOptions, type FieldFlag, fieldFlags, selectorFlagError } from './encoding.js';
 import { loadWorkspace } from './files.js';
 import type { OperationCommandContext } from './operation-commands.js';
@@ -53,7 +53,7 @@ export interface ReadCommand<M extends PublicMethod = PublicMethod> {
   /** The text of a `null` value that is not a failure (`get-specification` of a model without one) */
   readonly nullText?: string;
   /** The text output of the method's value (a found value, for a `get-*` command) */
-  readonly render: (value: NonNullable<ReturnType<LikeC4Mutator[M]>>) => string[];
+  readonly render: (value: NonNullable<Awaited<ReturnType<LikeC4Mutator[M]>>>) => string[];
 }
 
 /** An unnamed view address as the text output prints it: `<file> #<occurrence>`. */
@@ -78,6 +78,11 @@ function readViewSelector(flags: readonly FieldFlag[], opts: Readonly<Record<str
     throw err;
   }
   return typeof selector === 'string' ? selector : { ...selector, file: selector.file.split(sep).join('/') };
+}
+
+/** The provenance of a generated view as the text output prints it. */
+function provenanceText(provenance: ComputedViewProvenance): string {
+  return provenance.kind === 'implicit' ? `implicit ${provenance.element}` : provenance.kind;
 }
 
 /** A read entry, typed by its method. */
@@ -285,6 +290,29 @@ export const READ_COMMANDS = [
         ['File', `${v.file}:${v.sourceRange.line + 1}`],
         ['Rules', String(v.rules.length)],
         ['Steps', v.steps === undefined ? undefined : String(v.steps.length)],
+      ]),
+  }),
+  read({
+    command: 'list-computed-views',
+    method: 'listComputedViews',
+    description: 'List the views LikeC4 generates for the project (the generated index and implicit views)',
+    form: 'none',
+    params: [],
+    render: listed('generated views', (v) => [v.id, `[${v.type}]`, ...quoted(v.title ?? undefined), `(${provenanceText(v.provenance)})`].join('  ')),
+  }),
+  read({
+    command: 'get-computed-view',
+    method: 'getComputedView',
+    description: 'Get a single view LikeC4 generates for the project, by its id',
+    form: 'address',
+    params: [{ name: 'id', description: 'Id of the generated view' }],
+    notFound: (id) => `Generated view '${id}' not found`,
+    render: (v) =>
+      fields([
+        ['ID', v.id],
+        ['Type', v.type],
+        ['Title', v.title ?? undefined],
+        ['Provenance', provenanceText(v.provenance)],
       ]),
   }),
   read({

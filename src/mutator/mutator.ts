@@ -104,6 +104,7 @@ import type {
   AuthoredExtendAddress,
   ExtendAddress,
   ViewInfo,
+  ComputedViewInfo,
   ViewsBlockInfo,
   GlobalsInfo,
   ViewRuleAddress,
@@ -124,6 +125,7 @@ import type {
 } from '../query/types.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { checkLikeC4, checkProjectWorkspace, type ValidationRecord } from '../validation/likec4-check.js';
+import { readGeneratedViews, type GeneratedViewsProject } from '../validation/generated-views-read.js';
 import { randomUUID } from 'node:crypto';
 import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, withLineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
@@ -1126,6 +1128,45 @@ export class LikeC4Mutator {
   getView(id: ViewSelector): ViewInfo | null {
     const view = selectView(this.views, id, this.viewSelection(), 'read');
     return view ? buildViewInfo(view, this.viewResolver(), this.presentation) : null;
+  }
+
+  /**
+   * List the views LikeC4 generates for the selected project (the bound
+   * project, or the files of a flat mutator), in the order of LikeC4's
+   * parsed model: the `index` LikeC4 adds when no authored `index` survives
+   * its parsing, and the implicit views of the elements when the project's
+   * `implicitViews` setting is `true` (a flat mutator has no project
+   * configuration: the default, `false`).  Authored views are never listed;
+   * see {@link listViews}.
+   *
+   * The model is LikeC4's own, built from the sources as they are when the
+   * method is called: edits made while it is pending do not change the
+   * result.  Errors in the sources do not fail it.  A project with no source
+   * files lists nothing.
+   *
+   * @throws {GeneratedViewsUnavailableError} (the promise rejects) when
+   *   LikeC4 cannot build the model of the project
+   */
+  listComputedViews(): Promise<ComputedViewInfo[]> {
+    // Copied before the first await: the read sees the sources of this call.
+    return readGeneratedViews(this.serialize(), this.generatedViewsProject());
+  }
+
+  /**
+   * The view LikeC4 generates for the selected project with this id (see
+   * {@link listComputedViews}), or `null` when no generated view has it,
+   * including the id of an authored view.
+   *
+   * @throws {GeneratedViewsUnavailableError} (the promise rejects) when
+   *   LikeC4 cannot build the model of the project
+   */
+  async getComputedView(id: string): Promise<ComputedViewInfo | null> {
+    const views = await this.listComputedViews();
+    return views.find(view => view.id === id) ?? null;
+  }
+
+  private generatedViewsProject(): GeneratedViewsProject | undefined {
+    return this.boundProject && this.projectInventory ? { projects: this.projectInventory, project: this.boundProject.id } : undefined;
   }
 
   /**

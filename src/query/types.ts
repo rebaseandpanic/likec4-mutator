@@ -1078,6 +1078,28 @@ export interface ViewInfo {
 }
 
 /**
+ * Why LikeC4 generates a view: the implicit view of an element (the
+ * project's `implicitViews` setting), or the `index` LikeC4 adds when no
+ * authored `index` survives parsing.
+ */
+export type ComputedViewProvenance =
+  | { kind: 'implicit'; element: string }
+  | { kind: 'generated-index' };
+
+/**
+ * A view LikeC4 generates for a project: a view of LikeC4's parsed model
+ * with no source document.  It has no file, source range, address, rules or
+ * graph; it cannot be selected by a write.
+ */
+export interface ComputedViewInfo {
+  id: string;
+  type: ViewType;
+  /** The title as LikeC4's parsed model gives it (`Landscape view`, `Auto / <element title>`) */
+  title: string | null;
+  provenance: ComputedViewProvenance;
+}
+
+/**
  * A `views [folder] { … }` block.  It is addressed by its file and its
  * `index` among the `views` blocks of that file.
  */

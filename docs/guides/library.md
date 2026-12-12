@@ -138,6 +138,10 @@ mutator.moveElement('app.gateway', { parent: null, file: 'model.c4' });
 const errors = mutator.validate(); // syntax only, synchronous: [] = valid
 const records = await mutator.validateModel(); // as `likec4 validate` does: [] = valid
 const files = mutator.serialize(); // { 'model.c4': '...' }
+
+// Views LikeC4 generates (the generated `index`, implicit views) — see "Generated views" in views.md
+const generated = await mutator.listComputedViews(); // [{ id: 'index', type: 'element', title: 'Landscape view', provenance: { kind: 'generated-index' } }]
+const index = await mutator.getComputedView('index'); // or null
 ```
 
 A rejected write throws an `InvalidWriteError` with `field` and `detail` and changes nothing ([Rejected writes](write-behavior.md#rejected-writes)). View identity refusals are a `ViewIdentityError`, an `InvalidWriteError` with a stable `reason` and, for some reasons, the `incompatible` items or `conflicts` it is about; a failed generated-view read throws a `GeneratedViewsUnavailableError` with no field ([Machine reasons](write-behavior.md#machine-reasons)).

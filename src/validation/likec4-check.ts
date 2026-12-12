@@ -107,14 +107,15 @@ export function checkProjectWorkspace(
   });
 }
 
-async function runCheck(files: Record<string, string>, options: LikeC4CheckOptions): Promise<ValidationRecord[]> {
-  const services = await initializeValidationServices();
-  const workspace = services.shared.workspace;
-  const projects = options.projects ?? [];
-  for (const name of projects) {
-    await workspace.ProjectsManager.registerProject({ config: { name }, folderUri: documentUri(name) });
-  }
+type ValidationServices = Awaited<ReturnType<typeof initializeValidationServices>>;
 
+/**
+ * Load `files` (file name → source) into `services` as flat documents, one
+ * per file at its {@link documentUri}, and build them with validation.
+ * Returns the loaded file name of each document URI.
+ */
+export async function loadFlatSources(services: ValidationServices, files: Readonly<Record<string, string>>): Promise<Map<string, string>> {
+  const workspace = services.shared.workspace;
   const names = new Map<string, string>();
   const documents = Object.entries(files).map(([name, text]) => {
     const uri = documentUri(name);
@@ -124,6 +125,18 @@ async function runCheck(files: Record<string, string>, options: LikeC4CheckOptio
     return document;
   });
   await workspace.DocumentBuilder.build(documents, { validation: true });
+  return names;
+}
+
+async function runCheck(files: Record<string, string>, options: LikeC4CheckOptions): Promise<ValidationRecord[]> {
+  const services = await initializeValidationServices();
+  const workspace = services.shared.workspace;
+  const projects = options.projects ?? [];
+  for (const name of projects) {
+    await workspace.ProjectsManager.registerProject({ config: { name }, folderUri: documentUri(name) });
+  }
+
+  const names = await loadFlatSources(services, files);
 
   const records: ValidationRecord[] = [];
   for (const document of workspace.LangiumDocuments.userDocuments) {

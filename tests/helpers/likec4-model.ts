@@ -3426,3 +3426,88 @@ export async function expectGlobalsAgreeWithLikeC4(globals: ReportedGlobals, fil
     expect(d.declarationCount, `${d.file}: ${d.name} declarationCount`).toBe(count('style', d.name));
   }
 }
+
+// ---------------------------------------------------------------------------
+// The native generated set (lc4m-59 US-7; test plan "Native oracles")
+// ---------------------------------------------------------------------------
+
+/** One view LikeC4 generates, as the joined model data holds it. */
+export interface NativeGeneratedView {
+  id: string;
+  title: string | null;
+  /** The element of an implicit view; absent for the generated `index` */
+  viewOf?: string;
+}
+
+/**
+ * {@link nativeGeneratedViews}: the views without `docUri` of the joined
+ * data, in joined order; no documents in the project; or no data although
+ * the project has documents (`null`), or a throw while joining (`throw`).
+ */
+export type NativeGeneratedViews =
+  | { kind: 'views'; views: NativeGeneratedView[] }
+  | { kind: 'no-documents' }
+  | { kind: 'failed'; cause: 'null' | 'throw'; message: string };
+
+/** The project of {@link nativeGeneratedViews} and {@link publicParsedGeneratedViews}. */
+export interface NativeGeneratedViewsOptions {
+  /** Register the workspace folder as one project with this configuration (as in {@link buildLikeC4Model}) */
+  project?: LikeC4ProjectOptions;
+  /** Register these configured projects; `select` names the one read */
+  configuredProjects?: readonly ConfiguredProjectFixture[];
+  /** The id of the configured project to read (with `configuredProjects`) */
+  select?: string;
+}
+
+/** The two entry points of the 1.60.0 model builder the native oracle reads (not in its d.ts). */
+interface NativeJoinedModelBuilder {
+  unsafeSyncJoinedModelData(projectId: string): { views: Record<string, { id: string; title: string | null; viewOf?: string; docUri?: string }> } | null;
+}
+
+async function nativeGeneratedWorkspace(files: Record<string, string>, options: NativeGeneratedViewsOptions) {
+  const { services } = await buildWorkspace(files, options.project, [], options.configuredProjects ?? []);
+  const projectId = options.select ?? (options.project ? PROJECT : 'default');
+  return { services, projectId };
+}
+
+/**
+ * LikeC4's generated views of one project of `files`: the views without
+ * `docUri` of `ModelBuilder.unsafeSyncJoinedModelData(projectId)`, in the
+ * joined data's order, with the joined titles; the project's documents are
+ * counted by `LangiumDocuments.projectDocuments`.  The project is LikeC4's
+ * default one, the registered `project`, or `select` among
+ * `configuredProjects`.
+ */
+export async function nativeGeneratedViews(files: Record<string, string>, options: NativeGeneratedViewsOptions = {}): Promise<NativeGeneratedViews> {
+  const { services, projectId } = await nativeGeneratedWorkspace(files, options);
+  const builder = services.likec4.ModelBuilder as unknown as NativeJoinedModelBuilder;
+  let data: ReturnType<NativeJoinedModelBuilder['unsafeSyncJoinedModelData']>;
+  try {
+    data = builder.unsafeSyncJoinedModelData(projectId);
+  } catch (error) {
+    return { kind: 'failed', cause: 'throw', message: error instanceof Error ? error.message : String(error) };
+  }
+  const documents = services.shared.workspace.LangiumDocuments.projectDocuments(projectId as Parameters<typeof services.shared.workspace.LangiumDocuments.projectDocuments>[0]).count();
+  if (data === null) {
+    return documents === 0 ? { kind: 'no-documents' } : { kind: 'failed', cause: 'null', message: `no model data for project '${projectId}'` };
+  }
+  return {
+    kind: 'views',
+    views: Object.values(data.views).filter(view => view.docUri === undefined)
+      .map(({ id, title, viewOf }) => ({ id, title, ...(viewOf !== undefined && { viewOf }) })),
+  };
+}
+
+/**
+ * The views without `docUri` of the public `ModelBuilder.parseModel` of the
+ * same project as {@link nativeGeneratedViews}, in the model's order.  On a
+ * successful build it is the same set; the public model is empty on a
+ * failure and without documents alike.
+ */
+export async function publicParsedGeneratedViews(files: Record<string, string>, options: NativeGeneratedViewsOptions = {}): Promise<NativeGeneratedView[]> {
+  const { services, projectId } = await nativeGeneratedWorkspace(files, options);
+  const model = await services.likec4.ModelBuilder.parseModel(projectId as Parameters<typeof services.likec4.ModelBuilder.parseModel>[0]);
+  const views = Object.values(model?.$data.views ?? {}) as unknown as Array<{ id: string; title: string | null; viewOf?: string; docUri?: string }>;
+  return views.filter(view => view.docUri === undefined)
+    .map(({ id, title, viewOf }) => ({ id, title, ...(viewOf !== undefined && { viewOf }) }));
+}
