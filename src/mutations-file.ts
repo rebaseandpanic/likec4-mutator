@@ -50,6 +50,7 @@ import {
   checkDeclarationStylePatch,
   checkTags,
   checkNewViewId,
+  checkNewViewVariant,
   checkViewId,
   checkViewIncludes,
 } from './mutator/write-checks.js';
@@ -122,6 +123,12 @@ export interface AddViewMutation {
   description?: TextInput;
   /** The element view the new element view extends */
   extends?: string;
+  /** The view's tags (declared tags only) */
+  tags?: string[];
+  /** The view's links */
+  links?: LinkSpec[];
+  /** A dynamic view's display variant */
+  variant?: 'diagram' | 'sequence';
   /** The loaded file the view is written to */
   file?: string;
   /** The folder of the `views` block the view goes into; `null` or `''`: a block without folder */
@@ -1697,6 +1704,9 @@ export const MUTATION_FIELDS = {
     autoLayout: nullStr,
     description: text,
     extends: str,
+    tags: tagList,
+    links: json,
+    variant: str,
     file: str,
     folder: nullStr,
   },
@@ -2155,6 +2165,9 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalStringArray(m, 'includes', path);
       optionalNullableString(m, 'autoLayout', path);
       for (const key of ['extends', 'file']) optionalString(m, key, path);
+      optionalStringArray(m, 'tags', path);
+      optionalLinks(m, path);
+      optionalString(m, 'variant', path);
       optionalNullableString(m, 'folder', path);
       formChecks('addView', path, () => {
         checkNewViewId(m.id, m.type);
@@ -2163,6 +2176,9 @@ export function validateMutation(m: JsonObject, path: string): void {
         }
         if (typeof m.extends === 'string' && m.extends !== '') checkViewId(m.extends, 'extends');
         checkViewIncludes(m.includes as string[] | undefined, m.type as AddViewMutation['type']);
+        checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
+        checkNewViewVariant(m.variant, m.type);
         checkAutoLayout(m.autoLayout as string | null | undefined);
         checkViewsFolder(m.folder);
       });

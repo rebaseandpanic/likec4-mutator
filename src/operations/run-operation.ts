@@ -140,6 +140,9 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         ...(m.autoLayout !== undefined && { autoLayout: m.autoLayout }),
         ...(m.description !== undefined && { description: m.description }),
         ...(m.extends !== undefined && { extends: m.extends }),
+        ...(m.tags !== undefined && { tags: m.tags }),
+        ...(m.links !== undefined && { links: m.links }),
+        ...(m.variant !== undefined && { variant: m.variant }),
         ...(m.file !== undefined && { file: m.file }),
         ...(m.folder !== undefined && { folder: m.folder }),
       };

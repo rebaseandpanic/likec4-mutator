@@ -62,7 +62,7 @@ View writes are allowed while other loaded files have syntax errors. Every view 
 
 ### Adding views
 
-`addView(opts)` adds a view: `id` (`null` for an unnamed element view, below), `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `includes`, `autoLayout`, `file` and `folder`.
+`addView(opts)` adds a view: `id` (`null` for an unnamed element view, below), `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `tags`, `links`, `variant` (a dynamic view's `diagram` or `sequence`), `includes`, `autoLayout`, `file` and `folder`. `tags`, `links` and `variant` are written and checked as [`updateView`](#updating-views) writes them: declared tags only, first in the body; link URLs in a LikeC4 URI form, with an optional label, after the title and description; `variant` only on a dynamic view. Every field is checked before anything is written; `order` and `routing` are set afterwards with `updateView`.
 
 Pass `target` as a visible written reference such as `platform.api` or its canonical imported identity `@catalogue.platform.api`. The library writes the spelling visible in the destination file and uses that element's scope to check `includes`.
 
@@ -95,7 +95,7 @@ const { address } = mutator.addView({ id: null, type: 'element', target: 'app.ap
 mutator.updateView(address, { title: 'API' });
 ```
 
-- **Rejected**, with nothing changed: an omitted `id`, `null` for a dynamic or deployment view, a bad or already declared `id` (`id`); a `target` that is not a reference or does not resolve (`target`); `extends` with `target`, on a dynamic or deployment view, or naming no element view with a body, or closing a cycle (`extends`); a `file` that is not loaded (`file`); an `includes` item as above (`includes[i]`); a bad `autoLayout` (`autoLayout`); a `folder` with a line break (`folder`).
+- **Rejected**, with nothing changed: an omitted `id`, `null` for a dynamic or deployment view, a bad or already declared `id` (`id`); a `target` that is not a reference or does not resolve (`target`); `extends` with `target`, on a dynamic or deployment view, or naming no element view with a body, or closing a cycle (`extends`); a `file` that is not loaded (`file`); an `includes` item as above (`includes[i]`); a bad `autoLayout` (`autoLayout`); an undeclared tag (`tags[i]`); a link URL that is not valid (`links[i].url`); `variant` on an element or deployment view, or a value other than `diagram` or `sequence` (`variant`); a `folder` with a line break (`folder`).
 - A `navigateTo` or `extends` already written with the new id resolves once the view exists; that is not a change.
 
 ### Updating views

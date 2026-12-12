@@ -376,6 +376,8 @@ import {
   checkTags,
   checkLinks,
   checkNewViewId,
+  checkNewViewVariant,
+  checkViewVariant,
   checkViewId,
   checkViewRule,
   checkRuleSpec,
@@ -408,10 +410,17 @@ export interface RemoveRelationshipResult {
 /**
  * Options of {@link LikeC4Mutator.addView}: the view fields of the code
  * generator (`id`, `type`, `target` — the `of` element —, `extends`,
- * `title`, `description`, `includes`, `autoLayout`) and the `file` to write
- * the view to (a loaded file; see {@link LikeC4Mutator.addView}).
+ * `title`, `description`, `includes`, `autoLayout`), the creation fields
+ * `tags`, `links` and `variant` (lc4m-59 US-3) and the `file` to write the
+ * view to (a loaded file; see {@link LikeC4Mutator.addView}).
  */
 export type AddViewOpts = Omit<GenerateViewOpts, 'indent'> & {
+  /** The view's tags, declared tags only, as `updateView` writes them */
+  tags?: string[];
+  /** The view's links, each a URL with an optional label, as `updateView` writes them */
+  links?: Array<{ url: string; label?: string }>;
+  /** A dynamic view's display variant */
+  variant?: 'diagram' | 'sequence';
   file?: string;
   /**
    * The folder of the block the view goes into (D180): the first `views`
@@ -3357,7 +3366,17 @@ export class LikeC4Mutator {
    *    `extends` parent's, scope; declared kinds, tags and colors; no
    *    construct LikeC4 drops) — `includes[i]`;
    *  - `autoLayout` is not a layout directive — `autoLayout`;
+   *  - a tag is not declared — `tags[i]`; a link URL is not valid —
+   *    `links[i].url`; `variant` is given for a view that is not dynamic,
+   *    or is not `'diagram'` or `'sequence'` — `variant` (the checks of
+   *    {@link LikeC4Mutator.updateView});
    *  - `folder` is not a string or null, or has a line break — `folder`.
+   *
+   * **Creation fields (lc4m-59 US-3).**  `tags`, `links` and a dynamic
+   * view's `variant` are written where `updateView` places them: the tags
+   * open the body, the links and the variant follow the title and
+   * description, before the rules.  Every field is checked before anything
+   * is written.
    *
    * A view reference that did not resolve before (a `navigateTo` or
    * `extends` naming `id`) resolving afterwards is not a change.
@@ -3390,6 +3409,16 @@ export class LikeC4Mutator {
       }
       checkViewId(parentId, 'extends');
     }
+    // The creation fields, with the checks of `updateView` (US-3), before anything is written.
+    if (opts.tags !== undefined) {
+      if (!Array.isArray(opts.tags)) throw new InvalidWriteError('tags', `expected an array of tags, got ${JSON.stringify(opts.tags)}`);
+      checkTags(opts.tags, this.workspace);
+    }
+    if (opts.links !== undefined) {
+      if (!Array.isArray(opts.links)) throw new InvalidWriteError('links', `expected an array of links, got ${JSON.stringify(opts.links)}`);
+      checkLinks(opts.links);
+    }
+    checkNewViewVariant(opts.variant, opts.type);
     checkAutoLayout(opts.autoLayout);
     checkViewsFolder(opts.folder);
     const chosen = chooseBlockPlacement<ViewsBlockNode>('views', this.editableDocuments(), opts.file);
@@ -3520,9 +3549,7 @@ export class LikeC4Mutator {
       if (view.type !== 'dynamic') {
         throw new InvalidWriteError('variant', `${viewName(view)} is a ${view.type} view; only dynamic views have a variant`);
       }
-      if (patch.variant !== null && patch.variant !== 'diagram' && patch.variant !== 'sequence') {
-        throw new InvalidWriteError('variant', `${JSON.stringify(patch.variant)} is not a variant: expected 'diagram' or 'sequence' (null removes the property)`);
-      }
+      checkViewVariant(patch.variant, true);
     }
     if (patch.autoLayout !== undefined && patch.autoLayout !== null) {
       if (patch.autoLayout === '') {

@@ -356,7 +356,7 @@ More than one match fails with the path of the mutation's `source` and lists eve
 
 ### addView
 
-Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `op`, `id`, `type`; `target`, `extends`, `title`, `description`, `includes`, `autoLayout` (a string, or `null` for none), `file` and `folder` (a string, or `null` for a block without folder) are optional, with the meaning and checks of the library's `addView` (see [Adding views](views.md#adding-views)).
+Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `op`, `id`, `type`; `target`, `extends`, `title`, `description`, `tags` (an array of declared tags), `links` (an array of `{ url, label? }`), `variant` (`"diagram"` or `"sequence"`, dynamic views only), `includes`, `autoLayout` (a string, or `null` for none), `file` and `folder` (a string, or `null` for a block without folder) are optional, with the meaning and checks of the library's `addView` (see [Adding views](views.md#adding-views)).
 
 ```json
 {

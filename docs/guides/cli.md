@@ -171,6 +171,8 @@ A command's flags are its operation's fields in kebab-case (`viewId` → `--view
 
 Use `--style '{"color":null}'` to clear an authored style field on `update-element`, `update-deployment-node`, `update-deployment-instance`, `update-relationship` or `update-deployment-relationship`. You can mix cleared fields and new values in the same JSON object.
 
+`add-view` takes the creation fields `--tags`, `--links <json>` and, for a dynamic view, `--variant diagram` or `--variant sequence`, with the checks of `update-view`: `add-view --id checkout --type dynamic --tags critical --links '[{"url":"https://example.com","label":"Docs"}]' --variant sequence`. An undeclared tag is refused on `--tags[i]`, an invalid URL on `--links[i].url`, a variant on a non-dynamic view or outside the two values on `--variant`, with nothing written.
+
 Use `add-relationship-extend --kind-form dot` to create a logical extension with `.kind` or merge its contributions into an eligible block. `--kind-form bracket` uses the default connector for creation. An existing block keeps its connector. [Creating blocks](model.md#creating-blocks)
 
 Use `update-relationship --unset-label` or `update-deployment-relationship --unset-title` to remove the relationship's own title. Both commands accept `--unset-description` and `--unset-technology`. Select by the original title with `--match-title`.

@@ -272,6 +272,36 @@ export function checkViewId(id: string, field = 'id'): void {
 }
 
 /**
+ * A dynamic view's `variant` value (D181): `'diagram'` or `'sequence'`; with
+ * `removable`, also `null`, which removes the property.
+ *
+ * @throws {InvalidWriteError} on `variant`
+ */
+export function checkViewVariant(variant: unknown, removable = false): void {
+  if (variant === null && removable) return;
+  if (variant !== 'diagram' && variant !== 'sequence') {
+    throw new InvalidWriteError(
+      'variant',
+      `${JSON.stringify(variant)} is not a variant: expected 'diagram' or 'sequence'${removable ? ' (null removes the property)' : ''}`,
+    );
+  }
+}
+
+/**
+ * The `variant` of a view creation (lc4m-59 US-3): only a dynamic view has
+ * one, and its value is checked as {@link checkViewVariant} checks it.
+ *
+ * @throws {InvalidWriteError} on `variant`
+ */
+export function checkNewViewVariant(variant: unknown, type: unknown): void {
+  if (variant === undefined) return;
+  if (type !== 'dynamic') {
+    throw new InvalidWriteError('variant', `a view of type '${String(type)}' has no variant; only dynamic views have a variant`);
+  }
+  checkViewVariant(variant);
+}
+
+/**
  * The `id` of a view creation (lc4m-59 US-2): a view id (see
  * {@link checkViewId}), or `null` for an unnamed element view.  An unnamed
  * view is requested explicitly, so an omitted id is refused, and so is

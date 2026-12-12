@@ -663,9 +663,17 @@ export function generateView(opts: GenerateViewOpts): string {
 /**
  * The view fields the mutator writes: those of {@link GenerateViewOpts},
  * with `id` `undefined` for an unnamed element view, whose header carries no
- * name (`view`, `view of <target>`, `view extends <parent>`; lc4m-59 US-2).
+ * name (`view`, `view of <target>`, `view extends <parent>`; lc4m-59 US-2),
+ * and the creation fields `tags`, `links` and `variant` (lc4m-59 US-3),
+ * written where `updateView` places them: the tags open the body, then the
+ * title, description, links and variant, then the rules.
  */
-export type ViewDeclarationOpts = Omit<GenerateViewOpts, 'id'> & { id: string | undefined };
+export type ViewDeclarationOpts = Omit<GenerateViewOpts, 'id'> & {
+  id: string | undefined;
+  tags?: readonly string[];
+  links?: ReadonlyArray<{ url: string; label?: string }>;
+  variant?: 'diagram' | 'sequence';
+};
 
 export function generateViewInFile(opts: ViewDeclarationOpts, lineEnding: LineEnding, folder?: string): string {
   const { indent, id, type, target, title, description, includes, autoLayout = 'TopBottom' } = opts;
@@ -708,12 +716,17 @@ export function generateViewInFile(opts: ViewDeclarationOpts, lineEnding: LineEn
   }
 
   let result = header + ' {\n';
+  for (const tag of opts.tags ?? []) result += `${innerIndent}${formatTag(tag)}\n`;
   for (const [key, value] of [['title', title], ['description', description]] as const) {
     if (value !== undefined && value !== '') {
       const literal = formatViewText(key, value, { indent: innerIndent, lineEnding }, { id: id ?? '', folder });
       result += `${innerIndent}${key} ${literal}\n`;
     }
   }
+  for (const link of opts.links ?? []) {
+    result += `${innerIndent}link ${formatLinkUrl(link.url)}${link.label ? ` '${escapeString(link.label)}'` : ''}\n`;
+  }
+  if (opts.variant !== undefined) result += `${innerIndent}variant ${opts.variant}\n`;
   if (effectiveIncludes) {
     for (const inc of effectiveIncludes) {
       result += `${innerIndent}include ${inc}\n`;
