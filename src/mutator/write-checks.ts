@@ -801,6 +801,9 @@ interface RuleContents {
  *
  * @param place     - The view body the rule is written into
  * @param fields    - Error fields: `kind` for the rule kind, `expression` for every other failure
+ * @param options   - `unresolved: 'binding'` (a written rule re-checked under another view type, lc4m-59 US-4):
+ *                    a reference that does not resolve at the place is not refused here — what it links
+ *                    to before and after the write is the Binding rule's to judge
  * @throws {InvalidWriteError} on `fields.kind` or `fields.expression`
  */
 export function checkViewRule(
@@ -809,7 +812,9 @@ export function checkViewRule(
   resolver: ViewReferenceResolver,
   workspace: WorkspaceIndex,
   fields: { kind: string; expression: string },
+  options: { unresolved?: 'refuse' | 'binding' } = {},
 ): void {
+  const refuseUnresolved = options.unresolved !== 'binding';
   const { kind, expression } = rule;
   const allowed = RULE_KINDS[place.type];
   if (!allowed.includes(kind)) {
@@ -847,7 +852,7 @@ export function checkViewRule(
     if ('scope' in place) {
       const target = resolver.resolveGlobalScopeText(text, place.scope);
       if (target === undefined) {
-        fail(`'${text}' does not resolve to an element, deployment node or instance (unknown, or not unique where it is written)`);
+        if (refuseUnresolved) fail(`'${text}' does not resolve to an element, deployment node or instance (unknown, or not unique where it is written)`);
       } else if (dropsConsumingViews(place.type, target, inRelation)) {
         fail(
           `'${text}' links into the deployment model (a deployment node, an instance, or an element through an instance): LikeC4 stops computing every view that uses a global predicate group with it`,
@@ -855,7 +860,9 @@ export function checkViewRule(
       }
     } else if (place.type === 'deployment') {
       const target = resolver.resolveDeploymentText(place, text);
-      if (!target) fail(`'${text}' does not resolve to a deployment node, instance or element in this view`);
+      if (!target) {
+        if (refuseUnresolved) fail(`'${text}' does not resolve to a deployment node, instance or element in this view`);
+      }
       else if ('model' in target) {
         if (kind === 'include' || !inRelation) {
           fail(`'${text}' is a model reference, which LikeC4 allows in a deployment view only inside a relation predicate of an exclude rule`);
@@ -863,14 +870,14 @@ export function checkViewRule(
       } else if (target.element !== undefined && !inRelation) {
         fail(`'${text}' refers into the internals of instance '${target.deployment}': expected a deployment node or instance`);
       }
-    } else if (resolver.resolveElementText(place, text) === undefined) {
+    } else if (refuseUnresolved && resolver.resolveElementText(place, text) === undefined) {
       fail(`'${text}' does not resolve to an element in this view (unknown, or not unique where it is written)`);
     }
   }
   for (const { role, text } of contents.named) {
     if (role !== 'anyView' && role !== 'dynamicView' && role !== 'elementView') continue;
     const viewRole = role === 'anyView' ? 'any' : role === 'dynamicView' ? 'dynamic' : 'element';
-    if (resolver.resolveViewText(text, viewRole) === undefined) {
+    if (refuseUnresolved && resolver.resolveViewText(text, viewRole) === undefined) {
       fail(
         viewRole === 'any'
           ? `navigateTo '${text}' is not a declared view`

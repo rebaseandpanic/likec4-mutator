@@ -132,6 +132,33 @@ mutator.updateView({ file: 'views.c4', occurrence: 1 }, { extends: null });
 - **Projects.** In a workspace, the new clause and the chain are checked in every project that reads the view's file; a reference that would need different outcomes in different projects is refused as `interpretation-conflict`.
 - **Rejected**, with nothing changed: a patch that would leave both clauses, on the clause field it sets (`target` when it sets both); a `target` that does not resolve to an element (`target`); an `extends` naming no view, a view declared more than once, a dynamic or deployment view or one without a body (`extends`); an `extends` that would close a cycle — through the view itself, as `extends` of the view's own id, or through other views, in any project that reads the view's file, which the detail names (`extends`); a view in a read-only file (`id`); and a reference that would lose its binding, link to another declaration, become ambiguous, or cannot be proved, on the clause field the patch sets.
 
+### Changing a view's type
+
+`updateView(selector, { type })` converts a view to `element`, `dynamic` or `deployment`, in all six directions. Only the header keyword changes (`view`, `dynamic view`, `deployment view`); the name, title, description, tags, links, properties, rules, steps and comments stay as written. A `type` equal to the view's own type changes nothing, and the patch's other fields apply as usual.
+
+```typescript
+mutator.updateView('checkout', { type: 'dynamic' });                     // dynamic view checkout { … }
+mutator.updateView('index', { type: 'dynamic', target: null });         // clears `of` in the same patch
+mutator.updateView('flow', { type: 'element', variant: null });         // clears the variant in the same patch
+mutator.updateView('runtime', { type: 'deployment', folder: 'Deploy' }); // type and views block in one patch
+```
+
+- **The final declaration.** The whole patch is evaluated as one declaration ([Changing `of` and `extends`](#changing-of-and-extends)): the same patch may clear `of`, `extends` or `variant` and change the type; a value for a clause the final type lacks (`{ type: 'element', variant: 'sequence' }`) is refused on that field before the conversion is judged. Nothing is removed implicitly.
+- **Strict conversion.** The conversion is refused as a whole, with nothing changed, when the final declaration does not fit the target type. The `ViewIdentityError` has `reason: 'incompatible-conversion'` and lists every item in `incompatible`, `{ file, line, column, kind, text }` at its position before the write, in source order:
+
+  | `kind` | Item |
+  |---|---|
+  | `rule` | a rule kind the target type lacks (`exclude`, `group` and `rank` in a dynamic view; `group`, `rank` and `global style` in a deployment view; `includeAncestors` outside a deployment view), every `global predicate` (it names a predicate group in an element view and a dynamic predicate group in a dynamic view), and each predicate item the target type's rule checks reject because LikeC4 reports, drops or ignores it there: a relation predicate in a dynamic view, `with` on a wildcard, kind or tag in a dynamic view, `with` in a deployment view, a model element in a deployment view's `include` |
+  | `step` | a step, chain or `parallel` block outside a dynamic view |
+  | `clause` | a written `of` or `extends` on a dynamic or deployment view, a written `variant` outside a dynamic view, that the patch keeps |
+  | `reference` | a reference in the view that breaks the binding rule under the target type: one that links to a declaration would link elsewhere, stop resolving or become ambiguous; one that links to nothing would link to a declaration other than this view. One that would link to the converted view itself is accepted |
+  | `shared-style` | a shared style of the `views` block the view is in after the patch, when the conversion crosses the deployment boundary: LikeC4 applies shared styles to element and dynamic views and not to deployment views. The style is not edited. A block the view leaves through `folder` does not count |
+  | `incoming-reference` | a reference to the view that requires its current type: an `extends` naming an element view; a `navigateTo` that accepts only a dynamic view (in a relation predicate's `with { }`, a dynamic step, a model or deployment relationship) |
+  | `unnamed` | an unnamed view converted to dynamic or deployment, which LikeC4 declares only with a name |
+
+  The refusal's `field` is `id` for an unnamed view; the clause field (`target`, `extends` or `variant`) when the only item is that written clause; else `type`. LikeC4 1.60.0 has no other property that one view type has and another lacks, so the contract's `property` kind does not occur. References of an unnamed view are not judged: the view cannot be declared as the target type at all.
+- **Projects.** References are checked in every project that reads the view's file, those in read-only shared files included: a shared `extends` that links to the converted view in its project is an `incoming-reference` item; one that links to another project's view of the same name, or to nothing, is not.
+
 ### Renaming views
 
 `renameView(id, newId)` renames the element, dynamic or deployment view declared once as `id` and returns `{ changedFiles }`, in load order. The declaration's name and every view reference that links to that declaration are rewritten in one write: `navigateTo` in an element or relation predicate's `with { }`, in a dynamic step, in a model or deployment relationship body and in a global predicate's `with { }`, and `extends` of element views. Other text with the same spelling stays: an element named like the view, a title, a comment, and a view reference that links to another view or to nothing.

@@ -44,7 +44,16 @@ import {
 import { buildReferenceCatalogue, referencePath, viewDeclarationLocation, type CatalogueEntry, type CatalogueRole, type CatalogueTarget, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import { affectedNameHits, newNameCaptures, unmodelledInventory, type UnmodelledName, type UnmodelledNameClass } from '../query/unmodelled.js';
 import { FLAT_INTERPRETATION, ViewBindingCheck, type EditedDeclaration, type Interpretation, type NewClause, type RewrittenText } from './view-bindings.js';
-import { evaluateViewClauses, type ViewClausePlan } from './view-patch.js';
+import {
+  article,
+  conversionField,
+  evaluateViewClauses,
+  finalViewsBlock,
+  staticConversionItems,
+  VIEW_TYPES,
+  type PredicateItemCheck,
+  type ViewClausePlan,
+} from './view-patch.js';
 import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
 import { isSameHierarchy } from '@likec4/core/utils';
 import type { LikeC4StyleDefaults } from '@likec4/core/styles';
@@ -237,6 +246,7 @@ import {
   extendsParentDeclaration,
   updateViewEdits,
   viewClauseEdits,
+  viewTypeKeywordEdits,
   moveViewToBlockEdits,
   viewsBlockFolderEdit,
   addViewsBlockStyleEdits,
@@ -363,6 +373,8 @@ import { authoredCutDependents, planCascade, planNavigateToCascade, type Cascade
 import {
   AuthoredExtendError,
   InvalidWriteError,
+  ViewIdentityError,
+  type IncompatibleItem,
   ReferencedRemovalError,
   type RelatedConstruct,
   type RemovalReference,
@@ -3551,8 +3563,9 @@ export class LikeC4Mutator {
     if (patch.routing !== undefined && patch.routing !== null && patch.routing !== 'spline' && patch.routing !== 'ortho') {
       throw new InvalidWriteError('routing', `${JSON.stringify(patch.routing)} is not a routing: expected 'spline' or 'ortho' (null removes the property)`);
     }
-    // lc4m-59 US-5: the patch is evaluated as the final declaration before any edit.
-    const clauses = evaluateViewClauses(view, patch);
+    // lc4m-59 US-4, US-5: the patch is evaluated as the final declaration before any edit.
+    const finalType = this.finalViewType(patch.type, view);
+    const clauses = evaluateViewClauses(view, patch, finalType);
     if (clauses.variant.kind === 'set') checkViewVariant(patch.variant, true);
     if (patch.autoLayout !== undefined && patch.autoLayout !== null) {
       if (patch.autoLayout === '') {
@@ -3563,7 +3576,7 @@ export class LikeC4Mutator {
     checkViewsFolder(patch.folder);
     const before = this.document(file).fullText;
     const edits = updateViewEdits(this.document(file), view, patch);
-    const header = clauses.headerChanges ? this.viewClauseChange(view, file, clauses) : undefined;
+    const header = clauses.headerChanges || finalType !== view.type ? this.viewHeaderChange(view, file, clauses, finalType, patch.folder) : undefined;
     const snapshot = this.snapshot();
     try {
       if (header) header.apply(edits);
@@ -3576,20 +3589,35 @@ export class LikeC4Mutator {
     return { changedFiles: this.sources.get(file) === before ? [] : [file] };
   }
 
+  /** The type a view update leaves `view` with: `type` when given (lc4m-59 US-4), else its own. */
+  private finalViewType(type: unknown, view: ViewDeclaration): ViewType {
+    if (type === undefined) return view.type;
+    if (typeof type !== 'string' || !VIEW_TYPES.includes(type as ViewType)) {
+      throw new InvalidWriteError('type', `${JSON.stringify(type)} is not a view type: expected ${VIEW_TYPES.map((t) => `'${t}'`).join(', ')}`);
+    }
+    return type as ViewType;
+  }
+
   /**
-   * The header change of a view update (lc4m-59 US-5), checked before any
-   * edit: a new `target` must resolve to an element, a new `extends` must
-   * name an element view declared once with a body and must not close an
-   * `extends` cycle in any interpretation that reads the view's file (P5).
-   * Its `apply` writes the header edits with the patch's other edits in one
-   * write, under the Binding rule: every reference of the interpretations
-   * that read the file keeps what it links to, those whose scope changes —
-   * in the bodies of the view and of every view that extends it — included,
-   * and the new clause links to the declaration this update selected in
-   * each of them.
+   * The header change of a view update, checked before any edit: the type
+   * keyword of a conversion (lc4m-59 US-4) and the `of` / `extends` clause
+   * (US-5).  A new `target` must resolve to an element, a new `extends`
+   * must name an element view declared once with a body and must not close
+   * an `extends` cycle in any interpretation that reads the view's file
+   * (P5).  Its `apply` writes the header edits with the patch's other edits
+   * in one write, under the Binding rule: every reference of the
+   * interpretations that read the file keeps what it links to, those whose
+   * scope changes — in the bodies of the view and of every view that
+   * extends it — included, and the new clause links to the declaration this
+   * update selected in each of them.  A conversion instead lists what
+   * breaks as {@link ViewIdentityError} `incompatible-conversion` (see
+   * {@link conversionInventory}).
    */
-  private viewClauseChange(view: ViewDeclaration, file: string, clauses: ViewClausePlan): { apply(edits: TextEdit[]): void } {
-    const field = clauses.field!;
+  private viewHeaderChange(
+    view: ViewDeclaration, file: string, clauses: ViewClausePlan, finalType: ViewType, folder: string | null | undefined,
+  ): { apply(edits: TextEdit[]): void } {
+    const converting = finalType !== view.type;
+    const field = converting ? 'type' : clauses.field!;
     const doc = this.document(file);
     const location = viewDeclarationLocation(view);
     if (!location) throw new Error(`Internal error: ${viewName(view)} in '${file}' has no key token`);
@@ -3607,18 +3635,26 @@ export class LikeC4Mutator {
       parentKey = parentLocation && { file: parentLocation.file, range: { offset: parentLocation.range.offset, end: parentLocation.range.end } };
       check.rejectExtendsCycle(key, parentId, [file], 'extends');
     }
-    const headerEdits = viewClauseEdits(doc.fullText, view, clause);
-    const rescoped = check.rescopedBodies(key, [file]);
+    const headerEdits = [
+      ...viewTypeKeywordEdits(doc.fullText, view, finalType),
+      ...(clauses.headerChanges ? viewClauseEdits(doc.fullText, view, clause) : []),
+    ];
+    const conversion = converting ? this.conversionInventory(view, file, finalType, clauses, folder, check, key) : undefined;
+    const rescoped = conversion ? conversion.rescoped : check.rescopedBodies(key, [file]);
     const added = clauses.target.kind === 'set' || clauses.extends.kind === 'set' ? clause : undefined;
     const header = (view.node.$cstNode as unknown as { range: { start: { line: number; character: number } } }).range.start;
     return {
       apply: (edits) => {
+        // An unnamed source cannot be declared as the target type: its items are all there is to list.
+        if (conversion?.unnamed) conversion.refuse([]);
+        // A trial write leaves out what the target grammar lacks, so that the references of the rest are judged; it is never published.
+        const trial = conversion?.removals.map(({ offset, end }): TextEdit => ({ offset, end, newText: '' })) ?? [];
         const verification = this.viewBindingVerification(check, field, [file], (carry) => {
           const after = carry(key);
           const expected = parentKey && carry(parentKey);
           return {
             rewritten: { rescoped },
-            edited: {},
+            edited: conversion ? { before: key, ...(after && { after }) } : {},
             ...(added && after && {
               newClause: {
                 view: after,
@@ -3629,8 +3665,83 @@ export class LikeC4Mutator {
               },
             }),
           };
-        });
-        refusedOn(field, () => this.applyEditGroups(new Map([[file, [...headerEdits, ...edits]]]), field, undefined, undefined, undefined, undefined, verification));
+        }, conversion && (() => {
+          if (clauses.field) check.rejectNewClause(clauses.field);
+          conversion.refuse(check.recordedViolations());
+        }));
+        refusedOn(field, () => this.applyEditGroups(new Map([[file, [...headerEdits, ...edits, ...trial]]]), field, undefined, undefined, undefined, undefined, verification));
+      },
+    };
+  }
+
+  /**
+   * What a conversion of `view` to `finalType` (lc4m-59 US-4) must check,
+   * collected before the write at the positions before it: the items the
+   * final declaration shows by itself ({@link staticConversionItems}, each
+   * written predicate item re-checked under the target type with
+   * {@link checkViewRule}, references left to the Binding rule), the
+   * incoming references that require the current type, and — through
+   * `refuse`, given what the Binding rule recorded on the write — every
+   * reference that breaks the rule under the target type.  `refuse` throws
+   * {@link ViewIdentityError} `incompatible-conversion` with all of them
+   * when there is any, on the field of the contract's Machine reasons row.
+   */
+  private conversionInventory(
+    view: ViewDeclaration, file: string, finalType: ViewType, clauses: ViewClausePlan, folder: string | null | undefined,
+    check: ViewBindingCheck, key: ReferenceLocation,
+  ): {
+    unnamed: boolean;
+    removals: readonly TextRange[];
+    rescoped: (entry: CatalogueEntry) => boolean;
+    refuse(references: readonly CatalogueEntry[]): void;
+  } {
+    const text = this.document(file).fullText;
+    const resolver = this.viewResolver();
+    // The body read as the target type's: a deployment view's references resolve in deployment scopes.
+    const place: ViewDeclaration = {
+      ...view,
+      type: finalType,
+      ...(finalType === 'deployment' && { body: { $type: 'DeploymentViewBody', $container: view.node, $cstNode: view.body?.$cstNode } }),
+    };
+    const fits: PredicateItemCheck = (kind, expression) => {
+      try {
+        checkViewRule({ kind, expression }, place, resolver, this.workspace, { kind: 'type', expression: 'type' }, { unresolved: 'binding' });
+        return true;
+      } catch (error) {
+        if (error instanceof InvalidWriteError) return false;
+        throw error;
+      }
+    };
+    const statics = staticConversionItems(view, text, finalType, clauses, finalViewsBlock(view, this.views.blocks(), folder), fits);
+    const incoming = check.incomingRequiringType(key, view.type, finalType, [file]);
+    const incomingKeys = new Set(incoming.map((entry) => referenceLocationKey({ file: entry.file, range: entry.range })));
+    const at = (entry: CatalogueEntry, kind: IncompatibleItem['kind'], written: string): IncompatibleItem =>
+      ({ file: entry.file, line: entry.range.line + 1, column: entry.range.column + 1, kind, text: written });
+    const inside = (entry: CatalogueEntry, ranges: readonly TextRange[]): boolean =>
+      entry.file === file && ranges.some((range) => entry.range.offset >= range.offset && entry.range.offset < range.end);
+    const body = view.body?.$cstNode;
+    return {
+      unnamed: statics.items.some((item) => item.kind === 'unnamed'),
+      removals: statics.removals,
+      // The whole body is read under the target type's scopes.
+      rescoped: (entry) => body !== undefined && inside(entry, [body]),
+      refuse: (references) => {
+        const items = [
+          ...statics.items,
+          ...incoming
+            .filter((entry) => !inside(entry, statics.ranges))
+            .map((entry) => at(entry, 'incoming-reference', `${entry.node.$type === 'ElementViewRef' ? 'extends' : 'navigateTo'} ${entry.text}`)),
+          ...references
+            .filter((entry) => !incomingKeys.has(referenceLocationKey({ file: entry.file, range: entry.range })) && !inside(entry, statics.ranges))
+            .map((entry) => at(entry, 'reference', entry.text)),
+        ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
+        if (items.length === 0) return;
+        throw new ViewIdentityError(
+          conversionField(items), 'incompatible-conversion',
+          `${viewName(view)} cannot be converted from ${article(view.type)} view to ${article(finalType)} view: ` +
+            `${items.length === 1 ? 'one item is' : `${items.length} items are`} incompatible, and nothing is removed implicitly`,
+          { incompatible: items },
+        );
       },
     };
   }
@@ -6981,6 +7092,7 @@ export class LikeC4Mutator {
   private viewBindingVerification(
     check: ViewBindingCheck, field: string, files: Iterable<string>,
     staged: (carry: CarryReferenceLocation) => { rewritten: Omit<RewrittenText, 'carry'>; edited: EditedDeclaration; newClause?: NewClause },
+    complete?: () => void,
   ): ProjectEditVerification {
     const affected = new Set(check.checkedInterpretations(files));
     return {
@@ -6995,10 +7107,10 @@ export class LikeC4Mutator {
         check.requireBindingRule(was, now, { ...rewritten, carry }, edited);
         if (newClause && check.affectedInterpretations([newClause.view.file]).includes(project)) check.recordNewClause(now, newClause);
       },
-      complete: () => {
+      complete: complete ?? (() => {
         check.rejectNewClause(field);
         check.rejectDivergentBindings(field);
-      },
+      }),
     };
   }
 

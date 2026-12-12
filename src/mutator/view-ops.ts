@@ -128,6 +128,12 @@ export interface UpdateViewPatch {
   /** A dynamic view's display variant; `null` removes it */
   variant?: 'diagram' | 'sequence' | null;
   /**
+   * The view type after the update (lc4m-59 US-4): only the header keyword
+   * changes, and the conversion is refused as a whole, listing every
+   * incompatible item, when the final declaration does not fit it
+   */
+  type?: 'element' | 'dynamic' | 'deployment';
+  /**
    * The view's folder (D180): the declaration moves into the first `views`
    * block of its file with that folder, or a new one at the end of the
    * file; `null`, `''` or a blank folder mean a block without folder
@@ -178,6 +184,29 @@ function removeSpan(fullText: string, span: { offset: number; end: number }): Te
     return { offset, end, newText };
   }
   return { offset: span.offset, end: span.end, newText: '' };
+}
+
+/**
+ * The edit that changes the header keyword of `view` to that of a `type`
+ * view (lc4m-59 US-4): `view`, `dynamic view` or `deployment view`.  Only
+ * the type keyword before `view` changes — it is replaced, removed with
+ * the blanks after it, or written before `view` — so the name, the clauses,
+ * comments and the body stay as written.
+ */
+export function viewTypeKeywordEdits(fullText: string, view: ViewDeclaration, type: 'element' | 'dynamic' | 'deployment'): TextEdit[] {
+  if (type === view.type) return [];
+  const cst = view.node.$cstNode as LangiumCstNode | undefined;
+  const viewKeyword = cst && GrammarUtils.findNodeForKeyword(cst, 'view');
+  if (!cst || !viewKeyword) return [];
+  const prefix = view.type === 'element' ? undefined : GrammarUtils.findNodeForKeyword(cst, view.type);
+  if (type === 'element') {
+    if (!prefix) return [];
+    let end = prefix.end;
+    while (end < viewKeyword.offset && (fullText[end] === ' ' || fullText[end] === '\t')) end++;
+    return [{ offset: prefix.offset, end, newText: '' }];
+  }
+  if (prefix) return [{ offset: prefix.offset, end: prefix.end, newText: type }];
+  return [{ offset: viewKeyword.offset, end: viewKeyword.offset, newText: `${type} ` }];
 }
 
 /**

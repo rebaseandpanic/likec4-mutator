@@ -153,6 +153,8 @@ export interface UpdateViewMutation {
   target?: string | null;
   /** An element view's `extends` parent; `null` clears it */
   extends?: string | null;
+  /** The view type after the update: `element`, `dynamic` or `deployment` */
+  type?: 'element' | 'dynamic' | 'deployment';
 }
 
 /** `LikeC4Mutator.renameView`: a named view's id and the id it is renamed to. */
@@ -1841,6 +1843,7 @@ export const MUTATION_FIELDS = {
     folder: nullStr,
     target: nullStr,
     extends: nullStr,
+    type: str,
   },
   addViewRule: { id: reqView, rule: reqJson, before: json, into: json },
   replaceViewRule: { id: reqView, address: reqJson, rule: reqJson },
@@ -2223,6 +2226,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalNullableString(m, 'folder', path);
       optionalNullableString(m, 'target', path);
       optionalNullableString(m, 'extends', path);
+      optionalEnum(m, 'type', path, ['element', 'dynamic', 'deployment']);
       formChecks('updateView', path, () => {
         checkTags(m.tags as string[] | undefined, undefined);
         checkLinks(m.links as LinkSpec[] | undefined);

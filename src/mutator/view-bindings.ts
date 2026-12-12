@@ -573,6 +573,45 @@ export class ViewBindingCheck {
     throw new InvalidWriteError(field, `'${clause.item.text}'${where} ${detail}`);
   }
 
+  /**
+   * The references that link to the view keyed `edited` and require its
+   * current type (lc4m-59 US-4), once each, in each interpretation a write
+   * of `files` checks: an `extends` (an element view) when the view leaves
+   * element, a `navigateTo` that takes only a dynamic view (in a relation
+   * predicate's `with`, a step, a model or deployment relationship body)
+   * when it leaves dynamic.
+   */
+  incomingRequiringType(edited: ReferenceLocation, sourceType: string, finalType: string, files: Iterable<string>): CatalogueEntry[] {
+    const required = sourceType === 'element' && finalType !== 'element' ? 'ElementViewRef'
+      : sourceType === 'dynamic' && finalType !== 'dynamic' ? 'DynamicViewRef' : undefined;
+    if (!required) return [];
+    const found = new Map<string, CatalogueEntry>();
+    for (const project of this.checkedInterpretations(files)) {
+      const interpretation = this.interpretation(project);
+      for (const entry of interpretation.catalogue.entries()) {
+        if (entry.node.$type !== required) continue;
+        const proof = proveBinding(entry, interpretation);
+        if (proof.kind === 'target' && sameKey(proof.key, edited)) found.set(referenceLocationKey({ file: entry.file, range: entry.range }), entry);
+      }
+    }
+    return [...found.values()];
+  }
+
+  /**
+   * What {@link requireBindingRule} recorded against the write, once per
+   * physical reference, in the order recorded: the affected references that
+   * cannot be proved, then those the rule refuses.  A conversion lists them
+   * as `reference` items instead of refusing them one by one.
+   */
+  recordedViolations(): CatalogueEntry[] {
+    const found = new Map<string, CatalogueEntry>();
+    for (const { entry } of [...this.unprovable, ...this.violations]) {
+      const key = referenceLocationKey({ file: entry.file, range: entry.range });
+      if (!found.has(key)) found.set(key, entry);
+    }
+    return [...found.values()];
+  }
+
   /** The physical reference of `entry`, with the binding of one more interpretation. */
   private record(entry: CatalogueEntry, binding: ReferenceBinding): PhysicalReference {
     const key = JSON.stringify([entry.file, entry.offset, entry.role]);
