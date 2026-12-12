@@ -162,7 +162,7 @@ describe('renameView rewrites every reference role (R019)', SLOW, () => {
     expect(m.serialize()['views.c4']).toContain("    title 'v'\n");
     expect(m.serialize()['views.c4']).toContain('    include v\n');
     expect(m.getView(newId)?.id).toBe(newId);
-    expect(m.getView(id)).toBeUndefined();
+    expect(m.getView(id)).toBeNull();
     await expectValidLikeC4(m.serialize());
   });
 
