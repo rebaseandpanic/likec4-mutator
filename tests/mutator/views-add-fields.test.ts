@@ -59,7 +59,9 @@ describe('addView with tags, links and variant (R017)', SLOW, () => {
     const native = (await parsedViews(after)).find((entry) => entry.view.id === 'fresh');
     expect(native, 'LikeC4 builds the new view').toBeDefined();
     expect(native!.view.tags).toEqual(TAGS);
-    expect(native!.view.links).toEqual([{ url: LINKS[0]!.url, title: LINKS[0]!.label }, { url: LINKS[1]!.url }]);
+    // LikeC4 adds `relative` (the link resolved against its document) to a relative link; the written url and no title are what is compared.
+    expect(native!.view.links).toEqual([{ url: LINKS[0]!.url, title: LINKS[0]!.label }, expect.objectContaining({ url: LINKS[1]!.url })]);
+    expect(native!.view.links![1]).not.toHaveProperty('title');
     expect(native!.view.variant).toBe(variant);
   });
 
