@@ -387,6 +387,12 @@ describe('one-patch combinations with the clauses (R054)', SLOW, () => {
 });
 
 describe('INV-3 for conversion (R056)', SLOW, () => {
+  it('clearing of in the patch that changes the type keeps a comment between its tokens (review G7)', () => {
+    const files = views('  view v of /* keep */ app {\n    include *\n  }\n');
+    expect(converted(files, 'v', { type: 'dynamic', target: null })['v.c4'])
+      .toBe(views('  dynamic view v /* keep */ {\n    include *\n  }\n')['v.c4']);
+  });
+
   it('a BOM + CRLF file keeps the BOM, the CRLF and the header-line comment', () => {
     const source = `﻿${SPEC.replaceAll('\n', '\r\n')}views {\r\n  view v { // header\r\n    include *\r\n  }\r\n}\r\n`;
     const after = converted({ 'v.c4': source }, 'v', { type: 'dynamic' })['v.c4'];

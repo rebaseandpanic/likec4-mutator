@@ -231,15 +231,20 @@ export function viewClauseEdits(fullText: string, view: ViewDeclaration, clause:
     return [{ offset: anchor.end, end: anchor.end, newText: ` ${clause.keyword} ${clause.text}` }];
   }
   const keyword = GrammarUtils.findNodeForKeyword(cst, writtenKeyword)!;
+  // The clause's two tokens are edited apart: a comment or line break between them stays (INV-3).
   if (!clause) {
-    let start = keyword.offset;
-    while (start > 0 && (fullText[start - 1] === ' ' || fullText[start - 1] === '\t')) start--;
-    return [{ offset: start, end: reference.end, newText: '' }];
+    const blanksBefore = (offset: number, floor: number): number => {
+      while (offset > floor && (fullText[offset - 1] === ' ' || fullText[offset - 1] === '\t')) offset--;
+      return offset;
+    };
+    return [
+      { offset: blanksBefore(keyword.offset, 0), end: keyword.end, newText: '' },
+      { offset: blanksBefore(reference.offset, keyword.end), end: reference.end, newText: '' },
+    ];
   }
-  if (clause.keyword === writtenKeyword) {
-    return clause.text === reference.text ? [] : [{ offset: reference.offset, end: reference.end, newText: clause.text }];
-  }
-  return [{ offset: keyword.offset, end: reference.end, newText: `${clause.keyword} ${clause.text}` }];
+  const target = clause.text === reference.text ? [] : [{ offset: reference.offset, end: reference.end, newText: clause.text }];
+  if (clause.keyword === writtenKeyword) return target;
+  return [{ offset: keyword.offset, end: keyword.end, newText: clause.keyword }, ...target];
 }
 
 /**

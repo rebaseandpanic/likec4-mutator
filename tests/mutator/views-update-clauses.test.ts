@@ -270,4 +270,18 @@ describe('clause edits keep the bytes around them (R048)', SLOW, () => {
     expect(m.updateView('v', { target: 'app', title: 'T' })).toEqual({ changedFiles: ['v.c4'] });
     expect(m.serialize()['v.c4']).toBe(`${SPEC}views {\n  view v of app {\n    title 'T'\n  }\n}\n`);
   });
+
+  describe('a comment or line break between the clause tokens stays (review G7)', () => {
+    const header = (written: string) => `${SPEC}views {\n  view p {\n    include *\n  }\n  ${written} {\n    include *\n  }\n}\n`;
+    it.each([
+      { name: 'clearing of', written: 'view v of /* keep */ app', patch: { target: null }, expected: 'view v /* keep */' },
+      { name: 'switching of to extends', written: 'view v of /* keep */ app', patch: { extends: 'p', target: null }, expected: 'view v extends /* keep */ p' },
+      { name: 'replacing of', written: 'view v of /* keep */ app', patch: { target: 'a' }, expected: 'view v of /* keep */ a' },
+      { name: 'clearing extends over a line comment', written: 'view v extends // keep\n    p', patch: { extends: null }, expected: 'view v // keep\n' },
+    ])('$name', ({ written, patch, expected }) => {
+      const m = LikeC4Mutator.fromFiles({ 'v.c4': header(written) });
+      m.updateView('v', patch);
+      expect(m.serialize()['v.c4']).toBe(header(expected));
+    });
+  });
 });
