@@ -62,6 +62,32 @@ function extendsText(view: ViewDeclaration): string | undefined {
  * @throws {InvalidWriteError} on `field`
  */
 export function extendsParent(views: ViewIndex, id: string | undefined, parentId: string, field = 'extends'): ViewDeclaration {
+  const parent = extendsParentDeclaration(views, parentId, field);
+  const seen = new Set<ViewDeclaration>();
+  for (let current: ViewDeclaration | undefined = parent; current && !seen.has(current); ) {
+    seen.add(current);
+    const next = extendsText(current);
+    if (next === undefined) break;
+    if (next === id) {
+      throw new InvalidWriteError(
+        field,
+        `view '${parentId}' extends '${id}'${current === parent ? '' : ` through '${current.id}'`}, so the new view would close an extends cycle, and LikeC4 drops every view of a cycle`,
+      );
+    }
+    current = views.declarationsOf(next).find((d) => d.type === 'element');
+  }
+  return parent;
+}
+
+/**
+ * The declaration an `extends parentId` may name (lc4m-59 US-5): declared
+ * once, as a named element view with a body.  The checks of
+ * {@link extendsParent} without its cycle walk, which a view update replaces
+ * with the per-interpretation cycle check of its final `extends` (P5).
+ *
+ * @throws {InvalidWriteError} on `field`
+ */
+export function extendsParentDeclaration(views: ViewIndex, parentId: string, field = 'extends'): ViewDeclaration {
   const declarations = views.declarationsOf(parentId);
   if (declarations.length === 0) {
     throw new InvalidWriteError(field, `no view '${parentId}' is declared in the loaded files`);
@@ -76,21 +102,8 @@ export function extendsParent(views: ViewIndex, id: string | undefined, parentId
   if (!parent.body) {
     throw new InvalidWriteError(
       field,
-      `view '${parentId}' is declared without a body, so LikeC4 does not make it a view and would drop the new view that extends it`,
+      `view '${parentId}' is declared without a body, so LikeC4 does not make it a view and would drop the view that extends it`,
     );
-  }
-  const seen = new Set<ViewDeclaration>();
-  for (let current: ViewDeclaration | undefined = parent; current && !seen.has(current); ) {
-    seen.add(current);
-    const next = extendsText(current);
-    if (next === undefined) break;
-    if (next === id) {
-      throw new InvalidWriteError(
-        field,
-        `view '${parentId}' extends '${id}'${current === parent ? '' : ` through '${current.id}'`}, so the new view would close an extends cycle, and LikeC4 drops every view of a cycle`,
-      );
-    }
-    current = views.declarationsOf(next).find((d) => d.type === 'element');
   }
   return parent;
 }
@@ -120,6 +133,14 @@ export interface UpdateViewPatch {
    * file; `null`, `''` or a blank folder mean a block without folder
    */
   folder?: string | null;
+  /**
+   * An element view's `of` element (lc4m-59 US-5), in the notation of view
+   * creation; `null` clears it.  The final declaration has at most one of
+   * `of` and `extends`
+   */
+  target?: string | null;
+  /** An element view's `extends` parent (lc4m-59 US-5), a view id; `null` clears it */
+  extends?: string | null;
 }
 
 /** The own view properties written by keyword and value (D181). */
@@ -157,6 +178,39 @@ function removeSpan(fullText: string, span: { offset: number; end: number }): Te
     return { offset, end, newText };
   }
   return { offset: span.offset, end: span.end, newText: '' };
+}
+
+/**
+ * The edits that give the header of the element view `view` the clause
+ * `clause` (`of <ref>` or `extends <ref>`, as it is to be written), or no
+ * clause (lc4m-59 US-5).  Only the clause changes: a replaced reference of
+ * the same keyword is replaced in place; another keyword replaces the
+ * written keyword and reference; a removed clause goes with the blanks
+ * before it; a new clause is written after the name — after `view` for an
+ * unnamed view.  Comments around the header are kept.
+ */
+export function viewClauseEdits(fullText: string, view: ViewDeclaration, clause: { keyword: 'of' | 'extends'; text: string } | undefined): TextEdit[] {
+  const cst = view.node.$cstNode as LangiumCstNode | undefined;
+  if (!cst) return [];
+  const node = view.node as { viewOf?: { $cstNode?: LangiumCstNode }; extends?: { $cstNode?: LangiumCstNode } };
+  const writtenKeyword = node.viewOf?.$cstNode ? 'of' : node.extends?.$cstNode ? 'extends' : undefined;
+  const reference = writtenKeyword === 'of' ? node.viewOf!.$cstNode! : writtenKeyword === 'extends' ? node.extends!.$cstNode! : undefined;
+  if (!writtenKeyword || !reference) {
+    if (!clause) return [];
+    const anchor = view.id !== undefined ? GrammarUtils.findNodeForProperty(cst, 'name') : GrammarUtils.findNodeForKeyword(cst, 'view');
+    if (!anchor) return [];
+    return [{ offset: anchor.end, end: anchor.end, newText: ` ${clause.keyword} ${clause.text}` }];
+  }
+  const keyword = GrammarUtils.findNodeForKeyword(cst, writtenKeyword)!;
+  if (!clause) {
+    let start = keyword.offset;
+    while (start > 0 && (fullText[start - 1] === ' ' || fullText[start - 1] === '\t')) start--;
+    return [{ offset: start, end: reference.end, newText: '' }];
+  }
+  if (clause.keyword === writtenKeyword) {
+    return clause.text === reference.text ? [] : [{ offset: reference.offset, end: reference.end, newText: clause.text }];
+  }
+  return [{ offset: keyword.offset, end: reference.end, newText: `${clause.keyword} ${clause.text}` }];
 }
 
 /**

@@ -117,6 +117,21 @@ mutator.updateView('appView', { title: 'App', tags: ['next'], autoLayout: 'LeftR
 
 Properties go where the grammar puts them: tags first in the body, then the other properties, before any rule or step; a view declared without a body (`view v`) gets one, and LikeC4 then makes it a view. Other text and comments of the body are kept. The update is allowed while another loaded file has syntax errors; an edit that would leave the view's own file unparsable is refused, on `id`. Rejected, with nothing changed: an `id` that names no view or a view declared more than once, a read-only file (`id`); an address miss (`id.file`, `id.occurrence`); an undeclared tag (`tags[i]`); an invalid link URL (`links[i].url`); an invalid `autoLayout`, `''` included (`autoLayout`); an `order` that is negative, not an integer or not a safe integer (`order`); another `routing` (`routing`); another `variant`, or a `variant` of an element or deployment view (`variant`); a `folder` with a line break, or a move that would change what a reference links to (`folder`).
 
+### Changing `of` and `extends`
+
+`updateView(selector, { target, extends })` sets, replaces or clears an element view's `of` element (`target`, in the notation of [Adding views](#adding-views)) and its `extends` parent, named or addressed; `null` clears a clause, an omitted field keeps the written one. The final declaration has at most one of the two, so a switch clears the old clause in the same patch:
+
+```typescript
+mutator.updateView('v', { target: 'cloud.api' });           // view v of cloud.api
+mutator.updateView('v', { extends: 'index', target: null }); // view v extends index
+mutator.updateView({ file: 'views.c4', occurrence: 1 }, { extends: null });
+```
+
+- **The final declaration.** The patch is checked as the declaration after all its fields: a value for a clause the view's type lacks is refused on that field, never dropped (`target` or `extends` on a dynamic or deployment view, `variant` on an element view); `null` removes a written clause; a `null` for a clause the view neither has nor can have is refused on that field, and otherwise changes nothing.
+- **References.** Every reference keeps what it links to ([Reference policy](write-behavior.md#reference-policy)), checked over the whole `extends` chain in both directions: the view, every view that extends it directly or through other views (one in a read-only shared file included), and the views whose scope it inherits. An explicit reference that would link to another element refuses the update, the written anchor `api` of `include api.*` included; the elements a wildcard selects follow the new scope, and a bare `*` simply follows it.
+- **Projects.** In a workspace, the new clause and the chain are checked in every project that reads the view's file; a reference that would need different outcomes in different projects is refused as `interpretation-conflict`.
+- **Rejected**, with nothing changed: a patch that would leave both clauses, on the clause field it sets (`target` when it sets both); a `target` that does not resolve to an element (`target`); an `extends` naming no view, a view declared more than once, a dynamic or deployment view or one without a body (`extends`); an `extends` that would close a cycle — through the view itself, as `extends` of the view's own id, or through other views, in any project that reads the view's file, which the detail names (`extends`); a view in a read-only file (`id`); and a reference that would lose its binding, link to another declaration, become ambiguous, or cannot be proved, on the clause field the patch sets.
+
 ### Renaming views
 
 `renameView(id, newId)` renames the element, dynamic or deployment view declared once as `id` and returns `{ changedFiles }`, in load order. The declaration's name and every view reference that links to that declaration are rewritten in one write: `navigateTo` in an element or relation predicate's `with { }`, in a dynamic step, in a model or deployment relationship body and in a global predicate's `with { }`, and `extends` of element views. Other text with the same spelling stays: an element named like the view, a title, a comment, and a view reference that links to another view or to nothing.

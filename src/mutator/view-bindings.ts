@@ -39,7 +39,7 @@ import {
 } from '../query/reference-snapshot.js';
 import type { SourceRange } from '../query/types.js';
 import { affectedNameHits, unmodelledInventory, type UnmodelledName, type UnmodelledNameClass } from '../query/unmodelled.js';
-import type { ViewIndex } from '../query/view-index.js';
+import type { ViewDeclaration, ViewIndex } from '../query/view-index.js';
 import {
   InvalidWriteError,
   projectReferenceError,
@@ -107,6 +107,22 @@ export interface RewrittenText {
    * change: the bodies of the edited view and of the views extending it)
    */
   readonly rescoped?: (entry: CatalogueEntry) => boolean;
+}
+
+/**
+ * A clause a view update adds or replaces (lc4m-59 US-5), to be proven in
+ * each interpretation that reads the view's file.
+ */
+export interface NewClause {
+  /** The edited view's key token after the write (P2) */
+  readonly view: ReferenceLocation;
+  readonly keyword: 'of' | 'extends';
+  /** The view header's position before the write and the proposed clause text (`of <target>`, `extends <parent>`) */
+  readonly item: Omit<ConflictingReference, 'bindings'>;
+  /** The key the clause must link to after the write; absent: what it links to in `selected` */
+  readonly expected?: ReferenceLocation;
+  /** The interpretation whose resolution the caller selected: the bound project, or the flat one */
+  readonly selected: string;
 }
 
 /** Whether two key tokens are the same: same file, same start. */
@@ -197,6 +213,7 @@ export class ViewBindingCheck {
   private readonly references = new Map<string, PhysicalReference>();
   private readonly violations: Violation[] = [];
   private readonly unprovable: Violation[] = [];
+  private newClause: { readonly clause: NewClause; readonly proofs: Array<{ project: string; proof: BindingProof; entry: CatalogueEntry | undefined }> } | undefined;
 
   /**
    * @param projects       - The projects of a workspace mutator; undefined for a flat one
@@ -411,6 +428,149 @@ export class ViewBindingCheck {
         throw new InvalidWriteError(field, `project '${id}' reads '${sourceFile}' but not '${destinationFile}'`);
       }
     }
+  }
+
+  /**
+   * P5: refuse on `field` when, in an interpretation that reads any of
+   * `files`, the element view keyed `edited` with the final `extends
+   * parentId` reaches a cycle — through itself, a direct self-extends
+   * included, or through other views.  The graph is that of the element-view
+   * declarations by their keys (P2): the edited view's edge is its final
+   * `extends`, every other edge its written `extends` as P1 proves it.  A
+   * parent the interpretation does not resolve to one element view ends
+   * the walk there (the new clause is proven separately).  The refusal
+   * names the project and the cycle.
+   */
+  rejectExtendsCycle(edited: ReferenceLocation, parentId: string, files: Iterable<string>, field: string): void {
+    for (const project of this.affectedInterpretations(files)) {
+      const interpretation = this.interpretation(project);
+      const elementViews = new Map<string, ViewDeclaration>();
+      for (const declaration of interpretation.views.declarations()) {
+        const location = declaration.type === 'element' ? viewDeclarationLocation(declaration) : undefined;
+        if (location) elementViews.set(referenceLocationKey(location), declaration);
+      }
+      const [parent, ...others] = interpretation.views.declarationsOf(parentId).filter((declaration) => declaration.type === 'element');
+      const parentKey = parent && others.length === 0 ? viewDeclarationLocation(parent) : undefined;
+      const edgeOf = (key: ReferenceLocation): ReferenceLocation | undefined => {
+        if (sameKey(key, edited)) return parentKey;
+        const declaration = elementViews.get(referenceLocationKey(key));
+        const extendsCst = (declaration?.node as { extends?: { $cstNode?: { offset: number } } } | undefined)?.extends?.$cstNode;
+        if (!declaration || !extendsCst) return undefined;
+        const entry = interpretation.catalogue.entries().find((candidate) =>
+          candidate.role === 'view-extends' && candidate.file === declaration.file && candidate.offset === extendsCst.offset);
+        const proof = entry && proveBinding(entry, interpretation);
+        return proof?.kind === 'target' ? proof.key : undefined;
+      };
+      const nameAt = (key: ReferenceLocation): string => {
+        const declaration = elementViews.get(referenceLocationKey(key));
+        return declaration?.id ?? `${declaration?.file ?? key.file} #${declaration?.occurrence ?? '?'}`;
+      };
+      const path: ReferenceLocation[] = [edited];
+      for (let current = edgeOf(edited); current; current = edgeOf(current)) {
+        const repeated = path.findIndex((key) => sameKey(key, current!));
+        if (repeated !== -1) {
+          const cycle = [...path.slice(repeated), current].map(nameAt).join(' → ');
+          const where = this.projects ? ` in project '${project}'` : '';
+          throw new InvalidWriteError(
+            field,
+            `extends '${parentId}' would close an extends cycle${where} (${repeated === 0 ? cycle : `${path.slice(0, repeated).map(nameAt).join(' → ')} → ${cycle}`}), and LikeC4 drops every view of a cycle`,
+          );
+        }
+        path.push(current);
+      }
+    }
+  }
+
+  /**
+   * The references whose scope a change of the `of` or `extends` clause of
+   * the element view keyed `edited` changes (`RewrittenText.rescoped`): those
+   * in the body of that view and of every view that extends it, directly or
+   * through other views, in each interpretation a write of `files` checks —
+   * a child in a read-only shared file included.
+   */
+  rescopedBodies(edited: ReferenceLocation, files: Iterable<string>): (entry: CatalogueEntry) => boolean {
+    const bodies: Array<{ file: string | undefined; offset: number; end: number }> = [];
+    for (const project of this.checkedInterpretations(files)) {
+      const interpretation = this.interpretation(project);
+      const children = new Map<string, ViewDeclaration[]>();
+      const byKey = new Map<string, ViewDeclaration>();
+      for (const declaration of interpretation.views.declarations()) {
+        const location = declaration.type === 'element' ? viewDeclarationLocation(declaration) : undefined;
+        if (!location) continue;
+        byKey.set(referenceLocationKey(location), declaration);
+        const extendsCst = (declaration.node as { extends?: { $cstNode?: { offset: number } } }).extends?.$cstNode;
+        if (!extendsCst) continue;
+        const entry = interpretation.catalogue.entries().find((candidate) =>
+          candidate.role === 'view-extends' && candidate.file === declaration.file && candidate.offset === extendsCst.offset);
+        const proof = entry && proveBinding(entry, interpretation);
+        if (proof?.kind !== 'target') continue;
+        const key = referenceLocationKey(proof.key);
+        children.set(key, [...(children.get(key) ?? []), declaration]);
+      }
+      const seen = new Set<string>();
+      const queue = [referenceLocationKey(edited)];
+      while (queue.length > 0) {
+        const key = queue.shift()!;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const body = byKey.get(key)?.body?.$cstNode;
+        if (body) bodies.push({ file: byKey.get(key)!.file, offset: body.offset, end: body.end });
+        for (const child of children.get(key) ?? []) {
+          const location = viewDeclarationLocation(child);
+          if (location) queue.push(referenceLocationKey(location));
+        }
+      }
+    }
+    return (entry) => bodies.some(({ file, offset, end }) => file === entry.file && entry.offset >= offset && entry.offset < end);
+  }
+
+  /**
+   * Record the proof of a clause the write adds or replaces (lc4m-59 US-5),
+   * in the interpretation `after` that reads the view's file: the `of` or
+   * `extends` reference of the declaration keyed `view` after the write.
+   * {@link rejectNewClause} compares the proofs: in each interpretation the
+   * clause must link to the declaration the caller selected — `expected`,
+   * or, without it, what it links to in `selected`.
+   */
+  recordNewClause(after: Interpretation, clause: NewClause): void {
+    const declaration = after.views.declarations().find((candidate) => {
+      const location = viewDeclarationLocation(candidate);
+      return location !== undefined && sameKey(location, clause.view);
+    });
+    const cst = declaration?.node.$cstNode;
+    const headerEnd = declaration?.body?.$cstNode?.offset ?? cst?.end ?? 0;
+    const role = clause.keyword === 'of' ? 'view-of' : 'view-extends';
+    const entry = cst && after.catalogue.entries().find((candidate) =>
+      candidate.role === role && candidate.file === clause.view.file && candidate.offset >= cst.offset && candidate.offset < headerEnd);
+    const proof: BindingProof = entry ? proveBinding(entry, after) : { kind: 'none' };
+    this.newClause = { clause, proofs: [...(this.newClause?.clause === clause ? this.newClause.proofs : []), { project: after.project, proof, entry }] };
+  }
+
+  /**
+   * Refuse on `field` a clause recorded by {@link recordNewClause} that does
+   * not link to the selected declaration in every interpretation: as an
+   * `interpretation-conflict` (the view header's position and the proposed
+   * clause text, with each project's binding) when the interpretations
+   * differ, else in the released form.
+   */
+  rejectNewClause(field: string): void {
+    if (!this.newClause) return;
+    const { clause, proofs } = this.newClause;
+    const selected = proofs.find(({ project }) => project === clause.selected);
+    const expected = clause.expected ?? (selected?.proof.kind === 'target' ? selected.proof.key : undefined);
+    const bindings = proofs.map(({ project, proof }): ReferenceBinding =>
+      proof.kind === 'unprovable' ? { project, binding: 'none' } : bindingOf(project, proof, expected));
+    const refused = proofs.filter(({ proof }) => !(expected && proof.kind === 'target' && sameKey(proof.key, expected)));
+    if (refused.length === 0) return;
+    if (new Set(bindings.map(({ project: _, ...binding }) => JSON.stringify(binding))).size > 1) {
+      throw new ViewIdentityError(field, 'interpretation-conflict', 'the new clause would link to different declarations in the projects that read the view', {
+        conflicts: [{ ...clause.item, bindings }],
+      });
+    }
+    const [first] = refused;
+    const detail = first!.proof.kind === 'unprovable' ? 'cannot be proved to link to one declaration' : 'does not link to the declaration the update selects';
+    const where = this.projects ? ` in project '${first!.project}'` : '';
+    throw new InvalidWriteError(field, `'${clause.item.text}'${where} ${detail}`);
   }
 
   /** The physical reference of `entry`, with the binding of one more interpretation. */

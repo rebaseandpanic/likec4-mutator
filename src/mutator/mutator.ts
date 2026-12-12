@@ -43,7 +43,8 @@ import {
 } from '../query/reference-snapshot.js';
 import { buildReferenceCatalogue, referencePath, viewDeclarationLocation, type CatalogueEntry, type CatalogueRole, type CatalogueTarget, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import { affectedNameHits, newNameCaptures, unmodelledInventory, type UnmodelledName, type UnmodelledNameClass } from '../query/unmodelled.js';
-import { ViewBindingCheck, type EditedDeclaration, type Interpretation, type RewrittenText } from './view-bindings.js';
+import { FLAT_INTERPRETATION, ViewBindingCheck, type EditedDeclaration, type Interpretation, type NewClause, type RewrittenText } from './view-bindings.js';
+import { evaluateViewClauses, type ViewClausePlan } from './view-patch.js';
 import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnRef, splitImportedFqn } from '../query/fqn.js';
 import { isSameHierarchy } from '@likec4/core/utils';
 import type { LikeC4StyleDefaults } from '@likec4/core/styles';
@@ -233,7 +234,9 @@ import {
   removeViewRuleEdit,
   replaceViewRuleEdit,
   extendsParent,
+  extendsParentDeclaration,
   updateViewEdits,
+  viewClauseEdits,
   moveViewToBlockEdits,
   viewsBlockFolderEdit,
   addViewsBlockStyleEdits,
@@ -3548,12 +3551,9 @@ export class LikeC4Mutator {
     if (patch.routing !== undefined && patch.routing !== null && patch.routing !== 'spline' && patch.routing !== 'ortho') {
       throw new InvalidWriteError('routing', `${JSON.stringify(patch.routing)} is not a routing: expected 'spline' or 'ortho' (null removes the property)`);
     }
-    if (patch.variant !== undefined) {
-      if (view.type !== 'dynamic') {
-        throw new InvalidWriteError('variant', `${viewName(view)} is a ${view.type} view; only dynamic views have a variant`);
-      }
-      checkViewVariant(patch.variant, true);
-    }
+    // lc4m-59 US-5: the patch is evaluated as the final declaration before any edit.
+    const clauses = evaluateViewClauses(view, patch);
+    if (clauses.variant.kind === 'set') checkViewVariant(patch.variant, true);
     if (patch.autoLayout !== undefined && patch.autoLayout !== null) {
       if (patch.autoLayout === '') {
         throw new InvalidWriteError('autoLayout', "'' is not a layout directive; null removes every autoLayout rule");
@@ -3563,15 +3563,76 @@ export class LikeC4Mutator {
     checkViewsFolder(patch.folder);
     const before = this.document(file).fullText;
     const edits = updateViewEdits(this.document(file), view, patch);
+    const header = clauses.headerChanges ? this.viewClauseChange(view, file, clauses) : undefined;
     const snapshot = this.snapshot();
     try {
-      if (edits.length > 0) refusedOn('id', () => this.applyEditsToFile(file, edits));
+      if (header) header.apply(edits);
+      else if (edits.length > 0) refusedOn('id', () => this.applyEditsToFile(file, edits));
       if (patch.folder !== undefined) this.moveViewToFolder(reselection(view), file, patch.folder);
     } catch (err) {
       this.restore(snapshot);
       throw err;
     }
     return { changedFiles: this.sources.get(file) === before ? [] : [file] };
+  }
+
+  /**
+   * The header change of a view update (lc4m-59 US-5), checked before any
+   * edit: a new `target` must resolve to an element, a new `extends` must
+   * name an element view declared once with a body and must not close an
+   * `extends` cycle in any interpretation that reads the view's file (P5).
+   * Its `apply` writes the header edits with the patch's other edits in one
+   * write, under the Binding rule: every reference of the interpretations
+   * that read the file keeps what it links to, those whose scope changes —
+   * in the bodies of the view and of every view that extends it — included,
+   * and the new clause links to the declaration this update selected in
+   * each of them.
+   */
+  private viewClauseChange(view: ViewDeclaration, file: string, clauses: ViewClausePlan): { apply(edits: TextEdit[]): void } {
+    const field = clauses.field!;
+    const doc = this.document(file);
+    const location = viewDeclarationLocation(view);
+    if (!location) throw new Error(`Internal error: ${viewName(view)} in '${file}' has no key token`);
+    const key: ReferenceLocation = { file, range: { offset: location.range.offset, end: location.range.end } };
+    const check = this.viewBindingCheck();
+    let clause = clauses.finalClause;
+    let parentKey: ReferenceLocation | undefined;
+    if (clauses.target.kind === 'set') {
+      clause = { keyword: 'of', text: this.resolveWritten(doc, file, clauses.target.value, 'target', 'views').spelling };
+    } else if (clauses.extends.kind === 'set') {
+      const parentId = clauses.extends.value;
+      checkViewId(parentId, 'extends');
+      const parent = extendsParentDeclaration(this.views, parentId, 'extends');
+      const parentLocation = viewDeclarationLocation(parent);
+      parentKey = parentLocation && { file: parentLocation.file, range: { offset: parentLocation.range.offset, end: parentLocation.range.end } };
+      check.rejectExtendsCycle(key, parentId, [file], 'extends');
+    }
+    const headerEdits = viewClauseEdits(doc.fullText, view, clause);
+    const rescoped = check.rescopedBodies(key, [file]);
+    const added = clauses.target.kind === 'set' || clauses.extends.kind === 'set' ? clause : undefined;
+    const header = (view.node.$cstNode as unknown as { range: { start: { line: number; character: number } } }).range.start;
+    return {
+      apply: (edits) => {
+        const verification = this.viewBindingVerification(check, field, [file], (carry) => {
+          const after = carry(key);
+          const expected = parentKey && carry(parentKey);
+          return {
+            rewritten: { rescoped },
+            edited: {},
+            ...(added && after && {
+              newClause: {
+                view: after,
+                keyword: added.keyword,
+                item: { file, line: header.line + 1, column: header.character + 1, text: `${added.keyword} ${added.text}` },
+                ...(expected && { expected }),
+                selected: this.boundProject?.id ?? FLAT_INTERPRETATION,
+              },
+            }),
+          };
+        });
+        refusedOn(field, () => this.applyEditGroups(new Map([[file, [...headerEdits, ...edits]]]), field, undefined, undefined, undefined, undefined, verification));
+      },
+    };
   }
 
   /**
@@ -6919,7 +6980,7 @@ export class LikeC4Mutator {
    */
   private viewBindingVerification(
     check: ViewBindingCheck, field: string, files: Iterable<string>,
-    staged: (carry: CarryReferenceLocation) => { rewritten: Omit<RewrittenText, 'carry'>; edited: EditedDeclaration },
+    staged: (carry: CarryReferenceLocation) => { rewritten: Omit<RewrittenText, 'carry'>; edited: EditedDeclaration; newClause?: NewClause },
   ): ProjectEditVerification {
     const affected = new Set(check.checkedInterpretations(files));
     return {
@@ -6930,10 +6991,14 @@ export class LikeC4Mutator {
           ? this.interpretationBefore(project)
           : { project, documents: current, ...planGeneration(current, before, project), projectAware };
         const now = { project, documents: prospective, ...planGeneration(prospective, after, project), projectAware };
-        const { rewritten, edited } = staged(carry);
+        const { rewritten, edited, newClause } = staged(carry);
         check.requireBindingRule(was, now, { ...rewritten, carry }, edited);
+        if (newClause && check.affectedInterpretations([newClause.view.file]).includes(project)) check.recordNewClause(now, newClause);
       },
-      complete: () => check.rejectDivergentBindings(field),
+      complete: () => {
+        check.rejectNewClause(field);
+        check.rejectDivergentBindings(field);
+      },
     };
   }
 
