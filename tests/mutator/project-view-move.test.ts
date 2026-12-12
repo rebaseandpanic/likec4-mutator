@@ -242,3 +242,26 @@ describe('references whose binding the move would change through imports (R079)'
     expect(refused(p, files, 'file', () => p.moveView('x', { file: 'p/b.c4' })).message).toBe(message);
   });
 });
+
+describe('ambiguous names come from the imported projects only (review G4)', SLOW, () => {
+  /** p2 declares `widget` twice; p1's `include widget` links to nothing. */
+  const configs = configsOf({ p1: false, p2: false });
+  const files = (imports: string): Files => ({
+    'p1/a.c4': `${imports}${SPEC}model { app = system }\nviews {\n  view v {\n    include widget\n  }\n}\n`,
+    'p1/b.c4': 'views {\n}\n',
+    'p2/m.c4': `${SPEC}model {\n  a = system {\n    widget = system\n  }\n  b = system {\n    widget = system\n  }\n}\n`,
+  });
+
+  it('p1 imports nothing from p2: the dangling widget is proven to link to nothing, and the move is written', async () => {
+    const source = files('');
+    const p1 = await bound(source, configs, 'p1');
+    expect(p1.moveView('v', { file: 'p1/b.c4' })).toEqual({ changedFiles: ['p1/a.c4', 'p1/b.c4'] });
+    expect(p1.serialize()['p1/b.c4']).toBe('views {\n  view v {\n    include widget\n  }\n}\n');
+  });
+
+  it("p1 imports from p2: widget may be p2's ambiguous name, cannot be proved, and the move is refused on file", async () => {
+    const source = files("import { a } from 'p2'\n");
+    const p1 = await bound(source, configs, 'p1');
+    refused(p1, source, 'file', () => p1.moveView('v', { file: 'p1/b.c4' }));
+  });
+});

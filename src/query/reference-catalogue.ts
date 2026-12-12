@@ -53,7 +53,7 @@ import { GLOBAL_NAMESPACE, type GlobalNamespace, type GlobalReferenceKind } from
 import type { SourceRange } from './types.js';
 import type { StepReferenceOccurrence, ViewAstNode, ViewDeclaration, ViewIndex, ViewsBlockEntry } from './view-index.js';
 import { ViewReferenceResolver, type ViewTargetRole } from './view-resolver.js';
-import { DocumentReferenceResolver, resolveDocumentReferences, type ReferenceResolution, type WorkspaceIndex } from './workspace-index.js';
+import { DocumentReferenceResolver, resolveDocumentReferences, type ReferenceResolution, type WorkspaceDocumentAst, type WorkspaceIndex } from './workspace-index.js';
 
 /**
  * Where a reference is written, by the rows of FR-001 (lc4m-15.30):
@@ -615,7 +615,9 @@ class PlaceResolver {
     if (!entry.target) {
       // An element or deployment resolver reports a name with several candidates as unresolved: tell it from none.
       if (GLOBAL_REFERENCE_TYPES[entry.node.$type ?? '']) return { kind: 'none' };
-      const ambiguous = [this.workspace.ambiguousNames(), this.deployments.ambiguousNames()];
+      let root = entry.node;
+      while (root.$container) root = root.$container;
+      const ambiguous = [this.workspace.ambiguousNames(root as WorkspaceDocumentAst), this.deployments.ambiguousNames()];
       return referencePath(entry).split('.').some((name) => ambiguous.some((names) => names.has(name)))
         ? { kind: 'ambiguous' }
         : { kind: 'none' };

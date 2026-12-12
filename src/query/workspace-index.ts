@@ -275,7 +275,9 @@ export class WorkspaceIndex {
   private readonly declarationByNode = new WeakMap<object, { file: string; range: SourceRange }>();
   private readonly importOccurrences = new WeakMap<WorkspaceDocumentAst, ReadonlyMap<number, ImportItem>>();
   private readonly uniqueDescendantsCache = new Map<string, Map<string, string>>();
-  private ambiguous?: ReadonlySet<string>;
+  private readonly ambiguous = new Map<WorkspaceDocumentAst | undefined, ReadonlySet<string>>();
+  /** The projects each document imports from, by its `import` declarations (resolved or not) */
+  private readonly importedProjects = new Map<WorkspaceDocumentAst, ReadonlySet<string>>();
   private readonly importsByDocument = new Map<WorkspaceDocumentAst, ReadonlyMap<string, ImportItem>>();
   private providerIndexes?: ReadonlyMap<string, WorkspaceIndex>;
 
@@ -559,8 +561,9 @@ export class WorkspaceIndex {
   ): void {
     this.importsByDocument.set(ast, imports);
     this.importOccurrences.set(ast, new Map(declarations.flatMap(({ items }) => items.map(item => [item.range.offset, item] as const))));
+    this.importedProjects.set(ast, new Set(declarations.map(({ project }) => project)));
     this.providerIndexes = providers;
-    this.ambiguous = undefined;
+    this.ambiguous.clear();
   }
 
   importOccurrence(ast: WorkspaceDocumentAst, offset: number): ImportItem | undefined {
@@ -590,19 +593,25 @@ export class WorkspaceIndex {
   /**
    * The element names a scope lookup may find ambiguous (lc4m-59 P1): the
    * last segments borne by more than one element declaration here or in a
-   * provider project.  Every name {@link uniqueDescendants} drops, in any
-   * scope, is one of them, so a reference that did not resolve and names
-   * none of them had no candidate to choose from.
+   * project the document `ast` imports from — of any document of this
+   * index when `ast` is omitted.  A project nothing imports is outside
+   * every scope here, so its names are not among them.  Every name
+   * {@link uniqueDescendants} drops, in a scope of the document, is one of
+   * them, so a reference that did not resolve and names none of them had no
+   * candidate to choose from.  Each imported project contributes its own
+   * names, not those of its own imports, as a scope here reaches only the
+   * elements an import names and their descendants.
    */
-  ambiguousNames(): ReadonlySet<string> {
-    if (this.ambiguous) return this.ambiguous;
+  ambiguousNames(ast?: WorkspaceDocumentAst): ReadonlySet<string> {
+    const cached = this.ambiguous.get(ast);
+    if (cached) return cached;
     const names = new Set(this.ownAmbiguousNames());
-    // The provider map of a project lists every project, this one included, and theirs list this one:
-    // each provider contributes its own names, so the union does not follow the providers' providers.
-    for (const provider of new Set(this.providerIndexes?.values() ?? [])) {
-      if (provider !== this) for (const name of provider.ownAmbiguousNames()) names.add(name);
+    const imported = ast ? [...(this.importedProjects.get(ast) ?? [])] : [...this.importedProjects.values()].flatMap((projects) => [...projects]);
+    for (const project of new Set(imported)) {
+      const provider = this.providerIndexes?.get(project);
+      if (provider && provider !== this) for (const name of provider.ownAmbiguousNames()) names.add(name);
     }
-    this.ambiguous = names;
+    this.ambiguous.set(ast, names);
     return names;
   }
 
