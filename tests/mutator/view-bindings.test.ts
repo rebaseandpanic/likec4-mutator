@@ -70,12 +70,15 @@ describe('F1: a reference in a read-only shared file is checked in every project
   const shared = 'views {\n  view child extends v {\n    include *\n  }\n}\n';
   const files = { 'app/views.c4': local, 'lib/views.c4': local, 'shared/views.c4': shared };
   const configs = { 'app/likec4.config.json': sharedConfig('app'), 'lib/likec4.config.json': sharedConfig('lib') };
+  // The name token of `view v {` (not the `v` of `views`): `v` → `w`.
+  const nameAt = local.indexOf('  view v {') + '  view '.length;
+  const renameV: TextEdit = { offset: nameAt, end: nameAt + 1, newText: 'w' };
 
   it('renaming app\'s v, which shared `extends v` links to in app but lib links to lib\'s own v, is refused as interpretation-conflict with both bindings', async () => {
     const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
     const key = viewKey(app, 'v');
     // `v` → `w`: one character, so the key token keeps its offset after the write.
-    const error = stageVerified(app, 'newId', { 'app/views.c4': [replaceIn(local, 'view', ' v', ' w')] }, { before: key, after: key });
+    const error = stageVerified(app, 'newId', { 'app/views.c4': [renameV] }, { before: key, after: key });
 
     expect(error).toBeInstanceOf(ViewIdentityError);
     const refusal = error as ViewIdentityError;
@@ -96,7 +99,7 @@ describe('F1: a reference in a read-only shared file is checked in every project
     const without = { ...files, 'lib/views.c4': 'specification { element system }\nmodel { s = system }\n' };
     const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: without, configs })).bind('app');
     const key = viewKey(app, 'v');
-    const error = stageVerified(app, 'newId', { 'app/views.c4': [replaceIn(local, 'view', ' v', ' w')] }, { before: key, after: key });
+    const error = stageVerified(app, 'newId', { 'app/views.c4': [renameV] }, { before: key, after: key });
 
     expect(error).toBeInstanceOf(ViewIdentityError);
     expect((error as ViewIdentityError).conflicts).toEqual([{
@@ -110,7 +113,7 @@ describe('F1: a reference in a read-only shared file is checked in every project
     const appOnly = { ...configs, 'lib/likec4.config.json': JSON.stringify({ name: 'lib' }) };
     const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: appOnly })).bind('app');
     const key = viewKey(app, 'v');
-    const error = stageVerified(app, 'newId', { 'app/views.c4': [replaceIn(local, 'view', ' v', ' w')] }, { before: key, after: key });
+    const error = stageVerified(app, 'newId', { 'app/views.c4': [renameV] }, { before: key, after: key });
 
     expect(error).toBeInstanceOf(InvalidWriteError);
     expect(error).not.toBeInstanceOf(ViewIdentityError);
