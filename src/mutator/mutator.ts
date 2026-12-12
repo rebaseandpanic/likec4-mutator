@@ -3647,10 +3647,10 @@ export class LikeC4Mutator {
     const header = (view.node.$cstNode as unknown as { range: { start: { line: number; character: number } } }).range.start;
     return {
       apply: (edits) => {
-        // An unnamed source cannot be declared as the target type: its items are all there is to list.
-        if (conversion?.unnamed) conversion.refuse([]);
-        // A trial write leaves out what the target grammar lacks, so that the references of the rest are judged; it is never published.
-        const trial = conversion?.removals.map(({ offset, end }): TextEdit => ({ offset, end, newText: '' })) ?? [];
+        // A trial write leaves out what the target grammar lacks — and names an unnamed source, which the
+        // target type declares only with a name — so that the references of the rest are judged under the
+        // target type; with any item it is refused, so it is never published.
+        const trial = conversion?.trial ?? [];
         const verification = this.viewBindingVerification(check, field, [file], (carry) => {
           const after = carry(key);
           const expected = parentKey && carry(parentKey);
@@ -3680,6 +3680,14 @@ export class LikeC4Mutator {
     };
   }
 
+  /** A view name no loaded source spells anywhere: the name of an unnamed source in a conversion's trial write. */
+  private unusedViewName(): string {
+    for (let i = 1; ; i++) {
+      const name = `unnamedView${i}`;
+      if (![...this.sources.values()].some((text) => text.includes(name))) return name;
+    }
+  }
+
   /**
    * What a conversion of `view` to `finalType` (lc4m-59 US-4) must check,
    * collected before the write at the positions before it: the items the
@@ -3696,8 +3704,7 @@ export class LikeC4Mutator {
     view: ViewDeclaration, file: string, finalType: ViewType, clauses: ViewClausePlan, folder: string | null | undefined,
     check: ViewBindingCheck, key: ReferenceLocation,
   ): {
-    unnamed: boolean;
-    removals: readonly TextRange[];
+    trial: readonly TextEdit[];
     rescoped: (entry: CatalogueEntry) => boolean;
     refuse(references: readonly CatalogueEntry[]): void;
   } {
@@ -3726,9 +3733,11 @@ export class LikeC4Mutator {
     const inside = (entry: CatalogueEntry, ranges: readonly TextRange[]): boolean =>
       entry.file === file && ranges.some((range) => entry.range.offset >= range.offset && entry.range.offset < range.end);
     const body = view.body?.$cstNode;
+    const trial: TextEdit[] = statics.removals.map(({ offset, end }): TextEdit => ({ offset, end, newText: '' }));
+    const keyword = statics.items.some((item) => item.kind === 'unnamed') ? viewDeclarationLocation(view) : undefined;
+    if (keyword) trial.push({ offset: keyword.range.end, end: keyword.range.end, newText: ` ${this.unusedViewName()}` });
     return {
-      unnamed: statics.items.some((item) => item.kind === 'unnamed'),
-      removals: statics.removals,
+      trial,
       // The whole body is read under the target type's scopes.
       rescoped: (entry) => body !== undefined && inside(entry, [body]),
       refuse: (references) => {

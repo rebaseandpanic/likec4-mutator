@@ -238,6 +238,14 @@ describe('the incompatibility inventory, one item kind at a time (R050)', SLOW, 
     expect(incompatible(files, { file: 'v.c4', occurrence: 1 }, { type: 'dynamic' }, 'id').incompatible)
       .toEqual([item(files, 'v.c4', 'unnamed', 'view', 0, 'view {')]);
   });
+
+  it('an unnamed source is judged by the binding rule too: unnamed and reference in one refusal, on id', () => {
+    const files = views('  view of app {\n    include api\n  }\n');
+    expect(incompatible(files, { file: 'v.c4', occurrence: 1 }, { type: 'deployment', target: null }, 'id').incompatible).toEqual([
+      item(files, 'v.c4', 'unnamed', 'view of app'),
+      item(files, 'v.c4', 'reference', 'api', 0, 'api\n'),
+    ]);
+  });
 });
 
 describe('completeness: one refusal lists every item (R051)', SLOW, () => {

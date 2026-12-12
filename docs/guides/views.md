@@ -156,7 +156,7 @@ mutator.updateView('runtime', { type: 'deployment', folder: 'Deploy' }); // type
   | `incoming-reference` | a reference to the view that requires its current type: an `extends` naming an element view; a `navigateTo` that accepts only a dynamic view (in a relation predicate's `with { }`, a dynamic step, a model or deployment relationship) |
   | `unnamed` | an unnamed view converted to dynamic or deployment, which LikeC4 declares only with a name |
 
-  The refusal's `field` is `id` for an unnamed view; the clause field (`target`, `extends` or `variant`) when the only item is that written clause; else `type`. LikeC4 1.60.0 has no other property that one view type has and another lacks, so the contract's `property` kind does not occur. References of an unnamed view are not judged: the view cannot be declared as the target type at all.
+  The refusal's `field` is `id` for an unnamed view; the clause field (`target`, `extends` or `variant`) when the only item is that written clause; else `type`. LikeC4 1.60.0 has no other property that one view type has and another lacks, so the contract's `property` kind does not occur. The references of an unnamed view are judged as if it had a name, so its refusal lists them with the `unnamed` item.
 - **Projects.** References are checked in every project that reads the view's file, those in read-only shared files included: a shared `extends` that links to the converted view in its project is an `incoming-reference` item; one that links to another project's view of the same name, or to nothing, is not.
 
 ### Renaming views
