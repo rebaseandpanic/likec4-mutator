@@ -62,7 +62,7 @@ View writes are allowed while other loaded files have syntax errors. Every view 
 
 ### Adding views
 
-`addView(opts)` adds a view: `id`, `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `includes`, `autoLayout`, `file` and `folder`.
+`addView(opts)` adds a view: `id` (`null` for an unnamed element view, below), `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `includes`, `autoLayout`, `file` and `folder`.
 
 Pass `target` as a visible written reference such as `platform.api` or its canonical imported identity `@catalogue.platform.api`. The library writes the spelling visible in the destination file and uses that element's scope to check `includes`.
 
@@ -88,7 +88,14 @@ mutator.addView({
 - **Placement.** With `file` (one of the loaded files; no file is created): the first `views` block of that file, else a new `views` block at its end. Without `file`: the first `views` block of the first file in LikeC4's document order that has one; else a new block at the end of the first file (in that order) with a `model` block; else of the first file. With `folder`, the view goes into the block of that folder of the file so chosen (see [View folders and views blocks](#view-folders-and-views-blocks)).
 - **Includes** are checked as LikeC4 reads them in the new view: each item forms one `include` rule; its references resolve in the chosen file with the scope of the `of` element, or of the `extends` parent's `of` element (a name unique in the document, the frame's descendants, qualified names; in a deployment view deployment nodes and instances — a logical element is not accepted in an `include`); kinds, tags, relationship kinds and custom colors are declared, library icons exist, an icon URI does not start with `file://`, an opacity lies within 0%..100%, a `with` body gives its icon once; a `navigateTo` names a declared view (from a relation's `with`, a dynamic view). Rejected as well are the items LikeC4 drops without an error: a relation predicate in a dynamic view, `with` on a wildcard, `element.kind` or `element.tag` in a dynamic view, `with` on `element.kind` / `element.tag`, and `with` in a deployment view.
 - **`extends`** needs an element view without `target`; the parent must be declared once, as an element view with a body (LikeC4 makes no view of `view p`), and its own `extends` chain must not lead back to the new view: LikeC4 drops the views of an `extends` cycle without an error.
-- **Rejected**, with nothing changed: a bad or already declared `id` (`id`); a `target` that is not a reference or does not resolve (`target`); `extends` with `target`, on a dynamic or deployment view, or naming no element view with a body, or closing a cycle (`extends`); a `file` that is not loaded (`file`); an `includes` item as above (`includes[i]`); a bad `autoLayout` (`autoLayout`); a `folder` with a line break (`folder`).
+- **Unnamed element view.** `id: null` asks for a view without a name; it must be said explicitly, so an omitted `id` is refused. Only an element view can be unnamed (the grammar requires the name of a dynamic or deployment view), with or without `target` or `extends`. The header is written without the id (`view of app.api {`, `view extends appView {`, `view {`); placement, folder and every other check are those of a named view. A named creation returns nothing; an unnamed one returns `{ address }`, the new view's address in the numbering of its file after the write (the same address `listViews` then reports for it), which a later call or batch step uses to select it. LikeC4's generated id of an unnamed view (`view_…`) is not an address: a selector with it names no view.
+
+```typescript
+const { address } = mutator.addView({ id: null, type: 'element', target: 'app.api', folder: 'Services' });
+mutator.updateView(address, { title: 'API' });
+```
+
+- **Rejected**, with nothing changed: an omitted `id`, `null` for a dynamic or deployment view, a bad or already declared `id` (`id`); a `target` that is not a reference or does not resolve (`target`); `extends` with `target`, on a dynamic or deployment view, or naming no element view with a body, or closing a cycle (`extends`); a `file` that is not loaded (`file`); an `includes` item as above (`includes[i]`); a bad `autoLayout` (`autoLayout`); a `folder` with a line break (`folder`).
 - A `navigateTo` or `extends` already written with the new id resolves once the view exists; that is not a change.
 
 ### Updating views

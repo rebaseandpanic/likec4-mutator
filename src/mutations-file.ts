@@ -49,6 +49,7 @@ import {
   checkStyle,
   checkDeclarationStylePatch,
   checkTags,
+  checkNewViewId,
   checkViewId,
   checkViewIncludes,
 } from './mutator/write-checks.js';
@@ -109,7 +110,8 @@ export interface AddRelationshipMutation extends RelationshipPlacements {
 
 export interface AddViewMutation {
   op: 'addView';
-  id: string;
+  /** The new view's id; `null` creates an unnamed element view (see `LikeC4Mutator.addView`) */
+  id: string | null;
   type: 'element' | 'dynamic' | 'deployment';
   target?: string;
   title?: TextInput;
@@ -1465,12 +1467,14 @@ const VIEW_TYPES: ReadonlyArray<AddViewMutation['type']> = ['element', 'dynamic'
  * - `tags`: the identifier list `tags` — a JSON array of strings, or a comma-separated list;
  * - `viewSelector`: the view selector `id` — a view id, or an unnamed view address `{ file, occurrence }`
  *   (CLI: `--id` as a literal string, or `--view-address` as JSON);
+ * - `unnamedViewId`: the `id` of a view creation — a view id, or `null` for an unnamed element view
+ *   (CLI: `--id` as a literal string, or `--unnamed`);
  * - `json`: a JSON value (every other list, every object).
  */
 export type FieldKind =
   | 'string' | 'nullableString' | 'text' | 'nullableText'
   | 'presenceBoolean' | 'valueBoolean' | 'nullableBoolean'
-  | 'number' | 'nullableNumber' | 'tags' | 'viewSelector' | 'json';
+  | 'number' | 'nullableNumber' | 'tags' | 'viewSelector' | 'unnamedViewId' | 'json';
 
 /** A field of an operation: its value kind, and `required` when the operation cannot omit it. */
 export interface FieldSpec {
@@ -1482,13 +1486,14 @@ export interface FieldSpec {
  * The kind of a field named `K` of type `T` (`undefined` removed).  It
  * depends on the name, not only on the type: a boolean is a `valueBoolean`
  * only where `false` differs from its absence (`matchBidirectional` and `multiple`) and a
- * `presenceBoolean` everywhere else, and `tags` fits only the `string[]`
+ * `presenceBoolean` everywhere else, `tags` fits only the `string[]`
  * field named `tags` — every other array, `includes` among them, and every
- * object is `json`.
+ * object is `json` — and a `string | null` field named `id` is the
+ * `unnamedViewId` of a view creation.
  */
 type KindsFor<K, T> =
   [T] extends [string] ? 'string'
-  : [T] extends [string | null] ? 'nullableString'
+  : [T] extends [string | null] ? (K extends 'id' ? 'unnamedViewId' : 'nullableString')
   : [T] extends [TextInput] ? 'text'
   : [T] extends [TextInput | null] ? 'nullableText'
   : [T] extends [boolean] ? (K extends 'matchBidirectional' | 'multiple' ? 'valueBoolean' : 'presenceBoolean')
@@ -1525,6 +1530,7 @@ const num = { kind: 'number' } as const;
 const tagList = { kind: 'tags' } as const;
 const json = { kind: 'json' } as const;
 const reqView = { kind: 'viewSelector', required: true } as const;
+const reqNewViewId = { kind: 'unnamedViewId', required: true } as const;
 const reqJson = { kind: 'json', required: true } as const;
 
 const relationshipExtendFields = {
@@ -1683,7 +1689,7 @@ export const MUTATION_FIELDS = {
     position: json,
   },
   addView: {
-    id: reqStr,
+    id: reqNewViewId,
     type: reqStr,
     target: str,
     title: text,
@@ -2131,7 +2137,10 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     }
     case 'addView':
-      requireString(m, 'id', path);
+      // `null` asks for an unnamed element view; an omitted id is refused as
+      // the library refuses it (lc4m-59 US-2).
+      if (m.id === undefined) formChecks('addView', path, () => checkNewViewId(m.id, m.type));
+      else if (m.id !== null) requireString(m, 'id', path);
       if (!VIEW_TYPES.includes(m.type as AddViewMutation['type'])) {
         throw new MutationsFileError(
           `${path}.type`,
@@ -2148,7 +2157,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       for (const key of ['extends', 'file']) optionalString(m, key, path);
       optionalNullableString(m, 'folder', path);
       formChecks('addView', path, () => {
-        checkViewId(m.id as string);
+        checkNewViewId(m.id, m.type);
         if (m.type === 'element' && typeof m.target === 'string' && m.target !== '') {
           checkReferenceForm(m.target, 'target');
         }

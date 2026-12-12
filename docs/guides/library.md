@@ -84,6 +84,8 @@ mutator.addView({
   title: 'App Overview',
   includes: ['*'],     // one `include` rule per item; a leading `include` keyword is stripped
 });
+// Add an unnamed element view: `id: null` returns its address `{ file, occurrence }`
+const { address } = mutator.addView({ id: null, type: 'element', target: 'app.api' });
 
 // Update element (only specified fields are changed).  tags / links / metadata
 // apply to the effective values, including `extend` blocks — see "`extend` blocks".

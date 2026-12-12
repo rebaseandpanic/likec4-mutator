@@ -155,9 +155,14 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
         const outcome = runOperation(mutator, normalizeWriteFileSelectors(mutation));
         writeWorkspaceOutput(workspace, mutator, opts.output);
         if (opts.json) {
+          // The SDK result, including the address of an unnamed view (lc4m-59).
           io.stdout.write(JSON.stringify({ operation: op, result: outcome.result }, null, 2) + '\n');
         } else {
-          const lines = kept ? kept.successLines(mutation, outcome) : outcome.lines.length > 0 ? outcome.lines : [`${op}: done`];
+          // The released lines, then the address line of an unnamed view, if any.
+          const released = outcome.lines.slice(0, outcome.lines.length - outcome.addressLines.length);
+          const lines = kept
+            ? kept.successLines(mutation, outcome)
+            : [...(released.length > 0 ? released : [`${op}: done`]), ...outcome.addressLines];
           for (const line of lines) io.stdout.write(`${line}\n`);
         }
         return 0;

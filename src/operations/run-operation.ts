@@ -6,7 +6,7 @@
  */
 import type { CascadedReference, LikeC4Mutator } from '../mutator/mutator.js';
 import { deploymentRelationshipSelector, type Mutation } from '../mutations-file.js';
-import type { ImplicitFlowRemoval } from '../query/types.js';
+import type { ImplicitFlowRemoval, ViewAddress } from '../query/types.js';
 import { selectorText } from '../mutator/view-address.js';
 
 /** What {@link runOperation} did. */
@@ -17,6 +17,17 @@ export interface OperationOutcome {
   lines: string[];
   /** The last of `lines` that list the constructs a cascade removed; none without a cascade */
   cascadeLines: string[];
+  /**
+   * The last of `lines` that report the address of an unnamed view the
+   * operation created (lc4m-59 US-2): one `address: <file> #<occurrence>`
+   * line, else none
+   */
+  addressLines: string[];
+}
+
+/** The line reporting the address of an unnamed view a write created or moved. */
+function addressLine(address: ViewAddress): string {
+  return `address: ${address.file} #${address.occurrence}`;
 }
 
 function assertNever(x: never): never {
@@ -58,10 +69,11 @@ function implicitFlowRemovalLines(
  * library call (an `InvalidWriteError` among them) propagate unchanged.
  */
 export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): OperationOutcome {
-  const done = (result: unknown, lines: string[] = [], cascadeLines: string[] = []): OperationOutcome => ({
+  const done = (result: unknown, lines: string[] = [], cascadeLines: string[] = [], addressLines: string[] = []): OperationOutcome => ({
     result: result === undefined ? null : result,
-    lines: [...lines, ...cascadeLines],
+    lines: [...lines, ...cascadeLines, ...addressLines],
     cascadeLines,
+    addressLines,
   });
   switch (mutation.op) {
     case 'addImport':
@@ -121,20 +133,21 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     }
     case 'addView': {
       const m = mutation;
-      return done(
-        mutator.addView({
-          id: m.id,
-          type: m.type,
-          target: m.target,
-          title: m.title,
-          includes: m.includes,
-          ...(m.autoLayout !== undefined && { autoLayout: m.autoLayout }),
-          ...(m.description !== undefined && { description: m.description }),
-          ...(m.extends !== undefined && { extends: m.extends }),
-          ...(m.file !== undefined && { file: m.file }),
-          ...(m.folder !== undefined && { folder: m.folder }),
-        }),
-      );
+      const fields = {
+        target: m.target,
+        title: m.title,
+        includes: m.includes,
+        ...(m.autoLayout !== undefined && { autoLayout: m.autoLayout }),
+        ...(m.description !== undefined && { description: m.description }),
+        ...(m.extends !== undefined && { extends: m.extends }),
+        ...(m.file !== undefined && { file: m.file }),
+        ...(m.folder !== undefined && { folder: m.folder }),
+      };
+      if (m.id !== null) return done(mutator.addView({ id: m.id, type: m.type, ...fields }));
+      // `validateMutation` refuses `null` with another type, and the library
+      // refuses it again on `id`, so the type is passed as given.
+      const created = mutator.addView({ id: null, type: m.type as 'element', ...fields });
+      return done(created, [], [], [addressLine(created.address)]);
     }
     case 'updateView': {
       const { op: _op, id, ...patch } = mutation;

@@ -660,15 +660,24 @@ export function generateView(opts: GenerateViewOpts): string {
   return generateViewInFile(opts, '\n');
 }
 
-export function generateViewInFile(opts: GenerateViewOpts, lineEnding: LineEnding, folder?: string): string {
+/**
+ * The view fields the mutator writes: those of {@link GenerateViewOpts},
+ * with `id` `undefined` for an unnamed element view, whose header carries no
+ * name (`view`, `view of <target>`, `view extends <parent>`; lc4m-59 US-2).
+ */
+export type ViewDeclarationOpts = Omit<GenerateViewOpts, 'id'> & { id: string | undefined };
+
+export function generateViewInFile(opts: ViewDeclarationOpts, lineEnding: LineEnding, folder?: string): string {
   const { indent, id, type, target, title, description, includes, autoLayout = 'TopBottom' } = opts;
   const innerIndent = indent + '  ';
+  const subject = id === undefined ? 'An unnamed view' : `View '${id}'`;
+  const name = id === undefined ? '' : ` ${id}`;
 
   const expressions = includes?.map((item, i) => {
     const expression = viewIncludeExpression(item, type);
     if (expression === undefined) {
       throw new Error(
-        `View '${id}': includes[${i}] is not exactly one include rule (got ${JSON.stringify(item)})`,
+        `${subject}: includes[${i}] is not exactly one include rule (got ${JSON.stringify(item)})`,
       );
     }
     return expression;
@@ -680,25 +689,28 @@ export function generateViewInFile(opts: GenerateViewOpts, lineEnding: LineEndin
     expressions && expressions.length > 0 ? expressions : type === 'element' ? ['*'] : undefined;
 
   if (target && opts.extends) {
-    throw new Error(`View '${id}': a view cannot have both 'of' and 'extends'`);
+    throw new Error(`${subject}: a view cannot have both 'of' and 'extends'`);
+  }
+  if (id === undefined && type !== 'element') {
+    throw new Error(`An unnamed view: a ${type} view needs a name; only element views can be unnamed`);
   }
   let header: string;
   if (type === 'element' && target) {
-    header = `${indent}view ${id} of ${target}`;
+    header = `${indent}view${name} of ${target}`;
   } else if (type === 'element' && opts.extends) {
-    header = `${indent}view ${id} extends ${opts.extends}`;
+    header = `${indent}view${name} extends ${opts.extends}`;
   } else if (type === 'dynamic') {
-    header = `${indent}dynamic view ${id}`;
+    header = `${indent}dynamic view${name}`;
   } else if (type === 'deployment') {
-    header = `${indent}deployment view ${id}`;
+    header = `${indent}deployment view${name}`;
   } else {
-    header = `${indent}view ${id}`;
+    header = `${indent}view${name}`;
   }
 
   let result = header + ' {\n';
   for (const [key, value] of [['title', title], ['description', description]] as const) {
     if (value !== undefined && value !== '') {
-      const literal = formatViewText(key, value, { indent: innerIndent, lineEnding }, { id, folder });
+      const literal = formatViewText(key, value, { indent: innerIndent, lineEnding }, { id: id ?? '', folder });
       result += `${innerIndent}${key} ${literal}\n`;
     }
   }

@@ -369,6 +369,8 @@ Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `o
 }
 ```
 
+`"id": null` creates an unnamed element view (`"type": "element"`, with or without `target` or `extends`); an omitted `id`, and `null` with `"type": "dynamic"` or `"deployment"`, are refused on `mutations[i].id`. `apply` prints `address: <file> #<occurrence>` for an unnamed creation, the new view's address in the numbering after it. A later mutation resolves addresses in that numbering: after an unnamed view is created in an earlier block of `F`, the view that was `{ "file": F, "occurrence": 1 }` is `{ "file": F, "occurrence": 2 }`.
+
 `includes` is an array of strings; each item becomes one `include` rule of the view, in order. An item is what follows the keyword: one or more comma-separated predicates, as LikeC4 accepts them after `include` (`"*"`, `"app.db"`, `"app.*, app.api -> app.db"`). One leading `include` keyword followed by whitespace is stripped, so `"include *"` writes `include *`, not `include include *` (`"include*"` is not stripped and is rejected); surrounding whitespace is trimmed. Each item must form exactly one `include` rule of the view's type: an item that is empty or only `include`, that LikeC4 cannot parse, or that would add anything beyond that rule (another rule such as `"* exclude x"` or `"*\n autoLayout LeftRight"`, a view property, or another view) is rejected before any file is touched (exit code 1, path `mutations[i].includes[j]`). Without `includes` (or with `[]`) an element view gets `include *` and other view types get no include rule. The library's `addView({ includes })` handles items the same way and throws on such an item.
 
 ### View operations

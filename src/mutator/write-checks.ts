@@ -271,6 +271,27 @@ export function checkViewId(id: string, field = 'id'): void {
   }
 }
 
+/**
+ * The `id` of a view creation (lc4m-59 US-2): a view id (see
+ * {@link checkViewId}), or `null` for an unnamed element view.  An unnamed
+ * view is requested explicitly, so an omitted id is refused, and so is
+ * `null` for a dynamic or deployment view, whose grammar requires a name.
+ *
+ * @throws {InvalidWriteError} on `id`
+ */
+export function checkNewViewId(id: unknown, type: unknown): asserts id is string | null {
+  if (id === undefined) {
+    throw new InvalidWriteError('id', 'a view id is required; pass null to create an unnamed element view');
+  }
+  if (id === null) {
+    if (type !== 'element') {
+      throw new InvalidWriteError('id', `a ${String(type)} view needs a name; only an element view can be unnamed`);
+    }
+    return;
+  }
+  checkViewId(id as string);
+}
+
 /** An element reference (relationship endpoint, view target): dot-separated `Id` tokens. */
 export function checkReferenceForm(reference: string, field: string): void {
   if (typeof reference !== 'string' || !isReferenceForm(reference)) {

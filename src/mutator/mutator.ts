@@ -96,6 +96,7 @@ import type {
   ViewsBlockInfo,
   GlobalsInfo,
   ViewRuleAddress,
+  ViewAddress,
   ViewSelector,
   ViewsBlockAddress,
   ViewsBlockStyleAddress,
@@ -374,6 +375,7 @@ import {
   checkTagColor,
   checkTags,
   checkLinks,
+  checkNewViewId,
   checkViewId,
   checkViewRule,
   checkRuleSpec,
@@ -418,6 +420,20 @@ export type AddViewOpts = Omit<GenerateViewOpts, 'indent'> & {
    */
   folder?: string | null;
 };
+
+/**
+ * Options of {@link LikeC4Mutator.addView} for an unnamed element view
+ * (lc4m-59 US-2): those of {@link AddViewOpts}, with `id` `null` — the
+ * explicit request for a view without a name — and `type` `'element'`, the
+ * only view type the grammar allows without a name.
+ */
+export type AddUnnamedViewOpts = Omit<AddViewOpts, 'id' | 'type'> & { id: null; type: 'element' };
+
+/** Result of {@link LikeC4Mutator.addView} for an unnamed element view. */
+export interface AddUnnamedViewResult {
+  /** The new view's address, in the numbering of its file after the write */
+  address: ViewAddress;
+}
 export type { UpdateViewPatch };
 export type { ViewStepPatch, ViewStepSpec };
 
@@ -3309,12 +3325,22 @@ export class LikeC4Mutator {
    * (`include *` for an element view without items) and the `autoLayout`
    * directive (`TopBottom` unless `autoLayout` is `''` or `null`).
    *
+   * **Unnamed view (lc4m-59 US-2).**  `id: null` with `type: 'element'`
+   * writes an unnamed element view — the header without the id (`view of
+   * <target>`, `view extends <parent>`, `view`) — with the same placement
+   * and checks as a named one, and returns its address `{ file, occurrence }`
+   * in the numbering of the file after the write; a named creation returns
+   * nothing.  The address is not stable: a later write that adds, removes or
+   * moves an unnamed element view of the file renumbers it.
+   *
    * **Text.** Title and description accept ordinary text and Markdown.
    * String inputs use Markdown for multiline text and ordinary text for
    * a single line. Use `{ md }` or `{ txt }` to select a form explicitly.
    *
    * The write is rejected, with no file changed, when:
-   *  - `id` is not one identifier, is reserved, or is already declared in a
+   *  - `id` is omitted (an unnamed view is requested by `null`), is `null`
+   *    for a dynamic or deployment view (their grammar requires a name), is
+   *    not one identifier, is reserved, or is already declared in a
    *    loaded file, would change what an existing reference links to, or
    *    is named as a bare view reference in text the parser could not
    *    recover (FR-004, D107) — field `id`;
@@ -3337,15 +3363,21 @@ export class LikeC4Mutator {
    * `extends` naming `id`) resolving afterwards is not a change.
    *
    * @param opts - Options for the new view
+   * @returns Nothing for a named view; `{ address }` for an unnamed one
    */
-  addView(opts: AddViewOpts): void {
-    checkViewId(opts.id);
-    if (this.viewIds().has(opts.id)) {
-      // LikeC4 reports `Duplicate view` for two views of one id in the
-      // project, whatever their types (`viewChecks`).
-      throw new InvalidWriteError('id', `a view '${opts.id}' is already declared (in a loaded file)`);
+  addView(opts: AddViewOpts): void;
+  addView(opts: AddUnnamedViewOpts): AddUnnamedViewResult;
+  addView(opts: AddViewOpts | AddUnnamedViewOpts): AddUnnamedViewResult | void {
+    const id: string | null = opts.id;
+    checkNewViewId(id, opts.type);
+    if (id !== null) {
+      if (this.viewIds().has(id)) {
+        // LikeC4 reports `Duplicate view` for two views of one id in the
+        // project, whatever their types (`viewChecks`).
+        throw new InvalidWriteError('id', `a view '${id}' is already declared (in a loaded file)`);
+      }
+      this.rejectCapturedName(id, 'view', 'id', `a view '${id}'`);
     }
-    this.rejectCapturedName(opts.id, 'view', 'id', `a view '${opts.id}'`);
     const target = opts.type === 'element' && opts.target !== undefined && opts.target !== '' ? opts.target : undefined;
     if (target !== undefined) checkReferenceInput(target, 'target');
     const parentId = opts.extends !== undefined && opts.extends !== '' ? opts.extends : undefined;
@@ -3371,7 +3403,7 @@ export class LikeC4Mutator {
       if (!block && viewsFolder(opts.folder) !== undefined) header = { folder: opts.folder as string };
     }
     const targetRef = target !== undefined ? this.resolveWritten(doc, filename, target, 'target', 'views') : undefined;
-    const parent = parentId !== undefined ? extendsParent(this.views, opts.id, parentId) : undefined;
+    const parent = parentId !== undefined ? extendsParent(this.views, id ?? undefined, parentId) : undefined;
 
     const document = this.views.documents.findIndex((d) => d.file === filename);
     const resolver = this.viewResolver();
@@ -3394,21 +3426,27 @@ export class LikeC4Mutator {
       placement,
       {
         ...view,
+        id: id ?? undefined,
         target: targetRef?.spelling,
         ...(parentId === undefined && { extends: undefined }),
       },
       header,
     );
+    const inserted = insertedRanges(doc.fullText, [edit]);
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
       refusedOn('file', () => this.applyEdit(filename, edit, 'id'));
+      // Read back from the rebuilt index: the new view's position among the
+      // unnamed element views of the file after the write (INV-1).
+      const address = id === null ? this.insertedViewAddress(filename, inserted) : undefined;
       this.rejectChangedReferences(
         before,
-        new Map([[filename, insertedRanges(doc.fullText, [edit])]]),
-        opts.id,
+        new Map([[filename, inserted]]),
+        id ?? `${address!.file} #${address!.occurrence}`,
         { field: 'id', action: 'adding the view' },
       );
+      if (address) return { address };
     } catch (err) {
       this.restore(snapshot);
       throw err;
@@ -7854,6 +7892,22 @@ export class LikeC4Mutator {
   private viewResolver(): ViewReferenceResolver {
     this.viewReferenceResolver ??= new ViewReferenceResolver(this.workspace, this.deployments, this.views, this.globals);
     return this.viewReferenceResolver;
+  }
+
+  /**
+   * The address of the unnamed element view a write inserted in `file`: the
+   * declaration of the rebuilt index whose node starts in one of the
+   * `inserted` ranges (the post-write text of the write's edits), numbered
+   * among the unnamed element views of the file after the write.
+   */
+  private insertedViewAddress(file: string, inserted: readonly TextRange[]): ViewAddress {
+    const view = this.views.declarations().find((declaration) => {
+      const offset = declaration.node.$cstNode?.offset;
+      return declaration.file === file && declaration.occurrence !== undefined && offset !== undefined &&
+        inserted.some((range) => offset >= range.offset && offset < range.end);
+    });
+    if (view?.occurrence === undefined) throw new Error(`Internal error: the new unnamed view is not indexed in '${file}'`);
+    return { file, occurrence: view.occurrence };
   }
 
   /** Ids of the views declared in every loaded file. */

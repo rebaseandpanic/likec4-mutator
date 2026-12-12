@@ -145,6 +145,8 @@ export type {
   AddDeploymentNodeOpts,
   AddDeploymentRelationshipOpts,
   AddElementOpts,
+  AddUnnamedViewOpts,
+  AddUnnamedViewResult,
   AddViewOpts,
   CascadedReference,
   RemoveOptions,

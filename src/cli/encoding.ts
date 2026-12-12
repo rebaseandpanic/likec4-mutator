@@ -26,6 +26,10 @@
  *   both together, or neither for a required selector, are a rejection on
  *   `--f`; a rejection of the address or of its parts names `--view-address`
  *   (`--view-address.file`, `--view-address.occurrence`);
+ * - `unnamedViewId`: `--f <text>`, a view id taken literally, or
+ *   `--unnamed`, which passes `null` (an unnamed element view); both
+ *   together are a rejection on `--f`, and so is neither (the operation's
+ *   rule for a missing id);
  * - `json`: a JSON value given as the flag's string.
  *
  * A flag given twice takes its last value, for every kind (commander's
@@ -77,6 +81,14 @@ function addressFlag(kind: FieldKind): string | undefined {
   return kind === 'viewSelector' ? VIEW_ADDRESS_FLAG : undefined;
 }
 
+/** The presence flag of a view creation's `id` that asks for an unnamed element view (lc4m-59 US-2). */
+const UNNAMED_FLAG = 'unnamed';
+
+/** The second flag of a field of `kind`, if any: `--unnamed` beside the id flag of a view creation. */
+function unnamedFlag(kind: FieldKind): string | undefined {
+  return kind === 'unnamedViewId' ? UNNAMED_FLAG : undefined;
+}
+
 function hasTextFlag(kind: FieldKind): boolean {
   return kind === 'text' || kind === 'nullableText';
 }
@@ -111,6 +123,8 @@ export function fieldFlags(
     if (hasUnsetFlag(kind)) names.push(unsetFlag(flag));
     const address = addressFlag(kind);
     if (address !== undefined) names.push(address);
+    const unnamed = unnamedFlag(kind);
+    if (unnamed !== undefined) names.push(unnamed);
     for (const name of names) {
       if (taken.has(name)) throw new Error(`The flag --${name} of field '${field}' collides with another flag`);
       if (name.startsWith('no-')) throw new Error(`The flag --${name} of field '${field}' would read as a negation`);
@@ -136,6 +150,7 @@ const PLACEHOLDERS: Readonly<Record<Exclude<FieldKind, 'presenceBoolean'>, strin
   nullableNumber: '<number>',
   tags: '<tags>',
   viewSelector: '<id>',
+  unnamedViewId: '<id>',
   json: '<json>',
 };
 
@@ -152,6 +167,7 @@ const KIND_NOTES: Readonly<Record<FieldKind, string>> = {
   nullableNumber: 'a number',
   tags: "a JSON array of strings, or a comma-separated list; '' means not given",
   viewSelector: `a view id, taken literally; an unnamed view is selected with --${VIEW_ADDRESS_FLAG} instead`,
+  unnamedViewId: `a view id, taken literally; an unnamed element view is created with --${UNNAMED_FLAG} instead`,
   json: 'a JSON value',
 };
 
@@ -171,13 +187,20 @@ export function addFieldOptions(
     const description = `${describe(flag)} (${KIND_NOTES[flag.kind]}${flag.required ? '; required' : ''})`;
     const syntax = flag.kind === 'presenceBoolean' ? `--${flag.flag}` : `--${flag.flag} ${PLACEHOLDERS[flag.kind]}`;
     const address = addressFlag(flag.kind);
-    if (requiredOptions.has(flag.flag) && !hasTextFlag(flag.kind) && !hasUnsetFlag(flag.kind) && address === undefined) {
+    const unnamed = unnamedFlag(flag.kind);
+    if (requiredOptions.has(flag.flag) && !hasTextFlag(flag.kind) && !hasUnsetFlag(flag.kind) && address === undefined && unnamed === undefined) {
       command.requiredOption(syntax, description);
     } else command.option(syntax, description);
     if (address !== undefined) {
       command.option(
         `--${address} <json>`,
         `The unnamed element view to select, as {"file":"…","occurrence":n}: its file and its 1-based position among the unnamed element views of that file (not together with --${flag.flag})`,
+      );
+    }
+    if (unnamed !== undefined) {
+      command.option(
+        `--${unnamed}`,
+        `Create an unnamed element view: pass null for ${flag.field}; the result reports its address (not together with --${flag.flag})`,
       );
     }
     if (hasTextFlag(flag.kind)) {
@@ -239,6 +262,11 @@ function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>)
   const value = options[optionKey(flag.flag)];
   if (flag.kind === 'presenceBoolean') return value === true ? true : undefined;
   if (flag.kind === 'viewSelector') return decodeViewSelector(flag.flag, value as string | undefined, options[optionKey(VIEW_ADDRESS_FLAG)] as string | undefined);
+  if (flag.kind === 'unnamedViewId') {
+    if (options[optionKey(UNNAMED_FLAG)] !== true) return value;
+    if (value !== undefined) throw flagError(flag.flag, `cannot be given together with --${UNNAMED_FLAG}`);
+    return null;
+  }
   const unset = hasUnsetFlag(flag.kind) && options[optionKey(unsetFlag(flag.flag))] === true;
   const taggedFlag = textFlag(flag.flag);
   const tagged = hasTextFlag(flag.kind) ? options[optionKey(taggedFlag)] as string | undefined : undefined;

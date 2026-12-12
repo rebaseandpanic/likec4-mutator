@@ -4,7 +4,7 @@
 import type { ParsedDocument } from '../parser/types.js';
 import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry, ViewsBlockEntry, ViewsBlockNode } from '../query/view-index.js';
 import type { TextEdit } from './text-edit.js';
-import type { GenerateViewOpts } from './codegen.js';
+import type { GenerateViewOpts, ViewDeclarationOpts } from './codegen.js';
 import { elementStyleEntries, escapeString, formatLinkUrl, formatTag, generateViewInFile, type ElementStyle } from './codegen.js';
 import { GrammarUtils, type CstNode as LangiumCstNode } from 'langium';
 import type { ViewRulePatch } from './rule-specs.js';
@@ -35,7 +35,7 @@ export type { GenerateViewOpts };
 export function addViewEdit(
   doc: ParsedDocument,
   placement: BlockPlacement<ViewsBlockNode>,
-  opts: Omit<GenerateViewOpts, 'indent'>,
+  opts: Omit<ViewDeclarationOpts, 'indent'>,
   header?: { folder?: string },
 ): TextEdit {
   const lineEnding = lineEndingOf(doc.fullText);
@@ -56,10 +56,12 @@ function extendsText(view: ViewDeclaration): string | undefined {
  * not lead back to `id` — LikeC4 drops every view of an `extends` cycle,
  * and `validate()` does not report it.
  *
+ * @param id    - The new view's id; undefined for an unnamed view, which no
+ *                `extends` chain can name
  * @param field - The option that holds `parentId`
  * @throws {InvalidWriteError} on `field`
  */
-export function extendsParent(views: ViewIndex, id: string, parentId: string, field = 'extends'): ViewDeclaration {
+export function extendsParent(views: ViewIndex, id: string | undefined, parentId: string, field = 'extends'): ViewDeclaration {
   const declarations = views.declarationsOf(parentId);
   if (declarations.length === 0) {
     throw new InvalidWriteError(field, `no view '${parentId}' is declared in the loaded files`);

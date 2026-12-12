@@ -166,6 +166,7 @@ A command's flags are its operation's fields in kebab-case (`viewId` → `--view
 | a number (`occurrence`) | `--field <number>`, a JSON number | `--occurrence 2` |
 | `tags` | a value that is, as a whole, a JSON array of strings is that list; any other value is a comma-separated list, items trimmed and empty items dropped; `--tags ''` means not given; `--tags '[]'` is the empty list | `--tags internal,backend`, `--tags '["internal"]'` |
 | a view selector (`id` of the view writes) | `--id <text>`, a view id taken literally, or `--view-address <json>`, an unnamed view's address `{"file":…,"occurrence":…}`; both, or neither, are rejected on `--id`; invalid JSON or a wrong shape is rejected on `--view-address`, a bad part on `--view-address.file` or `--view-address.occurrence` | `update-view --view-address '{"file":"views.c4","occurrence":2}' --title Overview` |
+| the `id` of a new view (`add-view`) | `--id <text>`, a view id taken literally, or `--unnamed`, which passes `null` and creates an unnamed element view; both, neither, and `--unnamed` with `--type dynamic` or `--type deployment` are rejected on `--id` | `add-view --unnamed --type element --target app.api` |
 | any other list (`includes`, whose items may contain commas) and every object or list of objects (`links`, `metadata`, `style`, `patch`, `rule`, `step`, `steps`, `address`, `position`, endpoints) | the JSON value as the flag's text | `--links '[{"url":"https://example.com"}]'` |
 
 Use `--style '{"color":null}'` to clear an authored style field on `update-element`, `update-deployment-node`, `update-deployment-instance`, `update-relationship` or `update-deployment-relationship`. You can mix cleared fields and new values in the same JSON object.
@@ -199,16 +200,19 @@ For deployment placement, use `--extend '{"file":"ext/eu.c4","occurrence":2}'` w
 
 `add-deployment-relationship` also accepts `--placement top` with an optional `--file`, or `--placement nested` with an exact deployment declaration in `--source`, for example `--source '{"id":"prod.eu.api"}'`. Both explicit placements reject `--extend`. `--kind-form dot --kind calls` writes a directed `.calls` connector in any placement. [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships)
 
-Text output of a command is every line `apply` prints for its operation (cascade lines and emptied-`par` lines included), without `apply`'s summary line; when `apply` prints none, one line `<operation>: done`. The five older commands keep their own lines (`Created element 'app.api'`, ...); `remove-element --cascade` lists the removed constructs after them, in the form `apply` uses.
+Text output of a command is every line `apply` prints for its operation (cascade lines and emptied-`par` lines included), without `apply`'s summary line; when `apply` prints none, one line `<operation>: done`. An unnamed view's creation then prints one more line, `address: <file> #<occurrence>`, the new view's address (`apply` prints the same line). The five older commands keep their own lines (`Created element 'app.api'`, ...); `remove-element --cascade` lists the removed constructs after them, in the form `apply` uses.
 
 ```bash
 $ likec4-mutator rename-element --dir ./c4 --fqn app.api --new-name gateway
   renameElement: renamed 'app.api' to 'app.gateway'
 $ likec4-mutator add-view-rule --dir ./c4 --id index --rule '{"kind":"exclude","expression":"db"}'
 addViewRule: done
+$ likec4-mutator add-view --dir ./c4 --unnamed --type element --target app.api --file views.c4
+addView: done
+address: views.c4 #2
 ```
 
-With `--json`, stdout carries only `{"operation": <the apply operation name>, "result": <the library method's value, or null when it returns nothing>}`:
+With `--json`, stdout carries only `{"operation": <the apply operation name>, "result": <the library method's value, or null when it returns nothing>}`; `add-view --unnamed --json` prints `"result": {"address": {"file": …, "occurrence": …}}`, a named `add-view` keeps `"result": null`:
 
 ```bash
 $ likec4-mutator update-view --dir ./c4 --id index --title Overview --json
