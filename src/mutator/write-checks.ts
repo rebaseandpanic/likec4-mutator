@@ -1558,8 +1558,9 @@ function valueParentChains(values: readonly ParsedAstNode[], resolve: (text: str
  * targets of {@link checkRuleSpec} (wildcard, declared kind and tag,
  * reference resolution at the place), with the same messages.
  *
- * @returns The value's written parent chain (for `rank same`), or undefined
- *          for a wildcard, `element.kind` or `element.tag`
+ * @returns The value's written parent chain (for `rank same`): empty for a
+ *          wildcard, `element.kind` or `element.tag`, which have no parents,
+ *          as for a top-level reference
  * @throws {InvalidWriteError} on `field`
  */
 export function checkRuleTarget(
@@ -1568,7 +1569,7 @@ export function checkRuleTarget(
   place: RuleSpecPlace,
   resolver: ViewReferenceResolver,
   field: string,
-): Array<string | undefined> | undefined {
+): Array<string | undefined> {
   const fail = (detail: string): never => {
     throw new InvalidWriteError(field, `${quote(text)}: ${detail}`);
   };
@@ -1578,7 +1579,7 @@ export function checkRuleTarget(
   }
   const resolve = targetResolver(place, resolver);
   checkTargetValue(values![0]!, place, resolver, resolve, fail);
-  return valueParentChains(values!, resolve)[0];
+  return valueParentChains(values!, resolve)[0] ?? [];
 }
 
 /**
