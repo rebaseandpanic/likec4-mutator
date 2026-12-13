@@ -24,7 +24,12 @@ views {
     include *
   }
 }
-`});
+`,
+  'views/ops.c4': `
+views 'Ops' {
+}
+`,
+});
 
 // Query
 const el = mutator.getElement('app');
@@ -146,8 +151,11 @@ const records = await mutator.validateModel(); // as `likec4 validate` does: [] 
 const files = mutator.serialize(); // { 'model.c4': '...' }
 
 // Views LikeC4 generates (the generated `index`, implicit views) — see "Generated views" in views.md
-const generated = await mutator.listComputedViews(); // [{ id: 'index', type: 'element', title: 'Landscape view', provenance: { kind: 'generated-index' } }]
-const index = await mutator.getComputedView('index'); // or null
+await mutator.listComputedViews(); // []: model.c4 declares its own `index`, so LikeC4 generates none
+await mutator.getComputedView('index'); // null
+const bare = LikeC4Mutator.fromFiles({ 'model.c4': 'specification { element service }\nmodel {\n  app = service\n}\n' });
+await bare.listComputedViews(); // [{ id: 'index', type: 'element', title: 'Landscape view', provenance: { kind: 'generated-index' } }]
+await bare.getComputedView('index'); // the same entry
 ```
 
 A rejected write throws an `InvalidWriteError` with `field` and `detail` and changes nothing ([Rejected writes](write-behavior.md#rejected-writes)). View identity refusals are a `ViewIdentityError`, an `InvalidWriteError` with a stable `reason` and, for some reasons, the `incompatible` items or `conflicts` it is about; a failed generated-view read throws a `GeneratedViewsUnavailableError` with no field ([Machine reasons](write-behavior.md#machine-reasons)).
