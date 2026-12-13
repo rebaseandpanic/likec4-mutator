@@ -40,6 +40,16 @@ function isIndex(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
+/**
+ * Whether `value` is a list of positions: an array whose every slot, a hole
+ * of a sparse array included (which `every` would skip), is an index.
+ */
+function isIndexPath(value: unknown): value is number[] {
+  if (!Array.isArray(value)) return false;
+  for (let i = 0; i < value.length; i++) if (!isIndex(value[i])) return false;
+  return true;
+}
+
 /** Reject the first key of `value` outside `allowed` on `<field>.<key>`. */
 function rejectUnknownKeys(value: Fields, allowed: readonly string[], field: string, what: string): void {
   for (const key of Object.keys(value)) {
@@ -105,7 +115,7 @@ function checkRuleAddressFields(value: Fields, field: string): void {
   const { index, path } = value;
   if (index === undefined && path === undefined) throw new InvalidWriteError(`${field}.index`, 'required rule index or path is missing');
   if (index !== undefined && !isIndex(index)) throw new InvalidWriteError(`${field}.index`, `expected an integer from 0, got ${quote(index)}`);
-  if (path !== undefined && !(Array.isArray(path) && path.length > 0 && path.every(isIndex))) {
+  if (path !== undefined && !(isIndexPath(path) && path.length > 0)) {
     throw new InvalidWriteError(`${field}.path`, `${quote(path)} is not a rule path: expected [i], [i, j], … with integers from 0`);
   }
   optionalString(value, 'text', field);
@@ -271,7 +281,7 @@ export function wherePatchShape(value: unknown, field: string): void {
       (form.key === 'remove' && value.remove !== true)) {
     throw new InvalidWriteError(field, `expected ${WHERE_SHAPES}, got ${quote(value)}`);
   }
-  if (!Array.isArray(value.at) || !value.at.every(isIndex)) {
+  if (!isIndexPath(value.at)) {
     throw new InvalidWriteError(`${field}.at`, `${quote(value.at)} is not a condition path: expected [], [i], [i, j], … with integers from 0`);
   }
   switch (form.key) {
