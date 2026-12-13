@@ -56,8 +56,12 @@
  *     fails — and a local one its element object finds through
  *     `Object.prototype`), the element of a kept deployed instance (never
  *     checked by the builder), and the element a kept deployment
- *     relationship steps into.  The reads fail with it; see
- *     {@link modelThrows}.
+ *     relationship steps into.  It also asserts deployment types the
+ *     builder does not: the parent of a kept deployment element is a node,
+ *     and a relationship endpoint that steps into an element is an
+ *     instance — both reachable when a later declaration of a duplicated
+ *     deployment id overwrites an earlier one of the other type.  The reads
+ *     fail with it; see {@link modelThrows} and {@link deploymentThrows}.
  *
  * Audited and not reachable: `toModelElement`, `toDeploymentElement` (their
  * own `try`), `FqnRef.flatten` and `relationFingerprint` of relations
@@ -80,7 +84,7 @@
  */
 import { computeColorValues } from '@likec4/core/styles';
 import { compareNaturalHierarchically, sortParentsFirst } from '@likec4/core/utils';
-import { DeploymentIndex } from './deployment-index.js';
+import { DeploymentIndex, type DeploymentAstNode } from './deployment-index.js';
 import { DeploymentResolver, type DeploymentTarget } from './deployment-resolver.js';
 import { readContribution } from './extend-merge.js';
 import { forEachElementDeclaration, readStrictFqnRef } from './fqn.js';
@@ -387,47 +391,97 @@ function modelThrows(selected: GeneratedViewsSelected, elements: SurvivingElemen
   return deploymentThrows(selected, model);
 }
 
+/** A deployment element as the builder parses it: a node, or an instance with its element. */
+interface ParsedDeployment {
+  id: string;
+  type: 'node' | 'instance';
+  element?: string;
+}
+
 /**
- * Throw point 3 in the deployment model: the deployment elements the
- * builder keeps (a node of a declared kind or an instance whose element
- * reference resolves, under a kept parent, reduced into a plain object
- * after `sortParentsFirst`), each instance's element, and the relationships
- * whose two deployment ids the object finds, with the element an endpoint
- * steps into.  An id declared twice counts each declaration, so a dropped
- * instance overwritten by a later node of the same id is still checked
- * (the result is then `unprovable`, never a wrong class).
+ * Throw point 3 in the deployment model, on the plain object the builder
+ * makes of the deployment elements and the model `LikeC4DeploymentModel`
+ * builds from its own entries:
+ *
+ * - the builder parses each document's deployment elements breadth first
+ *   (`streamDeploymentModel`), in document order, keeping a node of a
+ *   declared kind and an instance whose element reference resolves; after
+ *   `sortParentsFirst` it reduces them into the object, dropping an element
+ *   whose parent the object does not find (its prototype chain included)
+ *   and otherwise assigning it to its id — a later declaration of an id
+ *   overwrites an earlier one, whatever their types;
+ * - `addElement` then asserts, per own entry, an own parent entry (`Parent
+ *   … not found`) that is a node (`… is not a deployment node`), a root
+ *   that is a node, and for an instance its element in the model (`Element
+ *   … not found`);
+ * - each relationship whose two deployment ids the object finds is added:
+ *   its endpoints must be own entries, and one that steps into an element
+ *   must be an instance (`… is not a deployed instance`) whose element the
+ *   model has.
+ *
+ * The object is built in the builder's order with the same
+ * `sortParentsFirst`, so the type an id ends with is the type LikeC4 gives
+ * it, a duplicated id included.
  */
 function deploymentThrows(selected: GeneratedViewsSelected, model: ReadonlySet<string>): boolean {
   const index = new DeploymentIndex(selected.documents as WorkspaceDocumentAst[]);
   const resolver = new DeploymentResolver(index, selected.workspace);
-  const parsed: Array<{ id: string; element?: string }> = [];
+  const parsedOf = new Map<unknown, ParsedDeployment>();
   for (const id of index.ids()) {
     for (const declaration of index.declarations(id)) {
       // A root instance is no `DeployedInstance` of the grammar.
       if (declaration.type === 'instance') {
         const element = declaration.parentId === undefined ? undefined : resolver.instanceElement(declaration.node);
-        if (element !== undefined) parsed.push({ id, element });
+        if (element !== undefined) parsedOf.set(declaration.node, { id, type: 'instance', element });
       } else {
         const kind = (declaration.node['kind'] as { $refText?: string } | undefined)?.$refText;
-        if (kind !== undefined && selected.workspace.deploymentNodeKind(kind) !== undefined) parsed.push({ id });
+        if (kind !== undefined && selected.workspace.deploymentNodeKind(kind) !== undefined) parsedOf.set(declaration.node, { id, type: 'node' });
       }
     }
   }
-  const kept: Record<string, true> = {};
-  const instances: string[] = [];
+  const parsed: ParsedDeployment[] = [];
+  for (const { ast } of index.documents) {
+    for (const node of deploymentStream(ast)) {
+      const element = parsedOf.get(node);
+      if (element !== undefined) parsed.push(element);
+    }
+  }
+  const kept: Record<string, ParsedDeployment> = {};
   for (const element of sortParentsFirst(parsed)) {
     const dot = element.id.lastIndexOf('.');
     if (dot !== -1 && !found(kept, element.id.slice(0, dot))) continue;
-    kept[element.id] = true;
-    if (element.element !== undefined) instances.push(element.element);
+    kept[element.id] = element;
   }
-  if (instances.some((element) => !model.has(element))) return true;
-  const ids = new Set(Object.keys(kept));
-  const missing = (endpoint: DeploymentTarget): boolean =>
-    !ids.has(endpoint.deployment) || (endpoint.element !== undefined && !model.has(endpoint.element));
+  const own = (id: string): ParsedDeployment | undefined => Object.hasOwn(kept, id) ? kept[id] : undefined;
+  for (const element of Object.values(kept)) {
+    const dot = element.id.lastIndexOf('.');
+    if (dot === -1 ? element.type !== 'node' : own(element.id.slice(0, dot))?.type !== 'node') return true;
+    if (element.element !== undefined && !model.has(element.element)) return true;
+  }
+  const throws = (endpoint: DeploymentTarget): boolean => {
+    const target = own(endpoint.deployment);
+    if (target === undefined) return true;
+    return endpoint.element !== undefined && (target.type !== 'instance' || !model.has(endpoint.element));
+  };
   return index.relations().some((relation) => {
     const endpoints = resolver.relationEndpoints(relation);
     if (endpoints === undefined || !found(kept, endpoints.source.deployment) || !found(kept, endpoints.target.deployment)) return false;
-    return missing(endpoints.source) || missing(endpoints.target);
+    return throws(endpoints.source) || throws(endpoints.target);
   });
+}
+
+/**
+ * The deployment nodes and instances of one document in the order LikeC4's
+ * `streamDeploymentModel` yields them: breadth first from the elements of
+ * every `deployment` block, `extend` blocks walked but not yielded as
+ * declarations, relationships left out.
+ */
+function* deploymentStream(ast: WorkspaceDocumentAst): Generator<unknown> {
+  const queue: DeploymentAstNode[] = [];
+  for (const block of (ast.deployments ?? []) as Array<{ elements?: unknown[] }>) queue.push(...((block.elements ?? []) as DeploymentAstNode[]));
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    if (next.$type === 'DeploymentRelation') continue;
+    queue.push(...((next.body?.elements ?? []) as DeploymentAstNode[]));
+    yield next;
+  }
 }

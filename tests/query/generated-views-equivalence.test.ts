@@ -73,6 +73,8 @@ const join = (name: string, key: string, imported: string, expected: Fixture['ex
 const DSP = 'specification {\n  element system\n  deploymentNode node\n}\n';
 const DEPLOY_GHOST = 'deployment {\n  n = node {\n    i = instanceOf ghost\n  }\n}\n';
 const DEPLOY_REMOTE = 'deployment {\n  n = node {\n    i = instanceOf remote\n  }\n}\n';
+/** A model with `app` and its child `c`, for deployment ids declared twice with both types. */
+const DUP = DSP + 'model {\n  app = system {\n    c = system\n  }\n}\n';
 
 /** A provider `remote` of `kind`, imported by a consumer with implicit views whose `local` has `relation`, plus `extra`. */
 const materialize = (name: string, kind: string, relation: string, expected: Fixture['expected'], extra = ''): Fixture => ({
@@ -182,6 +184,68 @@ const FIXTURES: Fixture[] = [
   },
   { name: 'parseModel: a relationship to toString of an undeclared kind (audit)', flat: { 'a.c4': SP + 'model {\n  a = system\n  toString = unknownKind\n  a -> toString\n}\n' }, expected: 'failed' },
   { name: 'parseModel control: a relationship to an element of an undeclared kind', flat: { 'a.c4': SP + 'model {\n  a = system\n  b = unknownKind\n  a -> b\n}\n' }, expected: ['index'] },
+  // A deployment id declared twice: the later declaration the builder reduces overwrites the earlier one (N1).
+  {
+    name: 'parseModel: an instance overwrites the node that is the parent of a kept node',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = node {\n      y = node\n    }\n    x = instanceOf app\n  }\n}\n' },
+    expected: 'failed',
+  },
+  {
+    name: 'parseModel control: the parent node declared once',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = node {\n      y = node\n    }\n  }\n}\n' },
+    expected: ['index'],
+  },
+  {
+    name: 'parseModel control: a node overwrites an instance, and the kept child has a node parent',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    x = node {\n      y = node\n    }\n  }\n}\n' },
+    expected: ['index'],
+  },
+  {
+    name: 'parseModel: a later document overwrites the parent node with an instance',
+    flat: {
+      'a.c4': DUP + 'deployment {\n  n = node {\n    x = node {\n      y = node\n    }\n  }\n}\n',
+      'b.c4': 'deployment {\n  extend n {\n    x = instanceOf app\n  }\n}\n',
+    },
+    expected: 'failed',
+  },
+  {
+    name: 'parseModel control: a later document overwrites the instance with the parent node',
+    flat: {
+      'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n  }\n}\n',
+      'b.c4': 'deployment {\n  extend n {\n    x = node {\n      y = node\n    }\n  }\n}\n',
+    },
+    expected: ['index'],
+  },
+  // Breadth first: the top-level `extend n.m` yields its x before the x of m's body.
+  {
+    name: 'parseModel: breadth first, the instance in the body overwrites the parent node of the extend',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    m = node {\n      x = instanceOf app\n    }\n  }\n  extend n.m {\n    x = node {\n      y = node\n    }\n  }\n}\n' },
+    expected: 'failed',
+  },
+  {
+    name: 'parseModel control: breadth first, the node in the body overwrites the instance of the extend',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    m = node {\n      x = node {\n        y = node\n      }\n    }\n  }\n  extend n.m {\n    x = instanceOf app\n  }\n}\n' },
+    expected: ['index'],
+  },
+  // The step into an element: LikeC4 links no reference through a duplicated id, so the relationship is dropped.
+  {
+    name: 'parseModel control: a node overwrites an instance a relationship steps into',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    x = node\n    z = instanceOf app\n  }\n  n.x.c -> n.z\n}\n' },
+    expected: ['index'],
+  },
+  {
+    name: 'parseModel control: a later document overwrites with a node the instance a relationship steps into',
+    flat: {
+      'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    z = instanceOf app\n  }\n  n.x.c -> n.z\n}\n',
+      'b.c4': 'deployment {\n  extend n {\n    x = node\n  }\n}\n',
+    },
+    expected: ['index'],
+  },
+  {
+    name: 'parseModel control: the instance a relationship steps into declared once',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    z = instanceOf app\n  }\n  n.x.c -> n.z\n}\n' },
+    expected: ['index'],
+  },
 ];
 
 /** The fixture's mutator, and the native outcome of the same sources. */
