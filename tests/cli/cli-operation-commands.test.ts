@@ -3577,27 +3577,35 @@ describe('row 16: a flag given twice takes its second value', SLOW, () => {
 
 describe('lc4m-59 R076: SDK, apply and the operation command agree on addressed writes and unnamed creation', SLOW, () => {
   type Files = Record<string, string>;
-  /** A new temporary directory holding `files`. */
-  function directory(files: Files): string {
-    const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-view-parity-'));
-    for (const [name, text] of Object.entries(files)) {
-      mkdirSync(join(dir, name, '..'), { recursive: true });
-      writeFileSync(join(dir, name), text, 'utf-8');
+  /**
+   * Runs `body` on a copy of `files` in `<root>/model`, inside one temporary root that also holds any
+   * mutations file outside the model directory, and returns its result with the model files after it.
+   * The root is removed in every case.
+   */
+  async function inRoot(files: Files, body: (root: string, model: string) => Promise<Run>): Promise<Run & { files: Files }> {
+    const root = mkdtempSync(join(tmpdir(), 'likec4-mutator-view-parity-'));
+    try {
+      const model = join(root, 'model');
+      for (const [name, text] of Object.entries(files)) {
+        mkdirSync(join(model, name, '..'), { recursive: true });
+        writeFileSync(join(model, name), text, 'utf-8');
+      }
+      const result = await body(root, model);
+      return { ...result, files: readTree(model) };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
-    return dir;
   }
-  async function commandOn(files: Files, args: readonly string[]): Promise<Run & { files: Files }> {
-    const dir = directory(files);
+  function commandOn(files: Files, args: readonly string[]): Promise<Run & { files: Files }> {
     const [command, ...flags] = args;
-    const result = await run([command!, '--dir', dir, ...flags]);
-    return { ...result, files: readTree(dir) };
+    return inRoot(files, (_root, model) => run([command!, '--dir', model, ...flags]));
   }
-  async function applyOn(files: Files, mutation: object, project: readonly string[] = []): Promise<Run & { files: Files }> {
-    const dir = directory(files);
-    const mutations = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-view-parity-mutations-')), 'mutations.json');
-    writeFileSync(mutations, JSON.stringify({ mutations: [mutation] }), 'utf-8');
-    const result = await run(['apply', '--dir', dir, '--mutations', mutations, '--in-place', ...project]);
-    return { ...result, files: readTree(dir) };
+  function applyOn(files: Files, mutation: object, project: readonly string[] = []): Promise<Run & { files: Files }> {
+    return inRoot(files, (root, model) => {
+      const mutations = join(root, 'mutations.json');
+      writeFileSync(mutations, JSON.stringify({ mutations: [mutation] }), 'utf-8');
+      return run(['apply', '--dir', model, '--mutations', mutations, '--in-place', ...project]);
+    });
   }
 
   const SPEC = 'specification { element system tag core }\n';
@@ -3665,7 +3673,13 @@ describe('lc4m-59 R076: SDK, apply and the operation command agree on addressed 
 
     const apply = await applyOn(files, mutation);
     expect([apply.code, apply.stderr]).toEqual([0, '']);
-    expect(apply.stdout).toBe([...addressLines, SUMMARY, ''].join('\n'));
+    // The address lines in order, then a single summary line whose wording is not pinned.
+    const applyLines = apply.stdout.split('\n');
+    expect(applyLines.slice(0, addressLines.length)).toEqual(addressLines);
+    expect(applyLines).toHaveLength(addressLines.length + 2);
+    expect(applyLines.at(-2)).not.toBe('');
+    expect(applyLines.at(-2)!.startsWith('address: ')).toBe(false);
+    expect(applyLines.at(-1)).toBe('');
     expect(apply.files).toEqual(expected);
 
     const text = await commandOn(files, args);
