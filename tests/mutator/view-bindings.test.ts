@@ -155,6 +155,24 @@ describe('F2: an element reference whose name has several candidates is not prov
     expect(proofOf(model('\n      api = system\n    ') + views('    include nothere'), 'nothere')).toEqual({ kind: 'none' });
   });
 
+  it('a dangling name that an import also spells is proven none: only text the parser could not recover makes it unprovable', () => {
+    const source = "import { ghost } from 'q'\n" + model('') + views('    include ghost');
+    const interpretation = internals(LikeC4Mutator.fromFiles({ 'a.c4': source })).interpretationBefore('default');
+    const included = interpretation.catalogue.entries().find((entry) => entry.text === 'ghost' && entry.role === 'predicate-item');
+    if (!included) throw new Error("no reference 'ghost' in the view");
+
+    expect(proveBinding(included, interpretation)).toEqual({ kind: 'none' });
+  });
+
+  it.each([
+    ['an element reference', '    include nothere', 'nothere'],
+    ['a view reference', '    include root with { navigateTo nowhere }', 'nowhere'],
+  ])('%s that resolves to nothing, whose name text the parser could not recover also spells, is unprovable', (_, body, name) => {
+    const unrecovered = `\nmodel {\n  ${name} ]]\n}\n`;
+
+    expect(proofOf(model('') + views(body) + unrecovered, name)).toEqual({ kind: 'unprovable' });
+  });
+
   it('retargeting `of`, which changes the scope of the ambiguous `api.*`, is refused as unprovable on the field, in the released form', () => {
     const source = model('\n      api = system\n    ') + views('    include api.*');
     const mutator = LikeC4Mutator.fromFiles({ 'a.c4': source });
