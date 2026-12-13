@@ -449,6 +449,13 @@ describe('clause edits keep the bytes around them (R048)', SLOW, () => {
     expect(m.serialize()['v.c4']).toBe(source.replace('view v of app /* note */', 'view v of a /* note */'));
   });
 
+  it('a CRLF file keeps its CRLF and one copy of the reference after a keyword swap (of app to extends app)', () => {
+    const source = `${SPEC}views {\n  view app {\n    include *\n  }\n  view v of app {\n    include *\n  }\n}\n`.replace(/\n/g, '\r\n');
+    const m = LikeC4Mutator.fromFiles({ 'v.c4': source });
+    expect(m.updateView('v', { target: null, extends: 'app' })).toEqual({ changedFiles: ['v.c4'] });
+    expect(m.serialize()['v.c4']).toBe(source.replace('view v of app', 'view v extends app'));
+  });
+
   it('a clause and a body are written together into a bodyless declaration', () => {
     const m = LikeC4Mutator.fromFiles({ 'v.c4': `${SPEC}views {\n  view v\n}\n` });
     expect(m.updateView('v', { target: 'app', title: 'T' })).toEqual({ changedFiles: ['v.c4'] });
