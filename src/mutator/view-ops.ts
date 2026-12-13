@@ -242,9 +242,16 @@ export function viewClauseEdits(fullText: string, view: ViewDeclaration, clause:
       { offset: blanksBefore(reference.offset, keyword.end), end: reference.end, newText: '' },
     ];
   }
-  const target = clause.text === reference.text ? [] : [{ offset: reference.offset, end: reference.end, newText: clause.text }];
-  if (clause.keyword === writtenKeyword) return target;
-  return [{ offset: keyword.offset, end: keyword.end, newText: clause.keyword }, ...target];
+  if (clause.keyword === writtenKeyword) {
+    return clause.text === reference.text ? [] : [{ offset: reference.offset, end: reference.end, newText: clause.text }];
+  }
+  // Another keyword makes another reference (an element after `of`, a view after `extends`): the written one is
+  // removed with its keyword even when the new text spells it alike — the new text copies no source span — so
+  // it needs no site after the write.
+  return [
+    { offset: keyword.offset, end: keyword.end, newText: clause.keyword },
+    { offset: reference.offset, end: reference.end, newText: clause.text, copies: [] },
+  ];
 }
 
 /**

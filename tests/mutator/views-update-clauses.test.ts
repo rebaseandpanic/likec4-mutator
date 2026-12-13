@@ -152,6 +152,49 @@ describe('clause transitions (R041)', SLOW, () => {
   });
 });
 
+describe('a keyword swap that keeps the reference text (lc4m-59.2.7.4)', SLOW, () => {
+  /** `app` is both an element and a named element view with a body; the edited view `header` comes after it. */
+  const swap = (header: string, rule = 'include *') => `${SPEC}views {\n  view app {\n    include *\n  }\n  ${header} {\n    ${rule}\n  }\n}\n`;
+  type Clauses = { target?: string | null; extends?: string | null };
+  const SWAPS: ReadonlyArray<{ name: string; selector: ViewSelector; written: string; patch: Clauses; steps: [Clauses, Clauses]; expected: string; of?: string; extends?: string }> = [
+    {
+      name: 'of app to extends app', selector: 'v', written: 'view v of app',
+      patch: { target: null, extends: 'app' }, steps: [{ target: null }, { extends: 'app' }], expected: 'view v extends app', extends: 'app',
+    },
+    {
+      name: 'extends app to of app', selector: 'v', written: 'view v extends app',
+      patch: { extends: null, target: 'app' }, steps: [{ extends: null }, { target: 'app' }], expected: 'view v of app', of: 'app',
+    },
+    {
+      name: 'of app to extends app on an unnamed view', selector: UNNAMED, written: 'view of app',
+      patch: { target: null, extends: 'app' }, steps: [{ target: null }, { extends: 'app' }], expected: 'view extends app', extends: 'app',
+    },
+  ];
+
+  it.each(SWAPS)('$name is written by one patch as by two writes, and LikeC4 reads the new clause', async ({ selector, written, patch, steps, expected, of, extends: parent }) => {
+    const m = LikeC4Mutator.fromFiles({ 'v.c4': swap(written) });
+    expect(m.updateView(selector, patch)).toEqual({ changedFiles: ['v.c4'] });
+    expect(m.serialize()).toEqual({ 'v.c4': swap(expected) });
+    const two = LikeC4Mutator.fromFiles({ 'v.c4': swap(written) });
+    for (const step of steps) two.updateView(selector, step);
+    expect(two.serialize()).toEqual(m.serialize());
+    const edited = (view: { id: string }) => view.id !== 'app';
+    expect(await nativeClauses(m.serialize(), edited)).toEqual({ viewOf: of, extends: parent });
+  });
+
+  it('a comment between the clause tokens stays', () => {
+    const m = LikeC4Mutator.fromFiles({ 'v.c4': swap('view v of /* keep */ app') });
+    m.updateView('v', { target: null, extends: 'app' });
+    expect(m.serialize()).toEqual({ 'v.c4': swap('view v extends /* keep */ app') });
+  });
+
+  it('a body reference the swap unbinds still refuses it, on the clause field it writes', () => {
+    const m = LikeC4Mutator.fromFiles({ 'v.c4': swap('view v of app', 'include api') });
+    expect(refused(m, 'extends', () => m.updateView('v', { target: null, extends: 'app' })).related)
+      .toMatchObject([{ project: 'default', file: 'v.c4', line: 19, column: 13 }]);
+  });
+});
+
 describe('clause refusals and the final extends cycle (R042)', SLOW, () => {
   it.each([
     { name: 'extends on a view with of', id: 'q', patch: { extends: 'p' }, field: 'extends' },

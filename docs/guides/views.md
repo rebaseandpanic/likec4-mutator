@@ -157,7 +157,7 @@ Properties go where the grammar puts them: tags first in the body, then the othe
 
 ### Changing `of` and `extends`
 
-`updateView(selector, { target, extends })` sets, replaces or clears an element view's `of` element (`target`, in the notation of [Adding views](#adding-views)) and its `extends` parent, named or addressed; `null` clears a clause, an omitted field keeps the written one. The final declaration has at most one of the two, so a switch clears the old clause in the same patch:
+`updateView(selector, { target, extends })` sets, replaces or clears an element view's `of` element (`target`, in the notation of [Adding views](#adding-views)) and its `extends` parent, named or addressed; `null` clears a clause, an omitted field keeps the written one. The final declaration has at most one of the two, so a switch clears the old clause in the same patch. A switch between `of x` and `extends x` of one name, where `x` is both an element and a view, is written as two writes would write it: the old reference goes with its keyword, and the new clause is checked as any new one:
 
 ```typescript
 mutator.updateView('v', { target: 'cloud.api' });           // view v of cloud.api
