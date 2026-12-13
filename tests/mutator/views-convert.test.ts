@@ -315,17 +315,25 @@ describe('completeness: one refusal lists every item (R051)', SLOW, () => {
 
   it('an incoming extends in another file is listed even where its offset falls inside the rule item of the view', () => {
     const source = views('  view v {\n    include app -> other\n  }\n')['v.c4']!;
-    // a.c4 is padded so that the `v` of its `extends v` sits at the offset of the rule item's second character in v.c4.
+    // a.c4 is padded so that the `v` of its `extends v` sits at the offset of the rule item's second character in v.c4
+    // (the last `app -> other`; the first is the model relation of SPEC).
     const head = 'views {\n  view c extends ';
     const files: Files = {
-      'a.c4': `//${' '.repeat(source.indexOf('app -> other') + 1 - head.length - 3)}\n${head}v {\n    include *\n  }\n}\n`,
+      'a.c4': `//${' '.repeat(source.lastIndexOf('app -> other') + 1 - head.length - 3)}\n${head}v {\n    include *\n  }\n}\n`,
       'v.c4': source,
     };
-    expect(files['a.c4']!.indexOf('extends v') + 'extends '.length).toBe(source.indexOf('app -> other') + 1);
+    expect(files['a.c4']!.indexOf('extends v') + 'extends '.length).toBe(source.lastIndexOf('app -> other') + 1);
     expect(incompatible(files, 'v', { type: 'dynamic' }, 'type').incompatible).toEqual([
       item(files, 'a.c4', 'incoming-reference', 'extends v', 0, 'v {'),
       item(files, 'v.c4', 'rule', 'app -> other', 1),
     ]);
+  });
+
+  it('a rule item whose reference starts at the item start is listed once, as the rule item', () => {
+    // api, bound through of app, would be ambiguous in the dynamic view; it starts where the rule item does.
+    const files = views('  view v of app {\n    include api -> other\n  }\n');
+    expect(incompatible(files, 'v', { type: 'dynamic', target: null }, 'type').incompatible)
+      .toEqual([item(files, 'v.c4', 'rule', 'api -> other')]);
   });
 
   it('two items the declaration shows by itself on one line are ordered by column', () => {
@@ -423,6 +431,11 @@ describe('reference items: the binding rule under the target type (R052)', SLOW,
     it('(f) an unprovable reference outside the converted view does not refuse the conversion', () => {
       const files = views('  view v of root {\n    include api.*\n  }\n  view w {\n    include *\n  }\n', spec);
       expect(converted(files, 'w', { type: 'dynamic' })).toEqual({ 'v.c4': files['v.c4']!.replace('  view w {', '  dynamic view w {') });
+    });
+
+    it('(f) a bodyless view converts in a file that holds an unprovable reference', () => {
+      const files = views('  view v\n  view w of root {\n    include api.*\n  }\n', spec);
+      expect(converted(files, 'v', { type: 'dynamic' })).toEqual({ 'v.c4': files['v.c4']!.replace('  view v\n', '  dynamic view v\n') });
     });
   });
 });
