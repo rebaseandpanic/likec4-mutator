@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { DeclarationForm } from '../../src/index.js';
-import { buildLikeC4Model } from '../helpers/likec4-model.js';
+import { buildLikeC4Model, parsedViews } from '../helpers/likec4-model.js';
 import {
   generateElement,
   generateRelationship,
@@ -622,6 +622,25 @@ describe('generateView', () => {
   it('should not emit include * for dynamic views when includes is an empty array', () => {
     const result = generateView({ indent: '', id: 'dyn2', type: 'dynamic', includes: [] });
     expect(result).not.toContain('include');
+  });
+
+  it('writes a given extends in the header', () => {
+    const result = generateView({ indent: '  ', id: 'child', type: 'element', extends: 'parent' });
+    expect(result.split('\n')[0]).toBe('  view child extends parent {');
+  });
+
+  it('writes a multi-line description as Markdown one level deeper than its key, and LikeC4 reads it back', async () => {
+    const result = generateView({ indent: '  ', id: 'v', type: 'element', description: 'line one\nline two' });
+    expect(result).toBe("  view v {\n    description '''\n      line one\n      line two\n    '''\n    include *\n    autoLayout TopBottom\n  }");
+    const views = await parsedViews({ 'v.c4': `specification {\n  element system\n}\nviews {\n${result}\n}\n` });
+    expect(views.map((entry) => entry.view.description)).toEqual([{ md: 'line one\nline two' }]);
+  }, 120_000);
+
+  it.each([
+    { name: 'an include item that is not one include rule', opts: { includes: ['* exclude x'] } },
+    { name: 'both target and extends', opts: { target: 'app', extends: 'parent' } },
+  ])('throws for $name', ({ opts }) => {
+    expect(() => generateView({ indent: '  ', id: 'x', type: 'element', ...opts })).toThrow(Error);
   });
 });
 
