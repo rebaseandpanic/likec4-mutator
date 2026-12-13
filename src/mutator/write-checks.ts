@@ -898,8 +898,11 @@ export function collectRuleFailures(
   // The rule's CST starts at its keyword, written right before one space and the expression.
   const base = nodeRange(parsed).offset + kind.length + 1;
   const failures: RuleFailure[] = [];
+  // The expression is serialised once, by the first failure, not once per failure.
+  let quoted: string | undefined;
+  const prefixed = (detail: string): string => `${(quoted ??= quote(expression))}: ${detail}`;
   const failAt = (scope: RuleFailureScope, at: TextRange) => (detail: string): void => {
-    failures.push({ range: { offset: at.offset - base, end: at.end - base }, scope, on: 'expression', detail: `${quote(expression)}: ${detail}` });
+    failures.push({ range: { offset: at.offset - base, end: at.end - base }, scope, on: 'expression', detail: prefixed(detail) });
   };
   const items: ParsedAstNode[] = [];
   for (let node: ParsedAstNode | undefined = list; node; node = node.prev as ParsedAstNode | undefined) {
@@ -909,7 +912,7 @@ export function collectRuleFailures(
         range: whole,
         scope: 'rule',
         on: 'expression',
-        detail: `${quote(expression)}: ends with a trailing comma, which would join the next line of the view body to the rule`,
+        detail: prefixed('ends with a trailing comma, which would join the next line of the view body to the rule'),
       });
       continue;
     }
