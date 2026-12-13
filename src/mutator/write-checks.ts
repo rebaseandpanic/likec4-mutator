@@ -755,16 +755,57 @@ const REFERENCE_ROLES: Readonly<Record<string, ReferenceRole>> = {
   'IconProperty:libicon': 'style',
 };
 
-/** The references and `with` properties of a parsed rule, in source order. */
+/** A range `[offset, end)` of a written text. */
+export interface TextRange {
+  offset: number;
+  end: number;
+}
+
+/** The references and `with` properties of a parsed rule, in source order, each with its range in the parsed source. */
 interface RuleContents {
   /** Element (or deployment) references: the outermost `FqnRef` of each */
-  refs: Array<{ text: string; inRelation: boolean }>;
+  refs: Array<{ text: string; inRelation: boolean; range: TextRange }>;
   /** Kind, tag and view references */
-  named: Array<{ role: Exclude<ReferenceRole, 'style'>; text: string }>;
+  named: Array<{ role: Exclude<ReferenceRole, 'style'>; text: string; range: TextRange }>;
   /** Style properties of `with { … }` bodies, with the style class of their subject */
   styles: Array<{ property: ParsedAstNode; target: 'element' | 'relationship' }>;
   /** The `with { … }` bodies themselves */
   bodies: ParsedAstNode[];
+}
+
+/** The range of a parsed node in its parsed source. */
+function nodeRange(node: unknown): TextRange {
+  const cst = (node as { $cstNode?: { offset?: number; end?: number } } | undefined)?.$cstNode;
+  return { offset: cst?.offset ?? 0, end: cst?.end ?? 0 };
+}
+
+/**
+ * When a failure of a rule's predicates fires for a write of one part of
+ * the rule (lc4m-64 US-2):
+ * - `rule` — the rule as a whole: its kind, or a text that is not exactly
+ *   one rule of the kind;
+ * - `local` — a value, a reference or a declared name inside one range:
+ *   it fires for the write whose written range holds it;
+ * - `wrapper` — `with` is not allowed at the place or on the item's
+ *   expression form (`exclude`, deployment view, a wildcard / `element.kind`
+ *   / `element.tag` in a dynamic view or dynamic predicate group,
+ *   `element.kind` / `element.tag` anywhere): it fires for a write that
+ *   puts a value into `with`, or that changes an expression keeping a `with`;
+ * - `icon` — one `with` body gives an `icon` more than once: it fires for a
+ *   write that puts the icons there;
+ * - `itemForm` — a relation predicate where none is allowed.
+ */
+export type RuleFailureScope = 'rule' | 'local' | 'wrapper' | 'icon' | 'itemForm';
+
+/** One failure of the checks of an `include` / `exclude` rule ({@link collectRuleFailures}). */
+export interface RuleFailure {
+  /** What the failure is about, in the coordinates of the expression text */
+  range: TextRange;
+  scope: RuleFailureScope;
+  /** The released message of the failure */
+  detail: string;
+  /** The field the released check names: the rule kind, or the expression */
+  on: 'kind' | 'expression';
 }
 
 /**
@@ -814,41 +855,76 @@ export function checkViewRule(
   fields: { kind: string; expression: string },
   options: { unresolved?: 'refuse' | 'binding' } = {},
 ): void {
+  const [first] = collectRuleFailures(rule, place, resolver, workspace, options);
+  if (first) throw new InvalidWriteError(first.on === 'kind' ? fields.kind : fields.expression, first.detail);
+}
+
+/**
+ * Every failure of the checks {@link checkViewRule} makes of `rule` at
+ * `place`, in the order it makes them — the first is the one
+ * {@link checkViewRule} throws, with the same message — each with its
+ * range in the expression text and its {@link RuleFailureScope}.  A rule
+ * kind the place does not have, or a text that is not exactly one rule of
+ * the kind, is the only failure.  Empty when the rule passes.
+ *
+ * @param options - As for {@link checkViewRule}
+ */
+export function collectRuleFailures(
+  rule: ViewRuleText,
+  place: RuleBodyPlace,
+  resolver: ViewReferenceResolver,
+  workspace: WorkspaceIndex,
+  options: { unresolved?: 'refuse' | 'binding' } = {},
+): RuleFailure[] {
   const refuseUnresolved = options.unresolved !== 'binding';
   const { kind, expression } = rule;
+  const whole: TextRange = { offset: 0, end: typeof expression === 'string' ? expression.length : 0 };
   const allowed = RULE_KINDS[place.type];
   if (!allowed.includes(kind)) {
-    throw new InvalidWriteError(fields.kind, `${quote(kind)} is not a rule kind of a ${place.type} view: expected ${allowed.join(' or ')}`);
+    return [{ range: whole, scope: 'rule', on: 'kind', detail: `${quote(kind)} is not a rule kind of a ${place.type} view: expected ${allowed.join(' or ')}` }];
   }
-  const field = fields.expression;
-  const fail = (detail: string): never => {
-    throw new InvalidWriteError(field, `${quote(expression)}: ${detail}`);
-  };
 
   // (1) Form
   const parsed = typeof expression === 'string' ? parseViewRule(kind, expression, place.type) : undefined;
   const list = parsed?.exprs ?? parsed?.expr;
   if (!list) {
-    throw new InvalidWriteError(
-      field,
-      `${quote(expression)} is not exactly one ${kind} rule of a ${place.type} view: expected its predicates, such as '*' or 'app.api, app.db'`,
-    );
+    return [{
+      range: whole,
+      scope: 'rule',
+      on: 'expression',
+      detail: `${quote(expression)} is not exactly one ${kind} rule of a ${place.type} view: expected its predicates, such as '*' or 'app.api, app.db'`,
+    }];
   }
+  // The rule's CST starts at its keyword, written right before one space and the expression.
+  const base = nodeRange(parsed).offset + kind.length + 1;
+  const failures: RuleFailure[] = [];
+  const failAt = (scope: RuleFailureScope, at: TextRange) => (detail: string): void => {
+    failures.push({ range: { offset: at.offset - base, end: at.end - base }, scope, on: 'expression', detail: `${quote(expression)}: ${detail}` });
+  };
   const items: ParsedAstNode[] = [];
   for (let node: ParsedAstNode | undefined = list; node; node = node.prev as ParsedAstNode | undefined) {
     const value = node.value as ParsedAstNode | undefined;
-    if (!value) fail('ends with a trailing comma, which would join the next line of the view body to the rule');
-    items.unshift(value!);
+    if (!value) {
+      failures.push({
+        range: whole,
+        scope: 'rule',
+        on: 'expression',
+        detail: `${quote(expression)}: ends with a trailing comma, which would join the next line of the view body to the rule`,
+      });
+      continue;
+    }
+    items.unshift(value);
   }
 
   // (2) Structure
-  for (const item of items) checkRuleItemStructure(item, kind, place.type, fail);
+  for (const item of items) checkRuleItemStructure(item, kind, place.type, (scope) => failAt(scope, nodeRange(item)));
 
   const contents: RuleContents = { refs: [], named: [], styles: [], bodies: [] };
-  for (const item of items) collectRuleContents(item, false, contents, fail);
+  for (const item of items) collectRuleContents(item, false, contents, (at) => failAt('local', at));
 
   // (3) References
-  for (const { text, inRelation } of contents.refs) {
+  for (const { text, inRelation, range } of contents.refs) {
+    const fail = failAt('local', range);
     if ('scope' in place) {
       const target = resolver.resolveGlobalScopeText(text, place.scope);
       if (target === undefined) {
@@ -874,11 +950,11 @@ export function checkViewRule(
       fail(`'${text}' does not resolve to an element in this view (unknown, or not unique where it is written)`);
     }
   }
-  for (const { role, text } of contents.named) {
+  for (const { role, text, range } of contents.named) {
     if (role !== 'anyView' && role !== 'dynamicView' && role !== 'elementView') continue;
     const viewRole = role === 'anyView' ? 'any' : role === 'dynamicView' ? 'dynamic' : 'element';
     if (refuseUnresolved && resolver.resolveViewText(text, viewRole) === undefined) {
-      fail(
+      failAt('local', range)(
         viewRole === 'any'
           ? `navigateTo '${text}' is not a declared view`
           : `navigateTo '${text}' is not a declared ${viewRole} view, which is what LikeC4 accepts here`,
@@ -887,7 +963,8 @@ export function checkViewRule(
   }
 
   // (4) Declarations
-  for (const { role, text } of contents.named) {
+  for (const { role, text, range } of contents.named) {
+    const fail = failAt('local', range);
     switch (role) {
       case 'relationshipKind':
         if (!resolver.isRelationshipKind(text)) fail(`relationship kind '${text}' is not declared by a specification of the loaded files`);
@@ -913,48 +990,56 @@ export function checkViewRule(
   // once (`Icon must be defined once`).
   for (const body of contents.bodies) {
     const icons = ((body.props ?? []) as ParsedAstNode[]).filter((p) => p.$type === 'IconProperty');
-    if (icons.length > 1) fail("gives an icon more than once in one 'with' body; LikeC4 reports: Icon must be defined once");
+    if (icons.length > 1) failAt('icon', nodeRange(body))("gives an icon more than once in one 'with' body; LikeC4 reports: Icon must be defined once");
   }
   for (const { property, target } of contents.styles) {
     const key = String(property.key);
     if (!STYLE_FIELDS[target].has(key)) continue;
     const value = (property.$cstNode?.text ?? '').slice(key.length).trim();
-    checkParsedStyleValue(property as unknown as ParsedStyleProperty, key, value, workspace, field);
+    try {
+      checkParsedStyleValue(property as unknown as ParsedStyleProperty, key, value, workspace, '');
+    } catch (error) {
+      if (!(error instanceof InvalidWriteError)) throw error;
+      const at = nodeRange(property);
+      failures.push({ range: { offset: at.offset - base, end: at.end - base }, scope: 'local', on: 'expression', detail: error.detail });
+    }
   }
+  return failures;
 }
 
-/** Step (2) of {@link checkViewRule} for one predicate item. */
+/** Step (2) of {@link collectRuleFailures} for one predicate item: each failure through `fail` with its scope, in order. */
 function checkRuleItemStructure(
   item: ParsedAstNode,
   kind: ViewRuleKeyword,
   type: IncludeViewType,
-  fail: (detail: string) => never,
+  fail: (scope: 'wrapper' | 'itemForm') => (detail: string) => void,
 ): void {
   const custom = item.$type === 'FqnExprWith' || item.$type === 'RelationExprWith' ? item : undefined;
   let subject = custom ? (custom.subject as ParsedAstNode) : item;
   if (subject.$type === 'FqnExprWhere' || subject.$type === 'RelationExprWhere') subject = subject.subject as ParsedAstNode;
   if (type === 'dynamic' && RELATION_EXPRESSIONS.has(subject.$type)) {
-    fail('a relation predicate, which LikeC4 drops from the include rules of a dynamic view');
+    fail('itemForm')('a relation predicate, which LikeC4 drops from the include rules of a dynamic view');
   }
   if (!custom) return;
-  if (type === 'deployment') fail("uses 'with', which LikeC4 does not apply in deployment views");
-  if (kind === 'exclude') fail("uses 'with' in an exclude rule, which LikeC4 reports as invalid");
+  const wrapper = fail('wrapper');
+  if (type === 'deployment') wrapper("uses 'with', which LikeC4 does not apply in deployment views");
+  if (kind === 'exclude') wrapper("uses 'with' in an exclude rule, which LikeC4 reports as invalid");
   const untargeted = subject.$type === 'ElementKindExpression' || subject.$type === 'ElementTagExpression';
   if (type === 'dynamic' && (untargeted || subject.$type === 'WildcardExpression')) {
-    fail("uses 'with' on a wildcard, element.kind or element.tag, which LikeC4 ignores in dynamic views");
+    wrapper("uses 'with' on a wildcard, element.kind or element.tag, which LikeC4 ignores in dynamic views");
   }
-  if (untargeted) fail("uses 'with' on element.kind or element.tag; LikeC4 expects a reference to a specific element");
+  if (untargeted) wrapper("uses 'with' on element.kind or element.tag; LikeC4 expects a reference to a specific element");
 }
 
-/** Collect the references and `with` properties below `node` (steps 3 to 5 of {@link checkViewRule}). */
+/** Collect the references and `with` properties below `node` (steps 3 to 5 of {@link collectRuleFailures}); a reference that cannot be checked fails through `fail`. */
 function collectRuleContents(
   node: ParsedAstNode,
   inRelation: boolean,
   contents: RuleContents,
-  fail: (detail: string) => never,
+  fail: (at: TextRange) => (detail: string) => void,
 ): void {
   if (node.$type === 'FqnRef') {
-    contents.refs.push({ text: resolveFqnRef(node), inRelation });
+    contents.refs.push({ text: resolveFqnRef(node), inRelation, range: nodeRange(node) });
     return;
   }
   if (node.$type === 'CustomElementProperties' || node.$type === 'CustomRelationProperties') {
@@ -970,12 +1055,213 @@ function collectRuleContents(
       if ('$refText' in child) {
         const id = `${node.$type}:${key}`;
         const role = REFERENCE_ROLES[id];
-        if (role === undefined) fail(`holds a reference (${id}) that cannot be checked`);
-        if (role !== 'style') contents.named.push({ role: role!, text: String((child as { $refText: unknown }).$refText) });
+        const refNode = (child as { $refNode?: unknown }).$refNode;
+        const range = refNode ? nodeRange({ $cstNode: refNode }) : nodeRange(node);
+        if (role === undefined) fail(range)(`holds a reference (${id}) that cannot be checked`);
+        else if (role !== 'style') contents.named.push({ role, text: String((child as { $refText: unknown }).$refText), range });
       } else if (typeof (child as { $type?: unknown }).$type === 'string') {
         collectRuleContents(child as ParsedAstNode, relation, contents, fail);
       }
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// One part of a rule (lc4m-64): exactly-one probes and item checks
+// ---------------------------------------------------------------------------
+
+/**
+ * A parsed probe of a written text: the probe text, where it starts in the
+ * parsed source, and the parsed nodes of the construct a written text must
+ * be exactly one of (the items of a rule, the operands of a condition, …).
+ */
+export interface ExactlyOneProbe {
+  text: string;
+  /** The offset of the probe text in the parsed source (the CST offsets of `nodes`) */
+  base: number;
+  nodes: readonly ParsedAstNode[];
+}
+
+/**
+ * The parsed node that a written text forms in its probe, when it forms
+ * exactly one: a node of `probe.nodes` whose CST range is the text's range
+ * in the probe, surrounding whitespace aside.  This rejects trailing text, a
+ * second item or a second condition, and a text the probe does not parse.
+ *
+ * @param probe - The probe built from the final neighbours; undefined when it does not parse
+ * @param text  - The range of the written text in `probe.text`
+ * @param what  - What the text must be, for the message (`item`, `condition`)
+ * @throws {InvalidWriteError} on `field`
+ */
+export function isExactlyOne(probe: ExactlyOneProbe | undefined, text: TextRange, field: string, what: string): ParsedAstNode {
+  const source = probe?.text ?? '';
+  let { offset, end } = text;
+  while (offset < end && /\s/.test(source[offset]!)) offset++;
+  while (end > offset && /\s/.test(source[end - 1]!)) end--;
+  const node = probe?.nodes.find((candidate) => {
+    const range = nodeRange(candidate);
+    return range.offset - probe.base === offset && range.end - probe.base === end;
+  });
+  if (!node) throw new InvalidWriteError(field, `${quote(source.slice(text.offset, text.end))} is not exactly one ${what}`);
+  return node;
+}
+
+/** The items of the one `kind` rule `expression` forms in a body of `type`, with the offset of the expression in the parsed source. */
+function parseRuleItems(kind: ViewRuleKeyword, expression: string, type: IncludeViewType): { items: ParsedAstNode[]; base: number } | undefined {
+  const parsed = parseViewRule(kind, expression, type);
+  const list = parsed?.exprs ?? parsed?.expr;
+  if (!list) return undefined;
+  const items: ParsedAstNode[] = [];
+  for (let node: ParsedAstNode | undefined = list; node; node = node.prev as ParsedAstNode | undefined) {
+    const value = node.value as ParsedAstNode | undefined;
+    if (value) items.unshift(value);
+  }
+  // The rule's CST starts at its keyword, written right before one space and the expression.
+  return { items, base: nodeRange(parsed).offset + kind.length + 1 };
+}
+
+/**
+ * The probe of a rule's item list: `expression`, the predicates of a `kind`
+ * rule after a write (the final neighbours with the written item), parsed in
+ * a body of `type`; its nodes are the items.  Undefined when it is not one
+ * rule.  For {@link isExactlyOne}.
+ */
+export function ruleItemProbe(kind: ViewRuleKeyword, expression: string, type: IncludeViewType): ExactlyOneProbe | undefined {
+  const parsed = parseRuleItems(kind, expression, type);
+  return parsed && { text: expression, base: parsed.base, nodes: parsed.items };
+}
+
+/** A range of a candidate item that a write wrote, with the field a failure inside it is reported on. */
+export interface WrittenRange extends TextRange {
+  field: string;
+}
+
+/** The final item of a write, checked at its place by {@link checkRuleItemAt}. */
+export interface ItemCandidate {
+  /** The kind of the item's rule */
+  kind: ViewRuleKeyword;
+  /** The item's text after the write */
+  text: string;
+  place: RuleBodyPlace;
+  resolver: ViewReferenceResolver;
+  workspace: WorkspaceIndex;
+}
+
+/** The contexts of an item write (lc4m-64 US-2, «Context of an item's parts»). */
+export interface ItemWriteContexts {
+  /** The item's text before the write; undefined for an add or a full replacement, which writes the whole item */
+  before?: string;
+  /** Whether the write puts a non-null value into the item's `with` */
+  writesWith: boolean;
+  /** Whether the write writes `style.icon` */
+  writesIcon: boolean;
+}
+
+/** Whether `inner` lies inside `outer`. */
+function within(inner: TextRange, outer: TextRange): boolean {
+  return inner.offset >= outer.offset && inner.end <= outer.end;
+}
+
+/** The class of the expression of a parsed item: a relation or an element expression. */
+function itemClass(item: ParsedAstNode): 'element' | 'relation' {
+  let subject = item;
+  if (subject.$type === 'FqnExprWith' || subject.$type === 'RelationExprWith') subject = subject.subject as ParsedAstNode;
+  if (subject.$type === 'FqnExprWhere' || subject.$type === 'RelationExprWhere') subject = subject.subject as ParsedAstNode;
+  return RELATION_EXPRESSIONS.has(subject.$type) ? 'relation' : 'element';
+}
+
+/** The `kind` leaves below `node` whose namespace depends on the item's class (`kind is …` of an element or a relation predicate). */
+function classKindLeaves(node: ParsedAstNode, leaves: ParsedAstNode[] = []): ParsedAstNode[] {
+  if (node.$type === 'WhereElementKind' || node.$type === 'WhereRelationKind') leaves.push(node);
+  for (const [key, value] of Object.entries(node)) {
+    if (key.startsWith('$')) continue;
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (typeof child === 'object' && child !== null && !('$refText' in child) && typeof (child as { $type?: unknown }).$type === 'string') {
+        classKindLeaves(child as ParsedAstNode, leaves);
+      }
+    }
+  }
+  return leaves;
+}
+
+/**
+ * The check of one item of an `include` / `exclude` rule after a write
+ * (US-2, INV-3): the checks {@link collectRuleFailures} makes of the final
+ * item at its place, each failure by its scope:
+ * - an add or a full replacement (`fields.item`): every failure, on the item;
+ * - a patch (`fields.patch`): `local` — on the field of the written range
+ *   that holds it, ignored in an untouched range unless the expression
+ *   changes; `wrapper` — on `<patch>.with` when the write puts a value into
+ *   `with`, else on `<patch>.expression` when the expression changes and a
+ *   `with` is kept, else ignored; `icon` — on `<patch>.with.style.icon` when
+ *   the patch writes the icon, else ignored; `itemForm` — on
+ *   `<patch>.expression` when the expression changes; a text that is not
+ *   one rule — on `<patch>.expression` when the expression changes, else on
+ *   the first written range.  After an expression change that turns an
+ *   element expression into a relation expression or the reverse, a kept
+ *   `kind is …` leaf would name another namespace (element or deployment
+ *   node kinds, relationship kinds), so another declaration: rejected on
+ *   `<patch>.expression`.
+ *
+ * Parts a patch keeps are re-judged only when the expression changes (Q10).
+ *
+ * @param written - For a patch, the ranges of `candidate.text` it wrote, each with its field
+ * @throws {InvalidWriteError} on the field of the failure
+ */
+export function checkRuleItemAt(
+  candidate: ItemCandidate,
+  written: readonly WrittenRange[],
+  contexts: ItemWriteContexts,
+  fields: { item: string } | { patch: string },
+): void {
+  const { kind, text, place, resolver, workspace } = candidate;
+  const failures = collectRuleFailures({ kind, expression: text }, place, resolver, workspace);
+  if ('item' in fields) {
+    const [first] = failures;
+    if (first) throw new InvalidWriteError(fields.item, first.detail);
+    return;
+  }
+  const expressionField = `${fields.patch}.expression`;
+  const expressionChanged = written.some((range) => range.field === expressionField);
+  for (const failure of failures) {
+    switch (failure.scope) {
+      case 'rule':
+        throw new InvalidWriteError(expressionChanged || written.length === 0 ? expressionField : written[0]!.field, failure.detail);
+      case 'itemForm':
+        if (expressionChanged) throw new InvalidWriteError(expressionField, failure.detail);
+        break;
+      case 'wrapper':
+        if (contexts.writesWith) throw new InvalidWriteError(`${fields.patch}.with`, failure.detail);
+        if (expressionChanged) throw new InvalidWriteError(expressionField, failure.detail);
+        break;
+      case 'icon':
+        if (contexts.writesIcon) throw new InvalidWriteError(`${fields.patch}.with.style.icon`, failure.detail);
+        break;
+      case 'local': {
+        const range = written.find((r) => within(failure.range, r));
+        if (range) throw new InvalidWriteError(range.field, failure.detail);
+        if (expressionChanged) throw new InvalidWriteError(expressionField, failure.detail);
+        break;
+      }
+    }
+  }
+  if (!expressionChanged || contexts.before === undefined) return;
+  const before = parseRuleItems(kind, contexts.before, place.type);
+  const after = parseRuleItems(kind, text, place.type);
+  const [old] = before?.items ?? [];
+  const [final] = after?.items ?? [];
+  if (!old || !final || itemClass(old) === itemClass(final)) return;
+  for (const leaf of classKindLeaves(final)) {
+    const at = nodeRange(leaf);
+    const range = { offset: at.offset - after!.base, end: at.end - after!.base };
+    if (written.some((r) => within(range, r))) continue;
+    const name = String((leaf.value as { $refText?: unknown } | undefined)?.$refText ?? '');
+    throw new InvalidWriteError(
+      expressionField,
+      `${quote(text)}: the kept condition 'kind is ${name}' would name ${
+        itemClass(final) === 'relation' ? 'a relationship kind' : 'an element or deployment node kind'
+      } after the expression change, not the ${itemClass(old) === 'relation' ? 'relationship kind' : 'element or deployment node kind'} it names now`,
+    );
   }
 }
 
@@ -1173,13 +1459,29 @@ function checkRuleTargets(
   const fail = (detail: string): never => {
     throw new InvalidWriteError(field, `${quote(targets)}: ${detail}`);
   };
-  const at = place.scope === 'view' ? place.view.type : place.container === 'viewsBlock' ? 'viewsBlock' : 'global';
-  const values = parseRuleTargets(targets, at, kind);
+  const values = parseRuleTargets(targets, targetsPlace(place), kind);
   if (!values) {
     fail(`is not exactly one list of ${kind} targets: expected element expressions such as '*', 'app.api', 'app.*' or 'element.kind = service', comma-separated`);
   }
+  const resolve = targetResolver(place, resolver);
+  for (const value of values!) checkTargetValue(value, place, resolver, resolve, fail);
+  return valueParentChains(values!, resolve);
+}
+
+/** The place key of {@link parseRuleTargets} for `place`. */
+function targetsPlace(place: RuleSpecPlace): 'element' | 'dynamic' | 'deployment' | 'viewsBlock' | 'global' {
+  return place.scope === 'view' ? place.view.type : place.container === 'viewsBlock' ? 'viewsBlock' : 'global';
+}
+
+/**
+ * How a target reference resolves at `place`: the view scope (in a
+ * deployment view a node, an instance, an element through an instance or a
+ * model element), or the global scope from the block it is written in.
+ * Deployment results are prefixed `deployment:`.
+ */
+function targetResolver(place: RuleSpecPlace, resolver: ViewReferenceResolver): (text: string) => string | undefined {
   const deployment = place.scope === 'view' && place.view.type === 'deployment';
-  const resolve = (text: string): string | undefined => {
+  return (text) => {
     if (place.scope === 'global') {
       const target = resolver.resolveGlobalScopeText(text, place.node);
       return target === undefined ? undefined : 'model' in target ? target.model : `deployment:${target.deployment}`;
@@ -1192,39 +1494,110 @@ function checkRuleTargets(
     }
     return resolver.resolveElementText(place.view, text);
   };
-  const chains: Array<Array<string | undefined>> = [];
-  for (const value of values!) {
-    switch (value.$type) {
-      case 'WildcardExpression':
-        break;
-      case 'ElementKindExpression':
-      case 'ElementTagExpression': {
-        if (deployment) fail("'element.kind' / 'element.tag' in a deployment view's style: LikeC4 drops the whole view");
-        // `element.kind` holds the kind reference; `element.tag` a `TagRef` holding the tag reference.
-        const ref = (value.$type === 'ElementKindExpression' ? value.kind : (value.tag as { tag?: unknown } | undefined)?.tag) as
-          | { $refText?: unknown }
-          | undefined;
-        const name = String(ref?.$refText ?? '');
-        if (value.$type === 'ElementKindExpression' && !resolver.isElementKind(name)) fail(`element kind '${name}' is not declared by a specification of the loaded files`);
-        if (value.$type === 'ElementTagExpression' && !resolver.isTag(name.replace(/^#/, ''))) {
-          fail(`tag '${name.replace(/^#/, '')}' is not declared by a specification of the loaded files`);
-        }
-        break;
+}
+
+/** The checks of one parsed target value at `place` (step 3 of {@link checkRuleSpec}), failing through `fail`. */
+function checkTargetValue(
+  value: ParsedAstNode,
+  place: RuleSpecPlace,
+  resolver: ViewReferenceResolver,
+  resolve: (text: string) => string | undefined,
+  fail: (detail: string) => never,
+): void {
+  const deployment = place.scope === 'view' && place.view.type === 'deployment';
+  switch (value.$type) {
+    case 'WildcardExpression':
+      return;
+    case 'ElementKindExpression':
+    case 'ElementTagExpression': {
+      if (deployment) fail("'element.kind' / 'element.tag' in a deployment view's style: LikeC4 drops the whole view");
+      // `element.kind` holds the kind reference; `element.tag` a `TagRef` holding the tag reference.
+      const ref = (value.$type === 'ElementKindExpression' ? value.kind : (value.tag as { tag?: unknown } | undefined)?.tag) as
+        | { $refText?: unknown }
+        | undefined;
+      const name = String(ref?.$refText ?? '');
+      if (value.$type === 'ElementKindExpression' && !resolver.isElementKind(name)) fail(`element kind '${name}' is not declared by a specification of the loaded files`);
+      if (value.$type === 'ElementTagExpression' && !resolver.isTag(name.replace(/^#/, ''))) {
+        fail(`tag '${name.replace(/^#/, '')}' is not declared by a specification of the loaded files`);
       }
-      default: {
-        const ref = value.ref as ParsedAstNode;
-        const text = resolveFqnRef(ref);
-        const target = resolve(text);
-        if (target === undefined) fail(`'${text}' does not resolve where the rule is written (unknown, or not unique)`);
-        if (place.scope === 'global' && target!.startsWith('deployment:')) {
-          fail(`'${text}' is a deployment node or instance, which LikeC4 drops from a style outside deployment views`);
-        }
-        const segments = text.split('.');
-        chains.push(segments.slice(0, -1).map((_, i) => resolve(segments.slice(0, segments.length - 1 - i).join('.'))));
+      return;
+    }
+    default: {
+      const text = resolveFqnRef(value.ref as ParsedAstNode);
+      const target = resolve(text);
+      if (target === undefined) fail(`'${text}' does not resolve where the rule is written (unknown, or not unique)`);
+      if (place.scope === 'global' && target!.startsWith('deployment:')) {
+        fail(`'${text}' is a deployment node or instance, which LikeC4 drops from a style outside deployment views`);
       }
     }
   }
-  return chains;
+}
+
+/**
+ * The written parent chain of each element-reference value of `values`
+ * (for RS, {@link sameWrittenParents}): what each prefix of the written
+ * reference links to, the nearest first; `undefined` for a prefix that does
+ * not resolve.  Wildcards, `element.kind` and `element.tag` have none.
+ */
+function valueParentChains(values: readonly ParsedAstNode[], resolve: (text: string) => string | undefined): Array<Array<string | undefined>> {
+  return values.flatMap((value) => {
+    if (value.$type === 'WildcardExpression' || value.$type === 'ElementKindExpression' || value.$type === 'ElementTagExpression') return [];
+    const segments = resolveFqnRef(value.ref as ParsedAstNode).split('.');
+    return [segments.slice(0, -1).map((_, i) => resolve(segments.slice(0, segments.length - 1 - i).join('.')))];
+  });
+}
+
+/**
+ * The check of exactly one written target of a `style` / `rank` rule (or a
+ * shared style, a global style, a style of a style group) at `place`: `text`
+ * is one target value — a list of two or more, an empty text or a text that
+ * is not a target is rejected — that passes the per-value checks of the
+ * targets of {@link checkRuleSpec} (wildcard, declared kind and tag,
+ * reference resolution at the place), with the same messages.
+ *
+ * @returns The value's written parent chain (for `rank same`), or undefined
+ *          for a wildcard, `element.kind` or `element.tag`
+ * @throws {InvalidWriteError} on `field`
+ */
+export function checkRuleTarget(
+  text: string,
+  kind: 'style' | 'rank',
+  place: RuleSpecPlace,
+  resolver: ViewReferenceResolver,
+  field: string,
+): Array<string | undefined> | undefined {
+  const fail = (detail: string): never => {
+    throw new InvalidWriteError(field, `${quote(text)}: ${detail}`);
+  };
+  const values = typeof text === 'string' ? parseRuleTargets(text, targetsPlace(place), kind) : undefined;
+  if (values?.length !== 1) {
+    fail(`is not exactly one ${kind} target: expected one element expression such as '*', 'app.api', 'app.*' or 'element.kind = service'`);
+  }
+  const resolve = targetResolver(place, resolver);
+  checkTargetValue(values![0]!, place, resolver, resolve, fail);
+  return valueParentChains(values!, resolve)[0];
+}
+
+/**
+ * The written parent chains of the element-reference values of a target
+ * list, given as the texts of its values (the read's targets of the final
+ * list): each non-empty value is parsed and resolved alone, so an authored
+ * trailing comma or empty position of the list does not matter.  Never
+ * fails: a link that does not resolve, and a value that is not one target,
+ * add `undefined` links or no chain.
+ */
+export function targetParentChains(
+  valueTexts: readonly string[],
+  kind: 'style' | 'rank',
+  place: RuleSpecPlace,
+  resolver: ViewReferenceResolver,
+): Array<Array<string | undefined>> {
+  const resolve = targetResolver(place, resolver);
+  return valueTexts.flatMap((text) => {
+    if (text.trim() === '') return [];
+    const values = parseRuleTargets(text, targetsPlace(place), kind);
+    return values?.length === 1 ? valueParentChains(values, resolve) : [];
+  });
 }
 
 /** The patch fields of each rule kind a patch takes (D187). */
