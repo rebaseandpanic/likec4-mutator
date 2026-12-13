@@ -1198,8 +1198,9 @@ function classKindLeaves(node: ParsedAstNode, leaves: ParsedAstNode[] = []): Par
  *   `<patch>.expression` when the expression changes; a text that is not
  *   one rule — on `<patch>.expression` when the expression changes, else on
  *   the first written range.  After an expression change that turns an
- *   element expression into a relation expression or the reverse, a kept
- *   `kind is …` leaf would name another namespace (element or deployment
+ *   element expression into a relation expression or the reverse, a
+ *   `kind is …` leaf whose value the write does not cover (its operator
+ *   alone may be rewritten) would name another namespace (element or deployment
  *   node kinds, relationship kinds), so another declaration: rejected on
  *   `<patch>.expression`.
  *
@@ -1252,10 +1253,12 @@ export function checkRuleItemAt(
   const [final] = after?.items ?? [];
   if (!old || !final || itemClass(old) === itemClass(final)) return;
   for (const leaf of classKindLeaves(final)) {
-    const at = nodeRange(leaf);
+    // The leaf names what its reference says: rewritten when the write covers the reference.
+    const reference = leaf.value as { $refText?: unknown; $refNode?: unknown } | undefined;
+    const at = reference?.$refNode ? nodeRange({ $cstNode: reference.$refNode }) : nodeRange(leaf);
     const range = { offset: at.offset - after!.base, end: at.end - after!.base };
     if (written.some((r) => within(range, r))) continue;
-    const name = String((leaf.value as { $refText?: unknown } | undefined)?.$refText ?? '');
+    const name = String(reference?.$refText ?? '');
     throw new InvalidWriteError(
       expressionField,
       `${quote(text)}: the kept condition 'kind is ${name}' would name ${
