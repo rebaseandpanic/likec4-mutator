@@ -4,319 +4,369 @@
 
 ## Summary
 
-The spec (US-1…US-7, INV-1…INV-7, SC-001…SC-008) adds addressed, minimal writes for the parts of authored view rules: one predicate item (US-1, US-2), one condition node or the whole `where` of an item (US-3), the `with` properties of an item (US-4), one target of a `style` / `rank` list (US-5), multiline group titles with a literal-preserving `moveViewRule` (US-6) and a structured `autoLayout` patch (US-7), in the SDK, the CLI and `apply`, released as 0.23.0.
+The spec (US-1…US-7, INV-1…INV-7, SC-001…SC-008) adds addressed, minimal writes for the parts of authored view rules:
+- one predicate item (US-1, US-2);
+- one condition node or the whole `where` of an item (US-3);
+- the `with` properties of an item (US-4);
+- one target of a `style` / `rank` list (US-5);
+- multiline group titles with a literal-preserving `moveViewRule` (US-6);
+- a structured `autoLayout` patch (US-7).
 
-Approach: every new write follows one pipeline inside `LikeC4Mutator` (`src/mutator/mutator.ts`):
-1. resolve the container and the part address against the current state (released `selectWrittenView`, `ruleAt`, `viewsBlockAt`, `viewsBlockStyleAt`, `globalDefinitionAt`, `globalRuleAt` plus new item / target / list addressing);
-2. plan minimal text edits for the part (new modules `list-edits.ts`, `where-edits.ts`, `with-edits.ts`; token edits in `view-ops.ts` for `autoLayout` and titles);
-3. build the final text of the touched rule part and check it at its place with the released checks, made location-aware so a failure is attributed to the written part's field and untouched parts are not re-judged (`write-checks.ts`);
-4. apply through the released `writeViewEdits` (editable-file check, line endings, parse, re-resolution guard).
+All of them work in the SDK, the CLI and `apply`, and ship as release 0.23.0.
+
+The approach is one pipeline inside `LikeC4Mutator` (`src/mutator/mutator.ts`) for every new write:
+1. check the input shapes;
+2. select the container and reject a non-editable file at once;
+3. resolve the part address against the current state;
+4. plan minimal text edits for the part (new modules `list-edits.ts`, `where-edits.ts`, `with-edits.ts`; token edits in `view-ops.ts` for `autoLayout` and titles);
+5. build the final text of the touched rule part and check it at its place with the released checks, made scope-aware (`write-checks.ts`);
+6. apply through the released `writeViewEdits` (line endings, parse, re-resolution guard).
 
 Released operations stay as they are, except the three INV-6 changes.
 
 ## Technical context
 
-- One repository: `likec4-mutator` (TypeScript library and CLI). LikeC4 / `@likec4/language-server` 1.60.0, Langium 4.4.0. The tests are Vitest through Progon on the test VMs; mutation testing is StrykerJS.
-- Build is `npm run build`. `npm run lint` runs tsc over the sources and `tests/types`, and checks the coverage matrix against `scripts/grammar-rules.ts`.
-- Package version is 0.22.0 now; this release is 0.23.0.
-- No multi-repo contracts. One stream.
+- One repository: `likec4-mutator` (TypeScript library and CLI).
+- LikeC4 / `@likec4/language-server` 1.60.0, Langium 4.4.0.
+- Tests: Vitest through Progon on the test VMs; mutation testing with StrykerJS.
+- `npm run build`; `npm run lint` runs tsc over the sources and `tests/types`, and checks the coverage matrix against the grammar with `scripts/grammar-rules.ts`.
+- The package version is 0.22.0; this release is 0.23.0.
+- There are no multi-repo contracts; the work is one stream.
 
 **Code anchors that the plan reuses:**
 
 | Area | File · symbol | Use |
 | --- | --- | --- |
-| Rule specs and patches | `src/mutator/rule-specs.ts` · `ViewRuleSpec`, `ViewRulePatch`, `StylePatch`, `CONTAINER_KINDS`, `containerAllows`, `sameWrittenParents` | new public part types; `autoLayout` patch variant; RS for `rank same` |
-| Place checks | `src/mutator/write-checks.ts` · `checkViewRule`, `checkRuleItemStructure`, `collectRuleContents` / `REFERENCE_ROLES`, `checkRuleSpec`, `checkRuleTargets`, `checkRulePatch`, `PATCH_FIELDS`, `RuleSpecPlace`, `InvalidWriteError` | located variant of the item check; split chain computation out of target check; group title and `autoLayout` patch |
-| Addresses | `src/mutator/view-address.ts` · `ruleAt`, `viewsBlockAt`, `viewsBlockStyleAt`; `src/mutator/global-ops.ts` · `globalDefinitionAt`, `globalGroup`, `globalRuleAt`, `GlobalRuleAddress` | the container part of every new address |
-| Read model | `src/query/view-index.ts` · `ViewRuleEntry` (`items`, `node`), `readRule`, `listValues`; `src/query/view-query.ts` · `PredicateReader` (`item`, `condition`, `leaf`, `whereOperator`, `withProperties`) | item indices, the flattened condition tree and `with` projection that addresses and post-conditions use |
-| Edits | `src/mutator/text-edit.ts` · `TextEdit` (`preserveLineEndings`), `withLineEnding`, `lineEndingOf`; `src/mutator/body-layout.ts` · `BodyInsertions`; `src/mutator/cst-helpers.ts` · `buildRemovalEdit`, `removalEditsForRanges`; `src/parser/grammar.ts` · `parseViewRule`, `parseRuleTargets`, `commentRanges`, `multiLineTokenRanges` | building the minimal edits |
-| Values | `src/mutator/text-values.ts` · `TextInput`, `readTextInput`, `formatTextValue`, `formatNotation`; `src/mutator/codegen.ts` · `generateRule`, `escapeString`, `formatTag`, `elementStyleEntries`, `relationshipStyleEntries`; `src/mutator/style-ops.ts` · `ElementStylePatch`, `RelationshipStylePatch` | rendering written values as the released writes render them |
-| Patterns | `src/mutator/view-ops.ts` · `updateViewRuleEdits`, `moveViewRuleEdits`, `moveViewToBlockEdits`; `src/mutator/step-ops.ts` · `updateStepEdits`; `src/mutator/cascade-ops.ts` · `planNavigateToCascade` | patch-in-place, body creation and wrapper removal patterns |
-| Literal-preserving move | `src/mutator/rename-ops.ts` · `declarationText`, `carriedLines` (private today), `indented`, `renderMovedDeclaration` | fix of `moveViewRule` (US-6, Q12) |
-| Write path | `src/mutator/mutator.ts` · `writeViewEdits` (`referenceSnapshot`, `applyEditsToFile`, `rejectChangedReferences`), `applyEditGroups`, `requireEditable`, `checkRule`, `rejectDroppingGlobalPredicates`, `ruleField` | the shared apply step of every new write |
-| Transport | `src/mutations-file.ts` · `Mutation`, `MUTATION_FIELDS`, `validateMutation`, `requireRulePatch` / `RULE_PATCH_FIELDS`, `mutationFieldPath`, `formChecks`; `src/operations/run-operation.ts` · `runOperation`; `src/cli/operation-commands.ts` | new ops; the CLI commands follow from `MUTATION_FIELDS` |
+| Rule specs and patches | `src/mutator/rule-specs.ts` · `ViewRuleSpec`, `ViewRulePatch`, `StylePatch`, `CONTAINER_KINDS`, `containerAllows`, `sameWrittenParents` | New public part types; the `updateViewRule`-only patch type; RS for `rank same`. |
+| Place checks | `src/mutator/write-checks.ts` · `checkViewRule`, `checkRuleItemStructure`, `collectRuleContents` / `REFERENCE_ROLES`, `checkRuleSpec`, `checkRuleTargets`, `checkRulePatch`, `PATCH_FIELDS`, `RuleSpecPlace`, `InvalidWriteError` | A scope-aware variant of the item check; the group title; the `autoLayout` patch. |
+| Addresses | `src/mutator/view-address.ts` · `ruleAt`, `viewsBlockAt` (`checkFile` on `block.file`), `viewsBlockStyleAt`; `src/mutator/global-ops.ts` · `globalDefinitionAt`, `globalGroup`, `globalRuleAt`, `GlobalRuleAddress` | The container part of every new address. |
+| Read model | `src/query/view-index.ts` · `ViewRuleEntry` (`items`, `node`), `readRule`, `listValues`; `src/query/view-query.ts` · `PredicateReader` (`item`, `condition`, `leaf`, `whereOperator`, `withProperties`) | Item indices, the flattened condition tree and the `with` projection used by addresses and post-conditions. |
+| Edits | `src/mutator/text-edit.ts` · `TextEdit` (`preserveLineEndings`), `withLineEnding`, `lineEndingOf`; `src/mutator/body-layout.ts` · `BodyInsertions`; `src/mutator/cst-helpers.ts` · `buildRemovalEdit`, `removalEditsForRanges`; `src/parser/grammar.ts` · `parseViewRule`, `parseRuleTargets`, `commentRanges`, `multiLineTokenRanges` | Building the minimal edits. |
+| Values | `src/mutator/text-values.ts` · `TextInput`, `readTextInput`, `formatTextValue`, `formatNotation`; `src/mutator/codegen.ts` · `generateRule`, `escapeString`, `formatTag`, `elementStyleEntries`, `relationshipStyleEntries`; `src/mutator/style-ops.ts` · `ElementStylePatch`, `RelationshipStylePatch` | Rendering written values as the released writes render them. |
+| Patterns | `src/mutator/view-ops.ts` · `updateViewRuleEdits`, `moveViewRuleEdits`; `src/mutator/step-ops.ts` · `updateStepEdits`; `src/mutator/cascade-ops.ts` · `planNavigateToCascade` | Patch-in-place, body creation and wrapper removal patterns. |
+| Literal-preserving move | `src/mutator/rename-ops.ts` · `carriedLines` (private today), `renderMovedDeclaration`, `DeclarationText` | The `moveViewRule` fix (US-6, Q12), applied to the released CST range of the rule. |
+| Write path | `src/mutator/mutator.ts` · `writeViewEdits` (`referenceSnapshot`, `applyEditsToFile`, `rejectChangedReferences`), `applyEditGroups`, `requireEditable`, `checkRule`, `rejectDroppingGlobalPredicates`, `ruleField` | The shared apply step of every new write. |
+| Transport | `src/mutations-file.ts` · `Mutation`, `MUTATION_FIELDS`, `validateMutation`, `requireRulePatch` / `RULE_PATCH_FIELDS`, `mutationFieldPath`, `formChecks`; `src/operations/run-operation.ts` · `runOperation`; `src/cli/operation-commands.ts`, `src/cli/encoding.ts` (`rejectionText`) | New ops. CLI commands are generated from `MUTATION_FIELDS`. |
+| Computed layout | `tests/helpers/likec4-model.ts` · `computedViews` (`autoLayout`, `routing`) | The computed-layout observation of US-7. |
 
-**LikeC4 1.60.0 grammar facts used by the plan** (from `npx tsx scripts/grammar-rules.ts`):
-- The item and target lists are prev-linked lists:
+**LikeC4 1.60.0 grammar facts used by the plan.** Productions are from the pinned `node_modules/@likec4/language-server/dist/generated/grammar.mjs`.
+- Lists are prev-linked:
   - `Expressions: value=ExpressionV2 ({Expressions.prev=current} ',' value=ExpressionV2?)*`;
-  - `FqnExpressions` has the same shape with `FqnExpr`.
-  - An empty position is a list node without `value`.
-- An item is `FqnExprOrWith: FqnExprOrWhere ('with' CustomElementProperties?)?`, and `FqnExprOrWhere: FqnExpr ('where' WhereElementExpression?)?`. The relation forms are the same with `RelationExprWith` / `RelationExprWhere` / `CustomRelationProperties`.
+  - `FqnExpressions` has the same shape with `FqnExpr`;
+  - an empty position is a list node without `value`.
+- An item:
+  - `FqnExprOrWith: FqnExprOrWhere ('with' CustomElementProperties?)?`;
+  - `FqnExprOrWhere: FqnExpr ('where' WhereElementExpression?)?`;
+  - the relation forms are the same, with `RelationExprWith` / `RelationExprWhere` / `CustomRelationProperties`.
 - Conditions:
-  - `WhereElementOr: And ({WhereBinaryExpression.left=current} 'or' right=And)*`, and `And` is the same over `Primary`;
-  - `Primary: '(' Expression ')' | Negation | WhereElement`, and parentheses create no AST node;
-  - `Negation: 'not' value=WhereElementExpression`, so `not` negates the whole condition that follows.
+  - `WhereElementOr: And ({WhereBinaryExpression.left=current} 'or' right=And)*`, and `And` is the same over `Primary`, so `and` binds tighter than `or`;
+  - `Primary: '(' Expression ')' | Negation | WhereElement` — parentheses create no AST node;
+  - `Negation: 'not' value=WhereElementExpression`.
 - Leaves:
-  - `EqOperator: (Eq | NotEqual) | 'is' 'not'?`, where Eq / NotEqual also accept `==` / `!==`;
+  - `EqOperator: (Eq | NotEqual) | 'is' 'not'?` (`==` / `!==` also accepted);
   - `MetadataFilterValue: String | BOOLEAN`.
-- `CustomElementProperties` / `CustomRelationProperties` hold flat properties, the style properties among them; the relation form adds `RelationshipStyleProperty` and `multiple`.
-- `ViewRuleAutoLayout: 'autoLayout' direction (rankSep=Number nodeSep=Number?)? routing=EdgeRoutingValue?`.
-- `ViewRuleGroup: 'group' title=String? '{' … '}'`.
+- Kind references by role:
+  - `ElementKindExpression.kind` → `ElementKind` only;
+  - `WhereElementKind.value` and `WhereRelationParticipantKind.value` → `DeploymentNodeOrElementKind`;
+  - `WhereRelationKind.value` → `RelationshipKind`.
+- Properties:
+  - `CustomElementProperties` and `CustomRelationProperties` hold flat properties, the style properties among them;
+  - the relation form adds `RelationshipStyleProperty` and `multiple`.
+- Rules:
+  - `ViewRuleAutoLayout: 'autoLayout' direction (rankSep=Number nodeSep=Number?)? routing=EdgeRoutingValue?`;
+  - `ViewRuleGroup: 'group' title=String? '{' … '}'`.
 
 ## Invariant gate
 
-- [x] DEV_GUIDELINES and TEST_GUIDELINES read; there is no stack guideline for TypeScript.
-- [x] Business errors → 422: not applicable, this is a library and CLI with no HTTP. Rejections are `InvalidWriteError` with a field path, as released.
-- [x] Env without silent fallbacks: not applicable, no environment variables.
+- [x] DEV_GUIDELINES and TEST_GUIDELINES are read; there is no stack guideline for TypeScript.
+- [x] Business errors → 422: not applicable (a library and CLI with no HTTP). Rejections are `InvalidWriteError` with a field path, as released.
+- [x] Env without silent fallbacks: not applicable (no environment variables).
 - [x] DB + external call → outbox: not applicable.
-- [x] API changes → documentation in the same commit: every task that adds or changes an operation updates JSDoc and the user guides for that operation in its own commit (T007, T009, T010, T011). T012 only does the release-wide docs (coverage matrix, README, version).
-- [x] Metrics, logs, secrets: not applicable, nothing is added.
+- [x] API changes → documentation in the same commit as the surface:
+  - the SDK tasks (T006, T008) ship the JSDoc of every new method;
+  - the transport tasks (T007, T009) ship the user guides of the ops they expose;
+  - T010 and T011 ship JSDoc and guides together, because each is one commit across all surfaces;
+  - T012 ships only release-wide docs (coverage matrix, README, version).
+- [x] Metrics, logs, secrets: not applicable (none added).
 
 ## Public contract (decided here; the executor does not choose)
 
-All new SDK methods are on `LikeC4Mutator` and return the released `ViewWriteResult` (`{ changedFiles }`, `[]` for a no-op). The new types are defined in `src/mutator/rule-specs.ts` (T001) and exported from `src/index.ts`.
+All new SDK methods are on `LikeC4Mutator` and return the released `ViewWriteResult` (`{ changedFiles }`, which is `[]` for a no-op). The types live in `src/mutator/rule-specs.ts` (T001) and are exported from `src/index.ts`.
 
 **Address types:**
-- `RulePartAddress { index: number; text?: string }` — an item, a target, `before`, or a style within a style group.
-- `ViewRuleItemAddress = ViewRuleAddress & { item: RulePartAddress }`.
-- `GlobalRuleItemAddress = GlobalRuleAddress & { item: RulePartAddress }`.
-- `ViewRuleTargetAddress = ViewRuleAddress & { target: RulePartAddress }`.
-- `ViewsBlockStyleTargetAddress = ViewsBlockStyleAddress & { target: RulePartAddress }`.
-- `GlobalTargetListAddress { index?: number; text?: string }` (`{}` for a global style) and `GlobalTargetAddress = GlobalTargetListAddress & { target: RulePartAddress }`.
+- `RulePartAddress { index: number; text?: string }`;
+- `ViewRuleItemAddress = ViewRuleAddress & { item: RulePartAddress }`;
+- `GlobalRuleItemAddress = GlobalRuleAddress & { item: RulePartAddress }`;
+- `ViewRuleTargetAddress = ViewRuleAddress & { target: RulePartAddress }`;
+- `ViewsBlockStyleTargetAddress = ViewsBlockStyleAddress & { target: RulePartAddress }`;
+- `GlobalTargetListAddress { index?: number; text?: string }`;
+- `GlobalTargetAddress = GlobalTargetListAddress & { target: RulePartAddress }`.
 
 **Patch types:**
 - `RuleItemPatch { expression?: string; where?: WherePatch; with?: WithPatch }`.
-- `WherePatch` is one of:
-  - `string | null` for the whole condition;
+- `WherePatch` has five forms:
+  - `string | null`;
   - `{ at: number[]; replace: string }`;
   - `{ at: number[]; remove: true }`;
   - `{ at: number[]; add: string; operator: 'and' | 'or'; position: 'before' | 'after' }`;
   - `{ at: number[]; operator?: '=' | '!=' | 'is' | 'is not' | null; value?: string | boolean | null }`.
 - `WithPatch`:
-  - text fields `title`, `description`, `technology`, `notes`, `notation`: `TextInput | null`;
+  - `title`, `description`, `technology`, `notes`, `notation`: `TextInput | null`;
   - `navigateTo`: `string | null`;
   - `multiple`: `boolean | null`;
-  - `style`: `ElementStylePatch & RelationshipStylePatch`. Applicability is checked at runtime by the item class.
-- `AutoLayoutRulePatch { kind: 'autoLayout'; direction?: ViewLayoutDirection; rankSep?: number | null; nodeSep?: number | null; routing?: ViewRouting | null }` joins the `ViewRulePatch` union.
+  - `style`: `ElementStylePatch & RelationshipStylePatch`.
+- `AutoLayoutRulePatch { kind: 'autoLayout'; direction?: ViewLayoutDirection; rankSep?: number | null; nodeSep?: number | null; routing?: ViewRouting | null }`.
+- `ViewRuleUpdatePatch = ViewRulePatch | AutoLayoutRulePatch`.
+  - Only `updateViewRule` takes `ViewRuleUpdatePatch`.
+  - The released `ViewRulePatch` union, used by `updateViewsBlockStyle` and `updateGlobalRule`, is not widened.
 
-**SDK methods** — signatures as in the spec's Contract table:
-- items: `addViewRuleItem`, `updateViewRuleItem`, `removeViewRuleItem`; `addGlobalRuleItem`, `updateGlobalRuleItem`, `removeGlobalRuleItem`;
-- targets: `addViewRuleTarget`, `updateViewRuleTarget`, `removeViewRuleTarget`; `addViewsBlockStyleTarget`, `updateViewsBlockStyleTarget`, `removeViewsBlockStyleTarget`; `addGlobalTarget`, `updateGlobalTarget`, `removeGlobalTarget`.
+**SDK methods** (signatures as in the spec's Contract table):
+- items: `addViewRuleItem`, `updateViewRuleItem`, `removeViewRuleItem`, `addGlobalRuleItem`, `updateGlobalRuleItem`, `removeGlobalRuleItem`;
+- targets: `addViewRuleTarget`, `updateViewRuleTarget`, `removeViewRuleTarget`, `addViewsBlockStyleTarget`, `updateViewsBlockStyleTarget`, `removeViewsBlockStyleTarget`, `addGlobalTarget`, `updateGlobalTarget`, `removeGlobalTarget`.
 
-**apply / CLI** — one `apply` op per SDK method under the same name. Its fields are the SDK argument names, and `opts.before` is `before`. The CLI command is the kebab-case name, generated from `MUTATION_FIELDS`.
+**`apply` and the CLI.** There is one `apply` op per SDK method under the same name. Its fields are the SDK argument names (`at` included), and `opts.before` becomes the field `before`. The CLI command is the kebab-case name with JSON-valued object flags, generated from `MUTATION_FIELDS`. `--address.<field>` is how CLI errors name a nested field (`rejectionText`), not a separate flag.
 
 ## Key design decisions
 
 | Decision | Why | Rejected |
 | --- | --- | --- |
-| New list-edit planner `src/mutator/list-edits.ts`, shared by item and target lists. It works on the CST of an `Expressions` / `FqnExpressions` list and computes ownership spans (US-1 comment rule), the boundary rule for empty positions, and the trailing comma. | US-1/US-5 define one comment-ownership rule that differs from the released cascade cut. | Reusing or changing `listItemEdits` (cascade-ops.ts): it cuts up to the next item and takes that item's leading comment, and the spec keeps its released behaviour. |
-| Ownership spans. `ownStart(i)` is the first comment after the preceding comma (for the first item, after the rule head), else the item start. `ownEnd(i)` is the end of the last comment before the comma after the item, else the item end. Removal is one of three cases. First item: `[ownStart(0), ownStart(next remaining))`. Last item: `[ownEnd(prev remaining), ownEnd(last))`. Middle item: `[ownStart(i), end of its own comma plus the whitespace up to the next token)`. Add at the end inserts `, <item>` at `ownEnd(last)`, before an authored trailing comma. Add before `j` inserts `<item>,<sep>` at `ownStart(j)`. A replacement touches only the expression's CST range. | Each case is the US-1 rule spelled as offsets. The boundary cases take the empty positions (ОСТ-2-1). | Re-rendering the list text. It loses comments and separators (INV-2). |
-| Допущение: a comment after the last item that is not followed by a comma precedes no item and belongs to none. It is kept by every write. | The spec gives ownership only to the item a comment precedes or to the item before its comma. | Giving it to the last item (removing the last item would remove it). |
-| Допущение: the separator written by an add copies the whitespace that follows the comma before the anchor item (the last item for an end add, item `j` for a before add). With no such comma it is `, `. | It keeps one-per-line and inline lists in their own style. | A fixed `, ` (it breaks multi-line lists) or the file's indent rules (`BodyInsertions` is for bodies, not lists). |
-| Located validation. `collectRuleFailures` (write-checks.ts) runs the released `checkViewRule` stages on a candidate rule text. Each failure carries its range in that text. `checkViewRule` keeps throwing the first failure, so the released messages and fields stay. A new item write checks the final item at its place, and each failure maps to the written part whose range contains it. | It is one implementation of "the checks the released writes apply" (INV-3). Attribution by range gives the US-2 fields, and untouched parts are skipped. | Per-part bespoke checks (they drift from released checks); checking the whole final rule and failing on any failure (it re-judges untouched items, against Q10). |
-| A failure inside an untouched part of the same item is ignored, unless the patch changed the expression; then it is reported on `patch.expression`. A parse failure of the final item after an expression change is on `patch.expression`. A kept `kind` leaf whose namespace or resolved declaration differs between the old and the new expression class is on `patch.expression`. `null` for a `with` field or for `where` is accepted when that field applied to the item before the write. | This is US-2 «Context of an item's parts» and ОСТ-2-4. | Re-checking kept parts on every write, against Q10. |
-| "Exactly one" for a written text (an item, an expression, a condition): parse a probe built from the final neighbours (`include <expr> where <text>`, etc.) and require the parsed node's CST range to equal the given text's range. | It rejects trailing junk, a second item or a second condition, and gives the field of that text. | A regex or token counting. |
-| Where edits are planned on the read projection. `where-edits.ts` indexes the item's condition as `PredicateReader` flattens it: every flattened path maps to its AST node and its innermost written group, and written parentheses are taken from CST tokens. After the edit the candidate is re-read with the released reader and compared with the expected flattened tree. | The spec states paths and results in the read projection, and the post-condition proves that. | AST rewrite plus regeneration (it loses spellings, parentheses and comments, against INV-2). |
-| Допущение: a mismatch between the expected and the re-read condition tree throws a plain `Error` (an internal defect), not `InvalidWriteError`. | Every input the spec allows has a defined result. A mismatch is a planner bug, not a user error. | Reporting it on `patch.where` (it would hide the defect as a user error). |
-| `with` patch by token edits (`with-edits.ts`). Text values are rendered by `formatTextValue` with `existingLiteral` of the rewritten assignment; style values by `elementStyleEntries` / `relationshipStyleEntries`. Removal uses `removalEditsForRanges` with kept line comments. The wrapper ` with { … }` is created with the first property and removed with the last, as `planNavigateToCascade` removes it. | It reuses the released value rendering and checks, so "checked as in a new rule" holds by construction. | Regenerating the whole `with { }` (it loses order and comments). |
-| Group title: `checkRuleSpec` / `checkRulePatch` stop rejecting line breaks for `group` only. A new codegen escape keeps the given line breaks and escapes `\` and `'`. The edits that carry the title literal are marked `preserveLineEndings`, and their structural breaks use the file's line ending. | This is the US-6 literal contract in LF and CRLF files. | Normalising the title's line breaks to the file EOL (US-6 forbids it). |
-| Допущение · [USER-DECISION] tab in a group title · default: a tab is still written as a space, as the released `escapeString` does. | INV-6 keeps released results for titles without line breaks. US-6 speaks about line breaks. | Writing tabs verbatim (it changes the released single-line output). |
-| `moveViewRule` renders the moved text with `declarationText` + the exported `carriedLines` + `renderMovedDeclaration(…, sourceText)` (rename-ops.ts), and inserts it with `preserveLineEndings`. | The view moves already keep lines that start inside a multiline token. One mechanism, Q12. | A new re-indenter in `moveViewRuleEdits`, which duplicates `carriedLines`. |
-| The `autoLayout` patch kind exists only in the `updateViewRule` path: in `PATCH_FIELDS` / `checkRulePatch` and in a per-op patch-kind set in `mutations-file.ts`. `updateViewsBlockStyle` and `updateGlobalRule` still reject it as an unknown kind on `patch.kind` / `rule.kind`. | US-7: "other writes reject it as they reject any unknown patch kind". | Adding it to the shared `RULE_PATCH_FIELDS` (the other ops would accept the form at decode time). |
-| Spacing values are accepted only as `Number.isSafeInteger(n) && n >= 0` and written as `String(n)`. | It gives plain decimal digits for every allowed value, `0` included. | `toFixed` / locale formatting. |
-| Допущение · [USER-DECISION] field of the non-editable rejection (INV-7) · default:<br>• add to a view: `rule`;<br>• add to a global definition: `name`;<br>• update or remove in a view or a global definition: `address`;<br>• every `views`-block target op: `block` (the released `viewsBlockAt` rejects there first, as the released block style writes do).<br>The view and global checks run explicitly with `requireEditable` before any other check of the write. | The spec's list allows both `id` and `rule`. The released add names the rule, and the released block writes name `block`. | `id` for view adds (the view is selected, but the container written is the rule); `address` for block updates (it would need a second editable-file path that bypasses `viewsBlockAt`). |
-| Item and target ops live in `LikeC4Mutator` next to the released rule writes, and share private helpers for the "resolve → plan → check → write" steps. | The released rule writes have the same shape and the same private dependencies (`writeViewEdits`, `checkRule`). | A separate service class: it would need access to private state. |
-| Допущение: phase and priority. US-1/US-2/US-5 are P1; US-3/US-4 are P2; US-6/US-7 are P3; the release is polish. | The spec gives no priority. Items and targets are the base the others patch inside. | — |
-| No `[TEST]` tasks. Stage 4 designs the tests and assigns the matrix rows. T010 and T011 update only the released tests whose expectations the INV-6 changes replace (ОСТ-2-9). | A `[TEST]` task without matrix rows is a check violation. The test plan is the Stage-4 product. | Plan-owned test tasks. |
+| A new list-edit planner, `src/mutator/list-edits.ts`, serves both item and target lists, on the CST of `Expressions` / `FqnExpressions`. | US-1 and US-5 define one comment-ownership rule that differs from the released cascade cut. | Reusing or changing `listItemEdits` (cascade-ops.ts): it cuts up to the next item, and its behaviour stays as released. |
+| Ownership spans:<br>- `ownStart(i)` is the first comment after the preceding comma (for the first item, after the rule head), else the item start.<br>- `ownEnd(i)` is the end of the last comment before the comma after the item, else the item end.<br>Removal:<br>- first item: `[ownStart(0), ownStart(next remaining))`;<br>- last item: `[B(ownEnd(prev remaining)), ownEnd(last))`;<br>- middle item: `[ownStart(i), end of its own comma + whitespace to the next token)`.<br>Add:<br>- at the end: `, <item>` at `B(ownEnd(last))`, before an authored trailing comma;<br>- before `j`: `<item>,<sep>` at `ownStart(j)`.<br>A replacement touches only the expression's CST range. `B` is the line-comment boundary (next row). | These are the US-1 rules spelled as offsets. The boundary cases take the empty positions (ОСТ-2-1). | Re-rendering the list text, which loses comments and separators (INV-2). |
+| **Line-comment boundary** (single definition, `blocks/line-comment-boundary.md`): a cut or insertion point that would fall at the end of a kept `//` comment moves past that comment's line break, to the next token. After planning, the candidate is re-tokenized and the kept tokens (items or operands, connectors, trailing comma, rule body) are compared in order; a mismatch is an internal `Error`. It applies to list edits (T003) and condition edits (T004). | A `//` comment runs to the end of its line, so a contiguous cut or a write at its end would comment out a trailing comma, the body or the new item. `buildRemovalEdit` keeps line breaks for the same reason. | Treating the comment end as a token end. |
+| Допущение: a comment after the last item that no comma follows belongs to no item and is kept. | The spec gives ownership only to the item a comment precedes, or to the item before its comma. | Giving it to the last item. |
+| Допущение: the separator of an add copies the whitespace that follows the comma before the anchor item, else `, `. | It keeps both one-per-line and inline lists in their style. | A fixed `, `; `BodyInsertions` layout. |
+| **Input shape checks** (single definition, `blocks/input-shapes.md`, module `src/mutator/part-inputs.ts`, T001): the SDK methods call them first, and `validateMutation` calls the same functions through `formChecks`. | INV-5: the same field paths on all three surfaces, including values inside a recognised `where` / `with` form. | Decoding-only checks in `mutations-file.ts`, which the direct SDK path would bypass. |
+| **Item contexts and check scopes** (single definition, `blocks/check-scopes.md`, T002):<br>- the old class addresses `null` removals;<br>- the final class checks written values;<br>- kept parts are re-checked only after an expression change.<br>Each failure has a scope (local, wrapper, duplicate `icon`, item form) that decides when it fires and on which field. | US-2 «Context of an item's parts» and ОСТ-2-4. Attribution by range alone misses the wrapper-level restrictions and over-reports the authored duplicate `icon`. | Filtering by range only; re-checking kept parts on every write (against Q10). |
+| Допущение: a `null`-only `with` patch writes no value, so the wrapper restriction (US-2) does not fire. | US-2 checks the written part; a removal writes none. | Rejecting every `with` patch in an `exclude`. |
+| `collectRuleFailures` runs the released `checkViewRule` stages and returns failures with range and scope. `checkViewRule` throws the first of them, so released messages and fields stay. | One implementation of "the checks the released writes apply" (INV-3). | Per-part bespoke checks, which would drift. |
+| "Exactly one" for a written text: parse a probe built from the final neighbours, and require the parsed node's CST range to equal the text range. The helper is `isExactlyOne` (T002), used by T004 and T006. | It rejects trailing junk, a second item and a second condition, on the field of that text. | Regex or token counting. |
+| **Condition chains** (T004):<br>- the condition is indexed as `PredicateReader` flattens it;<br>- every operand also belongs to its **written chain**: a maximal run of same-operator binaries that does not cross written parentheses (parentheses are taken from CST tokens);<br>- removing an operand takes one connector of its written chain: the one after it, or the one before it when it is the chain's last operand;<br>- the comments between the removed operand and that connector go with it;<br>- the candidate is re-read and compared with the expected flattened tree; a mismatch is an internal `Error`. | The spec states paths in the read projection and connectors in written groups. `and` / `or` precedence makes chains without parentheses (`a or b and c`). | Using the read's flattened list for the connector (it crosses written parentheses); AST rewrite plus regeneration (INV-2). |
+| The `with` patch uses token edits (`with-edits.ts`):<br>- text through `formatTextValue` with `existingLiteral`;<br>- style through `elementStyleEntries` / `relationshipStyleEntries`;<br>- removal through `removalEditsForRanges`;<br>- the wrapper is created with the first property and removed with the last, as `planNavigateToCascade` removes it. | Reuses the released value rendering. | Regenerating `with { }`. |
+| `rank same` on the final list: chains are computed per non-empty value of the final list, each value resolved alone (`targetParentChains` over the value texts), then `sameWrittenParents`. Only the written target is validated with `checkRuleTargets`. | `parseRuleTargets` drops an authored trailing empty node, so the whole list text cannot be parsed. Per-value chains keep a trailing comma and empty positions legal. | Re-parsing the final list text. |
+| Group title, line breaks:<br>- `checkRuleSpec` / `checkRulePatch` lift the single-line rejection for `group` only;<br>- a new codegen escape keeps the given line breaks;<br>- the edits that carry the literal are `preserveLineEndings`, while their structural breaks use the file's line ending. | The US-6 literal contract in LF and CRLF files. | Normalising the title's breaks to the file EOL. |
+| Group title, tabs: a title with a line break keeps tabs as given, on every line. A title without a line break is written by the released `escapeString` (tab → space). **Decision of the lead** (lc4m-64, owner's round limit), now in US-6. | Exact content for multiline titles; INV-6 for single-line ones. | Tab → space in both cases. |
+| `moveViewRule`:<br>- moves the released CST range of the rule (as today, `[cst.offset, cst.end)`);<br>- builds a `DeclarationText` from it with the exported `carriedLines` and `ownIndent`;<br>- renders it with `renderMovedDeclaration(…, sourceText)`;<br>- inserts it with `preserveLineEndings`;<br>- removes it with `buildRemovalEdit` as released. | Q12 changes only how literal lines are carried; comments outside the rule keep their released behaviour. | `declarationText`: it widens the range to the comments above and after the rule, which would duplicate or move them. |
+| Move paths (US-6 «Byte guarantee», OQ-4 → B):<br>- `moveViewRule` and `moveView` to another file keep literal bytes;<br>- `updateView({ folder })` within one file is outside the byte guarantee and keeps the released normalisation: LF and CRLF breaks inside a literal take the file's line ending, and a lone CR stays;<br>- `moveView` to the view's own file stays rejected on `file`.<br>Only `moveViewRule` changes code. | The repaired US-6 states the three paths separately. | One byte guarantee for every move. |
+| The `autoLayout` patch kind is reachable only through `updateViewRule`:<br>- in types, via `ViewRuleUpdatePatch`;<br>- in checks, via `PATCH_FIELDS.autoLayout` / `checkRulePatch`;<br>- in decoding, via per-op patch-kind sets in `mutations-file.ts`.<br>`updateViewsBlockStyle` and `updateGlobalRule` keep `ViewRulePatch` and the released kind sets. | US-7: "other writes reject it as they reject any unknown patch kind", both in typing and at the input of every transport. | Widening `ViewRulePatch` or the shared `RULE_PATCH_FIELDS`. |
+| Spacing values are accepted only as `Number.isSafeInteger(n) && n >= 0` and written as `String(n)`. | Plain decimal digits, `0` included. | Locale or `toFixed` formatting. |
+| **Non-editable file and check order** (single definition, `blocks/non-editable-order.md`):<br>- for the new view and global operations, the field is `rule` for a view add, `name` for a global add and `address` for an update or remove, checked right after the view or the global definition is selected, before any other address, guard or value check;<br>- every `views`-block write rejects on `block.file`, checked by the released `viewsBlockAt` before `block.index`;<br>- the released operations keep their fields and order.<br>**Decision of the lead** (lc4m-64, owner's round limit), now in INV-7. | One field per operation, as in INV-7. | `id` for view adds; `address` for block updates. |
+| Kind references by role (INV-7):<br>- element kinds are valid in `element.kind`, in the `kind` leaf of an element predicate and in `source.kind` / `target.kind`;<br>- deployment node kinds are valid only in those leaves;<br>- a deployment-node-only kind in `element.kind` keeps the released rejection;<br>- a `renameKind` to or from a name that is both an element kind and a deployment node kind, used in those shared leaves, keeps its released rejection;<br>- the released checks (`REFERENCE_ROLES`, `view-resolver.ts`) already make these distinctions, so no new role is added. | The grammar's `element.kind` references `ElementKind` only. | One kind namespace for every place. |
+| Item and target ops live in `LikeC4Mutator` next to the released rule writes, with shared private helpers. | The same private dependencies (`writeViewEdits`, `checkRule`). | A separate service class. |
+| Допущение: phases and priorities are US-1, US-2 and US-5 → P1; US-3 and US-4 → P2; US-6 and US-7 → P3; the release → polish. | The spec gives no priority. | — |
+| No `[TEST]` tasks. Stage 4 designs the tests. T010 and T011 change only the released test expectations that the INV-6 changes replace (ОСТ-2-9). Each task gate names the classes that the test plan must cover. | A `[TEST]` task without matrix rows is a check violation. | Plan-owned test tasks. |
 
 ## Complexity Tracking
 
 | Addition | Why | Without it |
 | --- | --- | --- |
-| `src/mutator/list-edits.ts` | One list-edit rule for items and targets (US-1/US-5). | Two copies of the ownership logic in the item and target ops. |
-| `src/mutator/where-edits.ts` | The flattened-path addressing, the parentheses rules and the post-condition. | Condition logic spread over the mutator. |
-| `src/mutator/with-edits.ts` | Field-by-field patch with duplicates, the `summary` spelling, `icon` and wrapper rules. | The same logic inlined in the item op. |
-| `collectRuleFailures` (located failures) | It attributes failures to written parts. | A second, diverging copy of the place checks. |
+| `src/mutator/part-inputs.ts` | One shape check for the SDK and the transports (INV-5). | Diverging field paths between the SDK and `apply`. |
+| `src/mutator/list-edits.ts` | One list-edit rule for items and targets. | Two copies of the ownership logic. |
+| `src/mutator/where-edits.ts` | Written-chain addressing, the parentheses rules, the post-condition. | Condition logic spread over the mutator. |
+| `src/mutator/with-edits.ts` | Duplicates, the `summary` spelling, `icon`, the wrapper. | The same logic inlined in the item op. |
+| `collectRuleFailures` with scopes | Attributes failures to written parts. | A second copy of the place checks. |
 
 No new dependency.
 
 ## Phases
 
-### Phase Foundational (BLOCKING) — contract types, addressing, located checks, list edits
+### Phase Foundational (BLOCKING) — contract types, input shapes, addressing, scope-aware checks, list edits
 
-### T001 · Public part types and addressing of items, targets and lists
-- Paths: `src/mutator/rule-specs.ts`, `src/mutator/view-address.ts`, `src/mutator/global-ops.ts`, `src/index.ts`.
-- Mechanism:
-  - the types of «Public contract», with the `AutoLayoutRulePatch` variant added to `ViewRulePatch`;
-  - `itemAt(rule, address, field)` and `targetAt(list, address, field)`. They take indices from `ViewRuleEntry.items` / the read targets, check the `text` guard, and report errors on `<field>.index` / `<field>.text`;
-  - `globalTargetListAt(definition, at, field)`: a global style has `at = {}`; a style group requires `at.index`, and `index` given for a global style, or missing for a style group, is rejected on `at` / `address`;
-  - `blockStyleListAt`, which rejects a `global style` reference on `style` / `address`.
-- Requirements: US-1, US-5, INV-1, Contract rows.
-- Gate (class): every address level (rule, shared style, style within a group, item, target, `before`) resolves by index against the current state. A `text` mismatch is rejected on that level's `.text`. A kind without a list is rejected on `address` (update/remove) or `rule` / `style` (add). Build and lint are green.
+### T001 · Public part types, input shape checks and addressing of items, targets and lists
+- Paths:
+  - `src/mutator/rule-specs.ts`: the types of «Public contract»;
+  - `src/mutator/part-inputs.ts`: new, the input shape checks;
+  - `src/mutator/view-address.ts` and `src/mutator/global-ops.ts`: `itemAt`, `targetAt`, `blockStyleListAt`, `globalTargetListAt` and `globalPredicateRuleAt`, with `.index` / `.text` errors;
+  - `src/index.ts`: the exports.
+- Requirements: US-1, US-5, US-7 (type), INV-1, INV-5, Contract rows.
+- Gate (class):
+  - every address level resolves by index against the current state, and a stale `text` is rejected on that level's `.text`;
+  - every recognised input form with a bad value is rejected on that value's field;
+  - `ViewRuleUpdatePatch` is the only public type that carries `autoLayout`.
 
-### T002 · Located rule-part checks and written parent chains
+### T002 · Scope-aware rule-part checks and per-value parent chains
 - Path: `src/mutator/write-checks.ts`.
 - Mechanism:
-  - `collectRuleFailures(rule, place, resolver, workspace, options)` returns `{ range, detail }[]` from the released `checkViewRule` stages (form, structure, references, declarations, `with` bodies); `checkViewRule` throws the first failure, so it is unchanged;
-  - `checkRuleItemAt(finalItem, writtenRanges, context)` maps failures to written-part fields and handles the expression-change context: kept parts go to `patch.expression`, and `kind`-leaf namespace and declaration are compared between the old and the new expression class;
-  - `targetParentChains(targets, place, resolver)` is extracted from `checkRuleTargets` and does not fail; `checkRuleTargets` uses it.
-- Requirements: US-2, INV-3, SC-002, ОСТ-2-4.
-- Gate (class): every released place restriction is reachable through the located API with the same message. The released write tests stay unchanged. Failures in untouched ranges are ignored when the expression is kept.
+  - `collectRuleFailures` returns failures with range and scope; `checkViewRule` throws the first of them;
+  - `checkRuleItemAt` applies the item contexts and check scopes;
+  - `isExactlyOne`;
+  - `targetParentChains` works over value texts.
+- Requirements: US-2, US-5, INV-3, SC-002, ОСТ-2-4.
+- Gate (class):
+  - every released place restriction is produced with its released message;
+  - the released write tests stay unchanged;
+  - every scope fires exactly under its definition;
+  - chains of a list with a trailing comma or empty positions are those of its non-empty values.
 
 ### T003 · Minimal list edits for item and target lists
 - Path: `src/mutator/list-edits.ts` (new).
-- Mechanism: `listLayout(listNode, text)` gives the items, separating commas, empty positions, the trailing comma and the comment ownership spans. Over it: `removeListItemEdit`, `addListItemEdit` (end / before) and `replaceListItemEdit` (expression range only), per «Key design decisions».
+- Mechanism: `listLayout`, ownership spans, the line-comment boundary and the re-tokenize post-condition, plus remove, add and replace.
 - Requirements: US-1, US-5, SC-001, SC-005, ОСТ-2-1.
-- Gate (class): for every list shape the result follows the US-1 rule and has no new leading, doubled, empty-position or trailing comma. The shapes are one line and multi-line, comments before / after / between, an authored trailing comma, and empty positions at the boundary and inside.
+- Gate (class): every list shape follows the US-1 rule and creates no stray comma. This covers kept `//` comments next to a cut at the boundary, together with a boundary empty position and a trailing comma.
 
 ### Phase US-1 / US-2 / US-3 / US-4 — item writes
 
 ### T004 · Condition tree edit planner
-- Path: `src/mutator/where-edits.ts` (new); a probe parse helper in `src/parser/grammar.ts` if `parseViewRule` cannot parse the probe.
-- Mechanism:
-  - `conditionIndex(itemNode, text)` gives each flattened path → node, its innermost written group, and its written parentheses;
-  - `planWherePatch(item, patch, relation)` → `{ edits, expectedTree, writtenRanges }` for each `WherePatch` form:
-    - whole set / replace / remove (` where …` after the expression);
-    - replace;
-    - remove with one connector of the innermost written group;
-    - add (join a same-operator list or form a two-operand group);
-    - leaf patch with the operator / value / metadata-comparison rules (string quoted, boolean bare, tag through `formatTag`);
-  - parentheses are added only for the three US-3 cases;
-  - after the edit the candidate is re-read with `PredicateReader` and compared with `expectedTree`.
+- Path: `src/mutator/where-edits.ts` (new).
+- Mechanism: written-chain index, the edit forms, parentheses only in the three US-3 cases, and the re-read post-condition.
+- Uses `isExactlyOne` (T002) and the line-comment boundary helper (T003), with explicit edges to both.
 - Requirements: US-3, SC-003, ОСТ-2-5.
-- Gate (class): each node edit on flat lists, lists across written parentheses, mixed operators and `not` reads back as the expected flattened tree. Every unrelated token is kept. Invalid paths, root or only-`not`-operand removal, a non-leaf leaf patch and invalid leaf combinations are rejected on their `patch.where.*` field.
+- Gate (class):
+  - first and last operands of nested chains, with and without written parentheses;
+  - mixed precedence (`a or b and c`);
+  - comments next to the removed connector;
+  - `not`;
+  - each case reads back as the expected tree, and unrelated tokens are kept.
 
 ### T005 · `with` property patch planner
 - Path: `src/mutator/with-edits.ts` (new).
-- Mechanism: `planWithPatch(item, patch, relation, file)` → `{ edits, writtenRanges }`:
-  - a value rewrites the last assignment of the field (`summary` / `description` are one field) or appends a property;
-  - `null` removes every assignment;
-  - `style.icon` leaves exactly one `icon`;
-  - the wrapper is created and removed with the first and last property;
-  - the US-4 rejections: empty `style`, empty element `notation`, empty `{ md }` for `title` / `technology` / `notation`, `{ txt }` with a line break, and an inapplicable field.
-- Requirements: US-4, SC-004.
-- Gate (class): every element and relation field and style field can be set, replaced and removed, and reads back through the released projection. Unpatched properties, their order, separators and comments are byte-identical.
+- Mechanism: `planWithPatch(item, patch, { oldClass, finalClass })`. `null` removals are addressed by the old layout and class; written values are rendered and checked for applicability by the final class.
+- Requirements: US-4, SC-004, ОСТ-2-4.
+- Gate (class):
+  - every element and relation field and style field can be set, replaced and removed;
+  - unpatched properties are byte-identical;
+  - the relation → element and element → relation transitions accept the removal of an old-class field and the write of a new-class field in one patch.
 
-### T006 · Item writes in the SDK (views and global groups)
+### T006 · Item writes in the SDK (views and global groups), with JSDoc
 - Path: `src/mutator/mutator.ts`.
-- Mechanism: six methods on the item contract. Each one does the following:
-  - explicit `requireEditable` on its container field (Допущение above);
-  - rule via `ruleAt` / `globalRuleAt`; a kind without items is rejected on `address` / `rule`;
-  - item via `itemAt`;
-  - compose the final item from the expression, `where` (T004) and `with` (T005) plans;
-  - `checkRuleItemAt` at the view or global place, with the global-scope checks whether or not a view uses the group;
-  - list edits via T003; removing the only item is rejected on `address.item`;
-  - `writeViewEdits` with `removed` = the replaced or removed subtree;
-  - an unchanged source gives `changedFiles: []`.
-- Requirements: US-1, US-2, SC-001, SC-002, INV-1…INV-4, INV-7, ОСТ-2-4, ОСТ-2-8.
-- Gate (class): in each container of Scope, add / replace / remove reads back as requested. Each US-2 place restriction rejects on its field and writes nothing. Names written by item writes behave under the released rename, move and remove (cascade included) as names written by `addViewRule`.
+- Mechanism, in order:
+  1. input shapes (T001);
+  2. container selection plus the non-editable check;
+  3. addresses;
+  4. composition of the T003, T004 and T005 plans with both contexts;
+  5. `checkRuleItemAt`;
+  6. `writeViewEdits`.
+- Requirements: US-1, US-2, SC-001, SC-002, SC-008, INV-1…INV-4, INV-7, ОСТ-2-4, ОСТ-2-8.
+- Gate (class):
+  - add, replace and remove in each container of Scope;
+  - every US-2 restriction is rejected on its field;
+  - both expression transitions work;
+  - a read-only file is rejected on `rule` / `name` (add) or `address` (update/remove) right after the view or definition is selected, with correct and with stale nested addresses, in all three transports;
+  - INV-7 holds role by role for names written by item writes: deployment kinds only in the element-predicate `kind` and `source.kind` / `target.kind` leaves, a deployment-only kind in `element.kind` rejected, and the released `renameKind` rejection for a name shared by both kind types kept.
 
 ### T007 · Item writes in `apply` and the CLI, with guides
-- Paths: `src/mutations-file.ts`, `src/operations/run-operation.ts`, `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `docs/guides/cli.md`, `docs/guides/write-behavior.md`, `CHANGELOG.md`.
-- Mechanism:
-  - `Mutation` interfaces and `MUTATION_FIELDS` entries (with `before`);
-  - `validateMutation` shape checks for `WherePatch` / `WithPatch`: a value inside a recognised shape is rejected on its own field;
-  - `runOperation` cases;
-  - guide sections;
-  - `[Unreleased]` entries for lc4m-15.65, lc4m-15.66 and lc4m-15.68.
-- Requirements: US-1…US-4, INV-5, SC-008, ОСТ-2-6.
-- Gate (class): every item op has the same inputs and field paths in the SDK, the CLI and `apply`. Batch errors are prefixed `mutations[i].`. A late batch rejection writes nothing.
+- Paths: `src/mutations-file.ts`, `src/operations/run-operation.ts`, the guides and `CHANGELOG.md`.
+- Mechanism: the ops and `validateMutation` through the shared T001 shape checks, plus `runOperation`.
+- Requirements: US-1…US-4, INV-5, SC-004, SC-008, ОСТ-2-6.
+- Gate (class):
+  - identical inputs and field paths in the SDK, the CLI and `apply`, including a recognised `where` / `with` object with an error on a child field and the `patch.with.style` rejection;
+  - top-level `before` in a batch;
+  - a late batch rejection writes nothing.
 
 ### Phase US-5 — target writes
 
-### T008 · Target writes in the SDK (view rules, `views`-block styles, global styles)
+### T008 · Target writes in the SDK (view rules, `views`-block styles, global styles), with JSDoc
 - Path: `src/mutator/mutator.ts`.
-- Mechanism: nine methods on the target contract.
-  - The list is selected by `ruleAt` (a `style` / `rank` rule), by `viewsBlockAt` + `blockStyleListAt`, or by `globalDefinitionAt` + `globalTargetListAt`.
-  - The written target is checked by `checkRuleTargets` at the released place (view; `{ scope: 'global', container: 'styleGroup', node }` for global styles; the block's view-less place for a `views` block).
-  - A written `rank same` runs `sameWrittenParents` on the final list's `targetParentChains`. Its failure is on `address.target` for an update or remove, and on `target` for an add.
-  - List edits come from T003; removing the only target is rejected on `address.target`.
-  - The write goes through `writeViewEdits`.
-- Requirements: US-5, SC-005, INV-1…INV-4, INV-7, ОСТ-2-1, ОСТ-2-8.
-- Gate (class): in every target container a target is added, replaced and removed with the released target checks and the deployment target rules. A duplicate global name is rejected on `name`.
+- Mechanism: list selection with the non-editable check, then `checkRuleTargets` on the written target, `rank same` on the per-value chains of the final list, T003 list edits and `writeViewEdits`.
+- Requirements: US-5, SC-005, SC-008, INV-1…INV-4, INV-7, ОСТ-2-1, ОСТ-2-8.
+- Gate (class):
+  - add, replace and remove in every target container;
+  - `rank same` is compatible or incompatible with a trailing comma and inner empty positions kept;
+  - a read-only file is rejected on `rule` / `name` / `address` right after the view or definition is selected, and on `block.file` before `block.index` for blocks, with correct and stale nested addresses, in all three transports;
+  - deployment target rules hold.
 
 ### T009 · Target writes in `apply` and the CLI, with guides
-- Paths: `src/mutations-file.ts`, `src/operations/run-operation.ts`, `docs/guides/view-rules.md`, `docs/guides/views.md`, `docs/guides/batch-mutations.md`, `docs/guides/cli.md`, `docs/guides/write-behavior.md`, `CHANGELOG.md`.
-- Mechanism: the same as T007 for the nine target ops (`at`, `style`, `block`, `before` fields), plus the `[Unreleased]` entry for lc4m-15.67.
+- Paths: `src/mutations-file.ts`, `src/operations/run-operation.ts`, the guides and `CHANGELOG.md`.
 - Requirements: US-5, INV-5, SC-005, SC-008, ОСТ-2-6.
-- Gate (class): parity of inputs and field paths across the SDK, the CLI and `apply` for every target op.
+- Gate (class): parity of inputs and paths for every target op. This includes `--at '{}'`, a non-first style of a group without `before`, a top-level `before` in a batch, and a mismatched `text` at every level.
 
 ### Phase US-6 / US-7 and Polish — titles, `autoLayout`, release
 
 ### T010 · Multiline group titles and literal-preserving `moveViewRule`
-- Paths: `src/mutator/write-checks.ts`, `src/mutator/codegen.ts`, `src/mutator/view-ops.ts`, `src/mutator/rename-ops.ts`, `src/mutator/mutator.ts`, `tests/mutator/view-styles-write.test.ts`, `tests/mutator/view-rules-update.test.ts`, `docs/guides/view-rules.md`, `docs/guides/write-behavior.md`, `CHANGELOG.md`.
-- Mechanism:
-  - the group-only lift of `singleLine` in `checkRuleSpec` / `checkRulePatch`;
-  - `generateRule(indent, spec, step, eol)` with a title escape that keeps line breaks;
-  - `preserveLineEndings` on the add / replace / group-patch edits that carry a title literal;
-  - `moveViewRuleEdits` through `carriedLines` + `renderMovedDeclaration`;
-  - the released expectations of a rejected group title with a line break are replaced by the new results, and the neighbouring rejections stay;
-  - `[Unreleased]` Added and Fixed entries for lc4m-15.64.
+- Paths: `src/mutator/write-checks.ts`, `src/mutator/codegen.ts`, `src/mutator/view-ops.ts`, `src/mutator/rename-ops.ts`, `src/mutator/mutator.ts`, two released test files, the guides and `CHANGELOG.md`.
 - Requirements: US-6, SC-006, INV-6, ОСТ-2-2, ОСТ-2-3, ОСТ-2-9.
-- Gate (class): every multiline `title` / `notation` / `notes` literal is byte-identical after each US-6 write and move, in LF and CRLF files. A title with a line break is written with exactly the given content.
+- Gate (class), the three move paths checked separately:
+  - `moveViewRule` (same and different depth) and `moveView` to another file (LF ↔ CRLF) keep literal bytes;
+  - `updateView({ folder })` within a file is outside the byte guarantee: matching breaks stay byte for byte, and with mixed endings LF and CRLF breaks take the file's line ending while a lone CR stays, as released;
+  - `moveView` to the view's own file is rejected on `file`;
+  - comments outside the moved rule behave as released;
+  - tabs in multiline titles are kept, and tab → space applies to single-line titles.
 
 ### T011 · `autoLayout` patch kind of `updateViewRule`
-- Paths: `src/mutator/write-checks.ts`, `src/mutator/view-ops.ts`, `src/mutator/mutator.ts`, `src/mutations-file.ts`, `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `CHANGELOG.md`.
-- Mechanism:
-  - `PATCH_FIELDS.autoLayout` and the US-7 checks in `checkRulePatch` (`direction` not null, non-empty patch, safe integers, `nodeSep` requires `rankSep` on the final rule);
-  - the `autoLayout` branch of `updateViewRuleEdits` with token edits in grammar order;
-  - per-op patch-kind sets in `mutations-file.ts`;
-  - `[Unreleased]` entry for lc4m-15.69.
+- Paths: `src/mutator/write-checks.ts`, `src/mutator/view-ops.ts`, `src/mutator/mutator.ts` (`updateViewRule` takes `ViewRuleUpdatePatch` from T001), `src/mutations-file.ts`, `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `docs/guides/write-behavior.md` (the `updateViewRule` row, line 247 today) and `CHANGELOG.md`.
 - Requirements: US-7, SC-007, INV-4, INV-6, ОСТ-2-7, ОСТ-2-9.
-- Gate (class): each field can be set, replaced and removed (optional ones) on any `autoLayout` rule. The rule's own read reports exactly the written fields. The other patch ops still reject the kind.
+- Gate (class), with two separate observations:
+  - the rule's own read `rules[i].autoLayout`;
+  - the computed layout (`computedViews` `autoLayout` / `routing`) on a non-last and on the last rule, a written `0`, body `routing` precedence, and removal of the last rule's `routing`.
+- The other ops reject the kind in typing and at every transport's input.
 
 ### T012 · Coverage matrix, README and release 0.23.0
 - Paths: `docs/likec4-coverage.md`, `README.md`, `CHANGELOG.md`, `package.json`, `package-lock.json`.
-- Mechanism:
-  - update the coverage rows for the shipped writes: `ViewRuleGroup` title, `ViewRuleAutoLayout` parts, `Expressions` / `FqnExpressions`, `Where*`, `EqOperator`, `MetadataFilterValue`, `CustomElementProperties` / `CustomRelationProperties` and their properties in `with`;
-  - the header version and the README «What's new in 0.23.0»;
-  - move `[Unreleased]` to `## [0.23.0] - <date>` keeping every task id;
-  - version 0.23.0.
 - Requirements: SC-008, Q9.
-- Gate (class): the matrix and the guides describe the shipped contract, and `npm run lint` passes.
+- Gate (class): the matrix and the README describe the shipped contract, and `npm run lint` passes.
 
 ## Streams and groups
 
 | Stream | Repository | Group | Tasks in order | Group rationale |
 | --- | --- | --- | --- | --- |
-| likec4-mutator | likec4-mutator | G-foundation | T001, T002, T003 | Foundation of every new write: contract types and addresses, located checks, list edits. Each later group depends only on it. |
-| likec4-mutator | likec4-mutator | G-items | T004, T005, T006, T007 | One mechanism: the item write. The `where` and `with` planners feed the single `updateViewRuleItem` composition, and transport follows the SDK. |
-| likec4-mutator | likec4-mutator | G-targets | T008, T009 | One mechanism: target lists in every container, SDK then transport. |
-| likec4-mutator | likec4-mutator | G-layout-release | T010, T011, T012 | Rule-level writes outside item and target lists (group title, rule move, `autoLayout` patch), followed by the release pass that documents the whole shipped contract. The release is too small for its own group. |
+| likec4-mutator | likec4-mutator | G-foundation | T001, T002, T003 | The foundation of every new write: contract types and input shapes, addresses, scope-aware checks, list edits. Each later group depends only on it. |
+| likec4-mutator | likec4-mutator | G-items | T004, T005, T006, T007 | One mechanism: the item write. The `where` and `with` planners feed the single item update composition, and transport follows the SDK. |
+| likec4-mutator | likec4-mutator | G-targets | T008, T009 | One mechanism: target lists in every container, SDK first, then transport. |
+| likec4-mutator | likec4-mutator | G-layout-release | T010, T011, T012 | Rule-level writes outside item and target lists, then the release pass. The release alone is too small for its own group. |
 
 ## Dependencies and build order
 
-- One stream, so the groups run strictly in the order above.
-- G-foundation runs first. T001 has no prerequisites. T002 and T003 wait for T001: they use the address and patch types.
+- One stream; the groups run strictly in the order above.
+- G-foundation: T001 first; T002 and T003 wait for T001.
 - G-items:
-  - T004 and T005 wait for T001;
+  - T004 waits for T001 (types and shapes), T002 (`isExactlyOne`) and T003 (line-comment boundary);
+  - T005 waits for T001 and T002 (contexts and scopes);
   - T006 waits for T002, T003, T004 and T005;
   - T007 waits for T006.
 - G-targets: T008 waits for T001, T002 and T003; T009 waits for T008.
 - G-layout-release:
   - T010 has no foundation dependency;
-  - T011 waits for T001, which holds the `AutoLayoutRulePatch` type;
-  - T012 waits for T010 and T011 inside its group.
-  - T012 also runs after G-items and G-targets because of the stream order. It has no edge to them, because a group's external edges go only to foundation.
-- Shared files are edited in stream order, never in parallel: `mutator.ts` (T006, T008, T010, T011), `mutations-file.ts` (T007, T009, T011) and `write-checks.ts` (T002, T010, T011).
+  - T011 waits for T001 (`AutoLayoutRulePatch`, `ViewRuleUpdatePatch`);
+  - T012 waits for T010 and T011.
+  - T012 also follows G-items and G-targets by stream order. It has no edge to them, because a group's external edges go only to foundation.
+- Shared files are edited in stream order, never in parallel:
+  - `mutator.ts`: T006, T008, T010, T011;
+  - `mutations-file.ts`: T007, T009, T011;
+  - `write-checks.ts`: T002, T010, T011;
+  - `rule-specs.ts`: T001 only.
 
 ## Delivery strategy
 
-- MVP: G-foundation + G-items. It covers predicate items, conditions and `with` in all containers, through all three transports.
-- STOP & VALIDATE after T007 with the narrow unit run of the item tests through Progon.
-- Then G-targets. STOP & VALIDATE after T009.
-- Then T010–T011, and the full unit run.
-- Then T012. Mutation is the final gate on the whole diff; the command is in the project's `## Тестирование` section.
+- MVP is G-foundation plus G-items. STOP & VALIDATE after T007 with the narrow unit run of the item tests through Progon.
+- Then G-targets, with STOP & VALIDATE after T009.
+- Then T010 and T011 and the full unit run, then T012.
+- Mutation is the final gate on the whole diff. The command comes from the project's `## Тестирование` section.
 
 ## Risks and rollback
 
-- The located-failure refactor of `checkViewRule` (T002) could shift a released message or field. Mitigation: `checkViewRule` stays a thin wrapper that throws the first collected failure, and the released write tests must pass unchanged.
-- The condition planner could diverge from `PredicateReader` flattening. Mitigation: the re-read post-condition fails loudly instead of writing a wrong tree.
-- The `moveViewRule` change touches a released operation. Mitigation: it reuses the `carriedLines` path that is already proven by the view moves, and it is recorded in the CHANGELOG.
-- Rollback: every task is one commit on the feature branch; revert the commits of the affected group. G-foundation is additive and only backs the new writes.
+- The scope-aware refactor of `checkViewRule` (T002) could shift a released message or field. `checkViewRule` stays a thin wrapper that throws the first collected failure, and the released write tests must pass unchanged.
+- The list and condition planners could diverge from the parser or the read. The re-tokenize and re-read post-conditions fail loudly instead of writing a wrong result.
+- The `moveViewRule` change touches a released operation. It keeps the released range and comment behaviour, changes only how literal lines are carried, and is recorded in the CHANGELOG.
+- Rollback: every task is one commit on the feature branch, so revert the commits of the affected group. G-foundation is additive.
 
 ## Known residuals
 
-- ОСТ-2-1 · BLOCKER · closed by mechanism: the list boundary rule in T003, applied by T006 / T008.
-- ОСТ-2-2 · BLOCKER · closed by mechanism: T010. `moveViewRule` uses `carriedLines`, a `moveView` to another file keeps the bytes as released, and a move within one file keeps the released normalization (OQ-4 → B).
-- ОСТ-2-3 · MAJOR · closed: the read of a group title stays the released `toSingleLine(removeIndent)` projection. T010 writes the literal only.
-- ОСТ-2-4 · MAJOR · closed by mechanism: the expression-change context in T002, applied by T006.
-- ОСТ-2-5 · MAJOR · closed by mechanism: the innermost-written-group connector in T004.
-- ОСТ-2-6 · MAJOR · closed by mechanism: transport shapes and fields in T007 / T009.
-- ОСТ-2-7 · MAJOR · closed by mechanism: T011 changes only the rule. The computed layout keeps LikeC4's rules.
-- ОСТ-2-8 · MAJOR · closed by mechanism: T006 / T008. Written text is the released form; the non-editable field is decided by the Допущение with [USER-DECISION] in «Key design decisions».
-- ОСТ-2-9 · MAJOR · closed by mechanism: T010 / T011 replace only the INV-6 expectations.
-- ОСТ-2-10 · MAJOR · closed: every round-3 edit of the spec is traced to a task in the table below.
+Every ОСТ-2 line is closed by a task:
+- ОСТ-2-1 · BLOCKER · closed by T003 (ownership spans, list boundary, line-comment boundary), applied by T006 and T008.
+- ОСТ-2-2 · BLOCKER · closed by T010: the three move paths are separate, and only `moveViewRule` changes, over its released CST range (OQ-4 → B).
+- ОСТ-2-3 · MAJOR · closed by T010: the read of a group title stays the released projection, and T010 writes the literal only.
+- ОСТ-2-4 · MAJOR · closed by T002 (contexts and scopes), T005 (old and final classes) and T006 (composition).
+- ОСТ-2-5 · MAJOR · closed by T004 (written chains, connector and its comments).
+- ОСТ-2-6 · MAJOR · closed by T001 (shared shape checks), T007 and T009 (transport).
+- ОСТ-2-7 · MAJOR · closed by T011 (the rule read and the computed layout observed separately).
+- ОСТ-2-8 · MAJOR · closed by T006 and T008: non-editable order and fields by the lead's decision, kinds by role, and icon and cascade outcomes as released.
+- ОСТ-2-9 · MAJOR · closed by T010 and T011, which replace only the INV-6 expectations.
+- ОСТ-2-10 · MAJOR · closed: every round-3 edit of the spec traces to a task below.
+
+Stage 3 closed at the owner's round limit (1 round, one critic). Every ≥MAJOR finding of that round was triaged and edited into this plan; the edits were not criticised again. The carrier of every line is the test-plan critique.
+- ОСТ-3-1 · BLOCKER · лимит владельца · этап 3, круг 1 · a boundary list edit next to a kept `//` comment must keep the line break after it and re-tokenize the list and the rule body (T003) → носитель: критика тест-плана
+- ОСТ-3-2 · BLOCKER · лимит владельца · этап 3, круг 1 · three move paths: `updateView({ folder })` in one file normalizes LF/CRLF and keeps a lone CR, `moveView` to its own file is rejected on `file`, `moveViewRule` and `moveView` to another file keep literal bytes (T010, spec 154e556) → носитель: критика тест-плана
+- ОСТ-3-3 · MAJOR · лимит владельца · этап 3, круг 1 · `moveViewRule` moves its released CST range and keeps the released behaviour of comments outside the rule (T010) → носитель: критика тест-плана
+- ОСТ-3-4 · MAJOR · лимит владельца · этап 3, круг 1 · a composed item patch addresses `null` by the old context and checks written values by the final one, both transition directions (T005, T006) → носитель: критика тест-плана
+- ОСТ-3-5 · MAJOR · лимит владельца · этап 3, круг 1 · every check failure has a scope (local, `with` wrapper, `icon` duplicate, item form); a patch writing any `with` field runs the wrapper check, and a `with` patch of only `null` values does not (author's assumption) (T002) → носитель: критика тест-плана
+- ОСТ-3-6 · MAJOR · лимит владельца · этап 3, круг 1 · condition connectors come from operator chains bounded by written parentheses (`a or b and c`), first and last operands, comments next to the cut (T004) → носитель: критика тест-плана
+- ОСТ-3-7 · MAJOR · лимит владельца · этап 3, круг 1 · one shape check shared by the SDK and both transports: `patch.where.position`, global `type`, `at` without `index`, `--at '{}'`, a top-level batch `before`, `patch.with.style` under SC-004 (T001, T007, T009) → носитель: критика тест-плана
+- ОСТ-3-8 · MAJOR · лимит владельца · этап 3, круг 1 · the `autoLayout` patch is observed in the rule read and separately in the computed layout: not-last and last rule, a written `0`, view-body `routing`, removed `routing` (T011) → носитель: критика тест-плана
+- ОСТ-3-9 · MAJOR · лимит владельца · этап 3, круг 1 · non-editable field and order: `rule` / `name` / `address` right after the view or definition is selected, `block.file` before `block.index`, with valid and stale nested addresses in SDK, CLI and batch (T006–T009) → носитель: критика тест-плана
+- ОСТ-3-10 · MAJOR · лимит владельца · этап 3, круг 1 · kinds by role: a deployment-only kind is rejected in `element.kind` and accepted in the `kind`, `source.kind` and `target.kind` leaves; the released `renameKind` rejection for a shared name and the library-icon binding stay (T002, T006) → носитель: критика тест-плана
+- ОСТ-3-11 · MAJOR · лимит владельца · этап 3, круг 1 · only `updateViewRule` takes `ViewRuleUpdatePatch`; `updateViewsBlockStyle` and `updateGlobalRule` keep their released type and fields (T001, T011) → носитель: критика тест-плана
+- ОСТ-3-12 · MAJOR · лимит владельца · этап 3, круг 1 · `rank same` parent chains come from each non-empty value of the final list, with an authored trailing comma and inner empty positions (T002, T008) → носитель: критика тест-плана
+- ОСТ-3-13 · MAJOR · лимит владельца · этап 3, круг 1 · the lead's decisions on the limit round: a tab in a title with a line break is kept and a single-line title keeps the released tab-to-space; the non-editable fields of ОСТ-3-9 (T010, T006–T009) → носитель: критика тест-плана
+- ОСТ-3-14 · MAJOR · лимит владельца · этап 3, круг 1 · правка последнего круга без критики: all plan edits of round 1 and the spec repair 1 edits after its targeted re-critique (US-6 byte guarantee, INV-7 and Errors order, kind leaves) → носитель: критика тест-плана
 
 ## Spec traceability
 
@@ -325,19 +375,19 @@ No new dependency.
 | US-1 · SC-001 | T001, T003, T006, T007 |
 | US-2 · SC-002 | T002, T006, T007 |
 | US-3 · SC-003 | T004, T006, T007 |
-| US-4 · SC-004 | T005, T006, T007 |
+| US-4 · SC-004 | T005, T006, T007 (incl. `patch.with.style` named in SC-005) |
 | US-5 · SC-005 | T001, T002, T003, T008, T009 |
-| US-6 · SC-006 | T010 |
+| US-6 · SC-006 (three move paths, tabs) | T010 |
 | US-7 · SC-007 | T001, T011 |
 | SC-008 | T006, T007, T008, T009, T010, T011, T012 |
 | INV-1 | T001, T006, T008 |
 | INV-2 | T003, T004, T005, T006, T008, T011 |
 | INV-3 | T002, T006, T008 |
 | INV-4 | T003, T004, T011 |
-| INV-5 | T007, T009 |
+| INV-5 | T001, T007, T009 |
 | INV-6 | T010, T011 |
-| INV-7 | T006, T008 |
-| Contract rows (items, global items, `where`, `with`, targets, group title, autoLayout, results, CLI/apply, errors) | T001, T006, T007, T008, T009, T010, T011 |
+| INV-7 (roles, non-editable field and order) | T006, T008 |
+| Contract rows | T001, T006, T007, T008, T009, T010, T011 |
 | Q1, Q2, Q3 | T006, T007 |
 | Q4 | T004 |
 | Q5 | T005 |

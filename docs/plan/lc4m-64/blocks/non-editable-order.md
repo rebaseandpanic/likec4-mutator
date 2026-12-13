@@ -1,0 +1,5 @@
+**Non-editable file and check order (one definition; lead's decision on the owner's round limit; plan.md «Key design decisions»).** Each new write first selects its container, then checks that the container's file is editable, and only then resolves any other address, `text` guard or value:
+- view writes: after `selectWrittenView(id)`, `requireEditable(view file, field)` with `rule` for an add and `address` for an update or remove; then `ruleAt`, the item / target / `before` addresses and their guards;
+- global writes: after `globalDefinitionAt(type, name)` (type and duplicate-name checks), `requireEditable(definition file, field)` with `name` for an add and `address` for an update or remove; then the rule / style / target addresses;
+- `views`-block writes: the released `viewsBlockAt(views, editableFiles, block)`, which rejects a non-editable file on `block.file` before `block.index` and before the style, target and value checks.
+The released operations keep their released fields and order. A stale `text` guard or a bad value in a read-only file is therefore rejected on the container field, never on the guard; the SDK, CLI and batch report the same path.
