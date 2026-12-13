@@ -162,6 +162,7 @@ describe('clause refusals and the final extends cycle (R042)', SLOW, () => {
     { name: 'extends naming a dynamic view', id: 'v', patch: { extends: 'd' }, field: 'extends' },
     { name: 'extends naming a bodyless view', id: 'v', patch: { extends: 'bare' }, field: 'extends' },
     { name: 'extends naming a duplicated view', id: 'v', patch: { extends: 'twice' }, field: 'extends' },
+    { name: 'extends that is not a view id', id: 'v', patch: { extends: '1x' }, field: 'extends' },
   ])('$name is refused on $field, nothing written', ({ id, patch, field }) => {
     const files = {
       'v.c4': VIEWS.replace('  view v {', '  view x extends p {\n    include *\n  }\n  view bare\n  view twice {\n    include *\n  }\n  view v {'),
@@ -169,6 +170,15 @@ describe('clause refusals and the final extends cycle (R042)', SLOW, () => {
     };
     const m = LikeC4Mutator.fromFiles(files);
     refused(m, field, () => m.updateView(id, patch));
+  });
+
+  it('a new of naming an element declared twice cannot be proved to link to one declaration: refused on target', () => {
+    const files = {
+      'v.c4': VIEWS.replace('  third = system\n', '  third = system\n  dup = system\n'),
+      'w.c4': 'model {\n  dup = system\n}\n',
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(refused(m, 'target', () => m.updateView('v', { target: 'dup' }))).not.toBeInstanceOf(ViewIdentityError);
   });
 
   it('a direct self-extend is refused on extends', () => {
