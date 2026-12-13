@@ -235,11 +235,18 @@ describe('the incompatibility inventory, one item kind at a time (R050)', SLOW, 
       ['in a deployment relationship', views(D, SPEC.replace('    o1 = instanceOf other\n  }\n', '    o1 = instanceOf other\n  }\n  prod.a1 -> prod.o1 {\n    navigateTo d\n  }\n'))],
     ];
     for (const [where, files] of cases) {
-      it(where, () => {
-        expect(incompatible(files, 'd', { type: 'element' }, 'type').incompatible)
-          .toEqual([item(files, 'v.c4', 'incoming-reference', 'navigateTo d', 0, 'd\n')]);
-      });
+      for (const type of ['element', 'deployment'] as const) {
+        it(`${where}, into ${type}`, () => {
+          expect(incompatible(files, 'd', { type }, 'type').incompatible)
+            .toEqual([item(files, 'v.c4', 'incoming-reference', 'navigateTo d', 0, 'd\n')]);
+        });
+      }
     }
+  });
+
+  it('a navigateTo in an element predicate takes any view type: converting its target to dynamic changes only the header', () => {
+    const files = views('  view v {\n    include *\n  }\n  view e {\n    include app with { navigateTo v }\n  }\n');
+    expect(converted(files, 'v', { type: 'dynamic' })).toEqual({ 'v.c4': files['v.c4']!.replace('  view v {', '  dynamic view v {') });
   });
 
   it('an unnamed source converted to dynamic: unnamed, on id', () => {
@@ -329,6 +336,15 @@ describe('reference items: the binding rule under the target type (R052)', SLOW,
   it('(b) dangling → another declaration: prod, unresolved in an element view, would link to the deployment node', () => {
     const files = views('  view v {\n    include prod\n  }\n');
     expect(incompatible(files, 'v', { type: 'deployment' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'reference', 'prod', 1)]);
+  });
+
+  it('(b″) dangling → ambiguous: stage, unresolved in an element view, names a deployment node declared in two files', () => {
+    const files: Files = {
+      ...views('  view v {\n    include stage\n  }\n'),
+      'w.c4': 'deployment {\n  node stage\n}\n',
+      'x.c4': 'deployment {\n  node stage\n}\n',
+    };
+    expect(incompatible(files, 'v', { type: 'deployment' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'reference', 'stage')]);
   });
 
   describe('(c) and (d): a model element prod and a deployment node prod', () => {
@@ -487,6 +503,11 @@ describe('the extends cycle of the final declaration (review G2)', SLOW, () => {
 
   it('{ type: element, extends: p } would make p → v live and close v → p → v: refused on extends', () => {
     refusedPlain(files, 'v', { type: 'element', extends: 'p' }, 'extends');
+  });
+
+  it('{ type: element, extends: p } where p and q extend each other: a cycle of other views, refused on extends', () => {
+    const cycle = views('  dynamic view v {\n    include *\n  }\n  view p extends q {\n    include *\n  }\n  view q extends p {\n    include *\n  }\n');
+    refusedPlain(cycle, 'v', { type: 'element', extends: 'p' }, 'extends');
   });
 
   it('{ type: element, extends: q } closes no cycle and is written', () => {
