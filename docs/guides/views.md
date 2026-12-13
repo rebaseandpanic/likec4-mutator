@@ -40,7 +40,7 @@ Reads are best effort on files with syntax errors: views the parser recovers are
 
 ### Generated views
 
-`listComputedViews()` lists the views LikeC4 generates for the selected project (the bound project, or the files of a flat mutator), and `getComputedView(id)` returns the one with that id, or `null` when no generated view has it (the id of an authored view included). Both are asynchronous. The source is LikeC4's own parsed model of the project, built from the sources as they are when the call starts: writes made while the call is pending do not change its result.
+`listComputedViews()` lists the views LikeC4 generates for the selected project (the bound project, or the files of a flat mutator), and `getComputedView(id)` returns the one with that id, or `null` when the id is not in the generated set. An authored view with the same id does not decide it: a surviving authored declaration suppresses its generated view, while a bodyless one leaves it generated (see the cases below). Both are asynchronous. The source is LikeC4's own parsed model of the project, built from the sources as they are when the call starts: writes made while the call is pending do not change its result.
 
 ```typescript
 await mutator.listComputedViews();
