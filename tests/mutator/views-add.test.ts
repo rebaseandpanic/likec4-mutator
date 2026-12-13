@@ -328,6 +328,8 @@ describe('the extends parent (row 52)', SLOW, () => {
     const INDIRECT = '  view p3 extends q3 {\n  }\n  view q3 extends newV {\n  }\n';
     /** An existing cycle that does not involve newV, and r, which extends into it. */
     const CYCLE = '  view p4 extends q4 {\n  }\n  view q4 extends p4 {\n  }\n  view r extends p4 {\n  }\n';
+    /** q5 is declared as a dynamic view first and as an element view, which extends newV, second. */
+    const SHADOWED = '  view p5 extends q5 {\n  }\n  dynamic view q5 {\n  }\n  view q5 extends newV {\n  }\n';
 
     it('accepts a parent that itself extends a view; the child is computed', async () => {
       const { after } = added(chain(ACYCLIC), { id: 'newV', type: 'element', extends: 'p2' });
@@ -341,6 +343,14 @@ describe('the extends parent (row 52)', SLOW, () => {
       expect(['newV', 'p3', 'q3'].filter((id) => id in computed)).toEqual([]);
       const m = LikeC4Mutator.fromFiles(chain(INDIRECT));
       expectRejected(m, () => m.addView({ id: 'newV', type: 'element', extends: 'p3' }), 'extends');
+    });
+
+    it('follows the element view of an id that a dynamic view declares first, and rejects the cycle it closes', async () => {
+      // OP: LikeC4 links `extends q5` to the element view q5, so the write would close a cycle and LikeC4 computes neither newV nor p5.
+      const computed = await computedViews(chain(SHADOWED + child('p5')));
+      expect(['newV', 'p5'].filter((id) => id in computed)).toEqual([]);
+      const m = LikeC4Mutator.fromFiles(chain(SHADOWED));
+      expectRejected(m, () => m.addView({ id: 'newV', type: 'element', extends: 'p5' }), 'extends');
     });
 
     it.each([
