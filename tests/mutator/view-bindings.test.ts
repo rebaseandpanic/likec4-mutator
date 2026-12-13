@@ -83,6 +83,8 @@ describe('F1: a reference in a read-only shared file is checked in every project
     expect(error).toBeInstanceOf(ViewIdentityError);
     const refusal = error as ViewIdentityError;
     expect(refusal).toMatchObject({ field: 'newId', reason: 'interpretation-conflict' });
+    // The items of an incompatible-conversion are not a property of this reason.
+    expect(refusal).not.toHaveProperty('incompatible');
     // `  view child extends v` (line 2): `v` is the 22nd character; lib's `  view v` (line 4): the 8th.
     expect(refusal.conflicts).toEqual([{
       file: 'shared/views.c4', line: 2, column: 22, text: 'v',

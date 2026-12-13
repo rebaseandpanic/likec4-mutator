@@ -97,8 +97,11 @@ function incompatible(files: Files, id: ViewSelector, patch: UpdateViewPatch, fi
   }
   expect(error).toBeInstanceOf(ViewIdentityError);
   const refusal = error as ViewIdentityError;
+  expect(refusal.name).toBe('ViewIdentityError');
   expect(refusal.reason).toBe('incompatible-conversion');
   expect(refusal.field).toBe(field);
+  // The conflicts of an interpretation-conflict are not a property of this reason.
+  expect(refusal).not.toHaveProperty('conflicts');
   expect(mutator.serialize()).toEqual(files);
   return refusal;
 }
@@ -151,6 +154,15 @@ describe('the six directions on compatible content (R049)', SLOW, () => {
       expect(now.kept).toEqual(was.kept);
     });
   }
+
+  it.each([
+    { name: 'a tab between the keywords goes with the type keyword', written: 'dynamic\tview v', expected: 'view v' },
+    { name: 'a comment between the keywords stays', written: 'dynamic /* c */ view v', expected: '/* c */ view v' },
+  ])('into element, $name', async ({ written, expected }) => {
+    const after = converted(views(`  ${written} {\n${BODY}`), 'v', { type: 'element' });
+    expect(after).toEqual(views(`  ${expected} {\n${BODY}`));
+    expect((await content(after, 'v')).type).toBe('element');
+  });
 
   it('a declaration without a body converts its keyword only: no deployment body is invented', () => {
     expect(converted(views('  view v\n'), 'v', { type: 'deployment' })).toEqual(views('  deployment view v\n'));

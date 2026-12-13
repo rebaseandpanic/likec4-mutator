@@ -232,7 +232,7 @@ describe('native failure, one error path (R064)', SLOW, () => {
     const error = await read().then(() => undefined, (rejection: unknown) => rejection);
     expect(error).toBeInstanceOf(GeneratedViewsUnavailableError);
     expect(error).not.toBeInstanceOf(InvalidWriteError);
-    expect(error).toMatchObject({ reason: 'generated-views-unavailable' });
+    expect(error).toMatchObject({ name: 'GeneratedViewsUnavailableError', reason: 'generated-views-unavailable' });
     expect(error).not.toHaveProperty('field');
   }
 
