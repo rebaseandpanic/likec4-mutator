@@ -93,3 +93,45 @@ describe('a child declared in the read-only shared file (R044)', SLOW, () => {
     refused(p1, before, 'id', () => p1.updateView('C', { target: 'app' }));
   });
 });
+
+describe('a new of in a bound project (US-5, P2)', SLOW, () => {
+  const P2 = `${SPEC}model {\n  app2 = system\n}\n`;
+
+  it('naming an element declared in two files of the project: it cannot be proved to link to one declaration, refused on target', async () => {
+    const files = {
+      'p1/a.c4': `${SPEC}model {\n  app = system\n  dup = system\n}\nviews {\n  view B of app {\n    include *\n  }\n}\n`,
+      'p1/b.c4': 'model {\n  dup = system\n}\n',
+      'p2/a.c4': P2,
+    };
+    const p1 = await bound(files, 'p1');
+    expect(refused(p1, files, 'target', () => p1.updateView('B', { target: 'dup' }))).not.toBeInstanceOf(ViewIdentityError);
+  });
+
+  /** root.a.api, and root.b.api when `api` is given; the view `v of root` includes `api.*`. */
+  const source = (api: string) =>
+    `${SPEC}model {\n  root = system {\n    a = system {\n      api = system\n    }\n    b = system {${api}}\n  }\n}\nviews {\n  view v of root {\n    include api.*\n  }\n}\n`;
+
+  it('retargeting to root.a is refused on target at the ambiguous api of the rescoped body, nothing written', async () => {
+    const files = { 'p1/a.c4': source('\n      api = system\n    '), 'p2/a.c4': P2 };
+    const p1 = await bound(files, 'p1');
+    const error = refused(p1, files, 'target', () => p1.updateView('v', { target: 'root.a' }));
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    expect(error).not.toHaveProperty('reason');
+    // `    include api.*` is line 14 of p1/a.c4; `api` is its 13th character, offset 188.
+    expect(error.related).toStrictEqual([{
+      project: 'p1',
+      file: 'p1/a.c4',
+      line: 14,
+      column: 13,
+      range: { offset: 188, end: 191, line: 13, column: 12 },
+      construct: 'project-reference',
+    }]);
+  });
+
+  it('with root.a.api alone the same retargeting is written', async () => {
+    const files = { 'p1/a.c4': source(''), 'p2/a.c4': P2 };
+    const p1 = await bound(files, 'p1');
+    expect(p1.updateView('v', { target: 'root.a' })).toEqual({ changedFiles: ['p1/a.c4'] });
+    expect(p1.serialize()).toEqual({ ...files, 'p1/a.c4': files['p1/a.c4'].replace('view v of root {', 'view v of root.a {') });
+  });
+});
