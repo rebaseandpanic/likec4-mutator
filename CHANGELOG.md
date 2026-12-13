@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-13
+
 ### Added
 
 - Rename an element, dynamic or deployment view through the SDK (`renameView`), CLI (`rename-view`) or batch, rewriting every view reference that links to the renamed declaration in each project that reads it; same-text references to other views or to nothing keep their text. What each view, element, deployment and global reference links to is proved per project on physical declarations (file and name token); a failed proof is refused in the released "cannot be proved to retain its original binding" form, and a reference whose projects need different outcomes is refused as `interpretation-conflict`. View identity refusals are a `ViewIdentityError` with a stable `reason` and the incompatible items or conflicting bindings, printed by the CLI and batch apply in the `[reason]` form. [Renaming views](docs/guides/views.md#renaming-views) · [Machine reasons](docs/guides/write-behavior.md#machine-reasons) (lc4m-15.57, lc4m-59, lc4m-59.2.2.2, lc4m-59.2.2.4, lc4m-59.2.4.1)
@@ -16,6 +18,11 @@
 
 - Cover view identity batch publication, the apply address lines and the SDK, CLI and batch parity of addressed and unnamed view writes in the CLI tests. (lc4m-59, lc4m-59.2.7.1)
 - Describe the view identity writes and the generated view reads in the README, the user guides and the LikeC4 coverage matrix. (lc4m-59, lc4m-59.2.7.2)
+
+### Fixed
+
+- Allow replacing `of` with `extends` or vice versa in one patch when both clauses use the same name and the resulting declaration is valid. (lc4m-59.2.7.4)
+- Refuse to add a view whose `extends` clause would join an existing inheritance cycle. (lc4m-59.2.7.5)
 
 ## [0.21.0] - 2026-12-08
 

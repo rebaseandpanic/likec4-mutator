@@ -76,11 +76,11 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
-## What's new in 0.21.0
+## What's new in 0.22.0
 
-- Place logical relationship text and tags in the header or body, clear authored text, and read or change navigation. [Relationship properties](docs/guides/model.md#relationship-properties)
-- Change logical relationship endpoints, kind and direction in place, with native checks for affected extensions. [Selecting a relationship](docs/guides/model.md#selecting-a-relationship)
-- Select deployment relationships by file and occurrence, edit their endpoints and connector, or create them in a source node or instance. [Deployment writes](docs/guides/deployment-writes.md#adding-deployment-relationships)
+- Create and address unnamed element views by file and occurrence. Set tags, links and a dynamic view's variant at creation. [Adding views](docs/guides/views.md#adding-views)
+- Rename views and rewrite their references, move views between files, switch view types, and set or clear `of` and `extends`. [Writing views](docs/guides/views.md#writing-views)
+- Read generated views with their provenance through the SDK or CLI. [Generated views](docs/guides/views.md#generated-views)
 
 ## Known coverage limits
 
