@@ -151,6 +151,10 @@ describe('the six directions on compatible content (R049)', SLOW, () => {
       expect(now.kept).toEqual(was.kept);
     });
   }
+
+  it('a declaration without a body converts its keyword only: no deployment body is invented', () => {
+    expect(converted(views('  view v\n'), 'v', { type: 'deployment' })).toEqual(views('  deployment view v\n'));
+  });
 });
 
 describe('the incompatibility inventory, one item kind at a time (R050)', SLOW, () => {
@@ -189,6 +193,11 @@ describe('the incompatibility inventory, one item kind at a time (R050)', SLOW, 
   it('a step into element: step', () => {
     const files = views('  dynamic view v {\n    app -> other\n  }\n');
     expect(incompatible(files, 'v', { type: 'element' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'step', 'app -> other', 1)]);
+  });
+
+  it('a navigateTo inside a step item is that step only, not also an incoming reference', () => {
+    const files = views('  dynamic view d {\n    include *\n    app -> other { navigateTo d }\n  }\n');
+    expect(incompatible(files, 'd', { type: 'element' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'step', 'app -> other { navigateTo d }')]);
   });
 
   it('a dynamic-only property: LikeC4 1.60.0 has none besides variant, a clause; every other property converts', () => {
@@ -239,6 +248,19 @@ describe('the incompatibility inventory, one item kind at a time (R050)', SLOW, 
       .toEqual([item(files, 'v.c4', 'unnamed', 'view', 0, 'view {')]);
   });
 
+  it('the unnamed source of the trial write takes a name no loaded file spells: no reference changes its view', async () => {
+    const files: Files = {
+      'spec.c4': SPEC,
+      'v.c4': 'views {\n  view {\n    include *\n  }\n  dynamic view s {\n    app -> other {\n      navigateTo unnamedView1\n    }\n    app -> other {\n      navigateTo undefined\n    }\n  }\n}\n',
+      'w.c4': 'views {\n  dynamic view unnamedView1 {\n    include *\n  }\n  dynamic view undefined {\n    include *\n  }\n}\n',
+    };
+    // P: both navigateTo link to the dynamic views of w.c4 before the write.
+    const targets = (await linkedViewReferences(files)).filter((r) => r.role === 'stepNavigateTo').map((r) => r.target);
+    expect(targets).toEqual([{ view: 'unnamedView1' }, { view: 'undefined' }]);
+    expect(incompatible(files, { file: 'v.c4', occurrence: 1 }, { type: 'dynamic' }, 'id').incompatible)
+      .toEqual([item(files, 'v.c4', 'unnamed', 'view', 0, 'view {')]);
+  });
+
   it('an unnamed source is judged by the binding rule too: unnamed and reference in one refusal, on id', () => {
     const files = views('  view of app {\n    include api\n  }\n');
     expect(incompatible(files, { file: 'v.c4', occurrence: 1 }, { type: 'deployment', target: null }, 'id').incompatible).toEqual([
@@ -255,6 +277,38 @@ describe('completeness: one refusal lists every item (R051)', SLOW, () => {
       item(files, 'v.c4', 'clause', 'of app'),
       item(files, 'v.c4', 'rule', 'app -> other', 1),
       item(files, 'v.c4', 'rule', 'global predicate g'),
+    ]);
+  });
+
+  it('an incoming extends written before the view comes first, then the rule item', () => {
+    const files = views('  view c extends v {\n    include *\n  }\n  view v {\n    include app -> other\n  }\n');
+    expect(incompatible(files, 'v', { type: 'dynamic' }, 'type').incompatible).toEqual([
+      item(files, 'v.c4', 'incoming-reference', 'extends v', 0, 'v {\n    include *'),
+      item(files, 'v.c4', 'rule', 'app -> other', 1),
+    ]);
+  });
+
+  it('an incoming extends in another file is listed even where its offset falls inside the rule item of the view', () => {
+    const source = views('  view v {\n    include app -> other\n  }\n')['v.c4']!;
+    // a.c4 is padded so that the `v` of its `extends v` sits at the offset of the rule item's second character in v.c4.
+    const head = 'views {\n  view c extends ';
+    const files: Files = {
+      'a.c4': `//${' '.repeat(source.indexOf('app -> other') + 1 - head.length - 3)}\n${head}v {\n    include *\n  }\n}\n`,
+      'v.c4': source,
+    };
+    expect(files['a.c4']!.indexOf('extends v') + 'extends '.length).toBe(source.indexOf('app -> other') + 1);
+    expect(incompatible(files, 'v', { type: 'dynamic' }, 'type').incompatible).toEqual([
+      item(files, 'a.c4', 'incoming-reference', 'extends v', 0, 'v {'),
+      item(files, 'v.c4', 'rule', 'app -> other', 1),
+    ]);
+  });
+
+  it('two items on one line are ordered by column', () => {
+    const spec = SPEC.replace('  app -> other\n', '  solo = system\n  app -> other\n');
+    const files = views('  view v {\n    include prod, solo\n  }\n', spec);
+    expect(incompatible(files, 'v', { type: 'deployment' }, 'type').incompatible).toEqual([
+      item(files, 'v.c4', 'reference', 'prod', 1),
+      item(files, 'v.c4', 'rule', 'solo', 1),
     ]);
   });
 });
@@ -301,6 +355,21 @@ describe('reference items: the binding rule under the target type (R052)', SLOW,
     const after = converted(files, 't', { type: 'dynamic' });
     expect(after).toEqual({ 'v.c4': files['v.c4']!.replace('  view t {', '  dynamic view t {') });
     expect(await target(after)).toEqual({ view: 't' });
+  });
+
+  describe('(e) and (f): api under root, declared as root.a.api and root.b.api', () => {
+    const spec = 'specification {\n  element system\n}\nmodel {\n  root = system {\n    a = system {\n      api = system\n    }\n    b = system {\n      api = system\n    }\n  }\n}\n';
+
+    it('(e) a reference unprovable before the write and rescoped by the conversion is a reference item', () => {
+      const files = views('  view v of root {\n    include api.*\n  }\n', spec);
+      expect(incompatible(files, 'v', { type: 'dynamic', target: null }, 'type').incompatible)
+        .toEqual([item(files, 'v.c4', 'reference', 'api', 0, 'api.*')]);
+    });
+
+    it('(f) an unprovable reference outside the converted view does not refuse the conversion', () => {
+      const files = views('  view v of root {\n    include api.*\n  }\n  view w {\n    include *\n  }\n', spec);
+      expect(converted(files, 'w', { type: 'dynamic' })).toEqual({ 'v.c4': files['v.c4']!.replace('  view w {', '  dynamic view w {') });
+    });
   });
 });
 
@@ -383,6 +452,18 @@ describe('one-patch combinations with the clauses (R054)', SLOW, () => {
 
   it('a type that is not a view type is a plain refusal on type', () => {
     refusedPlain(views('  view v {\n  }\n'), 'v', { type: 'flow' as never }, 'type');
+    // Values whose written keyword the parser would accept are refused before anything is written too.
+    refusedPlain(views('  view v {\n  }\n'), 'v', { type: 'dynamic ' as never }, 'type');
+    refusedPlain(views('  view v {\n  }\n'), 'v', { type: ['dynamic'] as never }, 'type');
+  });
+
+  it('a conversion of a view in a file with unrecoverable text outside the view is a plain refusal on type', () => {
+    refusedPlain({ 'v.c4': `${SPEC}views {\n  view v {\n    include *\n  }\n}\n]]\n` }, 'v', { type: 'dynamic' }, 'type');
+  });
+
+  it('a conversion whose new of names an element declared twice is a plain refusal on target', () => {
+    const spec = SPEC.replace('  app -> other\n', '  dup = system\n  app -> other\n');
+    refusedPlain({ ...views('  dynamic view d {\n    include *\n  }\n', spec), 'w.c4': 'model {\n  dup = system\n}\n' }, 'd', { type: 'element', target: 'dup' }, 'target');
   });
 });
 
