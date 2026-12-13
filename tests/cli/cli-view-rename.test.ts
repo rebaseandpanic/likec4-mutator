@@ -56,6 +56,20 @@ describe('rename-view and apply write the SDK files (R026)', SLOW, () => {
     expect(apply.files).toEqual(expected);
   });
 
+  it('a rename to the view\'s own id changes nothing and prints no rename line', async () => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    expect(m.renameView('v', 'v')).toEqual({ changedFiles: [] });
+
+    // With no line from apply, the command prints its generic `<operation>: done` (cli.md "Text output").
+    const text = await runDeploymentWrite(FILES, { command: 'rename-view', flags: ['--id', 'v', '--new-id', 'v'] });
+    expect([text.code, text.stderr, text.stdout]).toEqual([0, '', 'renameView: done\n']);
+    expect(text.files).toEqual(FILES);
+
+    const apply = await runDeploymentWrite(FILES, { mutations: [{ op: 'renameView', id: 'v', newId: 'v' }] });
+    expect([apply.code, apply.stderr, apply.stdout]).toEqual([0, '', 'Applied 1 mutation(s) successfully\n']);
+    expect(apply.files).toEqual(FILES);
+  });
+
   /** The R023 fixture: `shared/s.c4` (read-only, read by p1 and p2) holds `navigateTo v`, linking to p1's v and to p2's own v. */
   const HEAD = 'specification { element system }\nmodel { s = system }\n';
   const VIEW = 'views {\n  view v {\n    include *\n  }\n}\n';
