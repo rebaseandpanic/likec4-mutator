@@ -7,6 +7,6 @@
 Per operation family:
 - view writes: after `selectWrittenView(id)`, `requireEditable(view file, field)` with `rule` for an add and `address` for an update or remove; then `ruleAt`, the item / target / `before` addresses and their guards;
 - global writes: after `globalDefinitionAt(type, name)` (type and duplicate-name checks), `requireEditable(definition file, field)` with `name` for an add and `address` for an update or remove; then the rule / style / target addresses;
-- `views`-block writes: the released `viewsBlockAt(views, editableFiles, block)`, which rejects a non-editable file on `block.file` before `block.index` and before the style, target and value checks.
+- `views`-block writes: the shape of `block` (`file` a string, `index` an integer ≥ 0) is part of step 1, so `block.index: -1` is rejected on `block.index` even in a read-only file; then the released `viewsBlockAt(views, editableFiles, block)`, which rejects a non-editable file on `block.file` before the range of `block.index` (a well-formed index out of range in a read-only file → `block.file`) and before the style, target and value checks.
 
 The released operations keep their released fields and order. In a read-only file, a well-formed input with a stale `text` guard or a bad value is therefore rejected on the container field, never on the guard. A malformed input is rejected on its shape field. The SDK, CLI and batch report the same path.

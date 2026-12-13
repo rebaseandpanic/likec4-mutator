@@ -134,8 +134,8 @@ All new SDK methods are on `LikeC4Mutator` and return the released `ViewWriteRes
 | Ownership spans:<br>- `ownStart(i)` is the first comment after the preceding comma (for the first item, after the rule head), else the item start.<br>- `ownEnd(i)` is the end of the last comment before the comma after the item, else the item end.<br>Removal:<br>- first item: `[ownStart(0), ownStart(next remaining))`;<br>- last item: `[B(ownEnd(prev remaining)), ownEnd(last))`;<br>- middle item: `[ownStart(i), end of its own comma + whitespace to the next token)`.<br>Add:<br>- at the end: `, <item>` at `B(ownEnd(last))`, before an authored trailing comma;<br>- before `j`: `<item>,<sep>` at `ownStart(j)`.<br>A replacement touches only the expression's CST range. `B` is the line-comment boundary (next row). | These are the US-1 rules spelled as offsets. The boundary cases take the empty positions (ОСТ-2-1). | Re-rendering the list text, which loses comments and separators (INV-2). |
 | **Line-comment boundary** (single definition, `blocks/line-comment-boundary.md`): a cut or insertion point that would fall at the end of a kept `//` comment moves past that comment's line break, to the next token. After planning, the candidate is re-tokenized and the kept tokens (items or operands, connectors, trailing comma, rule body) are compared in order; a mismatch is an internal `Error`. It applies to list edits (T003) and condition edits (T004). | A `//` comment runs to the end of its line, so a contiguous cut or a write at its end would comment out a trailing comma, the body or the new item. `buildRemovalEdit` keeps line breaks for the same reason. | Treating the comment end as a token end. |
 | Допущение: a comment after the last item that no comma follows belongs to no item and is kept. | The spec gives ownership only to the item a comment precedes, or to the item before its comma. | Giving it to the last item. |
-| Допущение: the separator of an add copies the whitespace that follows the comma before the anchor item, else `, `. | It keeps both one-per-line and inline lists in their style. | A fixed `, `; `BodyInsertions` layout. |
-| **Input shape checks** (single definition, `blocks/input-shapes.md`, module `src/mutator/part-inputs.ts`, T001): the SDK methods call them first, and `validateMutation` calls the same functions through `formChecks`. | INV-5: the same field paths on all three surfaces, including values inside a recognised `where` / `with` form. | Decoding-only checks in `mutations-file.ts`, which the direct SDK path would bypass. |
+| Допущение: the separator of an add before an item copies the whitespace that follows the comma before the anchor item, else one space; the insert is `text + ',' + separator` with exactly one comma (`x, a` before the first item). | It keeps both one-per-line and inline lists in their style. | A fixed `, `; `BodyInsertions` layout. |
+| **Input shape checks** (single definition, `blocks/input-shapes.md`, module `src/mutator/part-inputs.ts`, T001): the SDK methods call them first, and `validateMutation` calls the same functions through `formChecks`. Composite addresses (`address` with `item` / `target`) are checked as the outer projection plus the nested part, because the released `ruleAddressAt` / `blockStyleAddressAt` reject the extra key; `block.index` (an integer ≥ 0) is a shape too, checked before `viewsBlockAt` in the SDK as well (lead's decision, INV-7 repair 2). | INV-5: the same field paths on all three surfaces, including values inside a recognised `where` / `with` form. | Decoding-only checks in `mutations-file.ts`, which the direct SDK path would bypass. |
 | **Item contexts and check scopes** (single definition, `blocks/check-scopes.md`, T002):<br>- the old class addresses `null` removals;<br>- the final class checks written values;<br>- kept parts are re-checked only after an expression change.<br>Each failure has a scope (local, wrapper, duplicate `icon`, item form) that decides when it fires and on which field. | US-2 «Context of an item's parts» and ОСТ-2-4. Attribution by range alone misses the wrapper-level restrictions and over-reports the authored duplicate `icon`. | Filtering by range only; re-checking kept parts on every write (against Q10). |
 | Допущение: a `null`-only `with` patch writes no value, so the wrapper restriction (US-2) does not fire. | US-2 checks the written part; a removal writes none. | Rejecting every `with` patch in an `exclude`. |
 | `collectRuleFailures` runs the released `checkViewRule` stages and returns failures with range and scope. `checkViewRule` throws the first of them, so released messages and fields stay. | One implementation of "the checks the released writes apply" (INV-3). | Per-part bespoke checks, which would drift. |
@@ -183,6 +183,7 @@ No new dependency.
 - Gate (class):
   - every address level resolves by index against the current state, and a stale `text` is rejected on that level's `.text`;
   - every recognised input form with a bad value is rejected on that value's field;
+  - composite addresses (`address` with `item` / `target`) are checked as outer projection plus nested part, and `block.index` as an integer ≥ 0, both before any container is selected;
   - `ViewRuleUpdatePatch` is the only public type that carries `autoLayout`; `tests/types/view-contract.ts` asserts it and `npm run lint` (`tsc -p tests/types`) is green.
 
 ### T002 · Scope-aware rule-part checks and per-value parent chains
@@ -190,7 +191,8 @@ No new dependency.
 - Mechanism:
   - `collectRuleFailures` returns failures with range and scope; `checkViewRule` throws the first of them;
   - `checkRuleItemAt` applies the item contexts and check scopes;
-  - `isExactlyOne`;
+  - `isExactlyOne`, which returns the parsed node on acceptance;
+  - exported `checkRuleTarget` (exactly one target, released per-value checks), the contract T008 calls;
   - `targetParentChains` works over value texts.
 - Requirements: US-2, US-5, INV-3, SC-002, ОСТ-2-4.
 - Gate (class):
@@ -203,13 +205,13 @@ No new dependency.
 - Path: `src/mutator/list-edits.ts` (new).
 - Mechanism: `listLayout`, ownership spans, the line-comment boundary and the re-tokenize post-condition, plus remove, add and replace.
 - Requirements: US-1, US-5, SC-001, SC-005, ОСТ-2-1.
-- Gate (class): every list shape follows the US-1 rule and creates no stray comma. This covers kept `//` comments next to a cut at the boundary, together with a boundary empty position and a trailing comma.
+- Gate (class): every list shape follows the US-1 rule and creates no stray comma; an add before the first item writes `text, ` (one comma). This covers kept `//` comments next to a cut at the boundary, together with a boundary empty position and a trailing comma.
 
 ### Phase US-1 / US-2 / US-3 / US-4 — item writes
 
 ### T004 · Condition tree edit planner
 - Path: `src/mutator/where-edits.ts` (new).
-- Mechanism: written-chain index, the edit forms, parentheses only in the three US-3 cases, and the re-read post-condition.
+- Mechanism: written-chain index, the edit forms, parentheses only in the three US-3 cases, and the re-read post-condition through the exported `globalScopeReader(resolver).item(node).where` on the candidate re-parsed by `isExactlyOne` (`PredicateReader` is not exported).
 - Uses `isExactlyOne` (T002) and the line-comment boundary helper (T003), with explicit edges to both.
 - Requirements: US-3, SC-003, ОСТ-2-5.
 - Gate (class):
@@ -244,13 +246,13 @@ No new dependency.
 - Requirements: US-1, US-2, SC-001, SC-002, SC-008, INV-1…INV-5, INV-7, ОСТ-2-4, ОСТ-2-6, ОСТ-2-8.
 - Gate (class): `npm run build` and `npm run lint` are green with the new methods classified as ops, and:
   - add, replace and remove work in each container of Scope;
-  - every US-2 restriction is rejected on its field;
+  - every US-2 restriction is rejected on its field, a full item add with two icons in its `with` on `item`;
   - both expression transitions work;
   - inputs and field paths are identical in the SDK, the CLI and `apply`, including a recognised `where` / `with` object with an error on a child field, the `patch.with.style` rejection and a top-level `before` in a batch;
   - a late batch rejection writes nothing;
-  - a malformed input in a read-only file is rejected on its shape field first;
+  - a malformed input in a read-only file is rejected on its shape field first, a malformed composite `address` included;
   - a read-only file is rejected on `rule` / `name` (add) or `address` (update/remove) right after the view or definition is selected, with correct and with stale nested addresses, in all three transports;
-  - INV-7 holds role by role for names written by item writes: deployment kinds only in the element-predicate `kind` and `source.kind` / `target.kind` leaves, a deployment-only kind in `element.kind` rejected, and the released `renameKind` rejection for a name shared by both kind types kept.
+  - INV-7 holds role by role for names written by item writes: deployment kinds only in the element-predicate `kind` and `source.kind` / `target.kind` leaves, a deployment-only kind in `element.kind` rejected, and the released `renameKind` rejection for a name shared by both kind types kept; bound workspaces rely on the released `writeViewEdits` guard, whose two-context rejection the released R05 test covers in the wave regression.
 
 ### T007 · Item write guides and CHANGELOG
 - Paths: `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `docs/guides/cli.md`, `docs/guides/write-behavior.md`, `CHANGELOG.md`.
@@ -270,7 +272,7 @@ No new dependency.
 - Mechanism:
   - the nine SDK methods:
     1. list selection with the non-editable check;
-    2. `checkRuleTargets` on the written target;
+    2. the exported `checkRuleTarget` (T002) on the written target, exactly one value;
     3. `rank same` on the per-value chains of the final list;
     4. T003 list edits;
     5. `writeViewEdits`;
@@ -280,7 +282,7 @@ No new dependency.
   - add, replace and remove work in every target container;
   - `rank same` is checked as compatible or incompatible, with a trailing comma and inner empty positions kept;
   - inputs and paths are identical in all three transports, including `--at '{}'`, a non-first style of a group without `before`, a top-level `before` in a batch, and a mismatched `text` at every level;
-  - a malformed input in a read-only file is rejected on its shape field first;
+  - a malformed input in a read-only file is rejected on its shape field first, a malformed composite `address` and `block.index: -1` (→ `block.index`) included; a well-formed out-of-range `block.index` in a read-only file → `block.file`;
   - a read-only file is rejected on `rule` / `name` / `address` right after the view or definition is selected, and on `block.file` before `block.index` for blocks, with correct and stale nested addresses, in all three transports;
   - deployment target rules hold.
 
@@ -297,17 +299,18 @@ No new dependency.
 ### Phase US-6 / US-7 and Polish — titles, `autoLayout`, release
 
 ### T010 · Multiline group titles and literal-preserving `moveViewRule`
-- Paths: `src/mutator/write-checks.ts`, `src/mutator/codegen.ts`, `src/mutator/view-ops.ts`, `src/mutator/rename-ops.ts`, `src/mutator/mutator.ts`, two released test files, the guides and `CHANGELOG.md`.
+- Paths: `src/mutator/write-checks.ts`, `src/mutator/codegen.ts`, `src/mutator/view-ops.ts`, `src/mutator/body-layout.ts` (`forRuleContainer` takes `lineEnding`), `src/mutator/rename-ops.ts`, `src/mutator/mutator.ts`, two released test files, the guides and `CHANGELOG.md`.
 - Requirements: US-6, SC-006, INV-6, ОСТ-2-2, ОСТ-2-3, ОСТ-2-9.
 - Gate (class), the three move paths checked separately:
   - `moveViewRule` (same and different depth) and `moveView` to another file (LF ↔ CRLF) keep literal bytes where the grammar places them: `title` on groups, `notes` in item `with` blocks, `notation` only on a top-level `style` (checked by moving that rule itself and by `moveView`; a group fixture holds no `style`);
   - `updateView({ folder })` within a file is outside the byte guarantee: matching breaks stay byte for byte, and with mixed endings LF and CRLF breaks take the file's line ending while a lone CR stays, as released;
   - `moveView` to the view's own file is rejected on `file`;
   - outside comments follow the released `buildRemovalEdit` rule: a rule alone on its lines takes the whole lines and their trailing `//` with it; a rule sharing a line is cut by its range only; a `/* … */` after `}` on the same line and comments above the rule stay in the source; the destination receives only the rule's CST range;
+  - a CRLF move or add into a group writes CRLF structural lines and keeps the literal's own bytes;
   - tabs in multiline titles are kept, and tab → space applies to single-line titles.
 
 ### T011 · `autoLayout` patch kind of `updateViewRule`
-- Paths: `src/mutator/write-checks.ts`, `src/mutator/view-ops.ts`, `src/mutator/mutator.ts` (`updateViewRule` takes `ViewRuleUpdatePatch` from T001), `src/mutations-file.ts`, `tests/types/view-contract.ts` (`updateViewRule` accepts `ViewRuleUpdatePatch`; `updateViewsBlockStyle` and `updateGlobalRule` do not accept an `autoLayout` patch), `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `docs/guides/write-behavior.md` (the `updateViewRule` row, line 247 today) and `CHANGELOG.md`.
+- Paths: `src/mutator/write-checks.ts`, `src/mutator/view-ops.ts`, `src/mutator/mutator.ts` (`updateViewRule` takes `ViewRuleUpdatePatch` from T001), `src/mutations-file.ts` (`UpdateViewRuleMutation.patch` widened to `ViewRuleUpdatePatch`; other ops keep their types), `tests/types/view-contract.ts` (`updateViewRule` accepts `ViewRuleUpdatePatch`; `updateViewsBlockStyle` and `updateGlobalRule` do not accept an `autoLayout` patch), `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `docs/guides/write-behavior.md` (the `updateViewRule` row, line 247 today) and `CHANGELOG.md`.
 - Requirements: US-7, SC-007, INV-4, INV-6, ОСТ-2-7, ОСТ-2-9.
 - Gate (class), with two separate observations:
   - the rule's own read `rules[i].autoLayout`;
@@ -341,8 +344,8 @@ No new dependency.
 - G-layout-release:
   - T010 has no foundation dependency;
   - T011 waits for T001 (`AutoLayoutRulePatch`, `ViewRuleUpdatePatch`);
-  - T012 waits for T010 and T011.
-  - T012 also follows G-items and G-targets by stream order. It has no edge to them, because a group's external edges go only to foundation.
+  - T012 waits for T010 and T011 (edges).
+  - T012 must also follow T007 and T009, whose `[Unreleased]` entries it moves. The skeleton format rejects that edge (`group-external-edge`: a group's external edges go only to foundation), so it is a barrier written in the T012 body: the executor checks that T007 and T009 are closed in Skein and that their entries are in `CHANGELOG.md` before any edit, and stops otherwise. Stream order (G-items and G-targets before G-layout-release) gives the same order.
 - Shared files are edited in stream order, never in parallel:
   - `mutator.ts`: T006, T008, T010, T011;
   - `mutations-file.ts` and `run-operation.ts`: T006, T008, T011 (`mutations-file.ts` only);
