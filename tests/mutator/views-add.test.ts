@@ -321,6 +321,26 @@ describe('the extends parent (row 52)', SLOW, () => {
     expect(Object.keys(await computedViews(after))).toContain('newV');
     await expectValidViewWrite(m, files);
   });
+
+  describe('the parent chain past the first parent', () => {
+    const chain = (views: string) => ({ 'm.c4': `${MODEL}views {\n${views}}\n` });
+    const ACYCLIC = '  view q2 {\n    include *\n  }\n  view p2 extends q2 {\n    include *\n  }\n';
+    const INDIRECT = '  view p3 extends q3 {\n  }\n  view q3 extends newV {\n  }\n';
+
+    it('accepts a parent that itself extends a view; the child is computed', async () => {
+      const { after } = added(chain(ACYCLIC), { id: 'newV', type: 'element', extends: 'p2' });
+      expect(after).toEqual(chain(ACYCLIC + child('p2')));
+      expect(Object.keys(await computedViews(after))).toContain('newV');
+    });
+
+    it('rejects on extends a cycle closed through the parent of the parent', async () => {
+      // OP: in the text the write would produce, LikeC4 computes none of the views of the cycle.
+      const computed = await computedViews(chain(INDIRECT + child('p3')));
+      expect(['newV', 'p3', 'q3'].filter((id) => id in computed)).toEqual([]);
+      const m = LikeC4Mutator.fromFiles(chain(INDIRECT));
+      expectRejected(m, () => m.addView({ id: 'newV', type: 'element', extends: 'p3' }), 'extends');
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
