@@ -53,8 +53,9 @@ function extendsText(view: ViewDeclaration): string | undefined {
  * must be declared once, as a named element view with a body (LikeC4 does
  * not turn a bodyless declaration into a view, and drops a child whose
  * parent is not an element view), and the parent's own `extends` chain must
- * not lead back to `id` — LikeC4 drops every view of an `extends` cycle,
- * and `validate()` does not report it.
+ * neither lead back to `id` nor run into a cycle of other views — LikeC4
+ * drops every view of an `extends` cycle and every view that extends into
+ * one, and `validate()` does not report it.
  *
  * @param id    - The new view's id; undefined for an unnamed view, which no
  *                `extends` chain can name
@@ -64,7 +65,14 @@ function extendsText(view: ViewDeclaration): string | undefined {
 export function extendsParent(views: ViewIndex, id: string | undefined, parentId: string, field = 'extends'): ViewDeclaration {
   const parent = extendsParentDeclaration(views, parentId, field);
   const seen = new Set<ViewDeclaration>();
-  for (let current: ViewDeclaration | undefined = parent; current && !seen.has(current); ) {
+  for (let current: ViewDeclaration | undefined = parent; current; ) {
+    if (seen.has(current)) {
+      // The chain runs into a cycle of other views: LikeC4 drops it, and with it every view that extends into it.
+      throw new InvalidWriteError(
+        field,
+        `view '${parentId}' leads into the extends cycle through '${current.id}', and LikeC4 drops every view of a cycle and every view that extends it`,
+      );
+    }
     seen.add(current);
     const next = extendsText(current);
     if (next === undefined) break;

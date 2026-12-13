@@ -326,6 +326,8 @@ describe('the extends parent (row 52)', SLOW, () => {
     const chain = (views: string) => ({ 'm.c4': `${MODEL}views {\n${views}}\n` });
     const ACYCLIC = '  view q2 {\n    include *\n  }\n  view p2 extends q2 {\n    include *\n  }\n';
     const INDIRECT = '  view p3 extends q3 {\n  }\n  view q3 extends newV {\n  }\n';
+    /** An existing cycle that does not involve newV, and r, which extends into it. */
+    const CYCLE = '  view p4 extends q4 {\n  }\n  view q4 extends p4 {\n  }\n  view r extends p4 {\n  }\n';
 
     it('accepts a parent that itself extends a view; the child is computed', async () => {
       const { after } = added(chain(ACYCLIC), { id: 'newV', type: 'element', extends: 'p2' });
@@ -339,6 +341,23 @@ describe('the extends parent (row 52)', SLOW, () => {
       expect(['newV', 'p3', 'q3'].filter((id) => id in computed)).toEqual([]);
       const m = LikeC4Mutator.fromFiles(chain(INDIRECT));
       expectRejected(m, () => m.addView({ id: 'newV', type: 'element', extends: 'p3' }), 'extends');
+    });
+
+    it.each([
+      { name: 'a parent in it', parent: 'p4' },
+      { name: 'a parent that extends into it', parent: 'r' },
+    ])('rejects on extends a chain that runs into an existing cycle of other views: $name (lc4m-59.2.7.5)', async ({ parent }) => {
+      // OP: in the text the write would produce, LikeC4 computes neither the views of the cycle nor newV.
+      const computed = await computedViews(chain(CYCLE + child(parent)));
+      expect(['newV', 'p4', 'q4', 'r'].filter((id) => id in computed)).toEqual([]);
+      const m = LikeC4Mutator.fromFiles(chain(CYCLE));
+      expectRejected(m, () => m.addView({ id: 'newV', type: 'element', extends: parent }), 'extends');
+    });
+
+    it('accepts an acyclic chain next to a cycle it does not reach; the child is computed (lc4m-59.2.7.5)', async () => {
+      const { after } = added(chain(ACYCLIC + CYCLE), { id: 'newV', type: 'element', extends: 'p2' });
+      expect(after).toEqual(chain(ACYCLIC + CYCLE + child('p2')));
+      expect(Object.keys(await computedViews(after))).toContain('newV');
     });
   });
 });
