@@ -455,6 +455,17 @@ describe('clause edits keep the bytes around them (R048)', SLOW, () => {
     expect(m.serialize()['v.c4']).toBe(`${SPEC}views {\n  view v of app {\n    title 'T'\n  }\n}\n`);
   });
 
+  it.each([
+    { written: 'view v\tof app', patch: { target: null } },
+    { written: 'view v \t of \t app', patch: { target: null } },
+    { written: 'view v\textends\tp', patch: { extends: null } },
+  ])('the blanks before a removed clause and before its reference go with it, tabs included: $written', ({ written, patch }) => {
+    const source = (header: string) => `${SPEC}views {\n  view p {\n    include *\n  }\n  ${header} {\n    include *\n  }\n}\n`;
+    const m = LikeC4Mutator.fromFiles({ 'v.c4': source(written) });
+    expect(m.updateView('v', patch)).toEqual({ changedFiles: ['v.c4'] });
+    expect(m.serialize()).toEqual({ 'v.c4': source('view v') });
+  });
+
   describe('a comment or line break between the clause tokens stays (review G7)', () => {
     const header = (written: string) => `${SPEC}views {\n  view p {\n    include *\n  }\n  ${written} {\n    include *\n  }\n}\n`;
     it.each([
