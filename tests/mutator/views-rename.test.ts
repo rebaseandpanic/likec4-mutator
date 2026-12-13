@@ -208,6 +208,19 @@ describe('renameView no-op, selection and newId refusals (R020)', SLOW, () => {
     expect(m.serialize()).toEqual({ ...files, 'a.c4': model + views('renamedV') });
   });
 
+  it('renaming to the id a dangling navigateTo spells is written, and LikeC4 then links it to the renamed view', async () => {
+    const model = 'specification { element system }\nmodel {\n  app = system\n}\n';
+    const views = (id: string) => `views {\n  view ${id} {\n    include *\n  }\n  view w {\n    include app with { navigateTo x }\n  }\n}\n`;
+    const files = { 'a.c4': model + views('v') };
+    const navigateTo = async (source: Files) =>
+      (await linkedViewReferences(source)).find((reference) => reference.role === 'elementWithNavigateTo')!.target;
+    expect(await navigateTo(files)).toBeNull();
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.renameView('v', 'x')).toEqual({ changedFiles: ['a.c4'] });
+    expect(m.serialize()).toEqual({ 'a.c4': model + views('x') });
+    expect(await navigateTo(m.serialize())).toEqual({ view: 'x' });
+  });
+
   it.each(['a.b', '', '1 x'])('newId %j, not one identifier, is refused on newId', (newId) => {
     const m = LikeC4Mutator.fromFiles(FILES);
     expectRefused(m, 'newId', () => m.renameView('v', newId));
