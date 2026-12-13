@@ -208,6 +208,34 @@ export function replaceListItemEdit(layout: ListLayout, i: number, text: string)
   return verified(layout, { offset: item.offset, end: item.end, newText: text });
 }
 
+/** Whether the tokens `a` and `b` written with nothing between them lex as other tokens (`include` + `b` → `includeb`). */
+function merges(a: string, b: string): boolean {
+  const tokens = lex(a + b).tokens;
+  return tokens.length !== 2 || tokens[0]!.image !== a || tokens[1]!.image !== b;
+}
+
+/**
+ * `edit` with one space where it would join two tokens at a junction with
+ * nothing between them: a compact list (`include/* own *\/a,b`,
+ * `include*`) loses the comment or item that separated the rule keyword
+ * from the next item, or gets a written text right after the keyword.
+ */
+function separated(tokens: readonly IToken[], edit: TextEdit): TextEdit {
+  const left = tokens.find((token) => token.startOffset + token.image.length === edit.offset);
+  const right = tokens.find((token) => token.startOffset === edit.end);
+  let text = edit.newText;
+  if (text === '') {
+    if (left && right && merges(left.image, right.image)) text = ' ';
+  } else {
+    const written = lex(text).tokens;
+    const first = written[0];
+    const last = written.at(-1);
+    if (left && first?.startOffset === 0 && merges(left.image, first.image)) text = ` ${text}`;
+    if (right && last && last.startOffset + last.image.length === edit.newText.length && merges(last.image, right.image)) text = `${text} `;
+  }
+  return text === edit.newText ? edit : { ...edit, newText: text };
+}
+
 /**
  * The re-tokenize post-condition: the candidate document holds, in order,
  * every visible token of the document outside the edited range and the
@@ -216,9 +244,10 @@ export function replaceListItemEdit(layout: ListLayout, i: number, text: string)
  *
  * @throws {Error} an internal error on a mismatch
  */
-function verified(layout: ListLayout, edit: TextEdit): TextEdit {
+function verified(layout: ListLayout, planned: TextEdit): TextEdit {
   const { fullText } = layout;
   const original = lex(fullText).tokens;
+  const edit = separated(original, planned);
   const written = lex(edit.newText).tokens.map((token) => token.image);
   const kept = (token: IToken): boolean => token.startOffset + token.image.length <= edit.offset || token.startOffset >= edit.end;
   const before = original.filter((token) => kept(token) && token.startOffset < edit.offset).map((token) => token.image);
