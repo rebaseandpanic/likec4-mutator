@@ -224,6 +224,9 @@ describe('refusals on the inputs (R031)', SLOW, () => {
   it('a source with text the parser could not recover, and a duplicated id, are refused on id', () => {
     const broken = LikeC4Mutator.fromFiles({ 'a.c4': A.replace('    include *\n', '    include * ]]\n'), 'b.c4': B });
     expectRefused(broken, 'id', () => broken.moveView('v', { file: 'b.c4' }));
+    // One unrecovered token, longer than its distance from the view start.
+    const near = LikeC4Mutator.fromFiles({ 'a.c4': A.replace('  view v of app {', '  view v of app { 12345678901234567890'), 'b.c4': B });
+    expectRefused(near, 'id', () => near.moveView('v', { file: 'b.c4' }));
     const twice = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': B, 'c.c4': 'views {\n  view v {\n    include *\n  }\n}\n' });
     expectRefused(twice, 'id', () => twice.moveView('v', { file: 'b.c4' }));
   });
@@ -231,7 +234,7 @@ describe('refusals on the inputs (R031)', SLOW, () => {
   it.each([
     { name: 'on a line before the view', source: A.replace('  view v of app {', '  ]]\n  view v of app {') },
     { name: 'right after its closing brace', source: A.replace('    include *\n  }\n', '    include *\n  }]]\n') },
-    { name: "ending at the view's first character", source: A.replace('  view v of app {', '  ]]view v of app {') },
+    { name: "ending at the view's first character", source: A.replace('  view v of app {', '  ]view v of app {') },
   ])('unrecoverable text outside the moved view ($name) stays in the source, which then fails to parse: refused on file', ({ source }) => {
     const m = LikeC4Mutator.fromFiles({ 'a.c4': source, 'b.c4': B });
     expectRefused(m, 'file', () => m.moveView('v', { file: 'b.c4' }));
@@ -315,6 +318,19 @@ describe('BOM and CRLF survive a move (R039)', SLOW, () => {
 
     expect(m.serialize()['b.c4']).toBe(crlf('model {\n}\n\nviews {\n  view v of app {\n    include *\n  }\n}\n'));
     expect(m.serialize()['b.c4']).not.toMatch(/[^\r]\n|\r\r\n/);
+  });
+
+  it('a literal moved from an LF file into a new block of a CRLF destination keeps its lone LF; every other line ends in CRLF', async () => {
+    const literal = 'first\n  second';
+    const A = `${SPEC}views {\n  view v of app {\n    description '${literal}'\n    include *\n  }\n}\n`;
+    const files = { 'a.c4': A, 'b.c4': 'model {\r\n}\r\n' };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.moveView('v', { file: 'b.c4' })).toEqual({ changedFiles: ['a.c4', 'b.c4'] });
+    expect(m.serialize()).toEqual({
+      'a.c4': `${SPEC}views {\n}\n`,
+      'b.c4': ['model {', '}', '', 'views {', '  view v of app {', `    description '${literal}'`, '    include *', '  }', '}', ''].join('\r\n'),
+    });
+    expect((await parsedViews(m.serialize())).find((entry) => entry.view.id === 'v')!.view.description).toEqual({ txt: literal });
   });
 });
 
