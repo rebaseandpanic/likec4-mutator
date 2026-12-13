@@ -173,6 +173,41 @@ describe('F2: an element reference whose name has several candidates is not prov
     expect(proofOf(model('') + views(body) + unrecovered, name)).toEqual({ kind: 'unprovable' });
   });
 
+  it('a view reference with no view candidate is none even when an element name is ambiguous', () => {
+    expect(proofOf(model('\n      api = system\n    ') + views('    include root with { navigateTo api }'), 'api')).toEqual({ kind: 'none' });
+  });
+
+  it('an unresolved global reference is none even when an element name is ambiguous', () => {
+    expect(proofOf(model('\n      api = system\n    ') + views('    global predicate api'), 'api')).toEqual({ kind: 'none' });
+  });
+
+  it('root.api, with only api ambiguous, is unprovable', () => {
+    expect(proofOf(model('\n      api = system\n    ') + views('    include root.api'), 'root.api')).toEqual({ kind: 'unprovable' });
+  });
+
+  it('a reference to an element declared twice is unprovable', () => {
+    const source = 'specification { element system }\nmodel {\n  a = system\n  a = system\n}\nviews {\n  view v {\n    include a\n  }\n}\n';
+    expect(proofOf(source, 'a')).toEqual({ kind: 'unprovable' });
+  });
+
+  describe('deployment names', () => {
+    const deployment = (body: string) =>
+      'specification {\n  element system\n  deploymentNode node\n}\nmodel {\n  app = system\n}\n' + body + 'views {\n  deployment view d {\n    include x\n    include a.y\n    include i\n  }\n}\n';
+    const nodes = deployment('deployment {\n  a = node {\n    x = node\n  }\n  b = node {\n    x = node\n    y = node\n  }\n  n = node {\n    i = node\n  }\n  n = node\n}\n');
+
+    it('a deployment name borne by two declarations is unprovable', () => {
+      expect(proofOf(nodes, 'x')).toEqual({ kind: 'unprovable' });
+    });
+
+    it('an unresolved deployment path whose names are each declared once is none', () => {
+      expect(proofOf(nodes, 'a.y')).toEqual({ kind: 'none' });
+    });
+
+    it('a name LikeC4 links to the child of a node declared twice is a proven target: the declaration of n.i (line 17)', () => {
+      expect(proofOf(nodes, 'i')).toMatchObject({ kind: 'target', key: { file: 'a.c4' }, at: { line: 16, column: 4 } });
+    });
+  });
+
   it('retargeting `of`, which changes the scope of the ambiguous `api.*`, is refused as unprovable on the field, in the released form', () => {
     const source = model('\n      api = system\n    ') + views('    include api.*');
     const mutator = LikeC4Mutator.fromFiles({ 'a.c4': source });
@@ -240,5 +275,20 @@ describe('F3: a reference keeps its pair when the view type changes its descript
 
     expect(error).toBeUndefined();
     expect(mutator.serialize()).toEqual({ 'a.c4': converted });
+  });
+
+  it('the `app` of `view v of app`, staged as `view v extends app`, is no longer a view-of reference: refused at it, nothing written', () => {
+    const source = 'specification { element system }\nmodel { app = system }\nviews {\n  view p {\n    include *\n  }\n  view v of app {\n    include *\n  }\n}\n';
+    const mutator = LikeC4Mutator.fromFiles({ 'a.c4': source });
+    const key = viewKey(mutator, 'v');
+    const at = source.indexOf('view v of') + 'view v '.length;
+
+    const error = stageVerified(mutator, 'type', { 'a.c4': [{ offset: at, end: at + 'of'.length, newText: 'extends' }] }, { before: key, after: key });
+
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    // `  view v of app {` is line 7: `app` starts at its 13th character.
+    expect(error).toMatchObject({ field: 'type', related: [{ file: 'a.c4', line: 7, column: 13 }] });
+    expect(mutator.serialize()).toEqual({ 'a.c4': source });
   });
 });
