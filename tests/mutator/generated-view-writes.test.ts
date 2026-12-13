@@ -204,6 +204,42 @@ describe('unrecovered text makes the id unprovable (R070)', SLOW, () => {
     mutator.updateView('main', { title: 'Main' });
     expect(mutator.getView('main')).toMatchObject({ title: 'Main' });
   });
+
+  it.each(['color', 'import'])('flat: an unrecovered %s keyword makes every id unavailable', (keyword) => {
+    const mutator = LikeC4Mutator.fromFiles({ 'a.c4': MODEL + VIEWS, 'b.c4': `views {\n  % ${keyword}\n}\n` });
+    expectIdentityRefusal(mutator, () => mutator.removeView('index'), 'generated-views-unavailable');
+    expectIdentityRefusal(mutator, () => mutator.removeView('nope'), 'generated-views-unavailable');
+  });
+
+  it('bound: unrecovered text in a file of an imported provider makes every id unavailable', async () => {
+    const mutator = await bound([
+      { name: 'provider', files: { 'a.c4': S, 'z.c4': 'views {\n  % zzz\n}\n' } },
+      { name: 'consumer', files: { 'b.c4': "import app from 'provider'\n" + SP + 'model {\n  svc = system\n}\n' } },
+    ], 'consumer');
+    expectIdentityRefusal(mutator, () => mutator.removeView('index'), 'generated-views-unavailable');
+  });
+
+  it('bound implicitViews: an unrecovered element keyword makes __ ids unavailable, not index', async () => {
+    const mutator = await bound([{ name: 'app', implicitViews: true, files: { 'm.c4': MODEL + VIEWS, 'n.c4': 'views {\n  % element\n}\n' } }], 'app');
+    expectIdentityRefusal(mutator, () => mutator.removeView('__app'), 'generated-views-unavailable');
+    expectIdentityRefusal(mutator, () => mutator.removeView('index'), 'generated-view');
+  });
+
+  it('bound implicitViews: an unrecovered _app does not name an element of __app_web', async () => {
+    const mutator = await bound([{ name: 'app', implicitViews: true, files: { 'm.c4': MODEL + VIEWS, 'n.c4': 'views {\n  % _app\n}\n' } }], 'app');
+    expectIdentityRefusal(mutator, () => mutator.removeView('__app_web'), 'generated-view');
+  });
+
+  it('bound implicitViews: an unrecovered a_b names the element of __a_b', async () => {
+    const mutator = await bound([{ name: 'app', implicitViews: true, files: { 'm.c4': SP + 'model {\n  a_b = system\n}\n', 'n.c4': 'views {\n  % a_b\n}\n' } }], 'app');
+    expectIdentityRefusal(mutator, () => mutator.removeView('__a_b'), 'generated-views-unavailable');
+  });
+
+  it('bound implicitViews: a parent lookup after a root __proto__ that may diverge makes the __ id unavailable', async () => {
+    // `tags` names a property of the builder's element object, which a root `__proto__` makes the prototype of its reducer.
+    const mutator = await bound([{ name: 'app', implicitViews: true, files: { 'm.c4': SP + 'model {\n  __proto__ = system\n  tags = undeclared {\n    x = system\n  }\n}\n' } }], 'app');
+    expectIdentityRefusal(mutator, () => mutator.removeView('__tags_x'), 'generated-views-unavailable');
+  });
 });
 
 describe('every imported element joins the model P3 reads (R066)', SLOW, () => {
