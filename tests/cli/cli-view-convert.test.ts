@@ -73,6 +73,20 @@ describe('type conversion in apply and update-view (R055)', SLOW, () => {
     expect(apply.files).toEqual(expected);
   });
 
+  it('--type deployment with --unset-target, and batch type deployment with target null, write the SDK files', async () => {
+    const sdk = LikeC4Mutator.fromFiles(FILES);
+    sdk.updateView('w', { type: 'deployment', target: null });
+    const expected = sdk.serialize();
+    expect(expected['v.c4']).toBe(SOURCE.replace('  view w of app {', '  deployment view w {'));
+
+    const command = await runDeploymentWrite(FILES, { command: 'update-view', flags: ['--id', 'w', '--type', 'deployment', '--unset-target'] });
+    expect([command.code, command.stderr]).toEqual([0, '']);
+    expect(command.files).toEqual(expected);
+    const apply = await runDeploymentWrite(FILES, { mutations: [{ op: 'updateView', id: 'w', type: 'deployment', target: null }] });
+    expect([apply.code, apply.stderr]).toEqual([0, '']);
+    expect(apply.files).toEqual(expected);
+  });
+
   const ADDRESS = { file: 'v.c4', occurrence: 1 };
   it.each([
     {
