@@ -62,6 +62,12 @@ describe('the new id is checked in the interpretations that read an edited file 
     expect(p1.renameView('v', 'w')).toEqual({ changedFiles: ['p1/views.c4'] });
     expect(p1.serialize()).toMatchObject({ ...files, 'p1/views.c4': HEAD + VIEW('w') });
   });
+
+  it('(c) a view declared in the read-only shared file is not renamed: refused on the selector id', async () => {
+    const files = { 'p1/views.c4': HEAD + VIEW('v'), 'p2/a.c4': HEAD, 'shared/s.c4': VIEW('w') };
+    const p1 = await bound(files, BOTH_SHARED, 'p1');
+    expect(refused(p1, files, 'id', () => p1.renameView('w', 'z'))).not.toBeInstanceOf(ViewIdentityError);
+  });
 });
 
 describe('the owning project edits; shared references keep their targets (R022)', SLOW, () => {
