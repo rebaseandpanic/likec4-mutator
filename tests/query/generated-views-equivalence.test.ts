@@ -199,6 +199,7 @@ const FIXTURES: Fixture[] = [
   { name: 'rgba colours with a float, a small float and a percent alpha', flat: { 'a.c4': S + 'specification {\n  color c1 rgba(10, 20, 30, 0.5)\n  color c2 rgba(10, 20, 30, 0.00001)\n  color c3 rgba(10, 20, 30, 50%)\n}\n' }, expected: ['index'] },
   { name: 'an rgba alpha that renders as 1e-7 fails', flat: { 'a.c4': S + 'specification {\n  color c rgba(10, 20, 30, 0.0000001)\n}\n' }, expected: 'failed' },
   { name: 'a colour declared without a literal leaves its name to a later invalid one', flat: { 'a.c4': S + 'specification {\n  color c\n  color c #1' + '0'.repeat(100) + '\n}\n' }, expected: 'failed' },
+  { name: 'a lone colour declared without a literal', flat: { 'a.c4': S + 'specification {\n  color c\n}\n' }, expected: ['index'] },
   { name: 'an extend of a relationship to toString of an undeclared kind (audit)', flat: { 'a.c4': SP + "model {\n  a = system\n  toString = unknownKind\n  extend a -> toString {\n    metadata {\n      k 'v'\n    }\n  }\n}\n" }, expected: ['index'] },
   { name: 'a relationship whose source does not resolve', flat: { 'a.c4': S + 'model {\n  ghost -> app\n}\n' }, expected: ['index'] },
   { name: 'elements named toString and __proto__, impl (audit)', ...implicit(SP + 'model {\n  toString = system\n  __proto__ = system\n}\n'), expected: ['index', '__toString'] },
