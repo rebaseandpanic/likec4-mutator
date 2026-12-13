@@ -137,6 +137,7 @@ export class GeneratedViewProjection {
   private readonly unprovableAll: boolean;
   private readonly generated: ReadonlySet<string>;
   private readonly elementsUncertain: boolean;
+  private readonly implicitViews: boolean;
 
   constructor(selected: GeneratedViewsSelected, providers: readonly GeneratedViewsProvider[]) {
     this.unrecovered = new Set(selected.inventory
@@ -144,6 +145,7 @@ export class GeneratedViewProjection {
       .flatMap((name) => name.segments.map((segment) => segment.name)));
     const elements = survivingElements(selected);
     this.elementsUncertain = elements.uncertain;
+    this.implicitViews = selected.implicitViews;
     this.unprovableAll = this.unrecovered.has('color') || this.unrecovered.has('import') ||
       providers.some((provider) => provider.requested.length > 0 && provider.unrecovered) ||
       colourThrows(selected.documents) || joinThrows(providers) || modelThrows(selected, elements, providers);
@@ -153,7 +155,8 @@ export class GeneratedViewProjection {
   /** How LikeC4 treats `id`, which no authored declaration of the project holds. */
   classify(id: string): GeneratedViewClass {
     if (this.unprovableAll || this.unrecovered.has(id)) return 'unprovable';
-    if (id.startsWith('__')) {
+    // Without implicit views no `__` id depends on the elements.
+    if (this.implicitViews && id.startsWith('__')) {
       if (this.elementsUncertain || this.unrecovered.has('element')) return 'unprovable';
       if (elementNameRuns(id.slice(2)).some((name) => this.unrecovered.has(name))) return 'unprovable';
     }

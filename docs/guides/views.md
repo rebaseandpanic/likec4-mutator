@@ -66,7 +66,7 @@ The CLI reads are `list-computed-views` and `get-computed-view --id <id>` ([CLI]
 A generated view has no declaration to write. Every write that selects a view by id (`updateView`, `removeView`, `renameView`, `moveView`, the rule, step, flow and parallel writes, in the SDK, the CLI and `apply`) first selects the authored declaration with that id; an authored declaration, with or without a body, always wins. When no authored declaration has the id, the write is decided synchronously from the sources as the write sees them, earlier batch steps included:
 
 - the id is one LikeC4 generates for the selected project: refused with `ViewIdentityError` reason `generated-view` on the selector (`id`), not as a missing view. A flat mutator generates `index` only; a bound project with `implicitViews: true` also generates its `__…` ids;
-- whether LikeC4 generates it cannot be decided: refused with reason `generated-views-unavailable` on the selector. That is the case when LikeC4 cannot build the project's model (the states in which the reads above reject), and when text the parser could not recover names the id, an element name it is made of, or declares a custom color or an import;
+- whether LikeC4 generates it cannot be decided: refused with reason `generated-views-unavailable` on the selector. That is the case when LikeC4 cannot build the project's model (the states in which the reads above reject), and when text the parser could not recover names the id or, for an implicit view with `implicitViews`, an element name it is made of, or declares a custom color or an import;
 - otherwise the released "no such view" refusal, without a reason — also for LikeC4's id of an unnamed view (`view_…`).
 
 ```typescript

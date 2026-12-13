@@ -179,6 +179,20 @@ describe('unrecovered text makes the id unprovable (R070)', SLOW, () => {
     expectIdentityRefusal(mutator, () => mutator.updateView('__app_web', { title: 'x' }), 'generated-views-unavailable');
     expectIdentityRefusal(mutator, () => mutator.removeView('index'), 'generated-view');
   });
+
+  it.each([
+    ['flat', () => Promise.resolve(LikeC4Mutator.fromFiles({ 'm.c4': MODEL + VIEWS, 'n.c4': 'model {\n  = app\n}\n' }))],
+    ['bound, implicitViews false', () => bound([{ name: 'app', implicitViews: false, files: { 'm.c4': MODEL + VIEWS, 'n.c4': 'model {\n  = app\n}\n' } }], 'app')],
+    ['bound, implicitViews unset', () => bound([{ name: 'app', files: { 'm.c4': MODEL + VIEWS, 'n.c4': 'model {\n  = app\n}\n' } }], 'app')],
+  ] as const)('%s: without implicit views an element name in unrecovered text leaves __ ids "no such view"', async (_name, load) => {
+    const mutator = await load();
+    expect((await mutator.listComputedViews()).map((view) => view.id)).toEqual(['index']);
+    for (const id of ['__app', '__app_web']) {
+      expectNoSuchView(mutator, () => mutator.removeView(id));
+      expectNoSuchView(mutator, () => mutator.updateView(id, { title: 'x' }));
+    }
+    expectIdentityRefusal(mutator, () => mutator.removeView('index'), 'generated-view');
+  });
 });
 
 describe('writes in the native failure states (R071)', SLOW, () => {
