@@ -134,4 +134,23 @@ describe('a new of in a bound project (US-5, P2)', SLOW, () => {
     expect(p1.updateView('v', { target: 'root.a' })).toEqual({ changedFiles: ['p1/a.c4'] });
     expect(p1.serialize()).toEqual({ ...files, 'p1/a.c4': files['p1/a.c4'].replace('view v of root {', 'view v of root.a {') });
   });
+
+  describe('an of given as @p2.app2 on a view of the imported app2, which the file spells app2', () => {
+    const files = {
+      'p1/a.c4': `import { app2 } from 'p2'\n${SPEC}views {\n  view v of app2 {\n    include *\n  }\n}\n`,
+      'p2/a.c4': P2,
+    };
+
+    it('alone, it changes no file', async () => {
+      const p1 = await bound(files, 'p1');
+      expect(p1.updateView('v', { target: '@p2.app2' })).toEqual({ changedFiles: [] });
+      expect(p1.serialize()).toEqual(files);
+    });
+
+    it('with a title, only the title is written and the header keeps its bytes', async () => {
+      const p1 = await bound(files, 'p1');
+      expect(p1.updateView('v', { target: '@p2.app2', title: 'T' })).toEqual({ changedFiles: ['p1/a.c4'] });
+      expect(p1.serialize()).toEqual({ ...files, 'p1/a.c4': files['p1/a.c4'].replace('  view v of app2 {\n', "  view v of app2 {\n    title 'T'\n") });
+    });
+  });
 });
