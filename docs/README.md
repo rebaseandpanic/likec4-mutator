@@ -18,6 +18,8 @@ Use the [quick start](../README.md#quick-start) for installation and first examp
 | Read deployment nodes, instances and relationships | [Deployment reads](guides/deployment.md) |
 | Add, update or remove deployment constructs | [Deployment writes](guides/deployment-writes.md) |
 | Read views, edit view properties, organize folders or set shared styles | [Views and folders](guides/views.md) · [View folders and views blocks](guides/views.md#view-folders-and-views-blocks) |
+| Address an unnamed view, rename, convert, retarget or move a view to another file | [Writing views](guides/views.md#writing-views) · [Renaming views](guides/views.md#renaming-views) · [Changing a view's type](guides/views.md#changing-a-views-type) · [Changing `of` and `extends`](guides/views.md#changing-of-and-extends) · [Moving views to another file](guides/views.md#moving-views-to-another-file) |
+| Read the views LikeC4 generates (the generated `index`, implicit views) | [Generated views](guides/views.md#generated-views) |
 | Address a nested view rule or edit a global definition | [View rules and globals](guides/view-rules.md) |
 | Read or edit a nested dynamic flow, branch, handler, step or chain | [Dynamic view steps](guides/dynamic-view-steps.md) · [Library, JSON and CLI example](guides/dynamic-view-steps.md#edit-the-same-flow-from-the-library-json-or-cli) |
 | Migrate a dynamic flow write or reference consumer to 0.15.0 | [Dynamic flow migration](guides/dynamic-view-steps.md#migrating-to-0150) |

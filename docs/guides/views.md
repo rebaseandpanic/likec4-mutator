@@ -4,7 +4,7 @@
 
 ## Reading views
 
-`listViews(opts?)` lists every view declaration of every file — element, dynamic and deployment views — in LikeC4 document order, then source order; `opts.type` keeps one view type, `opts.file` the views of one file (exact file name).  `getView(id)` returns the view declared with that id, or `null`.
+`listViews(opts?)` lists every view declaration of every file — element, dynamic and deployment views — in LikeC4 document order, then source order; `opts.type` keeps one view type, `opts.file` the views of one file (exact file name).  `getView(id)` returns the view its selector names — a view id, or an unnamed view's `address` (see [Writing views](#writing-views)) — or `null`.
 
 ```typescript
 const views = mutator.listViews({ type: 'dynamic' });
@@ -138,7 +138,7 @@ mutator.updateView(address, { title: 'API' });
 
 ### Updating views
 
-`updateView(id, patch)` changes the own properties of the named view `id` and returns `{ changedFiles }` (the view's file, or `[]` when nothing changed):
+`updateView(id, patch)` changes the own properties of the view its selector `id` names — a view id or an unnamed view's address — and returns `{ changedFiles }` (the view's file, or `[]` when nothing changed). `target` and `extends` change its `of` and `extends` ([Changing `of` and `extends`](#changing-of-and-extends)), and `type` converts it ([Changing a view's type](#changing-a-views-type)); the other fields are:
 
 - `title`, `description` — REPLACE using `TextInput`. `null` removes the property and `''` writes an empty value.
 - `tags` — REPLACE (declared tags only; `[]` removes them); `links` — REPLACE (`{ url, label? }`; `[]` removes them);

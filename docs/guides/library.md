@@ -82,10 +82,16 @@ mutator.addView({
   type: 'element',    // 'element' | 'dynamic' | 'deployment'
   target: 'app',
   title: 'App Overview',
+  tags: ['internal'],  // declared tags; `links` and, for a dynamic view, `variant` are set the same way
   includes: ['*'],     // one `include` rule per item; a leading `include` keyword is stripped
 });
+mutator.addView({ id: 'flow', type: 'dynamic', variant: 'sequence' });
 // Add an unnamed element view: `id: null` returns its address `{ file, occurrence }`
 const { address } = mutator.addView({ id: null, type: 'element', target: 'app.api' });
+
+// Update a view: `target` / `extends` set or clear (`null`) its `of` / `extends`, `type` converts it
+mutator.updateView(address, { target: 'app' });
+mutator.updateView('flow', { type: 'element', variant: null }); // a dynamic view becomes an element view
 
 // Rename a view: its declaration and every view reference that links to it
 mutator.renameView('appView', 'appOverview'); // { changedFiles: [...] }

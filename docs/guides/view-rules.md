@@ -28,7 +28,7 @@ In a selected project, a visible imported element resolves to `@<projectId>.<loc
 
 Write predicates and target lists with the same LikeC4 expressions you would put in the destination file, such as `platform.api`, `platform.*`, or `api` in a view with the appropriate frame. This also applies to global predicates and styles. Use each file's imports when preparing an expression.
 
-`addViewRule(id, rule, opts?)`, `replaceViewRule(id, address, rule)` and `removeViewRule(id, address)` write the rules of the named view `id` and return `{ changedFiles }`. A rule is given by its kind (every kind but `autoLayout`, which is written with `updateView`):
+`addViewRule(id, rule, opts?)`, `replaceViewRule(id, address, rule)` and `removeViewRule(id, address)` write the rules of the view its selector `id` names — a view id, or an unnamed view's address `{ file, occurrence }` ([Writing views](views.md#writing-views)) — and return `{ changedFiles }`. A rule is given by its kind (every kind but `autoLayout`, which is written with `updateView`):
 
 - `{ kind: 'include' | 'exclude', expression }` — the predicates written after the keyword, as given (`'app.api, app.db'`, `'* where tag is #next'`);
 - `{ kind: 'style', targets, style?, notation? }` — `targets` one comma-separated list of element expressions (`'*'`, `'app.api'`, `'app.*'`, `'app.**'`, `'app._'`, `'element.kind = service'`, `'element.tag != #legacy'`), the style fields (`color`, `shape`, `border`, `opacity`, `icon`, `iconColor`, `iconSize`, `iconPosition`, `multiple`, `size`, `padding`, `textSize`) and `TextInput` notation. Element styles also accept `sizing: 'auto' | 'fixed'`;
