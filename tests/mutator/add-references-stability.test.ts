@@ -18,6 +18,7 @@ import { join, relative, sep } from 'node:path';
 import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
 import { CstUtils } from 'langium';
 import { describe, expect, it } from 'vitest';
+import { LikeC4Workspace } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import {
@@ -294,6 +295,26 @@ describe('new mode, imported names (row 15)', () => {
     // P: LikeC4 links the imported `solo` (projects main and other, D116); the new `shared.solo` changes no reference the library resolves.
     expect((await linked(files, 'global-or-import', 'solo', { projects: ['main', 'other'] })).target).toEqual({ model: 'solo' });
     expectRejected(LikeC4Mutator.fromFiles(files), 'name', (m) => m.addElement('shared', { name: 'solo', kind: 'unit' }));
+  });
+
+  // A refused write that selects an unknown view id reads the generated views first, which takes the inventory
+  // of unresolved names; the addition that follows reads the same inventory.
+  it('rejects it after a refused view write that read the generated views', () => {
+    const m = LikeC4Mutator.fromFiles(readFixture('refs-import'));
+    expectRejected(m, 'id', (mutator) => mutator.updateView('nope', { title: 'T' }));
+    expectRejected(m, 'name', (mutator) => mutator.addElement('shared', { name: 'solo', kind: 'unit' }));
+  });
+
+  it('in a bound project, an imported name is linked: addElement with its name is accepted after such a refused write', async () => {
+    const files = {
+      'p/a.c4': `import { a } from 'q'\n${SPEC}model {\n  sys = service\n}\n`,
+      'q/a.c4': `${SPEC}model {\n  a = service\n}\n`,
+    };
+    const configs = { 'p/likec4.config.json': JSON.stringify({ name: 'p' }), 'q/likec4.config.json': JSON.stringify({ name: 'q' }) };
+    const p = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('p');
+    expectRejected(p, 'id', (mutator) => mutator.updateView('nope', { title: 'T' }));
+    expect(p.addElement('sys', { name: 'a', kind: 'service' })).toBe('sys.a');
+    expect(p.serialize()).toEqual({ ...files, 'p/a.c4': files['p/a.c4'].replace('  sys = service\n', '  sys = service {\n    a = service\n  }\n') });
   });
 });
 
