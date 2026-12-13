@@ -5,12 +5,16 @@
  * generates for the same sources.
  *
  * Expected sides: per fixture, the native set written literally, and the
- * same set read from LikeC4's joined model data ({@link nativeGeneratedViews},
- * the views without `docUri`).  Classification is compared only for
+ * same set read from LikeC4's model data ({@link nativeGeneratedViews}, the
+ * views without `docUri` of the joined data the public `parseModel`
+ * materializes).  The candidates are every id of the literal set, the
+ * fixture's explicit negative ids, `index`, `nope`, the `__` id of each
+ * element and each authored id.  Classification is compared only for
  * candidates with no authored declaration: in the set → `generated-view`,
  * not in it → the released "no such view", a failed native build →
  * `generated-views-unavailable`; a candidate with one authored declaration
- * is selected, a duplicated one is refused by P6 as a duplicate.
+ * is selected (and edited, unless its file is one no write may change), a
+ * duplicated one is refused by P6 as a duplicate.
  */
 import { describe, expect, it } from 'vitest';
 import { GeneratedViewsUnavailableError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, ViewIdentityError } from '../../src/index.js';
@@ -35,6 +39,8 @@ const consumer = (imported: string) => `import ${imported} from 'provider'\n` + 
 interface ProjectFixture {
   name: string;
   implicitViews?: boolean;
+  /** `include.paths` of the project's configuration */
+  include?: string[];
   files: Files;
 }
 
@@ -44,8 +50,14 @@ interface Fixture {
   flat?: Files;
   projects?: ProjectFixture[];
   select?: string;
+  /** Files of the workspace outside every project folder (read through `include`) */
+  shared?: Files;
   /** The native generated ids in LikeC4's order, or `failed` */
   expected: string[] | 'failed';
+  /** Ids LikeC4 does not generate here that the fixture is about */
+  negatives?: string[];
+  /** Authored ids whose file no write may change (a parse error, or read-only in the project): selected, but the write is refused */
+  unwritable?: string[];
 }
 
 /** One project `app` with `implicitViews: true`. */
@@ -71,6 +83,24 @@ const materialize = (name: string, kind: string, relation: string, expected: Fix
   ],
   select: 'consumer',
   expected,
+});
+
+/**
+ * A read-only file of the workspace, `shared/v.c4`, included by projects
+ * `pa` and `pb` with implicit views: its `view detail of x` links to the
+ * root `x` in `pa` and to nothing in `pb`, whose `x` is `y.x`.
+ */
+const shared = (select: string, expected: string[], negatives: string[]): Fixture => ({
+  name: `a shared file whose of links differently, bound to ${select}`,
+  projects: [
+    { name: 'pa', implicitViews: true, include: ['../shared'], files: { 'a.c4': SP + 'model {\n  x = system\n  y = system\n}\n' } },
+    { name: 'pb', implicitViews: true, include: ['../shared'], files: { 'b.c4': SP + 'model {\n  y = system {\n    x = system\n  }\n}\n' } },
+  ],
+  shared: { 'shared/v.c4': 'views {\n  view detail of x { include * }\n}\n' },
+  select,
+  expected,
+  negatives,
+  unwritable: ['detail'],
 });
 
 const FIXTURES: Fixture[] = [
@@ -121,15 +151,25 @@ const FIXTURES: Fixture[] = [
     expected: 'failed',
   },
   { name: 'elements named toString and __proto__, impl (audit)', ...implicit(SP + 'model {\n  toString = system\n  __proto__ = system\n}\n'), expected: ['index', '__toString'] },
-  { name: 'a child of __proto__, impl (audit)', ...implicit(SP + 'model {\n  __proto__ = system {\n    x = system\n  }\n}\n'), expected: 'failed' },
+  { name: 'a child of __proto__, impl (audit)', ...implicit(SP + 'model {\n  __proto__ = system {\n    x = system\n  }\n}\n'), expected: 'failed', negatives: ['____proto___x'] },
   {
     name: 'view detail of a, with a declared in two other files, impl',
     projects: [{ name: 'app', implicitViews: true, files: { 'a.c4': SP + 'model { a = system }\n', 'b.c4': SP + 'model { a = system }\n', 'c.c4': 'views {\n  view detail of a { include * }\n}\n' } }],
     select: 'app',
     expected: ['index'],
+    negatives: ['__a'],
   },
-  { name: 'view detail of a, with a declared twice in its file, impl', ...implicit(SP + 'model {\n  a = system\n  a = system\n}\nviews {\n  view detail of a { include * }\n}\n'), expected: ['index'] },
-  { name: 'view detail of a. (an empty final segment), impl', ...implicit(SP + 'model { a = system }\nviews {\n  view detail of a. { include * }\n}\n'), expected: ['index', '__a'] },
+  { name: 'view detail of a, with a declared twice in its file, impl', ...implicit(SP + 'model {\n  a = system\n  a = system\n}\nviews {\n  view detail of a { include * }\n}\n'), expected: ['index'], negatives: ['__a'] },
+  {
+    name: 'an error inside the of that still links a.b, impl',
+    ...implicit(SP + 'model {\n  a = system {\n    b = system\n  }\n}\nviews {\n  view detail of a.%b { include * }\n}\n'),
+    expected: ['index', '__a'],
+    negatives: ['__a_b'],
+    unwritable: ['detail'],
+  },
+  shared('pa', ['index', '__y'], ['__x', '__y_x']),
+  shared('pb', ['index', '__y', '__y_x'], ['__x']),
+  { name: 'view detail of a. (an empty final segment), impl', ...implicit(SP + 'model { a = system }\nviews {\n  view detail of a. { include * }\n}\n'), expected: ['index', '__a'], unwritable: ['detail'] },
   materialize('parseModel: a relationship to an imported element of an undeclared kind, impl', 'unknownKind', 'local -> remote', 'failed'),
   materialize('parseModel control: the imported element of a declared kind, impl', 'system', 'local -> remote', ['index', '__local']),
   materialize('parseModel: an instance of an imported element of an undeclared kind, impl', 'unknownKind', '', 'failed', DEPLOY_REMOTE),
@@ -151,12 +191,17 @@ async function load(fixture: Fixture) {
   const configs: Files = {};
   const configured = fixture.projects!.map((project) => ({
     root: project.name,
-    config: { name: project.name, ...(project.implicitViews !== undefined && { implicitViews: project.implicitViews }) },
+    config: {
+      name: project.name,
+      ...(project.implicitViews !== undefined && { implicitViews: project.implicitViews }),
+      ...(project.include !== undefined && { include: { paths: project.include } }),
+    },
   }));
   for (const { root, config } of configured) configs[`${root}/likec4.config.json`] = JSON.stringify(config);
   for (const project of fixture.projects!) {
     for (const [file, source] of Object.entries(project.files)) files[`${project.name}/${file}`] = source;
   }
+  Object.assign(files, fixture.shared);
   const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
   return {
     mutator: workspace.bind(fixture.select),
@@ -190,7 +235,14 @@ describe('P3 classifies ids as LikeC4 generates them (R072)', SLOW, () => {
     for (const block of mutator.listViewsBlocks()) {
       for (const id of block.views) if (id !== null) authored.set(id, (authored.get(id) ?? 0) + 1);
     }
-    const candidates = new Set(['index', 'nope', ...mutator.listElements().map((element) => `__${element.fqn.replaceAll('.', '_')}`), ...authored.keys()]);
+    const candidates = new Set([
+      ...(fixture.expected === 'failed' ? [] : fixture.expected),
+      ...(fixture.negatives ?? []),
+      'index',
+      'nope',
+      ...mutator.listElements().map((element) => `__${element.fqn.replaceAll('.', '_')}`),
+      ...authored.keys(),
+    ]);
     const files = mutator.serialize();
     for (const id of candidates) {
       const count = authored.get(id) ?? 0;
@@ -209,6 +261,11 @@ describe('P3 classifies ids as LikeC4 generates them (R072)', SLOW, () => {
         expect(error, id).toBeInstanceOf(InvalidWriteError);
         expect(error, id).not.toBeInstanceOf(ViewIdentityError);
         expect(error, id).toMatchObject({ field: 'id' });
+      } else if (fixture.unwritable?.includes(id)) {
+        expect(mutator.getView(id), id).toMatchObject({ id });
+        const error = refusal(() => mutator.updateView(id, { title: 'Edited' }));
+        expect(error, id).toBeInstanceOf(InvalidWriteError);
+        expect(error, id).not.toBeInstanceOf(ViewIdentityError);
       } else {
         const { mutator: fresh } = await load(fixture);
         fresh.updateView(id, { title: 'Edited' });
