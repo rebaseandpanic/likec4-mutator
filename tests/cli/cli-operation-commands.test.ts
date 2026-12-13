@@ -3329,6 +3329,19 @@ describe('strict flow rejection across direct, batch and standalone operations',
       [{ op: 'addViewStep', step: { ...peer, unexpected: true } }, 'step.unexpected'],
       [{ op: 'updateViewStep', address: { path: [1, 0] }, patch: [] }, 'patch'],
       [{ op: 'addViewParallel', steps: [peer, { ...peer, target: null }] }, 'steps[1].target'],
+      // The view identity operations check their fields' form before anything runs too.
+      [{ op: 'addView', type: 'element', tags: 't' }, 'tags'],
+      [{ op: 'addView', type: 'element', links: 'x' }, 'links'],
+      [{ op: 'addView', id: 'a.b', type: 'element' }, 'id'],
+      [{ op: 'addView', type: 'element', tags: ['bad tag'] }, 'tags[0]'],
+      [{ op: 'addView', type: 'element', links: [{ url: 'not a url' }] }, 'links[0].url'],
+      [{ op: 'addView', type: 'element', variant: 'diagram' }, 'variant'],
+      [{ op: 'updateView', target: 5 }, 'target'],
+      [{ op: 'updateView', extends: 5 }, 'extends'],
+      [{ op: 'updateView', type: 'bogus' }, 'type'],
+      [{ op: 'renameView', newId: 'a.b' }, 'newId'],
+      [{ op: 'moveView', file: 5 }, 'file'],
+      [{ op: 'moveView', file: 'x.c4', folder: 'a\nb' }, 'folder'],
     ] as const;
     const root = mkdtempSync(join(tmpdir(), 'likec4-flow-form-order-'));
     const dir = workspace('structuredFlow');
