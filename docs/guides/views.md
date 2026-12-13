@@ -18,7 +18,7 @@ A view reports its own values, as LikeC4 parses the declaration:
 - `id` — the declared id; `null` for an unnamed element view (`view of app { … }`), which is selected by its `address`;
 - `address` — unnamed element views only: `{ file, occurrence }`, the loaded file and the view's 1-based position among the unnamed element views of that file, in source order over all of its `views` blocks (named views and other files do not count, and read filters do not change it). It is not stable across edits: adding, removing or moving an unnamed view of the file, or changing its folder, renumbers the file; moving or renaming a named view does not;
 - `type` — `element`, `dynamic` or `deployment`;
-- `of`, `extends` — the reference as written (`text`) and what it resolves to (`target`: an element FQN, an element view id; `null` when it does not resolve, including `extends` of a view that is not an element view);
+- `of`, `extends` — the reference as written (`text`) and what it resolves to (`target`: an element FQN, an element view id; `null` when it does not resolve, including `extends` of a view that is not an element view). An `of` whose first name is a top-level element declared more than once reads `target: null`, even where LikeC4 links it to one of those declarations;
 - `title` — normalized to one line, an escaped slash `\/` kept, without the folder prefix LikeC4 adds (`views 'Ops' { view x { title 'T' } }` reads `title: 'T'`, `folder: 'Ops'`);
 - `description` — `{ md }` for a Markdown string, `{ txt }` for a plain string;
 - `tags` — without duplicates, in the order LikeC4's parse returns them: comma-separated groups last group first (`#next, #deprecated` reads `['deprecated', 'next']`);
@@ -36,7 +36,7 @@ A view reports its own values, as LikeC4 parses the declaration:
 
 Absent fields mean the view declares none.  Values a view gets through `extends` from its parent, the element title LikeC4 shows for an untitled `view of X`, and the default title of `index` are not applied.  Views LikeC4 generates — an `index` when none is declared, implicit views — are not listed; [Generated views](#generated-views) reads them.  An id declared more than once (a LikeC4 error) is listed once per declaration; `getView` reports its first declaration in LikeC4 document order.
 
-Reads are best effort on files with syntax errors: views the parser recovers are listed.
+Reads are best effort on files with syntax errors: a view the parser recovers is listed when its recovered rules can be read. A recovered rule missing an operand, such as `include ->`, makes `listViews`, and `getView` of that view, throw.
 
 ### Generated views
 
