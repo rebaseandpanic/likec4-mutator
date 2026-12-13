@@ -106,7 +106,7 @@ export interface GeneratedViewsSource {
 /** The selected project, whose generated set is decided. */
 export interface GeneratedViewsSelected extends GeneratedViewsSource {
   readonly views: ViewIndex;
-  /** The element of `view … of X` as LikeC4 links it; undefined when unresolved */
+  /** The element of `view … of X` as LikeC4's parser sets `viewOf`; undefined when it sets none */
   readonly viewOf: (view: ViewDeclaration) => string | undefined;
   /** The project's `implicitViews` setting is `true` */
   readonly implicitViews: boolean;

@@ -116,6 +116,16 @@ export class ViewReferenceResolver {
   }
 
   /**
+   * The element of `view … of X` as LikeC4's parser sets the view's
+   * `viewOf` ({@link DocumentReferenceResolver.linkViewOf}): undefined when
+   * the view has no `of`, a segment of it has no text, or it does not link.
+   */
+  linkedViewOf(view: ViewDeclaration): string | undefined {
+    const ref = (view.node.viewOf as { modelElement?: Parameters<DocumentReferenceResolver['linkViewOf']>[0] } | undefined)?.modelElement;
+    return this.documentResolver(view.document).linkViewOf(ref);
+  }
+
+  /**
    * The element a reference written as `text` in the `of` of `view` links
    * to, as {@link viewOf} links the written one; undefined when it does not
    * resolve.

@@ -4048,7 +4048,7 @@ export class LikeC4Mutator {
       documents: documents.map((document) => document.ast),
       workspace: this.workspace,
       views: this.views,
-      viewOf: (view) => resolver.viewOf(view),
+      viewOf: (view) => resolver.linkedViewOf(view),
       implicitViews: this.boundProject?.config.implicitViews === true,
       inventory: this.unmodelled,
     }, this.generatedViewProviders());

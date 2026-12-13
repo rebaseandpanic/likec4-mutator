@@ -583,6 +583,17 @@ export class WorkspaceIndex {
     return this.importsByDocument.get(ast)?.get(name)?.target?.fqn;
   }
 
+  /**
+   * The FQN LikeC4's project scope links a parentless `name` to in the
+   * document `ast`: a root element with that name — LikeC4's `MapScope`
+   * keeps one of several declarations, and all of them have the FQN `name`
+   * — then an import of the document.
+   */
+  projectScopeReference(ast: WorkspaceDocumentAst, name: string): string | undefined {
+    if (this.roots.has(name)) return name;
+    return this.importsByDocument.get(ast)?.get(name)?.target?.fqn;
+  }
+
   importForIdentity(ast: WorkspaceDocumentAst, fqn: string): ImportItem | undefined {
     const imported = splitImportedFqn(fqn);
     if (!imported) return undefined;
@@ -818,6 +829,24 @@ export class DocumentReferenceResolver {
       if (scope) chain.push({ scope });
     }
     return this.resolver.resolveBinding(ref, chain);
+  }
+
+  /**
+   * The FQN LikeC4 links a parsed reference `ref` to when written in the
+   * `of` of an element view of the document, as `ViewsParser` reads it:
+   * every segment must be linked (`FqnRefParser.parseFqnRef` requires the
+   * final segment's link, and a segment without text links nothing), a
+   * parentless name is looked up in the document scope, then the project
+   * scope ({@link WorkspaceIndex.projectScopeReference}), and a segment
+   * after a parent among the parent's unique descendants.  Undefined when
+   * it does not link.
+   */
+  linkViewOf(ref: RefLike | undefined): string | undefined {
+    const name = ref?.value?.$refText;
+    if (!name) return undefined;
+    if (!ref.parent) return this.resolver.resolveProjectName(name);
+    const parent = this.linkViewOf(ref.parent);
+    return parent === undefined ? undefined : this.workspace.uniqueDescendants(parent).get(name);
   }
 
   /** Resolve authored syntax or find authored syntax for an exact imported identity. */
@@ -1112,6 +1141,11 @@ class EndpointResolver {
     const parent = this.resolveBinding(ref.parent, chain);
     const fqn = parent && this.workspace.uniqueDescendants(parent.fqn).get(name);
     return fqn === undefined ? undefined : { fqn };
+  }
+
+  /** A parentless name in the document scope, then LikeC4's project scope. */
+  resolveProjectName(name: string): string | undefined {
+    return this.documentScope.get(name)?.fqn ?? this.workspace.projectScopeReference(this.document, name);
   }
 
   private resolveName(name: string, chain: ScopeFrame[]): ScopedElement | undefined {
