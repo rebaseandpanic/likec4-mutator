@@ -83,8 +83,8 @@ Released operations stay as they are, except the three INV-6 changes.
 - [x] Env without silent fallbacks: not applicable (no environment variables).
 - [x] DB + external call → outbox: not applicable.
 - [x] API changes → documentation in the same commit as the surface:
-  - the SDK tasks (T006, T008) ship the JSDoc of every new method;
-  - the transport tasks (T007, T009) ship the user guides of the ops they expose;
+  - the operation tasks T006 and T008 ship, in one commit, the SDK methods, their JSDoc and their `apply` / CLI operations; the build requires this (see «Key design decisions»);
+  - the guide tasks T007 and T009 ship the user guides and CHANGELOG entries of those operations; each is the next commit of the same group, by the same executor, and the group is not closed without it;
   - T010 and T011 ship JSDoc and guides together, because each is one commit across all surfaces;
   - T012 ships only release-wide docs (coverage matrix, README, version).
 - [x] Metrics, logs, secrets: not applicable (none added).
@@ -152,6 +152,7 @@ All new SDK methods are on `LikeC4Mutator` and return the released `ViewWriteRes
 | **Non-editable file and check order** (single definition, `blocks/non-editable-order.md`):<br>- for the new view and global operations, the field is `rule` for a view add, `name` for a global add and `address` for an update or remove, checked right after the view or the global definition is selected, before any other address, guard or value check;<br>- every `views`-block write rejects on `block.file`, checked by the released `viewsBlockAt` before `block.index`;<br>- the released operations keep their fields and order.<br>**Decision of the lead** (lc4m-64, owner's round limit), now in INV-7. | One field per operation, as in INV-7. | `id` for view adds; `address` for block updates. |
 | Kind references by role (INV-7):<br>- element kinds are valid in `element.kind`, in the `kind` leaf of an element predicate and in `source.kind` / `target.kind`;<br>- deployment node kinds are valid only in those leaves;<br>- a deployment-node-only kind in `element.kind` keeps the released rejection;<br>- a `renameKind` to or from a name that is both an element kind and a deployment node kind, used in those shared leaves, keeps its released rejection;<br>- the released checks (`REFERENCE_ROLES`, `view-resolver.ts`) already make these distinctions, so no new role is added. | The grammar's `element.kind` references `ElementKind` only. | One kind namespace for every place. |
 | Item and target ops live in `LikeC4Mutator` next to the released rule writes, with shared private helpers. | The same private dependencies (`writeViewEdits`, `checkRule`). | A separate service class. |
+| SDK method and its `apply` / CLI op in one commit (T006 items, T008 targets); user guides and CHANGELOG in the next task of the same group (T007, T009). | `EVERY_METHOD_CLASSIFIED` (`src/cli/read-commands.ts`) fails `npm run build` for a public `LikeC4Mutator` method that is not a `Mutation['op']`, a read command or `NOT_READ`. A new `Mutation` member in turn needs its `runOperation` case (`assertNever`), its `MUTATION_FIELDS` entry and its `validateMutation` case, so SDK and operations cannot be split into two green commits. Keeping the four guides in a separate task keeps the code commit reviewable; the guide task follows in the same group and executor, and the group does not close without it. | SDK first, transport later (the SDK commit fails the build); listing the new methods in `NOT_READ` until the transport lands (a placeholder classification that would be wrong in between); private methods made public later (a temporary API shape); guides inside T006 / T008 as well (one commit with code, transport and four guides). |
 | Допущение: phases and priorities are US-1, US-2 and US-5 → P1; US-3 and US-4 → P2; US-6 and US-7 → P3; the release → polish. | The spec gives no priority. | — |
 | No `[TEST]` tasks. Stage 4 designs the tests. T010 and T011 change only the released test expectations that the INV-6 changes replace (ОСТ-2-9). Each task gate names the classes that the test plan must cover. | A `[TEST]` task without matrix rows is a check violation. | Plan-owned test tasks. |
 
@@ -176,12 +177,13 @@ No new dependency.
   - `src/mutator/rule-specs.ts`: the types of «Public contract»;
   - `src/mutator/part-inputs.ts`: new, the input shape checks;
   - `src/mutator/view-address.ts` and `src/mutator/global-ops.ts`: `itemAt`, `targetAt`, `blockStyleListAt`, `globalTargetListAt` and `globalPredicateRuleAt`, with `.index` / `.text` errors;
-  - `src/index.ts`: the exports.
+  - `src/index.ts`: the exports;
+  - `tests/types/view-contract.ts`: the compile-time contract of the new public types: they are exported from `src/index.ts`, and `ViewRulePatch` has no `autoLayout` member.
 - Requirements: US-1, US-5, US-7 (type), INV-1, INV-5, Contract rows.
 - Gate (class):
   - every address level resolves by index against the current state, and a stale `text` is rejected on that level's `.text`;
   - every recognised input form with a bad value is rejected on that value's field;
-  - `ViewRuleUpdatePatch` is the only public type that carries `autoLayout`.
+  - `ViewRuleUpdatePatch` is the only public type that carries `autoLayout`; `tests/types/view-contract.ts` asserts it and `npm run lint` (`tsc -p tests/types`) is green.
 
 ### T002 · Scope-aware rule-part checks and per-value parent chains
 - Path: `src/mutator/write-checks.ts`.
@@ -226,48 +228,68 @@ No new dependency.
   - unpatched properties are byte-identical;
   - the relation → element and element → relation transitions accept the removal of an old-class field and the write of a new-class field in one patch.
 
-### T006 · Item writes in the SDK (views and global groups), with JSDoc
-- Path: `src/mutator/mutator.ts`.
-- Mechanism, in order:
-  1. input shapes (T001);
-  2. container selection plus the non-editable check;
-  3. addresses;
-  4. composition of the T003, T004 and T005 plans with both contexts;
-  5. `checkRuleItemAt`;
-  6. `writeViewEdits`.
-- Requirements: US-1, US-2, SC-001, SC-002, SC-008, INV-1…INV-4, INV-7, ОСТ-2-4, ОСТ-2-8.
-- Gate (class):
-  - add, replace and remove in each container of Scope;
+### T006 · Item writes in the SDK, `apply` and the CLI (views and global groups), with JSDoc
+- Paths: `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`.
+- Mechanism:
+  - the SDK methods run these steps in order:
+    1. input shapes (T001);
+    2. container selection plus the non-editable check;
+    3. addresses;
+    4. composition of the T003, T004 and T005 plans with both contexts;
+    5. `checkRuleItemAt`;
+    6. `writeViewEdits`;
+  - in the same commit, the six `Mutation` interfaces, `MUTATION_FIELDS` entries, `validateMutation` cases (through the shared T001 shape checks) and `runOperation` cases. The CLI commands follow from `MUTATION_FIELDS`.
+  - Why one commit: `EVERY_METHOD_CLASSIFIED` in `src/cli/read-commands.ts` fails `npm run build` for a public `LikeC4Mutator` method that is not a `Mutation['op']`, a read command or `NOT_READ`. Adding a `Mutation` member in turn forces its `runOperation` case (`assertNever`) and its `MUTATION_FIELDS` entry.
+- Requirements: US-1, US-2, SC-001, SC-002, SC-008, INV-1…INV-5, INV-7, ОСТ-2-4, ОСТ-2-6, ОСТ-2-8.
+- Gate (class): `npm run build` and `npm run lint` are green with the new methods classified as ops, and:
+  - add, replace and remove work in each container of Scope;
   - every US-2 restriction is rejected on its field;
   - both expression transitions work;
+  - inputs and field paths are identical in the SDK, the CLI and `apply`, including a recognised `where` / `with` object with an error on a child field, the `patch.with.style` rejection and a top-level `before` in a batch;
+  - a late batch rejection writes nothing;
   - a read-only file is rejected on `rule` / `name` (add) or `address` (update/remove) right after the view or definition is selected, with correct and with stale nested addresses, in all three transports;
   - INV-7 holds role by role for names written by item writes: deployment kinds only in the element-predicate `kind` and `source.kind` / `target.kind` leaves, a deployment-only kind in `element.kind` rejected, and the released `renameKind` rejection for a name shared by both kind types kept.
 
-### T007 · Item writes in `apply` and the CLI, with guides
-- Paths: `src/mutations-file.ts`, `src/operations/run-operation.ts`, the guides and `CHANGELOG.md`.
-- Mechanism: the ops and `validateMutation` through the shared T001 shape checks, plus `runOperation`.
-- Requirements: US-1…US-4, INV-5, SC-004, SC-008, ОСТ-2-6.
+### T007 · Item write guides and CHANGELOG
+- Paths: `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `docs/guides/cli.md`, `docs/guides/write-behavior.md`, `CHANGELOG.md`.
+- Mechanism:
+  - user guides for the six item operations on all three surfaces;
+  - `[Unreleased]` entries for lc4m-15.65, lc4m-15.66 and lc4m-15.68.
+- Requirements: US-1…US-4, INV-5, SC-008, ОСТ-2-6.
 - Gate (class):
-  - identical inputs and field paths in the SDK, the CLI and `apply`, including a recognised `where` / `with` object with an error on a child field and the `patch.with.style` rejection;
-  - top-level `before` in a batch;
-  - a late batch rejection writes nothing.
+  - every item op and every rejection field is documented with its SDK name, apply op and CLI command;
+  - `--address.<field>` is explained as the error form;
+  - `npm run build` and `npm run lint` are green.
 
 ### Phase US-5 — target writes
 
-### T008 · Target writes in the SDK (view rules, `views`-block styles, global styles), with JSDoc
-- Path: `src/mutator/mutator.ts`.
-- Mechanism: list selection with the non-editable check, then `checkRuleTargets` on the written target, `rank same` on the per-value chains of the final list, T003 list edits and `writeViewEdits`.
-- Requirements: US-5, SC-005, SC-008, INV-1…INV-4, INV-7, ОСТ-2-1, ОСТ-2-8.
-- Gate (class):
-  - add, replace and remove in every target container;
-  - `rank same` is compatible or incompatible with a trailing comma and inner empty positions kept;
+### T008 · Target writes in the SDK, `apply` and the CLI (view rules, `views`-block styles, global styles), with JSDoc
+- Paths: `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`.
+- Mechanism:
+  - the nine SDK methods:
+    1. list selection with the non-editable check;
+    2. `checkRuleTargets` on the written target;
+    3. `rank same` on the per-value chains of the final list;
+    4. T003 list edits;
+    5. `writeViewEdits`;
+  - in the same commit, the nine `Mutation` interfaces, `MUTATION_FIELDS` entries, `validateMutation` cases and `runOperation` cases, for the same build reason as T006.
+- Requirements: US-5, SC-005, SC-008, INV-1…INV-5, INV-7, ОСТ-2-1, ОСТ-2-6, ОСТ-2-8.
+- Gate (class): `npm run build` and `npm run lint` are green, and:
+  - add, replace and remove work in every target container;
+  - `rank same` is checked as compatible or incompatible, with a trailing comma and inner empty positions kept;
+  - inputs and paths are identical in all three transports, including `--at '{}'`, a non-first style of a group without `before`, a top-level `before` in a batch, and a mismatched `text` at every level;
   - a read-only file is rejected on `rule` / `name` / `address` right after the view or definition is selected, and on `block.file` before `block.index` for blocks, with correct and stale nested addresses, in all three transports;
   - deployment target rules hold.
 
-### T009 · Target writes in `apply` and the CLI, with guides
-- Paths: `src/mutations-file.ts`, `src/operations/run-operation.ts`, the guides and `CHANGELOG.md`.
-- Requirements: US-5, INV-5, SC-005, SC-008, ОСТ-2-6.
-- Gate (class): parity of inputs and paths for every target op. This includes `--at '{}'`, a non-first style of a group without `before`, a top-level `before` in a batch, and a mismatched `text` at every level.
+### T009 · Target write guides and CHANGELOG
+- Paths: `docs/guides/view-rules.md`, `docs/guides/views.md`, `docs/guides/batch-mutations.md`, `docs/guides/cli.md`, `docs/guides/write-behavior.md`, `CHANGELOG.md`.
+- Mechanism:
+  - user guides for the nine target operations;
+  - `[Unreleased]` entry for lc4m-15.67.
+- Requirements: US-5, INV-5, SC-008, ОСТ-2-6.
+- Gate (class):
+  - every target op and every rejection field is documented on all three surfaces;
+  - `npm run build` and `npm run lint` are green.
 
 ### Phase US-6 / US-7 and Polish — titles, `autoLayout`, release
 
@@ -282,12 +304,12 @@ No new dependency.
   - tabs in multiline titles are kept, and tab → space applies to single-line titles.
 
 ### T011 · `autoLayout` patch kind of `updateViewRule`
-- Paths: `src/mutator/write-checks.ts`, `src/mutator/view-ops.ts`, `src/mutator/mutator.ts` (`updateViewRule` takes `ViewRuleUpdatePatch` from T001), `src/mutations-file.ts`, `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `docs/guides/write-behavior.md` (the `updateViewRule` row, line 247 today) and `CHANGELOG.md`.
+- Paths: `src/mutator/write-checks.ts`, `src/mutator/view-ops.ts`, `src/mutator/mutator.ts` (`updateViewRule` takes `ViewRuleUpdatePatch` from T001), `src/mutations-file.ts`, `tests/types/view-contract.ts` (`updateViewRule` accepts `ViewRuleUpdatePatch`; `updateViewsBlockStyle` and `updateGlobalRule` do not accept an `autoLayout` patch), `docs/guides/view-rules.md`, `docs/guides/batch-mutations.md`, `docs/guides/write-behavior.md` (the `updateViewRule` row, line 247 today) and `CHANGELOG.md`.
 - Requirements: US-7, SC-007, INV-4, INV-6, ОСТ-2-7, ОСТ-2-9.
 - Gate (class), with two separate observations:
   - the rule's own read `rules[i].autoLayout`;
   - the computed layout (`computedViews` `autoLayout` / `routing`) on a non-last and on the last rule, a written `0`, body `routing` precedence, and removal of the last rule's `routing`.
-- The other ops reject the kind in typing and at every transport's input.
+- The other ops reject the kind in typing (`tests/types/view-contract.ts`, checked by `npm run lint`) and at every transport's input.
 
 ### T012 · Coverage matrix, README and release 0.23.0
 - Paths: `docs/likec4-coverage.md`, `README.md`, `CHANGELOG.md`, `package.json`, `package-lock.json`.
@@ -299,8 +321,8 @@ No new dependency.
 | Stream | Repository | Group | Tasks in order | Group rationale |
 | --- | --- | --- | --- | --- |
 | likec4-mutator | likec4-mutator | G-foundation | T001, T002, T003 | The foundation of every new write: contract types and input shapes, addresses, scope-aware checks, list edits. Each later group depends only on it. |
-| likec4-mutator | likec4-mutator | G-items | T004, T005, T006, T007 | One mechanism: the item write. The `where` and `with` planners feed the single item update composition, and transport follows the SDK. |
-| likec4-mutator | likec4-mutator | G-targets | T008, T009 | One mechanism: target lists in every container, SDK first, then transport. |
+| likec4-mutator | likec4-mutator | G-items | T004, T005, T006, T007 | One mechanism: the item write. The `where` and `with` planners feed the single item update composition; T006 ships the SDK methods with their operations, T007 their guides. |
+| likec4-mutator | likec4-mutator | G-targets | T008, T009 | One mechanism: target lists in every container; T008 ships the SDK methods with their operations, T009 their guides. |
 | likec4-mutator | likec4-mutator | G-layout-release | T010, T011, T012 | Rule-level writes outside item and target lists, then the release pass. The release alone is too small for its own group. |
 
 ## Dependencies and build order
@@ -320,13 +342,15 @@ No new dependency.
   - T012 also follows G-items and G-targets by stream order. It has no edge to them, because a group's external edges go only to foundation.
 - Shared files are edited in stream order, never in parallel:
   - `mutator.ts`: T006, T008, T010, T011;
-  - `mutations-file.ts`: T007, T009, T011;
+  - `mutations-file.ts` and `run-operation.ts`: T006, T008, T011 (`mutations-file.ts` only);
+  - guides and `CHANGELOG.md`: T007, T009, T010, T011, T012;
+  - `tests/types/view-contract.ts`: T001, T011;
   - `write-checks.ts`: T002, T010, T011;
   - `rule-specs.ts`: T001 only.
 
 ## Delivery strategy
 
-- MVP is G-foundation plus G-items. STOP & VALIDATE after T007 with the narrow unit run of the item tests through Progon.
+- MVP is G-foundation plus G-items. STOP & VALIDATE after T007 (code complete since T006) with the narrow unit run of the item tests through Progon.
 - Then G-targets, with STOP & VALIDATE after T009.
 - Then T010 and T011 and the full unit run, then T012.
 - Mutation is the final gate on the whole diff. The command comes from the project's `## Тестирование` section.
@@ -346,7 +370,7 @@ Every ОСТ-2 line is closed by a task:
 - ОСТ-2-3 · MAJOR · closed by T010: the read of a group title stays the released projection, and T010 writes the literal only.
 - ОСТ-2-4 · MAJOR · closed by T002 (contexts and scopes), T005 (old and final classes) and T006 (composition).
 - ОСТ-2-5 · MAJOR · closed by T004 (written chains, connector and its comments).
-- ОСТ-2-6 · MAJOR · closed by T001 (shared shape checks), T007 and T009 (transport).
+- ОСТ-2-6 · MAJOR · closed by T001 (shared shape checks), T006 and T008 (operations), T007 and T009 (guides).
 - ОСТ-2-7 · MAJOR · closed by T011 (the rule read and the computed layout observed separately).
 - ОСТ-2-8 · MAJOR · closed by T006 and T008: non-editable order and fields by the lead's decision, kinds by role, and icon and cascade outcomes as released.
 - ОСТ-2-9 · MAJOR · closed by T010 and T011, which replace only the INV-6 expectations.
@@ -384,7 +408,7 @@ Stage 3 closed at the owner's round limit (1 round, one critic). Every ≥MAJOR 
 | INV-2 | T003, T004, T005, T006, T008, T011 |
 | INV-3 | T002, T006, T008 |
 | INV-4 | T003, T004, T011 |
-| INV-5 | T001, T007, T009 |
+| INV-5 | T001, T006, T007, T008, T009 |
 | INV-6 | T010, T011 |
 | INV-7 (roles, non-editable field and order) | T006, T008 |
 | Contract rows | T001, T006, T007, T008, T009, T010, T011 |
