@@ -88,6 +88,35 @@ describe('addView with id: null (R013)', SLOW, () => {
     expect(namedText.split('view fresh').length).toBe(2);
     expect(unnamed.serialize()['v.c4']).toBe(namedText.replace('view fresh', 'view'));
   });
+
+  it('after an unnamed view of the same block: the second unnamed view of the file', () => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    const result = m.addView({ id: null, type: 'element', folder: 'Later', title: 'Fresh' });
+    expect(result).toEqual({ address: { file: 'v.c4', occurrence: 2 } });
+    expect(m.listViews().filter((view) => view.id === null).map((view) => [view.title, view.address]))
+      .toEqual([[undefined, { file: 'v.c4', occurrence: 1 }], ['Fresh', { file: 'v.c4', occurrence: 2 }]]);
+  });
+
+  it("the address is the target file's own, even where another file's views start at offsets inside the inserted text", () => {
+    const B = 'views {\n  view {\n  }\n}\n';
+    const files = {
+      'a.c4': `//${' '.repeat(12)}\nviews {\n  view x {\n  }\n  view {\n  }\n}\n`,
+      'b.c4': B,
+      's.c4': 'specification {\n  element system\n}\nmodel {\n  app = system\n}\n',
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.addView({ id: null, type: 'element', file: 'b.c4' })).toEqual({ address: { file: 'b.c4', occurrence: 2 } });
+    const after = m.serialize()['b.c4']!;
+    expect(after).toBe('views {\n  view {\n  }\n  view {\n    include *\n    autoLayout TopBottom\n  }\n}\n');
+    // P: the named and the unnamed view of a.c4 start inside the range of b.c4 the write inserted.
+    const start = B.lastIndexOf('}');
+    const end = start + after.length - B.length;
+    for (const offset of [files['a.c4'].indexOf('view x'), files['a.c4'].indexOf('view {')]) {
+      expect(offset).toBeGreaterThanOrEqual(start);
+      expect(offset).toBeLessThan(end);
+    }
+    expect(m.getView({ file: 'b.c4', occurrence: 2 })).toMatchObject({ id: null, address: { file: 'b.c4', occurrence: 2 } });
+  });
 });
 
 describe('addView with id: null refuses as a named creation does (R013)', SLOW, () => {
