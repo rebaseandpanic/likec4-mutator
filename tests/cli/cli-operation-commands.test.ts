@@ -3715,6 +3715,15 @@ describe('lc4m-59 R076: SDK, apply and the operation command agree on addressed 
     expect(error).toBeInstanceOf(InvalidWriteError);
     const refusal = error as InvalidWriteError;
     expect(refusal.field).toBe('file');
+    // The only related item: the `ghost` of `include ghost`, p/a.c4 line 4 column 13 (offset 62), read by p.
+    expect(refusal.related).toStrictEqual([{
+      project: 'p',
+      file: 'p/a.c4',
+      line: 4,
+      column: 13,
+      range: { offset: 62, end: 67, line: 3, column: 12 },
+      construct: 'project-reference',
+    }]);
     expect(library.serialize()).toEqual(dsl);
 
     const apply = await applyOn(all, { op: 'moveView', id: address, file: 'p/b.c4' }, ['--project', 'p']);
