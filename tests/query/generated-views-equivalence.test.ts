@@ -101,7 +101,8 @@ const FIXTURES: Fixture[] = [
   join('the join control importing lib', 'toString', 'lib', ['index']),
   join('the join of a descendant extend with metadata key constructor (audit)', 'constructor', 'app', 'failed', 'app.inner'),
   join('the join with metadata key __proto__ (audit)', '__proto__', 'app', ['index']),
-  join('the join from a provider whose own build fails (audit)', 'toString', 'app', ['index'], 'app', BAD_COLOUR),
+  // The relationship to the element the failed provider does not bring fails `parseModel`.
+  join('the join from a provider whose own build fails (audit)', 'toString', 'app', 'failed', 'app', BAD_COLOUR),
   {
     name: 'index extends a name only a dynamic view declares',
     flat: { 'a.c4': S + "views {\n  dynamic view d { title 'D' }\n  view index extends d { include * }\n}\n" },
@@ -120,7 +121,7 @@ const FIXTURES: Fixture[] = [
     expected: 'failed',
   },
   { name: 'elements named toString and __proto__, impl (audit)', ...implicit(SP + 'model {\n  toString = system\n  __proto__ = system\n}\n'), expected: ['index', '__toString'] },
-  { name: 'a child of __proto__, impl (audit)', ...implicit(SP + 'model {\n  __proto__ = system {\n    x = system\n  }\n}\n'), expected: ['index', '____proto___x'] },
+  { name: 'a child of __proto__, impl (audit)', ...implicit(SP + 'model {\n  __proto__ = system {\n    x = system\n  }\n}\n'), expected: 'failed' },
   {
     name: 'view detail of a, with a declared in two other files, impl',
     projects: [{ name: 'app', implicitViews: true, files: { 'a.c4': SP + 'model { a = system }\n', 'b.c4': SP + 'model { a = system }\n', 'c.c4': 'views {\n  view detail of a { include * }\n}\n' } }],

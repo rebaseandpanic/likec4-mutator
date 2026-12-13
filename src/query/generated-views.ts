@@ -47,8 +47,10 @@
  *     element.  `__proto__` names no function and does not throw.  A
  *     provider whose own build throws (colour) contributes nothing.
  *  3. **Model** — the public `parseModel` materializes the joined data
- *     with `LikeC4Model.create`, which throws `Element … not found` for an
- *     element the data does not hold: an endpoint of a kept relationship
+ *     with `LikeC4Model.create`, which throws for an element the data does
+ *     not hold: the parent of an element below a root `__proto__` (the
+ *     builder's parent lookup found the prototype), an endpoint of a kept
+ *     relationship
  *     (the builder keeps a global endpoint the join may not bring — an
  *     imported element of an undeclared kind, or a provider whose build
  *     fails — and a local one its element object finds through
@@ -347,8 +349,10 @@ function found(object: Record<string, unknown>, key: string): boolean {
 
 /**
  * Throw point 3: `LikeC4Model.create`, which the public `parseModel` calls
- * on the joined data, looks up an element of the model for each
- * relationship endpoint, each deployed instance and each endpoint of a
+ * on the joined data, looks up the parent of each local element (`Parent …
+ * not found`: the builder found it through the prototype its root
+ * `__proto__` became), an element of the model for each relationship
+ * endpoint, each deployed instance and each endpoint of a
  * deployment relationship that steps into an instance's element, and
  * throws `Element … not found` when the model has none.  The builder keeps
  * a relationship whose endpoint is global (`@project.…`) or found in its
@@ -362,6 +366,12 @@ function modelThrows(selected: GeneratedViewsSelected, elements: SurvivingElemen
     for (const fqn of survivingElements(provider).fqns) {
       if (provider.requested.some((root) => fqn === root || fqn.startsWith(`${root}.`))) model.add(`@${provider.project}.${fqn}`);
     }
+  }
+  // `addElement`: the parent of a kept element, which `__proto__` leaves out of the keys.
+  const local = new Set(elements.fqns);
+  for (const fqn of elements.fqns) {
+    const dot = fqn.lastIndexOf('.');
+    if (dot !== -1 && !local.has(fqn.slice(0, dot))) return true;
   }
   // The builder's relationship filter, then the model's lookup of each kept endpoint.
   const kept = (fqn: string): boolean => fqn.startsWith('@') || found(elements.kept, fqn);
