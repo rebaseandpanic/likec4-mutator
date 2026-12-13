@@ -135,6 +135,43 @@ const FIXTURES: Fixture[] = [
   join('the join with metadata key __proto__ (audit)', '__proto__', 'app', ['index']),
   // The relationship to the element the failed provider does not bring fails `parseModel`.
   join('the join from a provider whose own build fails (audit)', 'toString', 'app', 'failed', 'app', BAD_COLOUR),
+  join('the join of an extend whose metadata has toString and another key', "toString 'x'\n      foo", 'app', 'failed'),
+  {
+    name: 'the join without a relationship from a provider whose own build fails',
+    projects: [{ name: 'provider', files: { 'a.c4': provider('toString') + BAD_COLOUR } }, { name: 'consumer', files: { 'b.c4': "import app from 'provider'\n" + SP + 'model {\n  svc = system\n}\n' } }],
+    select: 'consumer',
+    expected: ['index'],
+  },
+  {
+    name: 'the join of an extend with metadata key toString, two roots imported',
+    projects: [{ name: 'provider', files: { 'a.c4': provider('toString') } }, { name: 'consumer', files: { 'b.c4': "import { app, lib } from 'provider'\n" + SP + 'model {\n  svc = system\n}\n' } }],
+    select: 'consumer',
+    expected: 'failed',
+  },
+  {
+    name: 'the join of an extend with metadata key toString, beside a provider file without one',
+    projects: [{ name: 'provider', files: { 'a.c4': provider('toString'), 'b.c4': 'model {\n}\n' } }, { name: 'consumer', files: { 'b.c4': consumer('app') } }],
+    select: 'consumer',
+    expected: 'failed',
+  },
+  {
+    name: 'a relationship to one of two imported roots',
+    projects: [
+      { name: 'provider', files: { 'a.c4': SP + 'model {\n  app = system\n  lib = system\n}\n' } },
+      { name: 'consumer', files: { 'b.c4': "import { app, lib } from 'provider'\n" + SP + 'model {\n  svc = system\n  svc -> app\n}\n' } },
+    ],
+    select: 'consumer',
+    expected: ['index'],
+  },
+  {
+    name: 'a relationship to a descendant of an imported element',
+    projects: [
+      { name: 'provider', files: { 'a.c4': SP + 'model {\n  app = system {\n    inner = system\n  }\n}\n' } },
+      { name: 'consumer', files: { 'b.c4': "import app from 'provider'\n" + SP + 'model {\n  svc = system\n  svc -> app.inner\n}\n' } },
+    ],
+    select: 'consumer',
+    expected: ['index'],
+  },
   {
     name: 'index extends a name only a dynamic view declares',
     flat: { 'a.c4': S + "views {\n  dynamic view d { title 'D' }\n  view index extends d { include * }\n}\n" },
@@ -152,6 +189,18 @@ const FIXTURES: Fixture[] = [
     select: 'app',
     expected: 'failed',
   },
+  // The flat loader orders documents naturally per `/` segment: m9 before m10, a/b.c4 before a.c4.
+  { name: 'flat colour order: m9 valid, m10 invalid', flat: { 'm10.c4': S + BAD_COLOUR, 'm9.c4': GOOD_COLOUR }, expected: 'failed' },
+  { name: 'flat colour order: a/b.c4 invalid before a.c4 valid', flat: { 'a.c4': S + GOOD_COLOUR, 'a/b.c4': BAD_COLOUR }, expected: ['index'] },
+  { name: 'an import name at an unmodelled place is no unrecovered text', flat: { 'a.c4': "import ghost from 'provider'\n" + S }, expected: ['index'], negatives: ['ghost'] },
+  { name: 'a child of an element of an undeclared kind named tags, impl', ...implicit(SP + 'model {\n  app = system\n  tags = undeclared {\n    x = system\n  }\n}\n'), expected: ['index', '__app'], negatives: ['__tags_x'] },
+  { name: 'an element and a deployment node the parser left without a kind', flat: { 'a.c4': DSP + 'model {\n  app =\n}\ndeployment {\n  n =\n}\n' }, expected: ['index'] },
+  { name: 'an rgb colour declared first wins over a later invalid one in its file', flat: { 'a.c4': S + 'specification {\n  color c rgb(10, 20, 30)\n  color c #1' + '0'.repeat(100) + '\n}\n' }, expected: ['index'] },
+  { name: 'rgba colours with a float, a small float and a percent alpha', flat: { 'a.c4': S + 'specification {\n  color c1 rgba(10, 20, 30, 0.5)\n  color c2 rgba(10, 20, 30, 0.00001)\n  color c3 rgba(10, 20, 30, 50%)\n}\n' }, expected: ['index'] },
+  { name: 'an rgba alpha that renders as 1e-7 fails', flat: { 'a.c4': S + 'specification {\n  color c rgba(10, 20, 30, 0.0000001)\n}\n' }, expected: 'failed' },
+  { name: 'a colour declared without a literal leaves its name to a later invalid one', flat: { 'a.c4': S + 'specification {\n  color c\n  color c #1' + '0'.repeat(100) + '\n}\n' }, expected: 'failed' },
+  { name: 'an extend of a relationship to toString of an undeclared kind (audit)', flat: { 'a.c4': SP + "model {\n  a = system\n  toString = unknownKind\n  extend a -> toString {\n    metadata {\n      k 'v'\n    }\n  }\n}\n" }, expected: ['index'] },
+  { name: 'a relationship whose source does not resolve', flat: { 'a.c4': S + 'model {\n  ghost -> app\n}\n' }, expected: ['index'] },
   { name: 'elements named toString and __proto__, impl (audit)', ...implicit(SP + 'model {\n  toString = system\n  __proto__ = system\n}\n'), expected: ['index', '__toString'] },
   { name: 'a child of __proto__, impl (audit)', ...implicit(SP + 'model {\n  __proto__ = system {\n    x = system\n  }\n}\n'), expected: 'failed', negatives: ['____proto___x'] },
   {
@@ -175,6 +224,7 @@ const FIXTURES: Fixture[] = [
   materialize('parseModel: a relationship to an imported element of an undeclared kind, impl', 'unknownKind', 'local -> remote', 'failed'),
   materialize('parseModel control: the imported element of a declared kind, impl', 'system', 'local -> remote', ['index', '__local']),
   materialize('parseModel: an instance of an imported element of an undeclared kind, impl', 'unknownKind', '', 'failed', DEPLOY_REMOTE),
+  materialize('parseModel control: an imported element of an undeclared kind with no relationship, impl', 'unknownKind', '', ['index', '__local']),
   { name: 'parseModel: an instance of an element of an undeclared kind', flat: { 'a.c4': DSP + 'model {\n  ghost = unknownKind\n}\n' + DEPLOY_GHOST }, expected: 'failed' },
   { name: 'parseModel control: an instance of an element of a declared kind', flat: { 'a.c4': DSP + 'model {\n  ghost = system\n}\n' + DEPLOY_GHOST }, expected: ['index'] },
   {
@@ -246,6 +296,23 @@ const FIXTURES: Fixture[] = [
     flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    z = instanceOf app\n  }\n  n.x.c -> n.z\n}\n' },
     expected: ['index'],
   },
+  {
+    name: 'parseModel control: an instance whose element does not resolve leaves the node it duplicates',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = node {\n      y = node\n    }\n    x = instanceOf ghost\n  }\n}\n' },
+    expected: ['index'],
+  },
+  {
+    name: 'parseModel: a node of an undeclared kind leaves the instance it duplicates the parent of a kept node',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    x = undeclared {\n      y = node\n    }\n  }\n}\n' },
+    expected: 'failed',
+  },
+  {
+    name: 'parseModel control: the child of a node of an undeclared kind is dropped',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    u = undeclared {\n      y = node\n    }\n  }\n}\n' },
+    expected: ['index'],
+  },
+  { name: 'parseModel: the child of a root node toString of an undeclared kind (audit)', flat: { 'a.c4': DSP + 'deployment {\n  toString = undeclared {\n    y = node\n  }\n}\n' }, expected: 'failed' },
+  { name: 'parseModel: a deployment relationship to a node toString of an undeclared kind (audit)', flat: { 'a.c4': DSP + 'deployment {\n  n = node\n  toString = undeclared\n  n -> toString\n}\n' }, expected: 'failed' },
 ];
 
 /** The fixture's mutator, and the native outcome of the same sources. */
