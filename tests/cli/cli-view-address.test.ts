@@ -10,7 +10,7 @@
  * 1.60.0's parse of the written files, and the contract's flag paths.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LikeC4Workspace } from '../../src/index.js';
+import { InvalidWriteError, LikeC4Workspace, ViewIdentityError } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { runDeploymentCli, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { expectValidLikeC4, parsedViews } from '../helpers/likec4-model.js';
@@ -192,9 +192,24 @@ describe('R008: the view selector through the commands and apply', SLOW, () => {
   });
 
   it('--id is a literal id: JSON text names no view', async () => {
-    const result = await runDeploymentWrite(FILES, { command: 'update-view', flags: ['--id', json({ file: 'a.c4', occurrence: 1 }), '--title', 'X'] });
+    const id = json({ file: 'a.c4', occurrence: 1 });
+    // The SDK refuses the same string as an id that names no view: not a selector error, no reason.
+    const sdk = LikeC4Mutator.fromFiles(FILES);
+    let refusal: unknown;
+    try {
+      sdk.updateView(id, { title: 'X' });
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toBeInstanceOf(InvalidWriteError);
+    expect(refusal).not.toBeInstanceOf(ViewIdentityError);
+    expect(refusal).toMatchObject({ field: 'id' });
+    expect(refusal).not.toHaveProperty('reason');
+    expect(sdk.serialize()).toEqual(FILES);
+
+    const result = await runDeploymentWrite(FILES, { command: 'update-view', flags: ['--id', id, '--title', 'X'] });
     expectRefused(result, '--id: ');
-    expect(result.stderr).toContain('no view');
+    expect(result.stderr).toBe(`Error: --id: ${(refusal as InvalidWriteError).detail}\n`);
   });
 });
 
