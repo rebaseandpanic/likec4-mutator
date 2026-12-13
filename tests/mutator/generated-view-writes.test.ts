@@ -111,6 +111,22 @@ describe('a write by a generated-only id is refused with generated-view (R066)',
     expectIdentityRefusal(mutator, () => write(mutator), 'generated-view');
     expect(mutator.getView('__app')).toBeNull();
   });
+
+  it('flat, with views of an undeclared ghost and ghost.c: index is still refused as generated-view', async () => {
+    const ghosts = '  view v1 of ghost {\n    include *\n  }\n  view v2 of ghost.c {\n    include *\n  }\n';
+    const mutator = LikeC4Mutator.fromFiles({ ...FLAT, 'a.c4': MODEL + VIEWS.replace(/}\n$/, `${ghosts}}\n`) });
+    expect((await mutator.listComputedViews()).map((view) => view.id)).toEqual(['index']);
+    expectIdentityRefusal(mutator, () => mutator.updateView('index', { title: 'x' }), 'generated-view');
+  });
+
+  it('bound, with a view of an import the provider does not declare: index is still refused as generated-view', async () => {
+    const mutator = await bound([
+      { name: 'provider', files: { 'p.c4': SP + 'model {\n  other = system\n}\n' } },
+      { name: 'p1', files: { 'a.c4': "import { nope } from 'provider'\n" + S + 'views {\n  view v of nope {\n    include *\n  }\n}\n' } },
+    ], 'p1');
+    expect((await mutator.listComputedViews()).map((view) => view.id)).toEqual(['index']);
+    expectIdentityRefusal(mutator, () => mutator.updateView('index', { title: 'x' }), 'generated-view');
+  });
 });
 
 describe('"no such view" stays for ids LikeC4 does not generate (R067)', SLOW, () => {
@@ -123,6 +139,17 @@ describe('"no such view" stays for ids LikeC4 does not generate (R067)', SLOW, (
       expectNoSuchView(mutator, () => mutator.updateView(id, { title: 'x' }));
       expectNoSuchView(mutator, () => mutator.removeView(id));
     }
+  });
+
+  it('bound implicitViews: an element with an authored view of it in a file without a model block has no implicit view', async () => {
+    const mutator = await bound([{
+      name: 'app', implicitViews: true,
+      files: { 'm.c4': SP + 'model {\n  a = system {\n    c = system\n  }\n}\n', 'v.c4': 'views {\n  view y of a.c {\n    include *\n  }\n}\n' },
+    }], 'app');
+    const generated = (await mutator.listComputedViews()).map((view) => view.id);
+    expect(generated).toContain('__a');
+    expect(generated).not.toContain('__a_c');
+    expectNoSuchView(mutator, () => mutator.updateView('__a_c', { title: 'x' }));
   });
 });
 

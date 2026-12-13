@@ -263,4 +263,19 @@ describe('ambiguous names come from the imported projects only (review G4)', SLO
     const p1 = await bound(source, configs, 'p1');
     refused(p1, source, 'file', () => p1.moveView('v', { file: 'p1/b.c4' }));
   });
+
+  it('p1 imports from a project that is not loaded: it contributes no names, and the move is written', async () => {
+    const source = files("import { a } from 'ghost'\n");
+    const p1 = await bound(source, configs, 'p1');
+    expect(p1.moveView('v', { file: 'p1/b.c4' })).toEqual({ changedFiles: ['p1/a.c4', 'p1/b.c4'] });
+    expect(p1.serialize()['p1/b.c4']).toBe('views {\n  view v {\n    include widget\n  }\n}\n');
+  });
+
+  it('a dangling app.ghost whose segments are each declared at most once is proven to link to nothing, and the move is written', async () => {
+    const source = files('');
+    source['p1/a.c4'] = source['p1/a.c4']!.replace('include widget', 'include app.ghost');
+    const p1 = await bound(source, configs, 'p1');
+    expect(p1.moveView('v', { file: 'p1/b.c4' })).toEqual({ changedFiles: ['p1/a.c4', 'p1/b.c4'] });
+    expect(p1.serialize()['p1/b.c4']).toBe('views {\n  view v {\n    include app.ghost\n  }\n}\n');
+  });
 });
