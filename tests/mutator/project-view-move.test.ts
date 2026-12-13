@@ -264,6 +264,15 @@ describe('ambiguous names come from the imported projects only (review G4)', SLO
     refused(p1, source, 'file', () => p1.moveView('v', { file: 'p1/b.c4' }));
   });
 
+  it("only the destination imports from p2: widget, proven to link to nothing where it is, would become unprovable, and the move is refused on file", async () => {
+    const source = files('');
+    source['p1/b.c4'] = "import { a } from 'p2'\nviews {\n}\n";
+    const p1 = await bound(source, configs, 'p1');
+    // `    include widget` is line 5 of p1/a.c4; `widget` is its 13th character.
+    expect(refused(p1, source, 'file', () => p1.moveView('v', { file: 'p1/b.c4' })).related)
+      .toMatchObject([{ project: 'p1', file: 'p1/a.c4', line: 5, column: 13 }]);
+  });
+
   it('p1 imports from a project that is not loaded: it contributes no names, and the move is written', async () => {
     const source = files("import { a } from 'ghost'\n");
     const p1 = await bound(source, configs, 'p1');
