@@ -122,6 +122,9 @@ describe('unnamed creation refusals (R014)', SLOW, () => {
     { name: 'an omitted id', fields: { type: 'element' } },
     { name: 'null for a dynamic view', fields: { id: null, type: 'dynamic' } },
     { name: 'null for a deployment view', fields: { id: null, type: 'deployment' } },
+    // The id is checked before the other fields, in apply as in the SDK.
+    { name: 'an omitted id with a malformed target', fields: { type: 'element', target: 5 } },
+    { name: 'a non-string id with a malformed target', fields: { id: 5, type: 'element', target: 5 } },
   ])('$name is refused on id by the SDK and apply, with nothing written', async ({ fields }) => {
     expect(sdkRefusalField((m) => m.addView(fields as never))).toBe('id');
 
@@ -301,5 +304,9 @@ describe('creation field refusals (R018)', SLOW, () => {
     expect(command.code).toBe(1);
     expect(command.stderr).toMatch(new RegExp(`^Error: --${pattern}: `));
     expect(command.files).toEqual(FIELD_FILES);
+  });
+
+  it('a null variant of a new dynamic view is refused by the SDK on variant: creation has no variant to remove', () => {
+    expect(sdkFieldRefusal((m) => m.addView({ id: 'fresh', type: 'dynamic', variant: null } as never))).toBe('variant');
   });
 });
