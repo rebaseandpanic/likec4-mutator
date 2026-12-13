@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { InvalidWriteError, ViewIdentityError } from '../../src/mutator/write-checks.js';
 import type { ViewSelector } from '../../src/index.js';
-import { linkedCatalogueReferences, parsedViews } from '../helpers/likec4-model.js';
+import { expectValidLikeC4, linkedCatalogueReferences, parsedViews } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 120_000 };
 
@@ -178,7 +178,36 @@ describe('clause refusals and the final extends cycle (R042)', SLOW, () => {
       'w.c4': 'model {\n  dup = system\n}\n',
     };
     const m = LikeC4Mutator.fromFiles(files);
-    expect(refused(m, 'target', () => m.updateView('v', { target: 'dup' }))).not.toBeInstanceOf(ViewIdentityError);
+    const error = refused(m, 'target', () => m.updateView('v', { target: 'dup' }));
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    expect(error).not.toHaveProperty('reason');
+  });
+
+  it("the same new of, with an earlier file's of reference at the offset of the new clause: still refused on target", () => {
+    const source = VIEWS.replace('  third = system\n', '  third = system\n  dup = system\n');
+    const clauseAt = source.indexOf('  view v {') + '  view v of '.length;
+    // a.c4, loaded first, is padded so that `other` of its `view w of other` starts where `dup` of `view v of dup` will.
+    const head = 'views {\n  view w of ';
+    const files = {
+      'a.c4': `//${' '.repeat(clauseAt - head.length - 3)}\n${head}other {\n    include *\n  }\n}\n`,
+      'v.c4': source,
+      'w.c4': 'model {\n  dup = system\n}\n',
+    };
+    expect(files['a.c4'].indexOf('of other') + 'of '.length).toBe(clauseAt);
+    const m = LikeC4Mutator.fromFiles(files);
+    const error = refused(m, 'target', () => m.updateView('v', { target: 'dup' }));
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    expect(error).not.toHaveProperty('reason');
+  });
+
+  it('a clause-only update of a view without a body writes the clause on the bare declaration', async () => {
+    const files = { 'v.c4': VIEWS.replace('  view v {', '  view stub\n  view v {') };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.updateView('stub', { target: 'app' })).toEqual({ changedFiles: ['v.c4'] });
+    expect(m.serialize()).toEqual({ 'v.c4': files['v.c4'].replace('  view stub\n', '  view stub of app\n') });
+    expect(m.getView('stub')?.of?.text).toBe('app');
+    // LikeC4 accepts the bare declaration with its clause; like a bare `view stub`, it parses no view from it.
+    await expectValidLikeC4(m.serialize());
   });
 
   it('a direct self-extend is refused on extends', () => {
@@ -186,9 +215,36 @@ describe('clause refusals and the final extends cycle (R042)', SLOW, () => {
     expect(refused(m, 'extends', () => m.updateView('v', { extends: 'v' }))).not.toBeInstanceOf(ViewIdentityError);
   });
 
-  it('a two-step cycle is refused on extends', () => {
-    const m = LikeC4Mutator.fromFiles({ 'v.c4': VIEWS.replace('  view p {', '  view p extends v {') });
+  it.each([
+    { name: 'in one file', files: { 'v.c4': VIEWS.replace('  view p {', '  view p extends v {') } },
+    {
+      name: "after another view's extends in the same file",
+      files: { 'v.c4': VIEWS.replace('  view p {', '  view x extends q {\n    include *\n  }\n  view p extends v {') },
+    },
+    {
+      // b.c4's `extends v` starts at the offset of a.c4's `extends q`, which links to q.
+      name: "in a later file, at the offset of an earlier file's extends",
+      files: {
+        'a.c4': 'views {\n  view x extends q {\n    include *\n  }\n}\n',
+        'b.c4': 'views {\n  view p extends v {\n    include *\n  }\n}\n',
+        'v.c4': VIEWS.replace('  view p {\n    include *\n  }\n', ''),
+      },
+    },
+  ])('a two-step cycle is refused on extends ($name)', ({ files }) => {
+    const m = LikeC4Mutator.fromFiles(files);
     expect(refused(m, 'extends', () => m.updateView('v', { extends: 'p' }))).not.toBeInstanceOf(ViewIdentityError);
+  });
+
+  it('extends into a cycle of other views is refused on extends', () => {
+    const m = LikeC4Mutator.fromFiles({ 'v.c4': VIEWS.replace('  view p {', '  view p extends q {').replace('  view q of app {', '  view q extends p {') });
+    expect(refused(m, 'extends', () => m.updateView('v', { extends: 'p' }))).not.toBeInstanceOf(ViewIdentityError);
+  });
+
+  it('an update that breaks an existing cycle is written', () => {
+    const files = { 'v.c4': VIEWS.replace('  view p {', '  view p extends v {').replace('  view v {', '  view v extends p {').replace('  view q of app {', '  view q {') };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.updateView('v', { extends: 'q' })).toEqual({ changedFiles: ['v.c4'] });
+    expect(m.serialize()).toEqual({ 'v.c4': files['v.c4'].replace('  view v extends p {', '  view v extends q {') });
   });
 });
 
@@ -219,6 +275,67 @@ describe('references of the extends chain in both directions (R045)', SLOW, () =
     const m = LikeC4Mutator.fromFiles(files);
     expect(m.updateView('B', { target: 'other' })).toEqual({ changedFiles: ['v.c4'] });
     expect(await nativeClauses(m.serialize(), (view) => view.id === 'B')).toEqual({ viewOf: 'other', extends: undefined });
+  });
+
+  describe('B of root, where api is declared as root.a.api and root.b.api', () => {
+    const ROOT = 'specification {\n  element system\n}\nmodel {\n  root = system {\n    a = system {\n      api = system\n    }\n    b = system {\n      api = system\n    }\n  }\n}\n';
+    const view = (header: string, rule: string) => `  view ${header} {\n    ${rule}\n  }\n`;
+    /** The `api` of the `nth` (0-based) `include api.*` of `source`: its 1-based line and column. */
+    const anchor = (source: string, nth: number) => {
+      let offset = -1;
+      for (let i = 0; i <= nth; i++) offset = source.indexOf('include api.*', offset + 1);
+      const before = source.slice(0, offset + 'include '.length);
+      return { line: before.split('\n').length, column: before.length - before.lastIndexOf('\n') };
+    };
+
+    it.each([
+      {
+        // The unrelated `y extends missing` dangles.
+        name: 'C and G extend B in its file',
+        files: {
+          'v.c4': `${ROOT}views {\n${view('B of root', 'include *')}${view('C extends B', 'include api.*')}${view('G extends C', 'include api.*')}${view('y extends missing', 'include *')}}\n`,
+        },
+        file: 'v.c4',
+      },
+      {
+        name: 'an unrelated x extends p is declared before C',
+        files: {
+          'v.c4': `${ROOT}views {\n${view('B of root', 'include *')}${view('p', 'include *')}${view('x extends p', 'include *')}${view('C extends B', 'include api.*')}}\n`,
+        },
+        file: 'v.c4',
+      },
+      {
+        // c.c4's `extends B` starts at the offset of a.c4's `extends p`, which links to p.
+        name: "C is in a later file, its extends at the offset of an earlier file's extends",
+        files: {
+          'a.c4': `views {\n${view('x extends p', 'include *')}${view('p', 'include *')}}\n`,
+          'c.c4': `views {\n${view('C extends B', 'include api.*')}}\n`,
+          'v.c4': `${ROOT}views {\n${view('B of root', 'include *')}}\n`,
+        },
+        file: 'c.c4',
+      },
+    ])('an ambiguous anchor in a view that extends B refuses { target: root.a } on B, at that anchor ($name)', ({ files, file }) => {
+      const m = LikeC4Mutator.fromFiles(files);
+      expect(refused(m, 'target', () => m.updateView('B', { target: 'root.a' })).related)
+        .toMatchObject([{ project: 'default', file, ...anchor((files as Files)[file]!, 0) }]);
+    });
+
+    it('ambiguous anchors outside the chain of B do not refuse { target: root.a }', () => {
+      const source = `${ROOT}views {\n${view('before of root', 'include api.*')}${view('B of root', 'include *')}${view('C extends B', 'include *')}`
+        + `${view('G extends C', 'include *')}${view('after of root', 'include api.*')}}\n`;
+      const body = { start: source.indexOf('  view B of root {'), end: source.indexOf('  view C extends B') };
+      // o.c4 is padded so that the `api` of its `include api.*` starts inside the range of B's declaration in v.c4.
+      const head = 'views {\n  view o of root {\n    include ';
+      const at = body.start + '  view B of root {\n    '.length;
+      const files = { 'o.c4': `//${' '.repeat(at - head.length - 3)}\n${head}api.*\n  }\n}\n`, 'v.c4': source };
+      expect(files['o.c4'].indexOf('api.*')).toBe(at);
+      expect(at).toBeGreaterThan(body.start);
+      expect(at).toBeLessThan(body.end);
+      const m = LikeC4Mutator.fromFiles(files);
+
+      expect(m.updateView('B', { target: 'root.a' })).toEqual({ changedFiles: ['v.c4'] });
+      expect(m.serialize()).toEqual({ ...files, 'v.c4': source.replace('  view B of root {', '  view B of root.a {') });
+    });
   });
 
   it('C extends B2 of app in another file keeps the targets of include api in C and G', async () => {
