@@ -162,6 +162,8 @@ describe('R008: the view selector through the commands and apply', SLOW, () => {
   const update = VIEW_WRITES[0]!;
   it.each([
     ['invalid JSON', ['--view-address', '{bad'], undefined, '--view-address: ', undefined],
+    // A JSON string is not an address, though it spells the id of a view.
+    ['a JSON string', ['--view-address', json('named')], undefined, '--view-address: ', undefined],
     ['a wrong shape', ['--view-address', json({ file: 'a.c4' })], { file: 'a.c4' }, '--view-address: ', 'mutations[0].id: '],
     ['a file that is not a string', ['--view-address', json({ file: 1, occurrence: 1 })], { file: 1, occurrence: 1 },
       '--view-address.file: ', 'mutations[0].id.file: '],
@@ -226,6 +228,12 @@ describe('R009: in a batch, the selector is checked before unknown fields', SLOW
     expectRefused(result, 'mutations[0].id: ');
     expect(result.stderr).not.toContain('bogus');
   });
+
+  it('an empty id with an unknown field is refused on mutations[0].id', async () => {
+    const result = await runDeploymentWrite(FILES, { mutations: [{ op: 'updateView', id: '', bogus: true }] });
+    expectRefused(result, 'mutations[0].id: ');
+    expect(result.stderr).not.toContain('bogus');
+  });
 });
 
 describe('R007: a later batch step resolves addresses against the new numbering', SLOW, () => {
@@ -280,6 +288,12 @@ describe('R010: the read commands', SLOW, () => {
     expect(result.stderr).toContain('--view-address.occurrence: ');
   });
 
+  it.each([['no selector', []], ['an empty --id', ['--id', '']]])('get-view with %s fails on --id before the workspace is loaded', async (_, flags) => {
+    const result = await runDeploymentCli(['get-view', '--dir', '/nonexistent/lc4m-view-address', ...flags]);
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    expect(result.stderr).toContain('--id: ');
+  });
+
   it('list-views prints the address, list-views-blocks keeps <unnamed>', async () => {
     const views = await runDeploymentWrite(FILES, { command: 'list-views', flags: [] });
     expect(views.code, views.stderr).toBe(0);
@@ -315,6 +329,22 @@ describe('R011 (bound): address files use the bound key normalization', SLOW, ()
     const result = await update('./app/tmp/../model.c4');
     expect(result.code, result.stderr).toBe(0);
     expect(result.files).toEqual({ ...files, 'app/model.c4': picked });
+  });
+
+  it('with a backslash host separator, unnamed creation through add-view and apply writes what the SDK writes', async () => {
+    host.separator = '\\';
+    const sdk = LikeC4Mutator.fromFiles(FILES);
+    sdk.addView({ id: null, type: 'element' });
+    const expected = sdk.serialize();
+    expect(expected).not.toEqual(FILES);
+    const [standalone, batch] = await Promise.all([
+      runDeploymentWrite(FILES, { command: 'add-view', flags: ['--unnamed', '--type', 'element'] }),
+      runDeploymentWrite(FILES, { mutations: [{ op: 'addView', id: null, type: 'element' }] }),
+    ]);
+    for (const result of [standalone, batch]) {
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.files).toEqual(expected);
+    }
   });
 
   it('an address into a read-only file is refused by a write on id and read by get-view', async () => {

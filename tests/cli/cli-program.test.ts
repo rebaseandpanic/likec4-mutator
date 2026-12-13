@@ -142,6 +142,15 @@ describe("commander's own rejections exit 1 and write nothing (row 5)", SLOW, ()
     expect(result.stderr).not.toBe('');
     expect(readDir(dir)).toEqual(MODEL);
   });
+
+  it('get-element without its required --fqn names the flag', async () => {
+    const dir = tempDir(MODEL);
+    const result = await run('get-element', '--dir', dir);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('--fqn');
+    expect(readDir(dir)).toEqual(MODEL);
+  });
 });
 
 describe('--unset-<field> exists only for the fields that accept null', () => {
