@@ -57,7 +57,7 @@ await mutator.getComputedView('index'); // the first entry, or null
   - `view index extends parent { include * }` with a bodyless `parent`: no generated `index` is built and the authored one is dropped, so the list has no `index` and `getComputedView('index')` is `null`.
 
   In every case `getView('index')` reports the declaration and a write by `index` selects it.
-- When LikeC4 cannot build the project's model — for example an invalid custom color as the effective value, or an imported element whose `extend` has a metadata key LikeC4 cannot copy — both reads reject with a `GeneratedViewsUnavailableError` (`reason: 'generated-views-unavailable'`, no field), never an empty list or `null` ([Machine reasons](write-behavior.md#machine-reasons)).
+- When LikeC4 cannot build the project's model — for example an invalid custom color as the effective value, an imported element whose `extend` has a metadata key LikeC4 cannot copy, or a model that names an element LikeC4 dropped (a relationship to an imported element of an undeclared kind, a deployed instance of an element of an undeclared kind) — both reads reject with a `GeneratedViewsUnavailableError` (`reason: 'generated-views-unavailable'`, no field), never an empty list or `null` ([Machine reasons](write-behavior.md#machine-reasons)).
 
 The CLI reads are `list-computed-views` and `get-computed-view --id <id>` ([CLI](cli.md)). They are not operations of `apply`, which carries writes only.
 

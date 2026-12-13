@@ -94,9 +94,17 @@ describe('generated-view read commands (R065)', SLOW, () => {
     'consumer/b.c4': "import app from 'provider'\n" + SP + 'model {\n  svc = system\n  svc -> app\n}\n',
   };
 
+  const MATERIALIZE: Files = {
+    'provider/likec4.config.json': '{"name":"provider"}',
+    'provider/a.c4': SP + 'model {\n  remote = unknownKind\n}\n',
+    'consumer/likec4.config.json': '{"name":"consumer","implicitViews":true}',
+    'consumer/b.c4': "import remote from 'provider'\n" + SP + 'model {\n  local = system\n  local -> remote\n}\n',
+  };
+
   it.each([
     { name: 'the invalid custom colour', files: COLOUR, project: undefined },
     { name: 'the import join', files: JOIN, project: 'consumer' },
+    { name: 'the model parseModel materializes from the joined data', files: MATERIALIZE, project: 'consumer' },
   ])('$name: both commands print the generated-views-unavailable line and exit 1', async ({ files, project }) => {
     const mutator = await sdk(files, project);
     const error = await mutator.listComputedViews().then(() => undefined, (rejection: unknown) => rejection);

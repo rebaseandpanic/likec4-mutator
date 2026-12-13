@@ -3442,12 +3442,13 @@ export interface NativeGeneratedView {
 /**
  * {@link nativeGeneratedViews}: the views without `docUri` of the joined
  * data, in joined order; no documents in the project; or no data although
- * the project has documents (`null`), or a throw while joining (`throw`).
+ * the project has documents (`null`), a throw while joining (`throw`), or a
+ * throw of the public `parseModel` materializing the joined data (`model`).
  */
 export type NativeGeneratedViews =
   | { kind: 'views'; views: NativeGeneratedView[] }
   | { kind: 'no-documents' }
-  | { kind: 'failed'; cause: 'null' | 'throw'; message: string };
+  | { kind: 'failed'; cause: 'null' | 'throw' | 'model'; message: string };
 
 /** The project of {@link nativeGeneratedViews} and {@link publicParsedGeneratedViews}. */
 export interface NativeGeneratedViewsOptions {
@@ -3473,10 +3474,11 @@ async function nativeGeneratedWorkspace(files: Record<string, string>, options: 
 /**
  * LikeC4's generated views of one project of `files`: the views without
  * `docUri` of `ModelBuilder.unsafeSyncJoinedModelData(projectId)`, in the
- * joined data's order, with the joined titles; the project's documents are
- * counted by `LangiumDocuments.projectDocuments`.  The project is LikeC4's
- * default one, the registered `project`, or `select` among
- * `configuredProjects`.
+ * joined data's order, with the joined titles, once the public
+ * `ModelBuilder.parseModel(projectId)` has materialized the same data
+ * without throwing; the project's documents are counted by
+ * `LangiumDocuments.projectDocuments`.  The project is LikeC4's default
+ * one, the registered `project`, or `select` among `configuredProjects`.
  */
 export async function nativeGeneratedViews(files: Record<string, string>, options: NativeGeneratedViewsOptions = {}): Promise<NativeGeneratedViews> {
   const { services, projectId } = await nativeGeneratedWorkspace(files, options);
@@ -3490,6 +3492,11 @@ export async function nativeGeneratedViews(files: Record<string, string>, option
   const documents = services.shared.workspace.LangiumDocuments.projectDocuments(projectId as Parameters<typeof services.shared.workspace.LangiumDocuments.projectDocuments>[0]).count();
   if (data === null) {
     return documents === 0 ? { kind: 'no-documents' } : { kind: 'failed', cause: 'null', message: `no model data for project '${projectId}'` };
+  }
+  try {
+    await services.likec4.ModelBuilder.parseModel(projectId as Parameters<typeof services.likec4.ModelBuilder.parseModel>[0]);
+  } catch (error) {
+    return { kind: 'failed', cause: 'model', message: error instanceof Error ? error.message : String(error) };
   }
   return {
     kind: 'views',

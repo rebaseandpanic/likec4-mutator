@@ -272,4 +272,24 @@ describe('native failure, one error path (R064)', SLOW, () => {
     expect(views).toEqual([INDEX]);
     await expectNative(views, control.files, control.oracle('consumer'));
   });
+
+  it('(d) a joined model parseModel cannot materialize fails, flat and bound, and the control reads', async () => {
+    // The join keeps `local -> remote` although it brings no `remote` (an undeclared kind in the provider).
+    const { loaded, files, oracle } = await workspace([
+      { name: 'provider', files: { 'a.c4': SP + 'model {\n  remote = unknownKind\n}\n' } },
+      { name: 'consumer', implicitViews: true, files: { 'b.c4': "import remote from 'provider'\n" + SP + 'model {\n  local = system\n  local -> remote\n}\n' } },
+    ]);
+    expect(await nativeGeneratedViews(files, oracle('consumer'))).toMatchObject({ kind: 'failed', cause: 'model' });
+    await expectReadsUnavailable(loaded.bind('consumer'));
+
+    // The build keeps an instance of an element it dropped (an undeclared kind).
+    const deployed = SP + 'specification { deploymentNode node }\nmodel {\n  ghost = unknownKind\n}\ndeployment {\n  n = node {\n    i = instanceOf ghost\n  }\n}\n';
+    expect(await nativeGeneratedViews({ 'a.c4': deployed })).toMatchObject({ kind: 'failed', cause: 'model' });
+    await expectReadsUnavailable(LikeC4Mutator.fromFiles({ 'a.c4': deployed }));
+
+    const control = { 'a.c4': deployed.replace('unknownKind', 'system') };
+    const views = await LikeC4Mutator.fromFiles(control).listComputedViews();
+    expect(views).toEqual([INDEX]);
+    await expectNative(views, control);
+  });
 });

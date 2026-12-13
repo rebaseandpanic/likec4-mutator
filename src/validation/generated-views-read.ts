@@ -10,7 +10,13 @@
  *
  * The joined data is what the public `parseModel` wraps, but `parseModel`
  * maps both a failed build and a project without documents to its empty
- * model; this read tells them apart.  It uses two entry points of the
+ * model; this read tells them apart.  Like `parseModel`, it then
+ * materializes the joined data with `LikeC4Model.create`, which throws
+ * when the data names an element it does not hold (a relationship
+ * endpoint of an imported element the join did not bring, the element of
+ * a deployed instance or of a deployment relationship endpoint that did
+ * not survive the build): `parseModel` then fails, and so does this read.
+ * It uses two entry points of the
  * 1.60.0 model builder that its d.ts does not declare, through the narrow
  * {@link JoinedModelBuilder} interface: `unsafeSyncJoinedModelData` (the
  * parsed data with the imported elements joined) and `documents` (the
@@ -18,6 +24,8 @@
  * 1.60.0; the read is compared with `parseModel` in the tests, so an
  * upgrade that changes them fails there.
  */
+import type { ParsedLikeC4ModelData } from '@likec4/core';
+import { LikeC4Model } from '@likec4/core/model';
 import { withConsoleDiscarded } from '../parser/services.js';
 import { GeneratedViewsUnavailableError } from '../mutator/write-checks.js';
 import type { ComputedViewInfo, ViewType } from '../query/types.js';
@@ -35,10 +43,10 @@ interface JoinedView {
   readonly docUri?: string;
 }
 
-/** LikeC4's joined model data of one project, as far as this read uses it. */
-interface JoinedModelData {
+/** LikeC4's joined model data of one project: what `LikeC4Model.create` takes, with the views as this read uses them. */
+type JoinedModelData = ParsedLikeC4ModelData & {
   readonly views: Readonly<Record<string, JoinedView>>;
-}
+};
 
 /** The internal entry points of the 1.60.0 model builder this read uses. */
 interface JoinedModelBuilder {
@@ -64,8 +72,9 @@ export interface GeneratedViewsProject {
  * @returns An empty list when the project has no documents
  * @throws {GeneratedViewsUnavailableError} when LikeC4 cannot build the
  *   project's model: any failure while creating the services, registering
- *   the projects, building the documents or joining the imports, or no model
- *   data although the project has documents.  It carries the cause's message.
+ *   the projects, building the documents, joining the imports or
+ *   materializing the joined data as `parseModel` does, or no model data
+ *   although the project has documents.  It carries the cause's message.
  */
 export function readGeneratedViews(
   files: Readonly<Record<string, string>>,
@@ -79,6 +88,8 @@ export function readGeneratedViews(
         if (builder.documents(projectId).length === 0) return [];
         throw new GeneratedViewsUnavailableError(`LikeC4 could not build the model of ${projectName(selection)}`);
       }
+      // `parseModel` wraps the joined data in this model; its failure is the build's.
+      LikeC4Model.create(data);
       return Object.values(data.views).filter(view => view.docUri === undefined).map(generatedView);
     } catch (error) {
       if (error instanceof GeneratedViewsUnavailableError) throw error;
