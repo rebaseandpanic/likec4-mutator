@@ -87,7 +87,7 @@ export function extendsParent(views: ViewIndex, id: string | undefined, parentId
  *
  * @throws {InvalidWriteError} on `field`
  */
-export function extendsParentDeclaration(views: ViewIndex, parentId: string, field = 'extends'): ViewDeclaration {
+export function extendsParentDeclaration(views: ViewIndex, parentId: string, field: string): ViewDeclaration {
   const declarations = views.declarationsOf(parentId);
   if (declarations.length === 0) {
     throw new InvalidWriteError(field, `no view '${parentId}' is declared in the loaded files`);
