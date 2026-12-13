@@ -314,6 +314,12 @@ describe('new mode, unrecovered text (row 16)', () => {
     expect(m.addElement('app', { name: 'quux', kind: 'service' })).toBe('app.quux');
     expect(m.getElement('app.quux')).not.toBeNull();
   });
+
+  it('rejects addView with an id among unparsed tokens, on id', () => {
+    // P: as above, LikeC4's parse tree does not cover `zork`, a name of unknown class.
+    expect(likec4Parse(BROKEN).uncovered('zork')).toBe(true);
+    expectRejected(LikeC4Mutator.fromFiles({ 'm.c4': MODEL, 'b.c4': BROKEN }), 'id', (m) => m.addView({ id: 'zork', type: 'element', file: 'm.c4' }));
+  });
 });
 
 describe('a global style with a library icon (row 17)', () => {
