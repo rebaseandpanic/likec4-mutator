@@ -108,3 +108,21 @@ it('I06 refuses references where the destination document has no imported spelli
     expect(app.serialize()).toEqual(files);
   }
 });
+
+it('I06 retargets of to an imported element through its imported spelling', async () => {
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  app.addView({ type: 'element', id: 'context', target: '@provider.remote', includes: ['api'], file: main });
+  expect(app.updateView('context', { target: '@provider.remote.api' })).toEqual({ changedFiles: [main] });
+  expect(app.getView('context')?.of).toEqual({ text: 'remote.api', target: '@provider.remote.api' });
+  expect(app.serialize()[main]).toContain('  view context of remote.api {\n');
+  await expectValidLikeC4(app.serialize(), { configuredProjects });
+});
+
+it('an import that does not resolve does not stop a view write by id', async () => {
+  const withMissing = { ...files, [main]: `import missing from 'provider'\n${files[main]}` };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: withMissing, configs })).bind('app');
+  // P: the import item `missing` names nothing in the provider.
+  expect(app.listImports().flatMap((declaration) => declaration.items).find((entry) => entry.name === 'missing')?.target).toBeNull();
+  expect(app.updateView('flow', { title: 'T' })).toEqual({ changedFiles: [main] });
+  expect(app.getView('flow')?.title).toBe('T');
+});
