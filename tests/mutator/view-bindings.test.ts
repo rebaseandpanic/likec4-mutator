@@ -172,6 +172,40 @@ describe('F2: an element reference whose name has several candidates is not prov
     expect(error).not.toHaveProperty('reason');
     expect(mutator.serialize()).toEqual({ 'a.c4': source });
   });
+
+  it('through the public updateView: retargeting `of` to root.a is refused on target at the ambiguous `api`, nothing written', () => {
+    const source = model('\n      api = system\n    ') + views('    include api.*');
+    const mutator = LikeC4Mutator.fromFiles({ 'a.c4': source });
+    let error: unknown;
+    try {
+      mutator.updateView('v', { target: 'root.a' });
+    } catch (thrown) {
+      error = thrown;
+    }
+
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    expect(error).not.toHaveProperty('reason');
+    // `    include api.*` is line 14 of the source; `api` is its 13th character, offset 188.
+    expect((error as InvalidWriteError).field).toBe('target');
+    expect((error as InvalidWriteError).related).toStrictEqual([{
+      project: 'default',
+      file: 'a.c4',
+      line: 14,
+      column: 13,
+      range: { offset: 188, end: 191, line: 13, column: 12 },
+      construct: 'project-reference',
+    }]);
+    expect(mutator.serialize()).toEqual({ 'a.c4': source });
+  });
+
+  it('through the public updateView: with root.a.api alone the same retargeting is written', () => {
+    const source = model('') + views('    include api.*');
+    const mutator = LikeC4Mutator.fromFiles({ 'a.c4': source });
+
+    expect(mutator.updateView('v', { target: 'root.a' })).toEqual({ changedFiles: ['a.c4'] });
+    expect(mutator.serialize()).toEqual({ 'a.c4': source.replace('view v of root {', 'view v of root.a {') });
+  });
 });
 
 describe('F3: a reference keeps its pair when the view type changes its description', () => {
