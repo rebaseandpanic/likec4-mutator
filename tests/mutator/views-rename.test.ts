@@ -196,6 +196,18 @@ describe('renameView no-op, selection and newId refusals (R020)', SLOW, () => {
     expectRefused(m, 'id', () => m.renameView({ file: 'u.c4', occurrence: 1 } as never, 'fresh'));
   });
 
+  it('unprovable references the rename does not affect do not refuse it: only the declaration and its navigateTo change', () => {
+    // `include v` in `view x of root` has two candidates (root.a.v, root.b.v); `navigateTo dup` has two (dup in a.c4 and b.c4).
+    const model = 'specification { element system }\nmodel {\n  root = system {\n    a = system {\n      v = system\n    }\n    b = system {\n      v = system\n    }\n  }\n}\n';
+    const views = (id: string) => `views {\n  view ${id} {\n    include *\n  }\n  view x of root {\n    include v\n  }\n  view n {\n`
+      + `    include root with { navigateTo dup }\n    include root with { navigateTo ${id} }\n  }\n  view dup {\n    include *\n  }\n}\n`;
+    const files = { 'a.c4': model + views('v'), 'b.c4': 'views {\n  view dup {\n    include *\n  }\n}\n' };
+    const m = LikeC4Mutator.fromFiles(files);
+
+    expect(m.renameView('v', 'renamedV')).toEqual({ changedFiles: ['a.c4'] });
+    expect(m.serialize()).toEqual({ ...files, 'a.c4': model + views('renamedV') });
+  });
+
   it.each(['a.b', '', '1 x'])('newId %j, not one identifier, is refused on newId', (newId) => {
     const m = LikeC4Mutator.fromFiles(FILES);
     expectRefused(m, 'newId', () => m.renameView('v', newId));
