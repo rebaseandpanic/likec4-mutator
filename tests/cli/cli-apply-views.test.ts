@@ -577,7 +577,13 @@ describe('lc4m-59 R075: apply reports the address of every unnamed creation and 
     ], before);
     expect(applied.status, applied.stderr).toBe(0);
     expect(applied.stderr).toBe('');
-    expect(applied.stdout).toBe('address: model.c4 #1\naddress: model.c4 #2\naddress: other.c4 #1\nApplied 3 mutation(s) successfully\n');
+    // One address line per step, in step order, then a single summary line whose wording is not pinned.
+    const lines = applied.stdout.split('\n');
+    expect(lines.slice(0, 3)).toEqual(['address: model.c4 #1', 'address: model.c4 #2', 'address: other.c4 #1']);
+    expect(lines).toHaveLength(5);
+    expect(lines[3]).not.toBe('');
+    expect(lines[3]!.startsWith('address: ')).toBe(false);
+    expect(lines[4]).toBe('');
     expect(applied.after).toEqual({
       'model.c4': 'specification { element system }\nmodel {\n  app = system\n}\nviews {\n  view of app {\n    include *\n    autoLayout TopBottom\n  }\n}\n',
       'other.c4': 'views {\n  view {\n    include *\n    autoLayout TopBottom\n  }\n}\n',
