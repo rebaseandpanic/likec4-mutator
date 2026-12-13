@@ -385,6 +385,7 @@ const PLACE_CASES: CheckCase[] = [
   { name: 'an ambiguous name ↔ the same name under of', id: 'plain', rejected: { kind: 'include', expression: 'api' }, acceptedId: 'main', accepted: { kind: 'include', expression: 'api' } },
   { name: 'an ambiguous name ↔ the same name under extends', id: 'plain', rejected: { kind: 'include', expression: 'api' }, acceptedId: 'child', accepted: { kind: 'include', expression: 'api' } },
   { name: 'the dynamic document scope: an other-file name ↔ qualified', id: 'flow', rejected: { kind: 'include', expression: 'deep' }, accepted: { kind: 'include', expression: 'ext.deep' } },
+  { name: 'an unknown deployment reference ↔ a declared node', id: 'dep', rejected: { kind: 'include', expression: 'prod.nope' }, accepted: { kind: 'include', expression: 'prod.vm2' } },
   { name: 'a model reference in a deployment include ↔ in an exclude relation', id: 'dep', rejected: { kind: 'include', expression: 'app.api' }, accepted: { kind: 'exclude', expression: 'app.api -> app.db' } },
   { name: 'with in an exclude ↔ in an include', id: 'plain', rejected: { kind: 'exclude', expression: 'app.api with { color red }' }, accepted: { kind: 'include', expression: 'app.api with { color red }' } },
   { name: 'with on element.kind ↔ on a reference', id: 'plain', rejected: { kind: 'include', expression: 'element.kind = service with { color red }' }, accepted: { kind: 'include', expression: 'app.api with { color red }' } },
