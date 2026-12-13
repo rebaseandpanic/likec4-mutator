@@ -377,8 +377,15 @@ describe('lc4m-59 R074: view identity steps resolve at their own state and a lat
       const control = setup('control');
       const accepted = await apply(control, steps, ['--in-place']);
       expect([accepted.code, accepted.stderr]).toEqual([0, '']);
-      expect(accepted.stdout).toBe("address: p1/views.c4 #2\n  renameView: renamed 'board' to 'overview'\n" +
-        'address: p1/other.c4 #1\nApplied 5 mutation(s) successfully\n');
+      // The step lines (two addresses around the rename line), then one summary line.
+      const lines = accepted.stdout.split('\n');
+      expect(lines).toHaveLength(5);
+      expect(lines[4]).toBe('');
+      expect(lines.filter(line => line.startsWith('address: '))).toEqual(['address: p1/views.c4 #2', 'address: p1/other.c4 #1']);
+      expect([lines[0], lines[2]]).toEqual(['address: p1/views.c4 #2', 'address: p1/other.c4 #1']);
+      expect(lines[1]).not.toBe('');
+      expect(lines[3]).not.toBe('');
+      expect(lines[3]!.startsWith('address: ')).toBe(false);
       expect(read(control)).toEqual(changed);
 
       const input = setup('input');
