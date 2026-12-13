@@ -145,6 +145,13 @@ describe('R008: the view selector through the commands and apply', SLOW, () => {
     }
   });
 
+  it('remove-view: an address is printed in the released result line as <file> #<occurrence>', async () => {
+    const remove = VIEW_WRITES.find((write) => write.op === 'removeView')!;
+    const { standalone, batch } = await both(remove, ADDRESS, SECOND);
+    expect(standalone.stdout.split('\n')).toEqual(['  removeView: removed a.c4 #2', '']);
+    expect(batch.stdout.split('\n')).toEqual(['  removeView: removed a.c4 #2', 'Applied 1 mutation(s) successfully', '']);
+  });
+
   it.each(STEP_WRITES.map((write) => [write.command, write] as const))('%s: an address is refused as not a dynamic view', async (_, write) => {
     const { standalone, batch } = await both(write, ADDRESS, SECOND);
     // Refused on the selector with nothing written; the message text is not part of the contract.
