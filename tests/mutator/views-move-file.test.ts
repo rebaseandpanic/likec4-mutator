@@ -155,6 +155,42 @@ views {
     expect(m.serialize()['b.c4']).toBe(`${DESTINATION}\nviews 'Other' {\n  view element of app {\n    include *\n  }\n}\n`);
   });
 
+  it('a blank folder into a file without a views block creates a block without a folder', () => {
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': VIEWS, 'b.c4': 'model {\n}\n' });
+    expect(m.moveView('element', { file: 'b.c4', folder: '   ' })).toEqual({ changedFiles: ['a.c4', 'b.c4'] });
+    expect(m.serialize()['b.c4']).toBe('model {\n}\n\nviews {\n  view element of app {\n    include *\n  }\n}\n');
+    expect(m.getView('element')?.folder).toBeUndefined();
+  });
+
+  it('a one-line destination block is laid out on lines, the moved view last, at its address', () => {
+    const A = `${SPEC}views {\n  view v of app {\n    include *\n  }\n  view of app {\n    include *\n  }\n}\n`;
+    const named = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': 'views { view w { include * } }\n' });
+    expect(named.moveView('v', { file: 'b.c4' })).toEqual({ changedFiles: ['a.c4', 'b.c4'] });
+    expect(named.serialize()['b.c4']).toBe('views {\n  view w { include * }\n  view v of app {\n    include *\n  }\n}\n');
+
+    const unnamed = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': "views { view of app { title 'U' } }\n" });
+    expect(unnamed.moveView({ file: 'a.c4', occurrence: 1 }, { file: 'b.c4' }))
+      .toEqual({ changedFiles: ['a.c4', 'b.c4'], address: { file: 'b.c4', occurrence: 2 } });
+    expect(unnamed.serialize()['b.c4']).toBe("views {\n  view of app { title 'U' }\n  view of app {\n    include *\n  }\n}\n");
+  });
+
+  describe('an indented destination block: the moved text takes its inner indentation, its closing line stays', () => {
+    const A = `${SPEC}views {\n  view v of app {\n    include *\n  }\n  view of app {\n    include *\n  }\n}\n`;
+    it.each([
+      { name: 'empty', block: '  views {\n  }\n', inner: '' },
+      { name: 'holding a view', block: '  views {\n    view w {\n    }\n  }\n', inner: '    view w {\n    }\n' },
+    ])('$name, a named and an unnamed view', ({ block, inner }) => {
+      const named = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': `model {\n}\n${block}` });
+      expect(named.moveView('v', { file: 'b.c4' })).toEqual({ changedFiles: ['a.c4', 'b.c4'] });
+      expect(named.serialize()['b.c4']).toBe(`model {\n}\n  views {\n${inner}    view v of app {\n      include *\n    }\n  }\n`);
+
+      const unnamed = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': `model {\n}\n${block}` });
+      expect(unnamed.moveView({ file: 'a.c4', occurrence: 1 }, { file: 'b.c4' }))
+        .toEqual({ changedFiles: ['a.c4', 'b.c4'], address: { file: 'b.c4', occurrence: 1 } });
+      expect(unnamed.serialize()['b.c4']).toBe(`model {\n}\n  views {\n${inner}    view of app {\n      include *\n    }\n  }\n`);
+    });
+  });
+
   it('element and dynamic views moved into the styled block get its style first; a deployment view does not', async () => {
     const m = LikeC4Mutator.fromFiles({ ...files(), 'a.c4': VIEWS.replace("views 'Team' {", 'views {') });
     for (const id of ['element', 'flow', 'prod']) m.moveView(id, { file: 'b.c4', folder: 'Team' });
@@ -190,6 +226,20 @@ describe('refusals on the inputs (R031)', SLOW, () => {
     expectRefused(broken, 'id', () => broken.moveView('v', { file: 'b.c4' }));
     const twice = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': B, 'c.c4': 'views {\n  view v {\n    include *\n  }\n}\n' });
     expectRefused(twice, 'id', () => twice.moveView('v', { file: 'b.c4' }));
+  });
+
+  it.each([
+    { name: 'on a line before the view', source: A.replace('  view v of app {', '  ]]\n  view v of app {') },
+    { name: 'right after its closing brace', source: A.replace('    include *\n  }\n', '    include *\n  }]]\n') },
+    { name: "ending at the view's first character", source: A.replace('  view v of app {', '  ]]view v of app {') },
+  ])('unrecoverable text outside the moved view ($name) stays in the source, which then fails to parse: refused on file', ({ source }) => {
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': source, 'b.c4': B });
+    expectRefused(m, 'file', () => m.moveView('v', { file: 'b.c4' }));
+  });
+
+  it.each([null, undefined])('options %j are refused on file', (options) => {
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': B });
+    expectRefused(m, 'file', () => m.moveView('v', options as never));
   });
 
   // A view's properties precede its rules (ElementViewBody): a link goes before `include *`, a style rule after it.
@@ -255,6 +305,16 @@ describe('BOM and CRLF survive a move (R039)', SLOW, () => {
       expect(text.startsWith('﻿')).toBe(true);
       expect(text).not.toMatch(/[^\r]\n/);
     }
+  });
+
+  it('a new block in a BOM + CRLF destination is written with CRLF', () => {
+    const crlf = (text: string) => '﻿' + text.replace(/\n/g, '\r\n');
+    const A = crlf(`${SPEC}views {\n  view v of app {\n    include *\n  }\n}\n`);
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': A, 'b.c4': crlf('model {\n}\n') });
+    m.moveView('v', { file: 'b.c4' });
+
+    expect(m.serialize()['b.c4']).toBe(crlf('model {\n}\n\nviews {\n  view v of app {\n    include *\n  }\n}\n'));
+    expect(m.serialize()['b.c4']).not.toMatch(/[^\r]\n|\r\r\n/);
   });
 });
 
