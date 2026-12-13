@@ -255,6 +255,12 @@ describe('the incompatibility inventory, one item kind at a time (R050)', SLOW, 
       .toEqual([item(files, 'v.c4', 'unnamed', 'view', 0, 'view {')]);
   });
 
+  it('an unnamed source without a body: unnamed, its whole declaration, on id', () => {
+    const files = views('  view of app\n');
+    expect(incompatible(files, { file: 'v.c4', occurrence: 1 }, { type: 'dynamic', target: null }, 'id').incompatible)
+      .toEqual([item(files, 'v.c4', 'unnamed', 'view of app')]);
+  });
+
   it('the unnamed source of the trial write takes a name no loaded file spells: no reference changes its view', async () => {
     const files: Files = {
       'spec.c4': SPEC,
@@ -310,6 +316,14 @@ describe('completeness: one refusal lists every item (R051)', SLOW, () => {
     ]);
   });
 
+  it('two items the declaration shows by itself on one line are ordered by column', () => {
+    const files = views('  view v of app { include app -> other }\n');
+    expect(incompatible(files, 'v', { type: 'dynamic' }, 'type').incompatible).toEqual([
+      item(files, 'v.c4', 'clause', 'of app'),
+      item(files, 'v.c4', 'rule', 'app -> other', 1),
+    ]);
+  });
+
   it('two items on one line are ordered by column', () => {
     const spec = SPEC.replace('  app -> other\n', '  solo = system\n  app -> other\n');
     const files = views('  view v {\n    include prod, solo\n  }\n', spec);
@@ -330,6 +344,18 @@ describe('reference items: the binding rule under the target type (R052)', SLOW,
   it('(a′) a model element LikeC4 keeps linked in a deployment view is a rule item: it reports the predicate', () => {
     const spec = SPEC.replace('  app -> other\n', '  solo = system\n  app -> other\n');
     const files = views('  view v {\n    include solo\n  }\n', spec);
+    expect(incompatible(files, 'v', { type: 'deployment' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'rule', 'solo', 1)]);
+  });
+
+  it('(a′) a one-character item at the end of its line keeps its own column', () => {
+    const spec = SPEC.replace('  app -> other\n', '  x = system\n  app -> other\n');
+    const files = views('  view v {\n    include x\n  }\n', spec);
+    expect(incompatible(files, 'v', { type: 'deployment' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'rule', 'x', 0, 'x\n')]);
+  });
+
+  it('(a′) an exclude item is judged as an include item is', () => {
+    const spec = SPEC.replace('  app -> other\n', '  solo = system\n  app -> other\n');
+    const files = views('  view v {\n    include *\n    exclude solo\n  }\n', spec);
     expect(incompatible(files, 'v', { type: 'deployment' }, 'type').incompatible).toEqual([item(files, 'v.c4', 'rule', 'solo', 1)]);
   });
 
@@ -416,6 +442,24 @@ describe('shared styles of the final views block (R053)', SLOW, () => {
       .toEqual([item(files, 'v.c4', 'shared-style', 'style * { color red }', 0, 'style *')]);
   });
 
+  it("(f) without folder the final block is the view's own: a styled Ops block refuses deployment", () => {
+    const files = two('  view v {\n  }\n', '  view a {\n  }\n');
+    expect(incompatible(files, 'v', { type: 'deployment' }, 'type').incompatible)
+      .toEqual([item(files, 'v.c4', 'shared-style', 'style * { color red }', 0, 'style *')]);
+  });
+
+  it("(g) a styled Ops block of another file is not the final block: v moves into a new Ops block of its own file", () => {
+    const w = "views 'Ops' {\n  style * {\n    color red\n  }\n}\n";
+    const files: Files = { 'w.c4': w, 'v.c4': `${SPEC}views {\n  view v {\n  }\n}\n` };
+    const after = converted(files, 'v', { type: 'deployment', folder: 'Ops' });
+    expect(after).toEqual({ 'w.c4': w, 'v.c4': `${SPEC}views {\n}\n\nviews 'Ops' {\n  deployment view v {\n  }\n}\n` });
+  });
+
+  it('(h) a folder no block of the file has: the conversion succeeds into a new block', () => {
+    expect(converted(views('  view v {\n  }\n'), 'v', { type: 'deployment', folder: 'Fresh' })['v.c4'])
+      .toBe(`${SPEC}views {\n}\n\nviews 'Fresh' {\n  deployment view v {\n  }\n}\n`);
+  });
+
   for (const [from, to] of [['view', 'dynamic view'], ['dynamic view', 'view']] as const) {
     it(`(e) ${from} → ${to} inside a styled block succeeds, and LikeC4 keeps the block style first`, async () => {
       const files = two(`  ${from} v {\n    include *\n  }\n`, '  view a {\n  }\n');
@@ -450,6 +494,13 @@ describe('one-patch combinations with the clauses (R054)', SLOW, () => {
     const ext = views('  view p {\n    include *\n  }\n  view v extends p {\n    include *\n  }\n');
     expect(converted(ext, 'v', { type: 'dynamic', extends: null })['v.c4'])
       .toBe(views('  view p {\n    include *\n  }\n  dynamic view v {\n    include *\n  }\n')['v.c4']);
+  });
+
+  it('a null for an unwritten clause the source or the final type allows is a no-op', () => {
+    expect(converted(views('  view v {\n    include *\n  }\n'), 'v', { type: 'dynamic', target: null })['v.c4'])
+      .toBe(views('  dynamic view v {\n    include *\n  }\n')['v.c4']);
+    expect(converted(views('  dynamic view v {\n    include *\n  }\n'), 'v', { type: 'element', target: null })['v.c4'])
+      .toBe(views('  view v {\n    include *\n  }\n')['v.c4']);
   });
 
   it('{ type: deployment, target: null } clears of', () => {
@@ -488,6 +539,11 @@ describe('INV-3 for conversion (R056)', SLOW, () => {
     const files = views('  view v of /* keep */ app {\n    include *\n  }\n');
     expect(converted(files, 'v', { type: 'dynamic', target: null })['v.c4'])
       .toBe(views('  dynamic view v /* keep */ {\n    include *\n  }\n')['v.c4']);
+  });
+
+  it('a tab before a leftover of: the one clause item, on target', () => {
+    const files = views('  view v\tof app {\n    include *\n  }\n');
+    expect(incompatible(files, 'v', { type: 'dynamic' }, 'target').incompatible).toEqual([item(files, 'v.c4', 'clause', 'of app')]);
   });
 
   it('a BOM + CRLF file keeps the BOM, the CRLF and the header-line comment', () => {
