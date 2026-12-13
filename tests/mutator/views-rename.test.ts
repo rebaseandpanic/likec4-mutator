@@ -191,6 +191,11 @@ describe('renameView no-op, selection and newId refusals (R020)', SLOW, () => {
     expectRefused(twice, 'id', () => twice.renameView('v', 'fresh'));
   });
 
+  it("an unnamed view's address is refused on id: an unnamed view has no id to rename", () => {
+    const m = LikeC4Mutator.fromFiles({ ...FILES, 'u.c4': 'views {\n  view {\n    include *\n  }\n}\n' });
+    expectRefused(m, 'id', () => m.renameView({ file: 'u.c4', occurrence: 1 } as never, 'fresh'));
+  });
+
   it.each(['a.b', '', '1 x'])('newId %j, not one identifier, is refused on newId', (newId) => {
     const m = LikeC4Mutator.fromFiles(FILES);
     expectRefused(m, 'newId', () => m.renameView('v', newId));
