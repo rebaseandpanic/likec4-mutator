@@ -4074,6 +4074,7 @@ export class LikeC4Mutator {
       return {
         documents: documents.map(({ parsed }) => parsed.ast),
         workspace: this.projectIndexes!.get(project)!,
+        project,
         requested: roots,
         unrecovered: unmodelledInventory(documents, undefined, true).some((name) => name.place === 'unrecovered'),
       };

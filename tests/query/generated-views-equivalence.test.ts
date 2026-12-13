@@ -58,6 +58,21 @@ const join = (name: string, key: string, imported: string, expected: Fixture['ex
   expected,
 });
 
+const DSP = 'specification {\n  element system\n  deploymentNode node\n}\n';
+const DEPLOY_GHOST = 'deployment {\n  n = node {\n    i = instanceOf ghost\n  }\n}\n';
+const DEPLOY_REMOTE = 'deployment {\n  n = node {\n    i = instanceOf remote\n  }\n}\n';
+
+/** A provider `remote` of `kind`, imported by a consumer with implicit views whose `local` has `relation`, plus `extra`. */
+const materialize = (name: string, kind: string, relation: string, expected: Fixture['expected'], extra = ''): Fixture => ({
+  name,
+  projects: [
+    { name: 'provider', files: { 'a.c4': DSP + `model {\n  remote = ${kind}\n}\n` } },
+    { name: 'consumer', implicitViews: true, files: { 'b.c4': "import remote from 'provider'\n" + DSP + `model {\n  local = system\n  ${relation}\n}\n` + extra } },
+  ],
+  select: 'consumer',
+  expected,
+});
+
 const FIXTURES: Fixture[] = [
   { name: 'view detail of app twice, impl', ...implicit(S + 'views {\n  view detail of app { include * }\n  view detail of app { include * }\n}\n'), expected: ['index'] },
   { name: 'view this of app with element other, impl', ...implicit(SO + 'views {\n  view this of app { include * }\n}\n'), expected: ['index', '__other'] },
@@ -106,6 +121,18 @@ const FIXTURES: Fixture[] = [
   },
   { name: 'elements named toString and __proto__, impl (audit)', ...implicit(SP + 'model {\n  toString = system\n  __proto__ = system\n}\n'), expected: ['index', '__toString'] },
   { name: 'a child of __proto__, impl (audit)', ...implicit(SP + 'model {\n  __proto__ = system {\n    x = system\n  }\n}\n'), expected: ['index', '____proto___x'] },
+  materialize('parseModel: a relationship to an imported element of an undeclared kind, impl', 'unknownKind', 'local -> remote', 'failed'),
+  materialize('parseModel control: the imported element of a declared kind, impl', 'system', 'local -> remote', ['index', '__local']),
+  materialize('parseModel: an instance of an imported element of an undeclared kind, impl', 'unknownKind', '', 'failed', DEPLOY_REMOTE),
+  { name: 'parseModel: an instance of an element of an undeclared kind', flat: { 'a.c4': DSP + 'model {\n  ghost = unknownKind\n}\n' + DEPLOY_GHOST }, expected: 'failed' },
+  { name: 'parseModel control: an instance of an element of a declared kind', flat: { 'a.c4': DSP + 'model {\n  ghost = system\n}\n' + DEPLOY_GHOST }, expected: ['index'] },
+  {
+    name: 'parseModel: a deployment relationship into an element of an undeclared kind of an instance',
+    flat: { 'a.c4': DSP + 'model {\n  app = system {\n    x = system\n    g = unknownKind\n  }\n}\ndeployment {\n  n = node {\n    i = instanceOf app\n  }\n  n.i.x -> n.i.g\n}\n' },
+    expected: 'failed',
+  },
+  { name: 'parseModel: a relationship to toString of an undeclared kind (audit)', flat: { 'a.c4': SP + 'model {\n  a = system\n  toString = unknownKind\n  a -> toString\n}\n' }, expected: 'failed' },
+  { name: 'parseModel control: a relationship to an element of an undeclared kind', flat: { 'a.c4': SP + 'model {\n  a = system\n  b = unknownKind\n  a -> b\n}\n' }, expected: ['index'] },
 ];
 
 /** The fixture's mutator, and the native outcome of the same sources. */

@@ -29,8 +29,9 @@
  *    the id is already taken (by V, `index` or an earlier element).
  *
  * **Throw points (audit of 1.60.0).**  A throw in `buildModelData` makes
- * `unsafeSyncParseModelData` return `null`, and a throw in the join escapes
- * `unsafeSyncJoinedModelData`: either way LikeC4 generates no view for the
+ * `unsafeSyncParseModelData` return `null`, a throw in the join escapes
+ * `unsafeSyncJoinedModelData`, and a throw while materializing the joined
+ * data escapes `parseModel`: either way LikeC4 generates no view for the
  * project.  The mirrored ones:
  *
  *  1. **Colour** — `buildModelData` calls `computeColorValues` on each
@@ -45,6 +46,16 @@
  *     the inherited function as an existing value and merges it into the
  *     element.  `__proto__` names no function and does not throw.  A
  *     provider whose own build throws (colour) contributes nothing.
+ *  3. **Model** — the public `parseModel` materializes the joined data
+ *     with `LikeC4Model.create`, which throws `Element … not found` for an
+ *     element the data does not hold: an endpoint of a kept relationship
+ *     (the builder keeps a global endpoint the join may not bring — an
+ *     imported element of an undeclared kind, or a provider whose build
+ *     fails — and a local one its element object finds through
+ *     `Object.prototype`), the element of a kept deployed instance (never
+ *     checked by the builder), and the element a kept deployment
+ *     relationship steps into.  The reads fail with it; see
+ *     {@link modelThrows}.
  *
  * Audited and not reachable: `toModelElement`, `toDeploymentElement` (their
  * own `try`), `FqnRef.flatten` and `relationFingerprint` of relations
@@ -67,11 +78,13 @@
  */
 import { computeColorValues } from '@likec4/core/styles';
 import { compareNaturalHierarchically, sortParentsFirst } from '@likec4/core/utils';
+import { DeploymentIndex } from './deployment-index.js';
+import { DeploymentResolver, type DeploymentTarget } from './deployment-resolver.js';
 import { readContribution } from './extend-merge.js';
 import { forEachElementDeclaration, readStrictFqnRef } from './fqn.js';
 import type { UnmodelledName } from './unmodelled.js';
 import type { ViewDeclaration, ViewIndex } from './view-index.js';
-import type { WorkspaceIndex } from './workspace-index.js';
+import { DocumentReferenceResolver, type WorkspaceDocumentAst, type WorkspaceIndex } from './workspace-index.js';
 
 /** How LikeC4 treats one view id that no authored declaration holds. */
 export type GeneratedViewClass = 'generated' | 'unprovable' | 'not-generated';
@@ -103,6 +116,8 @@ export interface GeneratedViewsSelected extends GeneratedViewsSource {
 
 /** A provider project the selected one imports from. */
 export interface GeneratedViewsProvider extends GeneratedViewsSource {
+  /** The provider's project id: its joined elements are `@<project>.<fqn>` */
+  readonly project: string;
   /** The provider FQNs the selected project's imports resolve to */
   readonly requested: readonly string[];
   /** Some text of its documents could not be recovered by the parser */
@@ -131,7 +146,7 @@ export class GeneratedViewProjection {
     this.elementsUncertain = elements.uncertain;
     this.unprovableAll = this.unrecovered.has('color') || this.unrecovered.has('import') ||
       providers.some((provider) => provider.requested.length > 0 && provider.unrecovered) ||
-      colourThrows(selected.documents) || joinThrows(providers);
+      colourThrows(selected.documents) || joinThrows(providers) || modelThrows(selected, elements, providers);
     this.generated = generatedSet(selected, elements.fqns);
   }
 
@@ -224,7 +239,7 @@ function modelNodes(document: unknown): AstNode[] {
  * whose properties this one has not: `uncertain` when a parent lookup
  * after that names one of those properties.
  */
-function survivingElements(source: GeneratedViewsSource): { fqns: string[]; uncertain: boolean } {
+function survivingElements(source: GeneratedViewsSource): SurvivingElements {
   const parsed: Array<{ id: string }> = [];
   for (const document of source.documents) {
     const fqns = new Map<unknown, string>();
@@ -248,7 +263,15 @@ function survivingElements(source: GeneratedViewsSource): { fqns: string[]; unce
     if (element.id === '__proto__') prototype = true;
     kept[element.id] = element;
   }
-  return { fqns: Object.keys(kept), uncertain };
+  return { fqns: Object.keys(kept), uncertain, kept };
+}
+
+/** {@link survivingElements}: E in order, whether a parent lookup may diverge, and the reducer's object. */
+interface SurvivingElements {
+  fqns: string[];
+  uncertain: boolean;
+  /** The plain object the builder's reducer fills, for its `isNullish(elements[fqn])` lookups */
+  kept: Record<string, { id: string }>;
 }
 
 /** `parseColorLiteral` of LikeC4 1.60.0; throws for a node that is no colour literal. */
@@ -311,5 +334,87 @@ function joinThrows(providers: readonly GeneratedViewsProvider[]): boolean {
       const metadata = readContribution(node['body']).metadata ?? {};
       return Object.keys(metadata).some((key) => typeof (Object.prototype as unknown as Record<string, unknown>)[key] === 'function');
     }));
+  });
+}
+
+/** `isNullish(object[key])` is false: an own value, or one the prototype chain gives the key (`toString`, …). */
+function found(object: Record<string, unknown>, key: string): boolean {
+  return object[key] !== undefined && object[key] !== null;
+}
+
+/**
+ * Throw point 3: `LikeC4Model.create`, which the public `parseModel` calls
+ * on the joined data, looks up an element of the model for each
+ * relationship endpoint, each deployed instance and each endpoint of a
+ * deployment relationship that steps into an instance's element, and
+ * throws `Element … not found` when the model has none.  The builder keeps
+ * a relationship whose endpoint is global (`@project.…`) or found in its
+ * element object, and a deployed instance whatever its element; the
+ * model's elements are the keys of that object and the joined ones.
+ */
+function modelThrows(selected: GeneratedViewsSelected, elements: SurvivingElements, providers: readonly GeneratedViewsProvider[]): boolean {
+  const model = new Set(elements.fqns);
+  for (const provider of providers) {
+    if (provider.documents.length === 0 || colourThrows(provider.documents)) continue;
+    for (const fqn of survivingElements(provider).fqns) {
+      if (provider.requested.some((root) => fqn === root || fqn.startsWith(`${root}.`))) model.add(`@${provider.project}.${fqn}`);
+    }
+  }
+  // The builder's relationship filter, then the model's lookup of each kept endpoint.
+  const kept = (fqn: string): boolean => fqn.startsWith('@') || found(elements.kept, fqn);
+  for (const document of selected.documents) {
+    for (const relation of new DocumentReferenceResolver(document as WorkspaceDocumentAst, selected.workspace).authoredRelationships()) {
+      if (relation.extension) continue;
+      const source = relation.source?.fqn;
+      const target = relation.target?.fqn;
+      if (source === undefined || target === undefined || !kept(source) || !kept(target)) continue;
+      if (!model.has(source) || !model.has(target)) return true;
+    }
+  }
+  return deploymentThrows(selected, model);
+}
+
+/**
+ * Throw point 3 in the deployment model: the deployment elements the
+ * builder keeps (a node of a declared kind or an instance whose element
+ * reference resolves, under a kept parent, reduced into a plain object
+ * after `sortParentsFirst`), each instance's element, and the relationships
+ * whose two deployment ids the object finds, with the element an endpoint
+ * steps into.  An id declared twice counts each declaration, so a dropped
+ * instance overwritten by a later node of the same id is still checked
+ * (the result is then `unprovable`, never a wrong class).
+ */
+function deploymentThrows(selected: GeneratedViewsSelected, model: ReadonlySet<string>): boolean {
+  const index = new DeploymentIndex(selected.documents as WorkspaceDocumentAst[]);
+  const resolver = new DeploymentResolver(index, selected.workspace);
+  const parsed: Array<{ id: string; element?: string }> = [];
+  for (const id of index.ids()) {
+    for (const declaration of index.declarations(id)) {
+      // A root instance is no `DeployedInstance` of the grammar.
+      if (declaration.type === 'instance') {
+        const element = declaration.parentId === undefined ? undefined : resolver.instanceElement(declaration.node);
+        if (element !== undefined) parsed.push({ id, element });
+      } else {
+        const kind = (declaration.node['kind'] as { $refText?: string } | undefined)?.$refText;
+        if (kind !== undefined && selected.workspace.deploymentNodeKind(kind) !== undefined) parsed.push({ id });
+      }
+    }
+  }
+  const kept: Record<string, true> = {};
+  const instances: string[] = [];
+  for (const element of sortParentsFirst(parsed)) {
+    const dot = element.id.lastIndexOf('.');
+    if (dot !== -1 && !found(kept, element.id.slice(0, dot))) continue;
+    kept[element.id] = true;
+    if (element.element !== undefined) instances.push(element.element);
+  }
+  if (instances.some((element) => !model.has(element))) return true;
+  const ids = new Set(Object.keys(kept));
+  const missing = (endpoint: DeploymentTarget): boolean =>
+    !ids.has(endpoint.deployment) || (endpoint.element !== undefined && !model.has(endpoint.element));
+  return index.relations().some((relation) => {
+    const endpoints = resolver.relationEndpoints(relation);
+    if (endpoints === undefined || !found(kept, endpoints.source.deployment) || !found(kept, endpoints.target.deployment)) return false;
+    return missing(endpoints.source) || missing(endpoints.target);
   });
 }
