@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { parseMutationsFile } from '../../src/mutations-file.js';
@@ -347,6 +347,11 @@ describe('lc4m-59 R074: view identity steps resolve at their own state and a lat
     walk(dir, '');
     return tree;
   };
+  /** Every entry under `dir`, directories (with a trailing `/`) included, sorted. */
+  const entries = (dir: string): string[] =>
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .map(entry => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/') + (entry.isDirectory() ? '/' : ''))
+      .sort();
 
   it.each(['in-place', 'missing output', 'existing output'] as const)('%s', { timeout: 120_000 }, async (mode) => {
     const root = mkdtempSync(join(tmpdir(), 'likec4-view-identity-batch-'));
@@ -381,14 +386,19 @@ describe('lc4m-59 R074: view identity steps resolve at their own state and a lat
         mkdirSync(output);
         writeFileSync(join(output, 'sentinel.txt'), 'keep this output\n', 'utf8');
       }
+      const inputEntries = entries(input);
       const rejected = await apply(input, [...steps, late], mode === 'in-place' ? ['--in-place'] : ['--output', output]);
       expect([rejected.code, rejected.stdout]).toEqual([1, '']);
       const [first, ...items] = rejected.stderr.split('\n');
       expect(first!.startsWith('Error: mutations[5].newId: [interpretation-conflict] '), rejected.stderr).toBe(true);
       expect(items).toEqual(['  shared/tour.c4:2:21 landing', '    [p1] edited', '    [p2] other p2/model.c4:6:8', '']);
       expect(read(input)).toEqual(files);
-      if (mode === 'existing output') expect(read(output)).toEqual({ 'sentinel.txt': 'keep this output\n' });
-      else expect(existsSync(output)).toBe(false);
+      expect(entries(input)).toEqual(inputEntries);
+      if (mode === 'existing output') {
+        // No file or directory, empty ones included, appears in the existing output.
+        expect(entries(output)).toEqual(['sentinel.txt']);
+        expect(read(output)).toEqual({ 'sentinel.txt': 'keep this output\n' });
+      } else expect(existsSync(output)).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
