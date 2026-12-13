@@ -168,7 +168,8 @@ describe('F2: an element reference whose name has several candidates is not prov
     expect(error).not.toBeInstanceOf(ViewIdentityError);
     // `    include api.*` is line 14 of the source: `api` starts at its 13th character.
     expect(error).toMatchObject({ field: 'target', related: [{ file: 'a.c4', line: 14, column: 13 }] });
-    expect((error as Error).message).toContain('cannot be proved to retain its original binding');
+    // The released form: a refusal without a machine reason.
+    expect(error).not.toHaveProperty('reason');
     expect(mutator.serialize()).toEqual({ 'a.c4': source });
   });
 });
