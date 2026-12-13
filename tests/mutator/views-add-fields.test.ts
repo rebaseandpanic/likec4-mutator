@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator, type AddViewOpts } from '../../src/mutator/mutator.js';
+import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { expectValidLikeC4, parsedViews } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 120_000 };
@@ -88,5 +89,21 @@ describe('addView with tags, links and variant (R017)', SLOW, () => {
 
     expect(empty.serialize()).toEqual(plain.serialize());
     expect(plain.serialize()['v.c4']).toContain("  view fresh {\n    title 'Fresh'\n    include *\n");
+  });
+
+  it.each([
+    { field: 'tags', fields: { tags: 't' } },
+    { field: 'links', fields: { links: 'https://x.io' } },
+  ])('$field that is not an array is refused on $field, with no file changed', ({ field, fields }) => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    let error: unknown;
+    try {
+      m.addView({ id: 'fresh', type: 'element', ...(fields as never) });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect((error as InvalidWriteError).field).toBe(field);
+    expect(m.serialize()).toEqual(FILES);
   });
 });
