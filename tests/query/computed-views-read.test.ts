@@ -10,7 +10,7 @@
  * bound path, with the public `parseModel` views without `docUri`.
  */
 import { describe, expect, it } from 'vitest';
-import { GeneratedViewsUnavailableError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type ComputedViewInfo } from '../../src/index.js';
+import { GeneratedViewsUnavailableError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, ViewIdentityError, type ComputedViewInfo } from '../../src/index.js';
 import { nativeGeneratedViews, parsedViews, publicParsedGeneratedViews, type NativeGeneratedViewsOptions } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 120_000 };
@@ -128,6 +128,20 @@ describe('project selection and empty projects (R059)', SLOW, () => {
     expect(await loaded.bind('empty').listComputedViews()).toEqual([]);
     expect(await nativeGeneratedViews(files, oracle('empty'))).toEqual({ kind: 'no-documents' });
     expect(await LikeC4Mutator.fromFiles({}).listComputedViews()).toEqual([]);
+
+    // Without documents LikeC4 generates no index: a write by it is the released "no such view".
+    for (const empty of [loaded.bind('empty'), LikeC4Mutator.fromFiles({})]) {
+      let error: unknown;
+      try {
+        empty.removeView('index');
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(error).toBeInstanceOf(InvalidWriteError);
+      expect(error).not.toBeInstanceOf(ViewIdentityError);
+      expect(error).toMatchObject({ field: 'id' });
+      expect(error).not.toHaveProperty('reason');
+    }
   });
 });
 

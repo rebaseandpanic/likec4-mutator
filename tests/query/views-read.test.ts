@@ -331,6 +331,18 @@ views 'Later' {
     for (const named of views.filter((v) => v.id !== null)) expect(Object.keys(named)).not.toContain('address');
   });
 
+  it('a nameless dynamic or deployment view the parser recovered has no address and takes no occurrence', () => {
+    const source = `${SPEC}${MODEL}views {\n  dynamic view {\n  }\n  deployment view {\n  }\n  view of app {\n    include *\n  }\n}\n`;
+    const views = LikeC4Mutator.fromFiles({ 'c.c4': source }).listViews();
+    const recovered = views.filter((v) => v.type !== 'element');
+    expect(recovered.map((v) => [v.type, v.id, v.sourceRange.offset])).toEqual([
+      ['dynamic', null, source.indexOf('dynamic view {')],
+      ['deployment', null, source.indexOf('deployment view {')],
+    ]);
+    for (const view of recovered) expect(Object.keys(view)).not.toContain('address');
+    expect(views.find((v) => v.type === 'element')?.address).toEqual({ file: 'c.c4', occurrence: 1 });
+  });
+
   it('read filters do not renumber them', () => {
     const mutator = LikeC4Mutator.fromFiles(files);
     const unfiltered = mutator.listViews().filter((v) => v.id === null);
