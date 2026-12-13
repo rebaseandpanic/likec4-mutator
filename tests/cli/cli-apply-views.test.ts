@@ -562,3 +562,25 @@ describe('sequential apply addresses in a recovered flow', SLOW, () => {
     expect(observed.edgeEndpoints).toEqual([['a', 'b'], ['b', 'c']]);
   });
 });
+
+describe('lc4m-59 R075: apply reports the address of every unnamed creation and move', SLOW, () => {
+  it('prints one address line per step, in step order, before the summary', () => {
+    const before = {
+      'model.c4': 'specification { element system }\nmodel {\n  app = system\n}\nviews {\n}\n',
+      'other.c4': 'views {\n}\n',
+    };
+    const applied = runApply([
+      { op: 'addView', id: null, type: 'element', file: 'model.c4' },
+      { op: 'addView', id: null, type: 'element', file: 'model.c4', target: 'app' },
+      // The first creation, which the move takes out of model.c4.
+      { op: 'moveView', id: { file: 'model.c4', occurrence: 1 }, file: 'other.c4' },
+    ], before);
+    expect(applied.status, applied.stderr).toBe(0);
+    expect(applied.stderr).toBe('');
+    expect(applied.stdout).toBe('address: model.c4 #1\naddress: model.c4 #2\naddress: other.c4 #1\nApplied 3 mutation(s) successfully\n');
+    expect(applied.after).toEqual({
+      'model.c4': 'specification { element system }\nmodel {\n  app = system\n}\nviews {\n  view of app {\n    include *\n    autoLayout TopBottom\n  }\n}\n',
+      'other.c4': 'views {\n  view {\n    include *\n    autoLayout TopBottom\n  }\n}\n',
+    });
+  });
+});

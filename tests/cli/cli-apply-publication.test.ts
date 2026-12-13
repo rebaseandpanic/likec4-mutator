@@ -305,6 +305,96 @@ describe('whole-batch publication for nested flow writes', () => {
   });
 });
 
+describe('lc4m-59 R074: view identity steps resolve at their own state and a late refusal publishes nothing', () => {
+  // Bound p1 and p2 both read the read-only shared/tour.c4 through `include.paths`;
+  // its `extends landing` links to p1's and to p2's own `landing`.
+  const config = (name: string) => JSON.stringify({ name, include: { paths: ['../shared'] } });
+  const files = {
+    'p1/likec4.config.json': config('p1'),
+    'p2/likec4.config.json': config('p2'),
+    'p1/model.c4': 'specification { element system }\nmodel {\n  app = system\n  db = system\n}\n',
+    'p1/views.c4': 'views {\n  view landing of app {\n    include *\n  }\n  view {\n    include app\n  }\n' +
+      '  view board {\n    include *\n  }\n  view chart {\n    include app\n  }\n}\n',
+    'p1/other.c4': 'views {\n}\n',
+    'p2/model.c4': 'specification { element system }\nmodel {\n  app = system\n}\nviews {\n  view landing {\n    include *\n  }\n}\n',
+    'shared/tour.c4': 'views {\n  view tour extends landing {\n    include *\n  }\n}\n',
+  };
+  const steps = [
+    // The new unnamed view is p1/views.c4 #2, after the existing unnamed one.
+    { op: 'addView', id: null, type: 'element', file: 'p1/views.c4', target: 'db' },
+    // #2 exists only after the creation.
+    { op: 'updateView', id: { file: 'p1/views.c4', occurrence: 2 }, title: 'Created' },
+    { op: 'renameView', id: 'board', newId: 'overview' },
+    { op: 'moveView', id: { file: 'p1/views.c4', occurrence: 2 }, file: 'p1/other.c4' },
+    { op: 'updateView', id: 'chart', type: 'dynamic' },
+  ];
+  // Renaming `landing` would rewrite the shared reference, which is `edited` in p1 and `other` in p2.
+  const late = { op: 'renameView', id: 'landing', newId: 'home' };
+  const changed = {
+    ...files,
+    'p1/views.c4': 'views {\n  view landing of app {\n    include *\n  }\n  view {\n    include app\n  }\n' +
+      '  view overview {\n    include *\n  }\n  dynamic view chart {\n    include app\n  }\n}\n',
+    'p1/other.c4': "views {\n  view of db {\n    title 'Created'\n    include *\n    autoLayout TopBottom\n  }\n}\n",
+  };
+  const read = (dir: string): Record<string, string> => {
+    const tree: Record<string, string> = {};
+    const walk = (current: string, prefix: string): void => {
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(join(current, entry.name), `${prefix}${entry.name}/`);
+        else tree[`${prefix}${entry.name}`] = readFileSync(join(current, entry.name), 'utf8');
+      }
+    };
+    walk(dir, '');
+    return tree;
+  };
+
+  it.each(['in-place', 'missing output', 'existing output'] as const)('%s', { timeout: 120_000 }, async (mode) => {
+    const root = mkdtempSync(join(tmpdir(), 'likec4-view-identity-batch-'));
+    const changes = join(root, 'changes.json');
+    const output = join(root, 'output');
+    const setup = (name: string): string => {
+      const dir = join(root, name);
+      for (const [file, text] of Object.entries(files)) {
+        mkdirSync(join(dir, file, '..'), { recursive: true });
+        writeFileSync(join(dir, file), text, 'utf8');
+      }
+      return dir;
+    };
+    async function apply(dir: string, mutations: object[], destination: string[]) {
+      writeFileSync(changes, JSON.stringify({ mutations }), 'utf8');
+      let stdout = '';
+      let stderr = '';
+      const program = buildProgram({ stdout: { write: s => stdout += s }, stderr: { write: s => stderr += s } });
+      const code = await program.run(['apply', '--dir', dir, '--mutations', changes, '--project', 'p1', ...destination]);
+      return { code, stdout, stderr };
+    }
+    try {
+      const control = setup('control');
+      const accepted = await apply(control, steps, ['--in-place']);
+      expect([accepted.code, accepted.stderr]).toEqual([0, '']);
+      expect(accepted.stdout).toBe("address: p1/views.c4 #2\n  renameView: renamed 'board' to 'overview'\n" +
+        'address: p1/other.c4 #1\nApplied 5 mutation(s) successfully\n');
+      expect(read(control)).toEqual(changed);
+
+      const input = setup('input');
+      if (mode === 'existing output') {
+        mkdirSync(output);
+        writeFileSync(join(output, 'sentinel.txt'), 'keep this output\n', 'utf8');
+      }
+      const rejected = await apply(input, [...steps, late], mode === 'in-place' ? ['--in-place'] : ['--output', output]);
+      expect([rejected.code, rejected.stdout]).toEqual([1, '']);
+      const [first, ...items] = rejected.stderr.split('\n');
+      expect(first!.startsWith('Error: mutations[5].newId: [interpretation-conflict] '), rejected.stderr).toBe(true);
+      expect(items).toEqual(['  shared/tour.c4:2:21 landing', '    [p1] edited', '    [p2] other p2/model.c4:6:8', '']);
+      expect(read(input)).toEqual(files);
+      if (mode === 'existing output') expect(read(output)).toEqual({ 'sentinel.txt': 'keep this output\n' });
+      else expect(existsSync(output)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('Later rejected batch is filesystem-atomic', () => {
   const files = {
     'model.c4': "\uFEFFspecification { element service }\r\nmodel { a = service b = service a -> b 'before' }",

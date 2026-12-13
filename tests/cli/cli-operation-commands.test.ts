@@ -3570,3 +3570,147 @@ describe('row 16: a flag given twice takes its second value', SLOW, () => {
     expect(command.code).toBe(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// lc4m-59 R076: parity of the address-selected and unnamed-creation surfaces
+// ---------------------------------------------------------------------------
+
+describe('lc4m-59 R076: SDK, apply and the operation command agree on addressed writes and unnamed creation', SLOW, () => {
+  type Files = Record<string, string>;
+  /** A new temporary directory holding `files`. */
+  function directory(files: Files): string {
+    const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-view-parity-'));
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(dir, name, '..'), { recursive: true });
+      writeFileSync(join(dir, name), text, 'utf-8');
+    }
+    return dir;
+  }
+  async function commandOn(files: Files, args: readonly string[]): Promise<Run & { files: Files }> {
+    const dir = directory(files);
+    const [command, ...flags] = args;
+    const result = await run([command!, '--dir', dir, ...flags]);
+    return { ...result, files: readTree(dir) };
+  }
+  async function applyOn(files: Files, mutation: object, project: readonly string[] = []): Promise<Run & { files: Files }> {
+    const dir = directory(files);
+    const mutations = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-view-parity-mutations-')), 'mutations.json');
+    writeFileSync(mutations, JSON.stringify({ mutations: [mutation] }), 'utf-8');
+    const result = await run(['apply', '--dir', dir, '--mutations', mutations, '--in-place', ...project]);
+    return { ...result, files: readTree(dir) };
+  }
+
+  const SPEC = 'specification { element system tag core }\n';
+  const MODEL = `${SPEC}model {\n  app = system\n  db = system\n}\n`;
+  const BASE_BLOCK = 'views {\n  view base {\n    include *\n  }\n}\n';
+  const OF_APP = '  view of app {\n    include *\n  }\n';
+  const EXTENDS_BASE = '  view extends base {\n    include db\n  }\n';
+  /** model.c4 #1 is `view of app`, #2 is `view extends base`, both in the 'Ops' block. */
+  const files: Files = {
+    'model.c4': `${MODEL}${BASE_BLOCK}views 'Ops' {\n${OF_APP}${EXTENDS_BASE}}\n`,
+    // A folder block first: an omitted folder would keep 'Ops' and choose it.
+    'other.c4': "views 'Ops' {\n}\nviews {\n}\n",
+  };
+  const first = { file: 'model.c4', occurrence: 1 };
+  const second = { file: 'model.c4', occurrence: 2 };
+  const LINKS_VALUE = [{ url: 'https://example.com/docs', label: 'Docs' }];
+
+  it.each([
+    {
+      name: '(a) update-view --view-address --target',
+      args: ['update-view', '--view-address', JSON.stringify(first), '--target', 'db'],
+      mutation: { op: 'updateView', id: first, target: 'db' },
+      call: (m: LikeC4Mutator) => m.updateView(first, { target: 'db' }),
+      result: { changedFiles: ['model.c4'] },
+      after: { 'model.c4': files['model.c4']!.replace('view of app', 'view of db') },
+      addressLines: [],
+    },
+    {
+      name: '(a) update-view --view-address --unset-extends',
+      args: ['update-view', '--view-address', JSON.stringify(second), '--unset-extends'],
+      mutation: { op: 'updateView', id: second, extends: null },
+      call: (m: LikeC4Mutator) => m.updateView(second, { extends: null }),
+      result: { changedFiles: ['model.c4'] },
+      after: { 'model.c4': files['model.c4']!.replace('view extends base {', 'view {') },
+      addressLines: [],
+    },
+    {
+      name: '(a) move-view --view-address --unset-folder',
+      args: ['move-view', '--view-address', JSON.stringify(second), '--file', 'other.c4', '--unset-folder'],
+      mutation: { op: 'moveView', id: second, file: 'other.c4', folder: null },
+      call: (m: LikeC4Mutator) => m.moveView(second, { file: 'other.c4', folder: null }),
+      result: { changedFiles: ['model.c4', 'other.c4'], address: { file: 'other.c4', occurrence: 1 } },
+      after: {
+        'model.c4': files['model.c4']!.replace(EXTENDS_BASE, ''),
+        'other.c4': `views 'Ops' {\n}\nviews {\n${EXTENDS_BASE}}\n`,
+      },
+      addressLines: ['address: other.c4 #1'],
+    },
+    {
+      name: '(b) add-view --unnamed --tags --links --target',
+      args: ['add-view', '--unnamed', '--type', 'element', '--file', 'other.c4', '--folder', 'Ops', '--tags', 'core', '--links', JSON.stringify(LINKS_VALUE), '--target', 'app'],
+      mutation: { op: 'addView', id: null, type: 'element', file: 'other.c4', folder: 'Ops', tags: ['core'], links: LINKS_VALUE, target: 'app' },
+      call: (m: LikeC4Mutator) => m.addView({ id: null, type: 'element', file: 'other.c4', folder: 'Ops', tags: ['core'], links: LINKS_VALUE, target: 'app' }),
+      result: { address: { file: 'other.c4', occurrence: 1 } },
+      after: {
+        'other.c4': "views 'Ops' {\n  view of app {\n    #core\n    link https://example.com/docs 'Docs'\n    include *\n    autoLayout TopBottom\n  }\n}\nviews {\n}\n",
+      },
+      addressLines: ['address: other.c4 #1'],
+    },
+  ])('$name', async ({ args, mutation, call, result, after, addressLines }) => {
+    const expected = { ...files, ...after };
+    const library = LikeC4Mutator.fromFiles(files);
+    expect(JSON.parse(JSON.stringify(call(library)))).toStrictEqual(result);
+    expect(library.serialize()).toEqual(expected);
+
+    const apply = await applyOn(files, mutation);
+    expect([apply.code, apply.stderr]).toEqual([0, '']);
+    expect(apply.stdout).toBe([...addressLines, SUMMARY, ''].join('\n'));
+    expect(apply.files).toEqual(expected);
+
+    const text = await commandOn(files, args);
+    expect([text.code, text.stderr]).toEqual([0, '']);
+    expect(text.stdout).toBe([`${mutation.op}: done`, ...addressLines, ''].join('\n'));
+    expect(text.files).toEqual(expected);
+
+    const json = await commandOn(files, [...args, '--json']);
+    expect([json.code, json.stderr]).toEqual([0, '']);
+    expect(JSON.parse(json.stdout)).toStrictEqual({ operation: mutation.op, result });
+    expect(json.files).toEqual(expected);
+    await expectValidLikeC4(expected);
+  });
+
+  it('(c) an addressed unnamed move that would link a dangling reference is refused on the file field in every transport', async () => {
+    // Bound p reads p/a.c4 and p/b.c4; only p/b.c4 imports q's `ghost` (the R079(a) state).
+    const configs = { 'p/likec4.config.json': '{"name":"p"}', 'q/likec4.config.json': '{"name":"q"}' };
+    const dsl: Files = {
+      'p/a.c4': 'specification { element system }\nviews {\n  view {\n    include ghost\n  }\n}\n',
+      'p/b.c4': "import ghost from 'q'\nviews {\n}\n",
+      'q/q.c4': 'specification { element system }\nmodel {\n  ghost = system\n}\n',
+    };
+    const all = { ...configs, ...dsl };
+    const address = { file: 'p/a.c4', occurrence: 1 };
+
+    const library = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: dsl, configs })).bind('p');
+    let error: unknown;
+    try {
+      library.moveView(address, { file: 'p/b.c4' });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    const refusal = error as InvalidWriteError;
+    expect(refusal.field).toBe('file');
+    expect(library.serialize()).toEqual(dsl);
+
+    const apply = await applyOn(all, { op: 'moveView', id: address, file: 'p/b.c4' }, ['--project', 'p']);
+    expect([apply.code, apply.stdout]).toEqual([1, '']);
+    expect(apply.stderr).toBe(`Error: mutations[0].file: ${refusal.detail}\n`);
+    expect(apply.files).toEqual(all);
+
+    const command = await commandOn(all, ['move-view', '--project', 'p', '--view-address', JSON.stringify(address), '--file', 'p/b.c4']);
+    expect([command.code, command.stdout]).toEqual([1, '']);
+    expect(command.stderr).toBe(`Error: --file: ${refusal.detail}\n`);
+    expect(command.files).toEqual(all);
+  });
+});
