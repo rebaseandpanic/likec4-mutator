@@ -202,6 +202,33 @@ describe('a view moved into the block of its folder (row 32)', SLOW, () => {
   });
 });
 
+describe('an unnamed view whose body holds a reference moves among other unnamed views (row 32)', SLOW, () => {
+  const MODEL = 'specification {\n  element system\n}\nmodel {\n  app = system\n}\n';
+  /** An unnamed view titled `title` that includes `app`. */
+  const unnamed = (title: string) => `  view {\n    title '${title}'\n    include app\n  }\n`;
+  const A = unnamed('A');
+  /**
+   * The first block holds the named n, then the unnamed B, A (m.c4 #2) and C; the `X` block holds
+   * three unnamed views around a named one.  n.c4 holds three unnamed views in its first block.
+   */
+  const M = `${MODEL}views {\n  view n {\n    include app\n  }\n${unnamed('B')}${A}${unnamed('C')}}\n` +
+    `views 'X' {\n${unnamed('X1')}  view d {\n    include app\n  }\n${unnamed('X2')}${unnamed('X3')}}\n`;
+  const N = `views {\n${unnamed('N1')}${unnamed('N2')}${unnamed('N3')}}\n`;
+
+  it.each([
+    { name: 'into the X block, after its views', files: { 'm.c4': M, 'n.c4': N }, folder: 'X', after: M.replace(A, '').replace(`${unnamed('X3')}}\n`, `${unnamed('X3')}${A}}\n`) },
+    { name: 'into an existing empty block', files: { 'm.c4': `${M}views 'Y' {\n}\n`, 'n.c4': N }, folder: 'Y', after: `${M.replace(A, '')}views 'Y' {\n${A}}\n` },
+  ])('$name: written, every other file unchanged, and the view read at its new address', async ({ files, folder, after }) => {
+    const mutator = LikeC4Mutator.fromFiles(files);
+    expect(mutator.updateView({ file: 'm.c4', occurrence: 2 }, { folder })).toEqual({ changedFiles: ['m.c4'] });
+    expect(mutator.serialize()).toEqual({ ...files, 'm.c4': after });
+    // B, C, then X1, X2, X3 come before the moved A among the unnamed views of m.c4.
+    expect(mutator.getView({ file: 'm.c4', occurrence: 6 })).toMatchObject({ title: 'A', folder });
+    expect(mutator.getView({ file: 'm.c4', occurrence: 2 })).toMatchObject({ title: 'C' });
+    await expectValidLikeC4(mutator.serialize());
+  });
+});
+
 describe('folder edges (row 33)', SLOW, () => {
   /** `moved` in `Ops`, and the first block of the file has no folder. */
   const OPS_FIRST: Files = { 'm.c4': `${SPEC}${OPS_HEAD}${MOVED_IN_OPS}}\n${BLOCK_0}` };
