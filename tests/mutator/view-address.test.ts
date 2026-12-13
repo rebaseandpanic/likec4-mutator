@@ -135,17 +135,22 @@ describe('R003: a malformed selector is refused before any other check, for writ
     ['a circular array file', (() => { const file: unknown[] = []; file.push(file); return { file, occurrence: 1 }; })(), 'id.file'],
   ];
 
-  it.each(MALFORMED)('getView: %s on %s', (_, selector, field) => {
-    const error = refusal(() => LikeC4Mutator.fromFiles(FILES).getView(selector as ViewSelector));
+  // The rows name each case and carry no selector: a title formats every row value it references, and a
+  // circular selector would send the formatter of some Vitest versions into endless recursion at collection.
+  const selectorOf = new Map(MALFORMED.map(([what, selector]) => [what, selector]));
+  const CASES = MALFORMED.map(([what, , field]) => [what, field] as const);
+
+  it.each(CASES)('getView: %s on %s', (what, field) => {
+    const error = refusal(() => LikeC4Mutator.fromFiles(FILES).getView(selectorOf.get(what) as ViewSelector));
     expect(error).not.toBeInstanceOf(ViewIdentityError);
     expect(error.field).toBe(field);
   });
 
-  it.each(INVALID_ARGUMENTS.flatMap(([op, write]) => MALFORMED.map(([what, selector, field]) => [op, what, selector, field, write] as const)))(
+  it.each(INVALID_ARGUMENTS.flatMap(([op, write]) => CASES.map(([what, field]) => [op, what, field, write] as const)))(
     '%s: %s on %s, not on its other argument',
-    (_, __, selector, field, write) => {
+    (_, what, field, write) => {
       const m = LikeC4Mutator.fromFiles(FILES);
-      const error = refusal(() => write(m, selector as ViewSelector));
+      const error = refusal(() => write(m, selectorOf.get(what) as ViewSelector));
       expect(error).not.toBeInstanceOf(ViewIdentityError);
       expect(error.field).toBe(field);
       expect(m.serialize()).toEqual(FILES);
