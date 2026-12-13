@@ -227,6 +227,17 @@ describe('an unnamed view whose body holds a reference moves among other unnamed
     expect(mutator.getView({ file: 'm.c4', occurrence: 2 })).toMatchObject({ title: 'C' });
     await expectValidLikeC4(mutator.serialize());
   });
+
+  it('a named view moves out of a block that holds thirteen unnamed views with references: written, each keeps its address', async () => {
+    const view = '  view a {\n    include app\n  }\n';
+    const titles = Array.from({ length: 13 }, (_, i) => `U${i}`);
+    const many = titles.map(unnamed).join('');
+    const mutator = LikeC4Mutator.fromFiles({ 'm.c4': `${MODEL}views {\n${view}${many}}\n` });
+    expect(mutator.updateView('a', { folder: 'X' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(mutator.serialize()).toEqual({ 'm.c4': `${MODEL}views {\n${many}}\n\nviews 'X' {\n${view}}\n` });
+    expect(titles.map((_, i) => mutator.getView({ file: 'm.c4', occurrence: i + 1 })?.title)).toEqual(titles);
+    await expectValidLikeC4(mutator.serialize());
+  });
 });
 
 describe('folder edges (row 33)', SLOW, () => {
