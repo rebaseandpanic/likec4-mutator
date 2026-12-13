@@ -1,0 +1,4 @@
+- Do not change the behaviour, inputs, outputs or error fields of released operations, except the three INV-6 changes owned by T010 (group title with line breaks, `moveViewRule` keeping multiline literals) and T011 (`autoLayout` patch kind of `updateViewRule`).
+- Do not change the read projection (`src/query/view-query.ts`, `src/query/likec4-text.ts`) or the released cascade cut (`listItemEdits` in `src/mutator/cascade-ops.ts`).
+- Do not run tests in the agent container: unit and mutation runs go through Progon on the test VMs (command — from the project's `## Тестирование` section). `npm run build` and `npm run lint` are run locally and must pass.
+- The commit title starts with the Skein id of this task.

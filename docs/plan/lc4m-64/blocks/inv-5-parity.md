@@ -1,0 +1,2 @@
+<!-- выдержка -->
+- **INV-5 · Transport parity and batch scope.** SDK, CLI and `apply` accept the same inputs, apply the same checks and report the same field paths. A rejection of any operation of an `apply` batch writes no file, as released; writing the output files after all operations succeeded keeps the released behaviour, including a failure of the file system part-way and a file changed by someone else between load and save, which this feature does not change.
