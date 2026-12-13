@@ -162,7 +162,8 @@ export type OuterAddressKind =
  * `<field>.<partKey>`.
  *
  * @throws {InvalidWriteError} on `field` (not an object; for a global style,
- *   any key besides the part), `<field>.<key>` (an unknown key), the outer
+ *   a key of an outer address — `index`, `path`, `text`), `<field>.<key>`
+ *   (an unknown key, checked first), the outer
  *   fields (`<field>.index`, `<field>.path`, `<field>.text`), or
  *   `<field>.<partKey>`, `<field>.<partKey>.index`, `<field>.<partKey>.text`
  */
@@ -181,6 +182,12 @@ export function compositeAddressShape(value: unknown, field: string, outer: Oute
       optionalString(projection, 'text', field);
       break;
     case 'style':
+      // A key no outer address has is unknown; a key of an outer address is one a global style does not take.
+      for (const key of Object.keys(projection)) {
+        if (!(RULE_ADDRESS_KEYS as readonly string[]).includes(key)) {
+          throw new InvalidWriteError(`${field}.${key}`, `unknown field of the address of a global style; expected ${partKey}`);
+        }
+      }
       if (Object.keys(projection).length > 0) {
         throw new InvalidWriteError(field, `a global style is one target list: its address holds only ${partKey}; got ${quote(value)}`);
       }
