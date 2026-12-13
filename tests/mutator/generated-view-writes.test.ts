@@ -193,6 +193,29 @@ describe('unrecovered text makes the id unprovable (R070)', SLOW, () => {
     }
     expectIdentityRefusal(mutator, () => mutator.removeView('index'), 'generated-view');
   });
+
+  it('bound: unrecovered text in the file of the imported provider makes every id unavailable, an authored write succeeds', async () => {
+    const mutator = await bound([
+      { name: 'provider', files: { 'a.c4': SP + 'model {\n  a = system\n  b = system\n}\nmodel {\n  = b\n}\n' } },
+      { name: 'consumer', files: { 'b.c4': "import { a, b } from 'provider'\n" + SP + 'model {\n  svc = system\n  svc -> a\n}\n' + 'views {\n  view main {\n    include *\n  }\n}\n' } },
+    ], 'consumer');
+    expectIdentityRefusal(mutator, () => mutator.updateView('index', { title: 'x' }), 'generated-views-unavailable');
+    expectIdentityRefusal(mutator, () => mutator.updateView('nope', { title: 'x' }), 'generated-views-unavailable');
+    mutator.updateView('main', { title: 'Main' });
+    expect(mutator.getView('main')).toMatchObject({ title: 'Main' });
+  });
+});
+
+describe('every imported element joins the model P3 reads (R066)', SLOW, () => {
+  it('with relationships to both elements of one import, index is generated, not unavailable', async () => {
+    const mutator = await bound([
+      { name: 'provider', files: { 'a.c4': SP + 'model {\n  a = system\n  b = system\n}\n' } },
+      { name: 'consumer', files: { 'b.c4': "import { a, b } from 'provider'\n" + SP + 'model {\n  svc = system\n  svc -> a\n  svc -> b\n}\n' + 'views {\n  view main {\n    include *\n  }\n}\n' } },
+    ], 'consumer');
+    expect((await mutator.listComputedViews()).map((view) => view.id)).toEqual(['index']);
+    expectIdentityRefusal(mutator, () => mutator.updateView('index', { title: 'x' }), 'generated-view');
+    expectNoSuchView(mutator, () => mutator.updateView('nope', { title: 'x' }));
+  });
 });
 
 describe('writes in the native failure states (R071)', SLOW, () => {
