@@ -447,7 +447,7 @@ export class ViewBindingCheck {
    * Refuse on `field` unless every interpretation that reads `sourceFile`
    * also reads `destinationFile`: text moved there stays in each of them.
    */
-  requireVisibleIn(sourceFile: string, destinationFile: string, field = 'file'): void {
+  requireVisibleIn(sourceFile: string, destinationFile: string, field: string): void {
     for (const { id, files } of this.projects ?? []) {
       if (files.includes(sourceFile) && !files.includes(destinationFile)) {
         throw new InvalidWriteError(field, `project '${id}' reads '${sourceFile}' but not '${destinationFile}'`);
