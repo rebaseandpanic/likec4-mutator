@@ -10,7 +10,7 @@
  * (`parsedViews`), never from the library's reads.
  */
 import { describe, expect, it } from 'vitest';
-import { InvalidWriteError, ViewIdentityError, type ViewSelector } from '../../src/index.js';
+import { InvalidWriteError, LikeC4Workspace, ViewIdentityError, type ViewSelector } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { expectValidLikeC4, parsedViews } from '../helpers/likec4-model.js';
 
@@ -128,6 +128,11 @@ describe('R003: a malformed selector is refused before any other check, for writ
     // Values JSON cannot write: the refusal is still an InvalidWriteError on the part.
     ['occurrence 1n (a BigInt)', { file: 'a.c4', occurrence: 1n }, 'id.occurrence'],
     ['a circular file', (() => { const file: Record<string, unknown> = {}; file.self = file; return { file, occurrence: 1 }; })(), 'id.file'],
+    ['undefined', undefined, 'id'],
+    ['a function', () => 'a.c4', 'id'],
+    ['a symbol file', { file: Symbol('f'), occurrence: 1 }, 'id.file'],
+    ['an undefined occurrence', { file: 'a.c4', occurrence: undefined }, 'id.occurrence'],
+    ['a circular array file', (() => { const file: unknown[] = []; file.push(file); return { file, occurrence: 1 }; })(), 'id.file'],
   ];
 
   it.each(MALFORMED)('getView: %s on %s', (_, selector, field) => {
@@ -219,6 +224,18 @@ describe('R006: a write refuses an address miss on its part', () => {
     expect('reason' in error).toBe(false);
     expect(error.field).toBe(field);
     expect(m.serialize()).toEqual(FILES);
+  });
+
+  it('bound: a file outside the workspace is not one loaded file, for writes and reads', async () => {
+    const files = { 'p/a.c4': FILES['a.c4'] };
+    const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: { 'p/likec4.config.json': '{"name":"p"}' } })).bind('p');
+    const outside = { file: '../outside.c4', occurrence: 1 };
+    const error = refusal(() => m.updateView(outside, { title: 'x' }));
+    expect(error).not.toBeInstanceOf(ViewIdentityError);
+    expect('reason' in error).toBe(false);
+    expect(error.field).toBe('id.file');
+    expect(m.serialize()).toEqual(files);
+    expect(m.getView(outside)).toBeNull();
   });
 });
 
