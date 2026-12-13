@@ -264,6 +264,21 @@ describe('references of the extends chain in both directions (R045)', SLOW, () =
       .toMatchObject([{ project: 'default', file: 'v.c4', line: LINE[where], column: 13 }]);
   });
 
+  const HEADER_CHANGES: ReadonlyArray<{ name: string; files: Files; id: string; patch: { target?: string | null; extends?: string | null }; field: string; line: number }> = [
+    { name: 'target: null on B', files: { 'v.c4': chain('include api', 'include *', 'include *') }, id: 'B', patch: { target: null }, field: 'target', line: LINE.B },
+    { name: 'extends: null on C', files: { 'v.c4': chain('include *', 'include api', 'include *') }, id: 'C', patch: { extends: null }, field: 'extends', line: LINE.C },
+    {
+      name: 'target: null with extends B2 on B',
+      files: { 'v.c4': chain('include api', 'include *', 'include *'), 'w.c4': 'views {\n  view B2 of other {\n    include *\n  }\n}\n' },
+      id: 'B', patch: { target: null, extends: 'B2' }, field: 'extends', line: LINE.B,
+    },
+  ];
+  it.each(HEADER_CHANGES)('a header change that unbinds include api is refused on the clause field it writes: $name', ({ files, id, patch, field, line }) => {
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(refused(m, field, () => m.updateView(id, patch)).related)
+      .toMatchObject([{ project: 'default', file: 'v.c4', line, column: 13 }]);
+  });
+
   it('the wildcard anchor api of api.* in G refuses the same way', () => {
     const m = LikeC4Mutator.fromFiles({ 'v.c4': chain('include *', 'include *', 'include api.*') });
     expect(refused(m, 'target', () => m.updateView('B', { target: 'other' })).related)
@@ -363,6 +378,7 @@ describe('patch evaluation without conversion (R046)', SLOW, () => {
     { name: "variant: 'sequence' on an element view", id: 'v', patch: { variant: 'sequence' as const }, field: 'variant' },
     { name: 'target on a dynamic view', id: 'd', patch: { target: 'a' }, field: 'target' },
     { name: 'target: null on a dynamic view', id: 'd', patch: { target: null }, field: 'target' },
+    { name: 'extends on a dynamic view', id: 'd', patch: { extends: 'p' }, field: 'extends' },
   ])('$name is refused on $field', ({ id, patch, field }) => {
     const m = LikeC4Mutator.fromFiles({ 'v.c4': VIEWS });
     refused(m, field, () => m.updateView(id, patch));
