@@ -13,7 +13,8 @@ import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { isLikeC4Id } from '../parser/grammar.js';
 import { generateRule, type ElementStyle } from './codegen.js';
-import type { StylePatch, StyleRuleSpec } from './rule-specs.js';
+import type { GlobalTargetListAddress, StylePatch, StyleRuleSpec } from './rule-specs.js';
+import { ruleTargetList, type RuleTargetList } from './view-address.js';
 import { checkRuleSpec, InvalidWriteError, type ViewRuleText } from './write-checks.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { BodyInsertions } from './body-layout.js';
@@ -219,6 +220,42 @@ export function globalRuleAt(group: GlobalDefinition, address: GlobalRuleAddress
     if (text !== actual) throw new InvalidWriteError(`${field}.text`, `${quote(text)} does not match rule ${index} of ${where}, which reads ${quote(actual)}`);
   }
   return rule;
+}
+
+/**
+ * The rule at `address` of the predicate group or dynamic predicate group
+ * `group` ({@link globalRuleAt}), for an item write.  `address` may be a
+ * composite address: only its `index` and `text` are read.
+ *
+ * @throws {InvalidWriteError} on `<field>.index` or `<field>.text`
+ */
+export function globalPredicateRuleAt(group: GlobalDefinition, address: GlobalRuleAddress, field: string): ViewRuleEntry {
+  if (group.type !== 'predicateGroup' && group.type !== 'dynamicPredicateGroup') {
+    throw new Error(`internal: the ${GLOBAL_TYPE_NAMES[group.type]} '${group.name}' has no predicates`);
+  }
+  return globalRuleAt(group, { index: address.index, ...(address.text !== undefined && { text: address.text }) }, field);
+}
+
+/**
+ * The target list `at` of the global style or style group `definition`: the
+ * global style's own targets for `{}`, or the targets of the style at
+ * `at.index` (with the `text` guard) of a style group.  `at` may be a
+ * composite address: only its `index` and `text` are read.  Its shape is
+ * checked before the definition is selected (`globalTargetListShape`).
+ *
+ * @throws {InvalidWriteError} on `<field>.index` or `<field>.text` (a style group)
+ */
+export function globalTargetListAt(definition: GlobalDefinition, at: GlobalTargetListAddress, field: string): RuleTargetList {
+  switch (definition.type) {
+    case 'style':
+      return { node: definition.node, targets: definition.targets, name: `the global style '${definition.name}'` };
+    case 'styleGroup': {
+      const style = globalRuleAt(definition, { index: at.index as number, ...(at.text !== undefined && { text: at.text }) }, field);
+      return ruleTargetList(style, `style ${style.index} of the style group '${definition.name}'`);
+    }
+    default:
+      throw new Error(`internal: the ${GLOBAL_TYPE_NAMES[definition.type]} '${definition.name}' has no targets`);
+  }
 }
 
 /**

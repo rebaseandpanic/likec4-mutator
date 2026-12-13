@@ -6,7 +6,20 @@
  * compares exactly what the library publishes.
  */
 import type {
+  AutoLayoutRulePatch,
+  GlobalRuleItemAddress,
+  GlobalTargetAddress,
+  GlobalTargetListAddress,
   GlobalsInfo,
+  RuleItemPatch,
+  RulePartAddress,
+  ViewRuleItemAddress,
+  ViewRulePatch,
+  ViewRuleTargetAddress,
+  ViewRuleUpdatePatch,
+  ViewsBlockStyleTargetAddress,
+  WherePatch,
+  WithPatch,
   ViewInfo,
   ViewOrder,
   ViewPredicateItem,
@@ -47,4 +60,32 @@ export type ViewContract = [
   Assignable<ViewWhereCondition, ReportedWhereCondition>,
   Assignable<ViewStepStatementInfo, ReportedStepStatement>,
   Assignable<ViewStepInfo, ReportedViewStep>,
+];
+
+/** Compiles only when `A` and `B` are the same type. */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+/** Compiles only for `true`. */
+type IsTrue<T extends true> = T;
+
+/**
+ * The public part write types (lc4m-64): importable from the package entry,
+ * and the `autoLayout` patch kind carried only by `ViewRuleUpdatePatch`, the
+ * patch of `updateViewRule` — the released `ViewRulePatch`, which
+ * `updateViewsBlockStyle` and `updateGlobalRule` take, has no such member.
+ */
+export type RulePartContract = [
+  RulePartAddress,
+  ViewRuleItemAddress,
+  GlobalRuleItemAddress,
+  ViewRuleTargetAddress,
+  ViewsBlockStyleTargetAddress,
+  GlobalTargetListAddress,
+  GlobalTargetAddress,
+  RuleItemPatch,
+  WherePatch,
+  WithPatch,
+  IsTrue<Same<Extract<ViewRulePatch, { kind: 'autoLayout' }>, never>>,
+  IsTrue<Same<Extract<ViewRuleUpdatePatch, { kind: 'autoLayout' }>, AutoLayoutRulePatch>>,
+  Assignable<AutoLayoutRulePatch, ViewRuleUpdatePatch>,
+  Assignable<ViewRulePatch, ViewRuleUpdatePatch>,
 ];

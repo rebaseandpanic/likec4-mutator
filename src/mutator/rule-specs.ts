@@ -4,8 +4,17 @@
  * write of a rule — add, replace, move, `views`-block styles, global groups,
  * and the `apply` validator — checks a rule kind against.
  */
-import type { ViewRankValue, ViewRuleKind } from '../query/types.js';
+import type {
+  ViewLayoutDirection,
+  ViewRankValue,
+  ViewRouting,
+  ViewRuleAddress,
+  ViewRuleKind,
+  ViewsBlockStyleAddress,
+} from '../query/types.js';
 import type { ElementStyle } from './codegen.js';
+import type { GlobalRuleAddress } from './global-ops.js';
+import type { ElementStylePatch, RelationshipStylePatch } from './style-ops.js';
 import type { TextInput } from './text-values.js';
 import type { ViewRuleText } from './write-checks.js';
 
@@ -79,6 +88,127 @@ export type ViewRulePatch =
   | { kind: 'rank'; value?: ViewRankValue | null; targets?: string }
   | { kind: 'includeAncestors'; value: boolean }
   | { kind: 'globalPredicate' | 'globalStyle'; name: string };
+
+/**
+ * A patch of an `autoLayout` rule, taken by `updateViewRule` only: a value
+ * replaces the field, `null` removes `rankSep`, `nodeSep` or `routing`
+ * (`direction` cannot be removed).  The final rule keeps the grammar's
+ * order — direction, spacing, routing — and `nodeSep` requires `rankSep`.
+ * Spacing values are whole numbers from 0 to `Number.MAX_SAFE_INTEGER`.
+ */
+export interface AutoLayoutRulePatch {
+  kind: 'autoLayout';
+  direction?: ViewLayoutDirection;
+  rankSep?: number | null;
+  nodeSep?: number | null;
+  routing?: ViewRouting | null;
+}
+
+/**
+ * The patch `updateViewRule` takes: a {@link ViewRulePatch}, or an
+ * {@link AutoLayoutRulePatch} of an `autoLayout` rule.  The other rule
+ * updates (`updateViewsBlockStyle`, `updateGlobalRule`) take
+ * {@link ViewRulePatch}, which has no `autoLayout` kind.
+ */
+export type ViewRuleUpdatePatch = ViewRulePatch | AutoLayoutRulePatch;
+
+/**
+ * Address of one part of a rule — an item of an `include` / `exclude`
+ * rule, a target of a `style` / `rank` rule, or a style of a style group:
+ * `index`, its 0-based position in the list the read reports (an authored
+ * empty position or a trailing comma is not a part); `text`, when given,
+ * must equal the part's text as the read reports it.  The `text` guard
+ * detects a changed text, not the identity of a part whose text is the same.
+ */
+export interface RulePartAddress {
+  index: number;
+  text?: string;
+}
+
+/** Address of an item of an `include` / `exclude` rule of a view: the rule's address plus the item. */
+export type ViewRuleItemAddress = ViewRuleAddress & { item: RulePartAddress };
+
+/** Address of an item of a rule of a predicate group or dynamic predicate group: the rule's address in the group plus the item. */
+export type GlobalRuleItemAddress = GlobalRuleAddress & { item: RulePartAddress };
+
+/** Address of a target of a `style` / `rank` rule of a view: the rule's address plus the target. */
+export type ViewRuleTargetAddress = ViewRuleAddress & { target: RulePartAddress };
+
+/**
+ * Address of a target of a shared style of a `views` block: the shared
+ * style's address — its index among the block's shared styles, `global
+ * style` references included, which hold no targets — plus the target.
+ */
+export type ViewsBlockStyleTargetAddress = ViewsBlockStyleAddress & { target: RulePartAddress };
+
+/**
+ * The target list of a global definition: `{}` for a global style, which is
+ * one list; `{ index, text? }` for a style group, the style within the group
+ * (`index` among its styles, `text` its text as read).
+ */
+export interface GlobalTargetListAddress {
+  index?: number;
+  text?: string;
+}
+
+/** Address of a target of a global style or of a style of a style group: the list plus the target. */
+export type GlobalTargetAddress = GlobalTargetListAddress & { target: RulePartAddress };
+
+/**
+ * A node edit of the `where` condition of an item, by its path in the read's
+ * condition tree (`[]` the root; same-operator `and` / `or` chains are
+ * flattened as the read flattens them):
+ * - `string` sets or replaces the whole condition, `null` removes it;
+ * - `{ at, replace }` replaces the node at `at` by a condition text;
+ * - `{ at, remove: true }` removes the operand at `at` with one connector
+ *   (the root and the only operand of a `not` cannot be removed);
+ * - `{ at, add, operator, position }` adds an operand joined by `operator`
+ *   `before` or `after` the node at `at`;
+ * - `{ at, operator?, value? }` patches the leaf at `at`: its operator
+ *   (`=`, `!=`, `is`, `is not`) and its value (a tag or kind name, or a
+ *   metadata string or boolean); `value: null` removes a metadata
+ *   comparison and keeps the key test.
+ */
+export type WherePatch =
+  | string
+  | null
+  | { at: number[]; replace: string }
+  | { at: number[]; remove: true }
+  | { at: number[]; add: string; operator: 'and' | 'or'; position: 'before' | 'after' }
+  | { at: number[]; operator?: '=' | '!=' | 'is' | 'is not' | null; value?: string | boolean | null };
+
+/**
+ * A patch of the `with { … }` properties of an item: a value replaces the
+ * field (its effective, last assignment), `null` removes every assignment
+ * of it.  `style` merges per field (`null` removes one); a non-empty object
+ * is required.  For an element item `description` also rewrites or removes
+ * its `summary` spelling.  A field that does not apply to the item's
+ * expression (a relation-only field on an element item and the reverse) is
+ * rejected on its field.  The wrapper is created with the first property
+ * and removed with the last.
+ */
+export interface WithPatch {
+  title?: TextInput | null;
+  description?: TextInput | null;
+  technology?: TextInput | null;
+  notes?: TextInput | null;
+  notation?: TextInput | null;
+  navigateTo?: string | null;
+  multiple?: boolean | null;
+  style?: ElementStylePatch & RelationshipStylePatch;
+}
+
+/**
+ * A patch of one item of an `include` / `exclude` rule: `expression`
+ * replaces the expression and keeps the item's `where` and `with`;
+ * `where` edits the condition ({@link WherePatch}); `with` patches the
+ * properties ({@link WithPatch}).  At least one part is required.
+ */
+export interface RuleItemPatch {
+  expression?: string;
+  where?: WherePatch;
+  with?: WithPatch;
+}
 
 /** A container of rules: a view by type, a group inside a view, a `views` block, a global group. */
 export type RuleContainer =

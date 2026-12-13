@@ -134,14 +134,26 @@ export type {
   ViewRuleText,
 } from './mutator/write-checks.js';
 export type {
+  AutoLayoutRulePatch,
   GlobalReferenceRuleSpec,
+  GlobalRuleItemAddress,
+  GlobalTargetAddress,
+  GlobalTargetListAddress,
   GroupRuleSpec,
   IncludeAncestorsRuleSpec,
   RankRuleSpec,
+  RuleItemPatch,
+  RulePartAddress,
   StylePatch,
   StyleRuleSpec,
+  ViewRuleItemAddress,
   ViewRulePatch,
   ViewRuleSpec,
+  ViewRuleTargetAddress,
+  ViewRuleUpdatePatch,
+  ViewsBlockStyleTargetAddress,
+  WherePatch,
+  WithPatch,
 } from './mutator/rule-specs.js';
 export type {
   AddDeploymentExtendOpts,

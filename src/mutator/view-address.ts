@@ -6,7 +6,9 @@
  * failure is an {@link InvalidWriteError} naming the field.
  */
 import type { ViewAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from '../query/types.js';
+import { listValues } from '../query/view-index.js';
 import type {
+  ViewAstNode,
   ViewDeclaration,
   ViewIndex,
   ViewRuleEntry,
@@ -17,6 +19,7 @@ import type {
   ViewStepStatementEntry,
 } from '../query/view-index.js';
 import { stepSegmentText } from '../query/view-query.js';
+import type { RulePartAddress } from './rule-specs.js';
 import { checkFile, InvalidWriteError, ViewIdentityError } from './write-checks.js';
 
 /**
@@ -545,4 +548,86 @@ export function viewsBlockStyleAt(block: ViewsBlockEntry, address: ViewsBlockSty
     if (text !== actual) throw new InvalidWriteError(`${field}.text`, `${quote(text)} does not match shared style ${index} of ${where}, which reads ${quote(actual)}`);
   }
   return style;
+}
+
+/** A rule for messages: `the include rule at [0, 1]`. */
+function ruleName(rule: ViewRuleEntry): string {
+  return `the ${rule.kind} rule at ${quote(rule.path)}`;
+}
+
+/**
+ * The part at `address` of `parts`, a list as the read reports it: `index`
+ * its 0-based position, `text`, when given, its text as read.
+ *
+ * @throws {InvalidWriteError} on `<field>.index` (out of range) or `<field>.text` (stale)
+ */
+function partAt(parts: readonly ViewAstNode[], address: RulePartAddress, field: string, what: string, owner: string): ViewAstNode {
+  const { index, text } = address;
+  if (!Number.isInteger(index) || index < 0 || index >= parts.length) {
+    throw new InvalidWriteError(`${field}.index`, `${quote(index)} is not the index of ${what} of ${owner}, which has ${parts.length}`);
+  }
+  const part = parts[index]!;
+  if (text !== undefined) {
+    const actual = part.$cstNode?.text ?? '';
+    if (text !== actual) throw new InvalidWriteError(`${field}.text`, `${quote(text)} does not match ${what} ${index} of ${owner}, which reads ${quote(actual)}`);
+  }
+  return part;
+}
+
+/**
+ * The item at `address` of the `include` / `exclude` rule `rule`, against its
+ * current items ({@link ViewRuleEntry.items}: a trailing comma or an empty
+ * position adds none).
+ *
+ * @param field - The item address (`address.item`, `before`): failures name `<field>.index` or `<field>.text`
+ */
+export function itemAt(rule: ViewRuleEntry, address: RulePartAddress, field: string): ViewAstNode {
+  return partAt(rule.items, address, field, 'an item', ruleName(rule));
+}
+
+/**
+ * A target list: the targets of a `style` / `rank` rule of a view, of a
+ * shared style of a `views` block, of a global style or of a style of a
+ * style group, in source order as the read reports them.
+ */
+export interface RuleTargetList {
+  /** The node that holds the targets (its `targets` list) */
+  node: ViewAstNode;
+  /** The targets: a trailing comma or an empty position adds none */
+  targets: ViewAstNode[];
+  /** The rule entry of the list; undefined for a global style */
+  rule?: ViewRuleEntry;
+  /** The list for messages */
+  name: string;
+}
+
+/** The target list of the `style` / `rank` rule (or shared style, or style of a style group) `rule`. */
+export function ruleTargetList(rule: ViewRuleEntry, name = ruleName(rule)): RuleTargetList {
+  const list = rule.node.targets as ViewAstNode | undefined;
+  return { node: rule.node, targets: list ? listValues(list, 'value') : [], rule, name };
+}
+
+/**
+ * The target at `address` of the list `list`, against its current targets.
+ *
+ * @param field - The target address (`address.target`, `before`): failures name `<field>.index` or `<field>.text`
+ */
+export function targetAt(list: RuleTargetList, address: RulePartAddress, field: string): ViewAstNode {
+  return partAt(list.targets, address, field, 'a target', list.name);
+}
+
+/**
+ * The target list of the shared style at `address` of the `views` block
+ * `block` ({@link viewsBlockStyleAt}): a `global style` reference holds no
+ * list and is rejected on `field`.
+ *
+ * @throws {InvalidWriteError} on `<field>`, `<field>.index` or `<field>.text`
+ */
+export function blockStyleListAt(block: ViewsBlockEntry, address: ViewsBlockStyleAddress, field: string): RuleTargetList {
+  const style = viewsBlockStyleAt(block, address, field);
+  const name = `shared style ${style.index} of the views block ${block.ordinal} of '${block.file}'`;
+  if (style.kind !== 'style') {
+    throw new InvalidWriteError(field, `${name} is a global style reference, which holds no targets`);
+  }
+  return ruleTargetList(style, name);
 }
