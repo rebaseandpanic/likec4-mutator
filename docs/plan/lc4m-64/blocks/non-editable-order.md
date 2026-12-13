@@ -1,5 +1,12 @@
-**Non-editable file and check order (one definition; lead's decision on the owner's round limit; plan.md «Key design decisions»).** Each new write first selects its container, then checks that the container's file is editable, and only then resolves any other address, `text` guard or value:
+**Non-editable file and check order (one definition; lead's decision on the owner's round limit, INV-7 after spec repair 2; plan.md «Key design decisions»).** Every new write runs its checks in this order:
+1. input form — the T001 input shape checks (`blocks/input-shapes.md`), as the released `apply` preflight checks the whole file before it reads any source. A malformed input is rejected on its own field even in a non-editable file.
+2. container selection;
+3. the editable check of the container's file;
+4. only then any other address, `text` guard, and value or meaning check.
+
+Per operation family:
 - view writes: after `selectWrittenView(id)`, `requireEditable(view file, field)` with `rule` for an add and `address` for an update or remove; then `ruleAt`, the item / target / `before` addresses and their guards;
 - global writes: after `globalDefinitionAt(type, name)` (type and duplicate-name checks), `requireEditable(definition file, field)` with `name` for an add and `address` for an update or remove; then the rule / style / target addresses;
 - `views`-block writes: the released `viewsBlockAt(views, editableFiles, block)`, which rejects a non-editable file on `block.file` before `block.index` and before the style, target and value checks.
-The released operations keep their released fields and order. A stale `text` guard or a bad value in a read-only file is therefore rejected on the container field, never on the guard; the SDK, CLI and batch report the same path.
+
+The released operations keep their released fields and order. In a read-only file, a well-formed input with a stale `text` guard or a bad value is therefore rejected on the container field, never on the guard. A malformed input is rejected on its shape field. The SDK, CLI and batch report the same path.

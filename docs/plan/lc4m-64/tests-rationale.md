@@ -1,23 +1,34 @@
 # Разбор тест-плана: Structured edits of authored view rules (lc4m-64)
 
-Файл для исполнителей строк матрицы `docs/plan/lc4m-64/tests.md`. Здесь: почему строка существует, какие образцы брать и чего они не дают, какие существующие тесты задевает изменение, эталоны, ответы на дискриминирующий вопрос, карта остатков ОСТ-2 / ОСТ-3 на строки.
+Это файл для исполнителей строк матрицы `docs/plan/lc4m-64/tests.md`. Здесь собрано:
+- почему каждая строка существует;
+- какие образцы брать и чего они не дают;
+- какие существующие тесты задевает изменение;
+- эталоны и договор вывода;
+- ответы на дискриминирующий вопрос;
+- карта остатков ОСТ-2 / ОСТ-3 на строки;
+- исполнение критики круга 1.
 
-Проверено чтением (без запуска тестов): checkout `.`, HEAD `7d1977f`, LikeC4 1.60.0 в `node_modules`. Номера строк исходников — на этом HEAD.
+Всё проверено чтением, тесты не запускались. Checkout — `.`, HEAD `3c0e0a2` плюс рабочие правки ремонта спеки 2 и плана, LikeC4 1.60.0 из `node_modules`. Номера строк исходников даны на этом HEAD.
 
-## 1. Уровни и прогон
+## 1. Уровни, стенд, прогон
 
-- Канон уровней — секция `## Тестирование` в `AGENTS.md`: unit включён; integration, e2e, smoke, контракт артефакта не предусмотрены. Все 56 строк — unit. Библиотека и CLI проверяются в процессе: у SDK шов — `LikeC4Mutator.fromFiles` / `LikeC4Workspace.fromFiles` над строками в памяти; у CLI — `buildProgram` над временным каталогом. Ввода-вывода, кроме временного каталога CLI, нет.
-- «Когда гоняем» у всех строк — `волна`: прогон короткий, поднятой системы нет. Набор целиком гоняется в конце волны (`progon likec4-mutator unit`), узко — `progon likec4-mutator unit -- <файл>`.
-- Mutation (StrykerJS) — Этап 7 по диффу всей работы; в матрицу не заложен.
-- Типовой контракт компилируется `tsc -p tests/types` в `npm run lint`. Это замена теста по TEST_GUIDELINES §5 (механизм включён и бежит в обязательном `npm run lint`); строк Vitest нет. Файл `tests/types/view-contract.ts` — в `paths` T001 и T011, каждая задача расширяет его в своём коммите (bodies/T001.md, bodies/T011.md) и сдаёт с зелёным `npm run lint`:
+- **Уровни.** Канон уровней — секция `## Тестирование` в `AGENTS.md`: unit включён; integration, e2e, smoke и контракт артефакта не предусмотрены. Все 56 строк — unit.
+- **Стенд SDK.** `LikeC4Mutator.fromFiles` / `LikeC4Workspace.fromFiles` над строками в памяти, без ввода-вывода.
+- **Стенд CLI и `apply`.** Решение USER-DECISION 2 (критика круга 1, находка 16) — канонический unit-стенд проекта. `buildProgram` (`src/cli/program.ts:46`) подменяет только `stdout` / `stderr`. `apply` реально читает файл мутаций (`readFileSync`), каталог (`loadWorkspace`) и пишет `writeWorkspaceOutput` (`src/cli/program.ts:107–138`); сгенерированная команда делает то же (`src/cli/operation-commands.ts:151–156`). Каталог — временный (`mkdtempSync`). В «Нужно для прогона» CLI-строк стоит `src/cli/program.ts`: существующий модуль, в `paths` ни одной задачи плана его нет, поэтому скрипт считает его поставщиком без задачи. Общего CLI-помощника в `tests/cli` нет; каждый CLI-файл держит свой `run` по образцу `tests/cli/cli-operation-commands.test.ts:328–380` (`runCommand`, `runApply`).
+- **Режимы записи.** У `apply` точка эффекта одна: `writeWorkspaceOutput` после того, как все операции прошли (`src/cli/program.ts:127–134`). `--in-place` и `--output` различаются только каталогом назначения. Строки 13, 14, 15, 41, 42 всё равно гоняют оба режима: ранняя запись внутри операции проявилась бы только в одном из них.
+- **Когда гоняем.** У всех строк — `волна`: прогон короткий, поднятой системы нет. Набор целиком — в конце волны (`progon likec4-mutator unit`), узко — `progon likec4-mutator unit -- <файл>`.
+- **Mutation** (StrykerJS) — Этап 7 по диффу всей работы; в матрицу не заложен.
+- **Типовой контракт** компилируется `tsc -p tests/types` в `npm run lint`. Это замена теста по TEST_GUIDELINES §5: механизм включён и бежит в обязательном `npm run lint`. Строк Vitest нет. Файл `tests/types/view-contract.ts` — в `paths` T001 и T011; каждая задача расширяет его в своём коммите (bodies/T001.md, bodies/T011.md) и сдаёт с зелёным `npm run lint`:
   - T001: новые публичные типы импортируются из `src/index.ts`; у `ViewRulePatch` нет члена `autoLayout`; `ViewRuleUpdatePatch` принимает `AutoLayoutRulePatch`;
   - T011: `updateViewRule` принимает `kind: 'autoLayout'`; `updateViewsBlockStyle` и `updateGlobalRule` — нет (`@ts-expect-error`).
+
   Рантайм-граница того же контракта (JSON-вход, нетипизированный вызов) — строки 55 и 56.
-- `EVERY_METHOD_CLASSIFIED` в `src/cli/read-commands.ts:419–423` — компиляционная проверка: каждый публичный метод `LikeC4Mutator` либо операция `Mutation['op']`, либо read-команда, либо в `NOT_READ`. Поэтому по плану SDK-методы и их транспорт (`Mutation`, `MUTATION_FIELDS`, `validateMutation`, case `runOperation`, CLI-команды из `MUTATION_FIELDS`) сдаются одним коммитом: item-записи — T006, target-записи — T008. T007 и T009 — только гайды и CHANGELOG, кода и строк матрицы у них нет.
+- **`EVERY_METHOD_CLASSIFIED`** в `src/cli/read-commands.ts:419–423` — компиляционная проверка в `tsc --noEmit` (`npm run lint`): каждый публичный метод `LikeC4Mutator` — либо операция `Mutation['op']`, либо read-команда, либо в `NOT_READ`. Поэтому по плану SDK-методы и их транспорт (`Mutation`, `MUTATION_FIELDS`, `validateMutation`, case `runOperation`, CLI-команды из `MUTATION_FIELDS`) сдаются одним коммитом: item-записи — T006, target-записи — T008. T007 и T009 — только гайды и CHANGELOG, кода и строк матрицы у них нет.
 
-## 2. Раскладка файлов и владельцы (как посчитает скрипт)
+## 2. Раскладка файлов, владельцы, общие помощники
 
-Владельцы определяются по плану и матрице; ниже — что получилось на `check` / `view` этой матрицы (21 задача: 12 плана + 9 тест-задач).
+Владельцы определяются по плану и матрице. Ниже — результат `check` / `view` этой матрицы: 21 задача, из них 12 плана и 9 тест-задач.
 
 | Файл | Строки | «Ждёт код» (объединение) | Судьба |
 | --- | --- | --- | --- |
@@ -30,7 +41,7 @@
 | `tests/cli/cli-operation-commands.test.ts` | 31; 43 | T006; T008 | тест-задачи `@G-items` (после T006) и `@G-targets` (после T008), цепочка пути |
 | `tests/mutator/view-rule-targets.test.ts` | 32–37 | T001, T002, T003, T008 | тест-задача `@G-targets` |
 | `tests/mutator/view-rule-target-references.test.ts` | 38 | T008 | встроен в T008 |
-| `tests/cli/cli-rule-targets.test.ts` | 39–42 | T001, T008 | тест-задача `@G-targets` (T001 — фундамент, встроить нельзя) |
+| `tests/cli/cli-rule-targets.test.ts` | 39–42 | T001, T008 | тест-задача `@G-targets` (T001 — фундамент) |
 | `tests/mutator/view-styles-write.test.ts` | 44 | T010 | встроен в T010 (путь уже в `paths` T010) |
 | `tests/mutator/view-rules-update.test.ts` | 45 | T010 | встроен в T010 (путь уже в `paths` T010) |
 | `tests/mutator/view-rules-group-title.test.ts` | 46–47 | T010 | встроен в T010 |
@@ -39,68 +50,161 @@
 | `tests/cli/cli-autolayout-patch.test.ts` | 56 | T011 | встроен в T011 |
 
 Почему так.
-- Модули фундамента (`part-inputs.ts`, `list-edits.ts`, `where-edits.ts`, `with-edits.ts`, новые функции `write-checks.ts`) — внутренние. До T006/T008 их не зовёт никакой код продукта, поэтому прямой тест модуля был бы доступом ради теста (TEST_GUIDELINES §5, строка «Доступ, открытый только ради теста»). Все строки фундамента проверяют поведение через публичные методы и транспорт T006/T008. В «Ждёт код» стоят и задача фундамента, и задача публичного метода: строка проверяет код обеих. Паритет транспортов (12, 14, 15, 39, 41, 42) проверяет только код T006/T008 и ждёт только их; строки формы входа (13, 40) проверяют и функции `part-inputs.ts` из T001, поэтому ждут T001 тоже — это и не даёт встроить `cli-rule-*.test.ts`.
-- `T004`/`T005` — задачи реализации, но их модули тоже внутренние; строки US-3/US-4 идут через `updateViewRuleItem` (T006).
-- Файлы INV-7 (27–30, 38) отделены, чтобы они встроились в T006/T008: их предмет — «текст, записанный новой записью, неотличим для выпущенных операций»; это свойство композиции T006/T008, а не планировщиков. Имена, записанные leaf-патчем, — строка 22 в файле `where` (там ждёт T004).
-- `tests/helpers/likec4-model.ts` в «Нужно для прогона» (46, 48, 54) — существующий неизменяемый артефакт, поставщик без задачи. Новых помощников и харнессов нет; `tests/overlay.json` не нужен.
-- `[TEST]`-задач в плане нет (plan.md, «Key design decisions», последняя строка); колонка «Владелец [TEST]» — `—` у всех строк.
+- **Модули фундамента внутренние.** Это `part-inputs.ts`, `list-edits.ts`, `where-edits.ts`, `with-edits.ts` и новые функции `write-checks.ts`. До T006/T008 их не зовёт никакой код продукта, поэтому прямой тест модуля был бы доступом ради теста (TEST_GUIDELINES §5). Строки фундамента проверяют поведение через публичные методы и транспорт T006/T008. В «Ждёт код» стоят и задача фундамента, и задача публичного метода: строка проверяет код обеих. Строки 13, 14, 40, 41 проверяют функции формы `part-inputs.ts` из T001 (форма идёт первой, ремонт спеки 2), поэтому ждут T001; это и не даёт встроить `cli-rule-*.test.ts`.
+- **T004/T005** — задачи реализации, но их модули тоже внутренние: строки US-3/US-4 идут через `updateViewRuleItem` (T006).
+- **Файлы INV-7** (27–30, 38) отделены, чтобы встроиться в T006/T008. Их предмет — «текст, записанный новой записью, неотличим для выпущенных операций», а это свойство композиции T006/T008, не планировщиков. Имена, записанные leaf-патчем, — строка 22 в файле `where` (там ждёт T004).
+- **Общие помощники (находка 17).** Строки импортируют существующие неизменяемые модули: `tests/helpers/likec4-model.ts` (строки 1, 7, 22, 27, 29, 30, 32, 36, 38, 46, 48, 54) и `tests/helpers/view-writes.ts` (строки 1, 23, 32). Они названы в «Нужно для прогона»; поставщик — существующий артефакт без задачи. В `tests/overlay.json` как `sharedHarness` они не вписаны: по формату (правила общих тестовых помощников) `sharedHarness` — это только путь из колонки «Где», который импортируют другие файлы тестов. Помощники в «Где» не стоят: их не правит ни одна строка. Ни один новый файл матрицы не импортируется другими — поэтому `tests/overlay.json` не нужен.
+- **`tests/helpers/deployment-cli.ts`** — только образец сборки привязанного workspace и прогона трёх транспортов с `--project` (строки 14, 41). Его не импортируют: `expectDeploymentRelatedRefusal` требует `related`, а отказ `requireEditable` его не обещает.
+- **`[TEST]`-задач в плане нет** (plan.md, «Key design decisions»), поэтому колонка «Владелец [TEST]» у всех строк — `—`.
 
 ## 3. Существующие тесты, которые задевает изменение
 
-Поиск — по коду (`grep` по `tests/` и `src/`), транзитивно: изменённая функция → её вызывающие в `src` → тестовые файлы этих операций → помощники и фикстуры.
+Поиск шёл по коду (`grep` по `tests/` и `src/`) транзитивно: изменённая функция → её вызывающие в `src` → тестовые файлы этих операций → помощники и фикстуры.
 
 ### 3.1. Меняются (строки `fix`)
 
-- **`tests/cli/cli-operation-commands.test.ts:1844–1857`, TC-051** «the case table covers exactly the legacy generated commands». Тест читает `--help`, берёт все сгенерированные команды и требует, чтобы множество `CASES.map(c => c.args[0])` совпадало с ними. CLI-команды генерируются из `MUTATION_FIELDS` (`src/cli/operation-commands.ts`), поэтому T006 (+6 команд, `MUTATION_FIELDS` в том же коммите, что SDK) и T008 (+9 команд) делают TC-051 красным. Строка 31 ждёт T006, строка 43 — T008: красное появляется на коммите этой задачи; задача перечисляет его в причине закрытия с владельцем-тест-задачей. Второй TC-051 (`:3225`, «every legacy generated command has a rejection case») требует, чтобы команды `REJECTIONS` (`:2866`, `interface Rejection` `:2739`) совпадали с командами `CASES`, поэтому новые случаи `CASES` без отказа делают красным его. Починка — случай в `CASES` и отказ в `REJECTIONS` на каждую новую команду; тогда «row 8» (`:1859`, файлы команды = файлы `apply`), «row 9» (`:2605`, строки вывода) и «row 10» (`:2714`, `--json`) автоматически покроют новые команды. Поля случая — `interface Case` (`:880–896`); `output` — строки, которые `apply` печатает для операции (для новых операций без своих строк `runOperation` — отсутствует, команда печатает `<operation>: done`). Строки 31 и 43.
-- **`tests/mutator/view-styles-write.test.ts:759–763`** «rejects multiline ordinary notation and a multiline group title»: `expectRejected(mutator, 'rule.title', () => mutator.addViewRule('ev', { kind: 'group', title: 'one\ntwo' }))` противоречит US-6. Заменить это ожидание принятым результатом; `rule.notation` с `{ txt: 'one\ntwo' }` и `rule.title` с `{ md: 'Group' }` оставить. Строка 44. Соседний тест `:765` «Style notation multiline and plain-only group title» не трогает заголовок группы с переводом строки — не меняется.
-- **`tests/mutator/view-rules-update.test.ts:471–473`** «group and rank patches with invalid values»: `patch.title` для `{ kind: 'group', title: 'a\nb' }`. Заменить принятым результатом; остальные отказы теста и `:460` (`patch.notation` для `{ txt: 'a\nb' }`) оставить. Строка 45.
-- `autoLayout`: тестов, ожидающих отказа `updateViewRule` на `autoLayout`-правиле, нет (поиск `patch.kind`, `is not patched`, `updateView({ autoLayout })` по `tests/`). Отказы `addViewRule` / `addViewsBlockStyle` с `autoLayout` (`tests/cli/cli-apply-views.test.ts:224`, `tests/mutator/views-blocks-write.test.ts:297`, `tests/mutator/view-styles-write.test.ts:625`) остаются верными — строка 55 подтверждает их как контроль. Отдельной `fix`-строки T011 нет.
-- Тесты, которые чинили бы «смену» `moveViewRule` (Q12): в `tests/mutator/view-rules-move.test.ts` и в `move-view-rule`-случаях CLI многострочных литералов нет, ожидания не меняются.
+- **`tests/cli/cli-operation-commands.test.ts` — данные `CASES` и `REJECTIONS`** (строки 31 и 43; находка 15).
+  - Таблица `CASES` (`interface Case` `:880–896`) кормит проверки поведения: файлы команды равны файлам `apply` (row 8, `:1862`), строки вывода (row 9, `:2606`), `--json` (row 10, `:2715`).
+  - `REJECTIONS` (`interface Rejection` `:2739`, таблица `:2866`) кормит проверку реального отказа команды против `apply` (row 11, `:3229`).
+  - Два TC-051 (`:1844–1857`, `:3225–3226`) сверяют реестр с `--help` и таблицы друг с другом. CLI-команды генерируются из `MUTATION_FIELDS`, поэтому они краснеют на коммите T006 (+6 команд) и T008 (+9 команд); задача перечисляет это в причине закрытия с владельцем — тест-задачей.
+  - Предмет `fix` — данные, которыми этот файл кормит свои проверки файлов, вывода и отказа. Не реестр: покрытием требований TC-051 не засчитывается, и новых проверок реестра не добавляется.
+  - Пересечение со строками 12 и 39: специфика `before` / `at` и связь трёх транспортов на одном входе живут там, а здесь — обязательные данные и контракт вывода каждой команды (договор §4).
+- **`tests/mutator/view-styles-write.test.ts:759–763`** «rejects multiline ordinary notation and a multiline group title».
+  - `expectRejected(mutator, 'rule.title', () => mutator.addViewRule('ev', { kind: 'group', title: 'one\ntwo' }))` противоречит US-6. Это ожидание заменить минимальным принятым результатом; подробный литерал и проекция — строка 46 (разделено по различающему свойству, находка 15).
+  - `rule.notation` с `{ txt: 'one\ntwo' }` и `rule.title` с `{ md: 'Group' }` остаются. Строка 44.
+  - Однострочный `title` вне группы (SC-008, находка 12) — существующий сценарий `tests/mutator/view-steps-update.test.ts:100` (`updateViewStep`, `patch.title` для `{ txt: 'Invalid\nordinary' }`). Он остаётся без правки и проходит в наборе конца волны; строка 44 называет его контролем. Помощник `singleLine` применяется только к заголовку группы (`src/mutator/write-checks.ts:1098, 1311`); других однострочных проверок `title` в записях правил нет.
+- **`tests/mutator/view-rules-update.test.ts:471–473`** «group and rank patches with invalid values»: `patch.title` для `{ kind: 'group', title: 'a\nb' }` заменить минимальным принятым результатом. Остальные отказы теста и `:460` (`patch.notation` для `{ txt: 'a\nb' }`) остаются. Строка 45.
+- **`autoLayout`.** Тестов, ожидающих отказа `updateViewRule` на `autoLayout`-правиле, нет (поиск `patch.kind`, `is not patched`, `updateView({ autoLayout })` по `tests/`). Отказы `addViewRule` / `addViewsBlockStyle` с `autoLayout` (`tests/cli/cli-apply-views.test.ts:224`, `tests/mutator/views-blocks-write.test.ts:297`, `tests/mutator/view-styles-write.test.ts:625`) остаются верными; строка 55 подтверждает их как контроль. Отдельной `fix`-строки у T011 нет.
+- **`moveViewRule`.** В `tests/mutator/view-rules-move.test.ts` и в `move-view-rule`-случаях CLI многострочных литералов нет, ожидания не меняются.
 
 ### 3.2. Задеваются, но не меняются (регресс набора конца волны)
 
 Каждая из этих групп обязана пройти без правки; красный — дефект задачи, не матрицы.
 
-- `checkViewRule` → `collectRuleFailures` (T002). Вызовы: `src/mutator/write-checks.ts:1086` (`checkRuleSpec` — `addViewRule`, `replaceViewRule`, вложенные правила групп, `addViewsBlockStyle`, глобальные группы), `src/mutator/mutator.ts:3511` (`addView` includes), `:3765` (`convertView`, `unresolved: 'binding'`). Тесты: `tests/mutator/view-rules-write.test.ts`, `view-styles-write.test.ts`, `view-includes.test.ts`, `views-add.test.ts`, `views-add-fields.test.ts`, `views-add-unnamed.test.ts`, `views-convert.test.ts`, `project-view-convert.test.ts`, `globals-add.test.ts`, `globals-rules.test.ts`, `views-blocks-write.test.ts`, `write-value-checks.test.ts`, `generated-view-writes.test.ts`; CLI: `cli-apply-view-includes.test.ts`, `cli-apply-view-styles.test.ts`, `cli-apply-views.test.ts`, `cli-view-convert.test.ts`, `cli-view-create.test.ts`, `cli-apply-global-references.test.ts`.
-- `checkRuleTargets` / RS через `targetParentChains` (T002): `write-checks.ts:1090, 1113, 1293, 1324`. Тесты RS: `view-styles-write.test.ts`, `view-rules-update.test.ts`, `globals-rules.test.ts`, `cli-operation-commands.test.ts:3036` («an RS violation»).
-- `checkRuleSpec` / `checkRulePatch` (T010 — заголовок, T011 — `PATCH_FIELDS.autoLayout`): кроме строк 44–45 — `tests/cli/cli-program.test.ts:204–238` (формы `rule`/`patch` в `apply`, в том числе «a patch of a kind that has no patch» на `patch.kind`), `cli-apply-views.test.ts`, `globals-rules.test.ts:256–257`.
-- `generateRule(…, eol)` и `preserveLineEndings` (T010): вызовы `mutator.ts:4261, 4283, 4442, 4605, 4639`, `global-ops.ts:152–158`. Тесты: `tests/mutator/line-endings.test.ts`, `view-rules-update.test.ts` (помощник `crlf`, `:23`), `globals-add.test.ts`, `views-blocks-write.test.ts`, `bom-source-edits.test.ts`.
-- `moveViewRuleEdits` (T010): `tests/mutator/view-rules-move.test.ts` (row 26/27/65, в том числе «a rule with a blank line moves with the line empty» `:140` — `carriedLines` обязан сохранить пустую строку пустой), `tests/mutator/view-address.test.ts:173`, `tests/cli/cli-operation-commands.test.ts:2458` (row 27), `tests/cli/cli-view-address.test.ts`, `tests/mutator/project-placement.test.ts:110` (read-only → `id`, выпущенное поле `moveViewRule` остаётся).
-- Экспорт `carriedLines` из `rename-ops.ts` (T010) без смены поведения: `views-move-file.test.ts`, `project-view-move.test.ts`, `move-element.test.ts`, `deployment-node-move.test.ts`, `deployment-instance-move.test.ts`.
-- `mutations-file.ts`: новые операции и наборы видов патча по операциям (T006, T008, T011): `cli-program.test.ts`, `cli-apply-views.test.ts`, `cli-apply-validation.test.ts`, `cli-operation-commands.test.ts` (row 11 `:3224`, row 25 `:2470`).
-- Чтение не меняется: `tests/query/view-rules-read.test.ts`, `view-styles-read.test.ts`, `views-blocks-read.test.ts`, `globals-read.test.ts`.
-- Помощники `tests/helpers/likec4-model.ts`, `tests/helpers/view-writes.ts`, `tests/helpers/deployment-cli.ts` и фикстуры `tests/fixtures/**` изменённые функции не зовут — транзитивных потребителей сверх перечисленного нет.
+- **`checkViewRule` → `collectRuleFailures` (T002).**
+  - Вызовы: `src/mutator/write-checks.ts:1086` (`checkRuleSpec` — `addViewRule`, `replaceViewRule`, вложенные правила групп, `addViewsBlockStyle`, глобальные группы), `src/mutator/mutator.ts:3511` (`addView` includes), `:3765` (`convertView`, `unresolved: 'binding'`).
+  - Тесты `tests/mutator`: `view-rules-write.test.ts`, `view-styles-write.test.ts`, `view-includes.test.ts`, `views-add.test.ts`, `views-add-fields.test.ts`, `views-add-unnamed.test.ts`, `views-convert.test.ts`, `project-view-convert.test.ts`, `globals-add.test.ts`, `globals-rules.test.ts`, `views-blocks-write.test.ts`, `write-value-checks.test.ts`, `generated-view-writes.test.ts`.
+  - CLI: `cli-apply-view-includes.test.ts`, `cli-apply-view-styles.test.ts`, `cli-apply-views.test.ts`, `cli-view-convert.test.ts`, `cli-view-create.test.ts`, `cli-apply-global-references.test.ts`.
+- **`checkRuleTargets` / RS через `targetParentChains` (T002):** `write-checks.ts:1090, 1113, 1293, 1324`. Тесты RS: `view-styles-write.test.ts`, `view-rules-update.test.ts`, `globals-rules.test.ts`, `cli-operation-commands.test.ts:3037` («an RS violation»).
+- **`checkRuleSpec` / `checkRulePatch`** (T010 — заголовок, T011 — `PATCH_FIELDS.autoLayout`). Кроме строк 44–45: `tests/cli/cli-program.test.ts:204–238` (формы `rule` / `patch` в `apply`, в том числе «a patch of a kind that has no patch» на `patch.kind`), `cli-apply-views.test.ts`, `globals-rules.test.ts:256–257`, `view-steps-update.test.ts:100`.
+- **`generateRule(…, eol)` и `preserveLineEndings` (T010).** Вызовы: `mutator.ts:4261, 4283, 4442, 4605, 4639`, `global-ops.ts:152–158`. Тесты: `tests/mutator/line-endings.test.ts`, `view-rules-update.test.ts` (помощник `crlf`, `:23`), `globals-add.test.ts`, `views-blocks-write.test.ts`, `bom-source-edits.test.ts`.
+- **`moveViewRuleEdits` (T010):**
+  - `tests/mutator/view-rules-move.test.ts` — row 26/27/65, в том числе «a rule with a blank line moves with the line empty» `:140`: `carriedLines` обязан сохранить пустую строку пустой;
+  - `tests/mutator/view-address.test.ts:173`;
+  - `tests/cli/cli-operation-commands.test.ts:2458` (row 27);
+  - `tests/cli/cli-view-address.test.ts`;
+  - `tests/mutator/project-placement.test.ts:110` — read-only → `id`, выпущенное поле `moveViewRule` остаётся.
+- **Экспорт `carriedLines` из `rename-ops.ts` (T010)** без смены поведения: `views-move-file.test.ts`, `project-view-move.test.ts`, `move-element.test.ts`, `deployment-node-move.test.ts`, `deployment-instance-move.test.ts`.
+- **`mutations-file.ts`: новые операции и наборы видов патча по операциям** (T006, T008, T011): `cli-program.test.ts`, `cli-apply-views.test.ts`, `cli-apply-validation.test.ts`, `cli-operation-commands.test.ts` (row 11 `:3224`, row 25 `:2470`).
+- **Чтение не меняется:** `tests/query/view-rules-read.test.ts`, `view-styles-read.test.ts`, `views-blocks-read.test.ts`, `globals-read.test.ts`.
+- **Помощники и фикстуры.** `tests/helpers/likec4-model.ts`, `tests/helpers/view-writes.ts`, `tests/helpers/deployment-cli.ts` и фикстуры `tests/fixtures/**` изменённые функции не зовут, поэтому транзитивных потребителей сверх перечисленного нет.
 
-## 4. Эталоны
+## 4. Эталоны и договор вывода
 
-- **Литеральный текст** результата пишется руками из входа по правилам спеки (US-1 правило списка, US-3 скобки и коннекторы, US-4 обёртка, US-6 литерал, US-7 порядок грамматики). Не снимать с вывода кода (§6).
-- **Чтение** (`getView(id).rules[i].items` / `.targets` / `.title` / `.autoLayout`, `listViewsBlocks()`, `getGlobals()`) — по выпущенной проекции, которую спека объявляет неизменной (`src/query/types.ts:814–870`: `ViewWhereCondition`, `ViewWithProperties`, `ViewPredicateItem`).
-- **LikeC4 1.60.0**: `validateLikeC4` / `expectValidViewWrite` (результат валиден, ошибок не прибавилось); `computedViews` результата сравнивается с `computedViews` рукописного ожидаемого файла (строки 1, 32, 54) — независимый оракул смысла; заголовок группы, который показывает LikeC4, — `computedViews(...).groups[].title` (строки 46, 48); `linkedCatalogueReferences` / `linkedKindReferences` — ссылки до и после (27–30, 38, 22).
-- **«Как выпущено»** (строки 49, 50 — комментарии вне правила, нормализация `updateView({ folder })`, отказ `moveView` в свой файл): эталон — правило выпущенного кода, сформулированное в спеке и в plan.md («moves the released CST range `[cst.offset, cst.end)`»; `moveViewToBlockEdits` нормализует переводы строк). Ожидаемый текст пишется руками по этому правилу, а не снимается прогоном.
+- **Литеральный текст** результата пишется руками из входа по правилам спеки: US-1 — правило списка, US-3 — скобки и коннекторы, US-4 — обёртка и форма литерала, US-6 — литерал, US-7 — порядок грамматики. Снимать его с вывода кода нельзя.
+- **Чтение** (`getView(id).rules[i].items` / `.targets` / `.title` / `.autoLayout`, `listViewsBlocks()`, `getGlobals()`) — по выпущенной проекции, которую спека объявляет неизменной (`src/query/types.ts:814–870`).
+- **LikeC4 1.60.0:**
+  - `validateLikeC4` / `expectValidViewWrite`: результат валиден, ошибок не прибавилось.
+  - LINK (`expectLinksKept`) по умолчанию требует, чтобы каждая прежняя ссылка вида осталась (`tests/helpers/view-writes.ts:61–89`; `linkedViewReferences` включает ссылки целей и предикатов, `tests/helpers/likec4-model.ts:1375–1381, 1445–1476`). Запись, которая намеренно заменяет или убирает ссылку, исключает её через `editedBefore` / `insertedAfter` (находка 14; строки 1, 23, 32).
+  - `computedViews` результата сравнивается с `computedViews` рукописного ожидаемого файла (строки 1, 7, 32, 36, 54) — независимый оракул смысла.
+  - Правка глобала или `views`-блока проверяется на виде-потребителе, чей `computedViews` отличается от исходного. Равенство двух пустых проекций ничего бы не проверило.
+  - Для форм, которые LikeC4 может отбросить (deployment `element.kind` / `element.tag` в строке 7, `rank` без значения в строке 36; `docs/guides/view-rules.md:62, 65`), требование выживания вида не применяется. Вместо него — выпущенный исход чтения и вычисления, равный рукописному файлу с тем же текстом.
+  - Заголовок группы, который показывает LikeC4, — `computedViews(...).groups[].title` (`LikeC4ComputedGroup.title`, `tests/helpers/likec4-model.ts:1184–1194`; строки 46, 48).
+  - `linkedCatalogueReferences` / `linkedKindReferences` — ссылки до и после (строки 22, 27–30, 38).
+- **«Как выпущено»** — нормализация `updateView({ folder })` и отказ `moveView` в свой файл (строка 50). Эталон — правило выпущенного кода, сформулированное в спеке и plan.md.
+- **Внешние комментарии `moveViewRule`** (строки 48–49, находка 2). Правило записано в bodies/T010.md по `src/mutator/view-ops.ts:597–621` и `src/mutator/cst-helpers.ts:103–129`:
+  - правило одно на своих строках — строки удаляются вместе с хвостовым `//`;
+  - правило делит строку с кодом — вырезается только диапазон с горизонтальным пробелом с одной стороны;
+  - `/* … */` после `}` — остаётся в строке источника;
+  - комментарии над правилом остаются в источнике;
+  - в назначение приходит только CST-диапазон.
+
+  Ожидаемый текст пишется руками по этому правилу, а не снимается прогоном.
+- **Договор вывода новых операций** (заменяет прежнее допущение, находка 17). Спека (Contract «Results», «CLI and `apply`»: «as the released operations») и выпущенные view-записи дают следующий договор:
+  - SDK возвращает `{ changedFiles }`; запись без изменения — `changedFiles: []`;
+  - `runOperation` строк не добавляет, как у `addViewRule` / `updateViewRule` (`src/operations/run-operation.ts:72–77, 159–175`);
+  - сгенерированная команда без `--json` печатает ровно `<op>: done` (`src/cli/operation-commands.ts:162–165`);
+  - с `--json` — `{"operation": "<op>", "result": {"changedFiles": [...]}}`;
+  - `apply` — только `Applied <n> mutation(s) successfully`.
+
+  Строки 12, 31, 39, 43, 56 проверяют этот договор, а не текущую реализацию. Тела T006/T008 его не называют — пункт «ПЛАНУ:» в ответе.
 
 ## 5. По строкам: зачем, дискриминирующий вопрос, образцы
 
-Дискриминирующий вопрос задан по строкам, которые проверяют механизм (гейт, порядок, скоуп, сопоставление полей). Ответ — рассуждением по замыслу проверки.
+Дискриминирующий вопрос задан по строкам, которые проверяют механизм: гейт, порядок, скоуп, сопоставление полей. Ответ дан рассуждением по замыслу проверки.
 
-- **1, 32 (контейнеры).** Механизм — выбор контейнера. Нет вовсе — запись падает или пишет не туда (литерал другой). Собран, но не навешен на контейнер (например, `dynamicPredicateGroup` не подключён) — строка таблицы для него красная. Ключуется не тем (глобальная группа проверяется скоупом вида) — расходится `computedViews` / отказ на допустимом элементе. Годна.
-- **2, 34 (правило списка).** Механизм — спаны владения. Если взять выпущенный каскадный рез (`listItemEdits`, режет до следующего элемента) — комментарий перед следующим элементом уходит, литерал другой. Граничные пустые позиции и висячая запятая — отдельные строки таблицы. Годна.
-- **3 (ОСТ-3-1).** Без сдвига за перевод строки `//`-комментария следующий токен попадает в комментарий: парсер видит меньше правил или ошибку; строка проверяет число правил и парс без ошибок, а не только текст. Годна.
-- **4 (адреса).** Гейт `text`: если guard проверяется не на том уровне (например, `item.text` сверяется с текстом правила), отказ придёт не на `address.item.text`. Если индекс считает пустые позиции, `index = число элементов` не будет отказом. Годна.
-- **7 (ограничения места).** Нет проверки — отвергаемый элемент записан (строка требует отказ). Проверка собрана, но не навешена на `addGlobalRuleItem` — строки глобальных групп красные. Ключуется не тем скоупом (вид вместо глобального) — элемент со ссылкой на deployment-узел в `predicateGroup` пройдёт. Пары «отказ ↔ принято» ловят и обратный дефект — проверка шире нужного. Годна.
-- **8, 9 (скоупы).** Скоуп `local` не фильтрует по диапазону — строка 8 красная (сосед отвергнут из-за авторского элемента). `wrapper` не навешен на смену выражения — строка 9 (`app.db with {…}` → `*`) пропустит запись. `wrapper` срабатывает на `null`-only патч — строка 9 красная на удалении в `exclude`. Годна.
-- **10 (два контекста).** Переставить классы (`null` по итоговому, значение по старому) — оба перехода красные. Не перепроверять после смены выражения — строка «без снятия» пропустит. Перепроверять всегда — «патч без смены выражения» отвергнут. Годна.
+- **1, 32 (контейнеры).**
+  - Механизм — выбор контейнера. Если его нет вовсе, запись падает или пишет не туда — литерал другой.
+  - Собран, но не навешен на контейнер (например, `dynamicPredicateGroup` или вложенный `exclude` не подключён) — красная строка таблицы этого контейнера.
+  - Ключуется не тем: глобальная группа проверяется скоупом вида — расходится `computedViews` вида-потребителя; выбран не тот безымянный вид — первый вид изменён.
+  - Годна.
+- **2, 34 (правило списка).** Механизм — спаны владения. Если взять выпущенный каскадный рез (`listItemEdits`, режет до следующего элемента), комментарий перед следующим элементом уходит — литерал другой. Замена последнего в `a,, b, c` с потерей запятых даёт `a,, x` или `a, x` вместо `a,, b, x` (находка 11). Годна.
+- **3 (ОСТ-3-1).** Без сдвига за перевод строки `//`-комментария следующий токен попадает в комментарий: парсер видит меньше правил или ошибку. Строка проверяет число правил и разбор без ошибок, а не только текст. Годна.
+- **4, 33 (адреса).**
+  - Guard на чужом уровне — отказ приходит не на своё поле.
+  - Индекс считает пустые позиции — `index = число элементов` не будет отказом.
+  - Безымянный вид разрешается не по `occurrence` — правится не тот вид.
+  - Годна.
+- **7 (ограничения места).**
+  - Нет проверки — отвергаемый элемент записан.
+  - Не навешена на `addGlobalRuleItem` — строки глобальных групп красные.
+  - Не тот скоуп — элемент со ссылкой на deployment-узел в `predicateGroup` пройдёт.
+  - Пары «отказ ↔ принято» ловят и обратный дефект: проверка шире нужного.
+  - Годна.
+- **8, 9 (скоупы, находка 4).**
+  - Скоуп `local` не фильтрует по диапазону — строка 8 красная.
+  - `wrapper` навешен только на прямое поле — красный вход «только `with.style`», и наоборот. Только на view-ветке — красные `dynamicPredicateGroup`-строки. На `null`-only — красное удаление.
+  - Duplicate-`icon`: переписано не последнее — значение `icon` другое; чужой патч трогает дубль — байты другие.
+  - Образец отказа места в выпущенном коде — `checkRuleItemStructure` (`src/mutator/write-checks.ts:927–947`).
+  - Годна.
+- **10 (два контекста, находка 3).**
+  - Переставить классы (`null` по итоговому, значение по старому) — красны оба направления, потому что в каждом есть и снятие старого, и запись нового.
+  - Не перепроверять после смены выражения — красная строка «сохранённое `where`».
+  - Перепроверять всегда — красный «патч без смены выражения».
+  - Замена `where` против снятия — разные литералы.
+  - Годна.
 - **11 (виды по ролям).** Пространство имён листа перепутано — `vm` в `kind`-листе отвергнут или в `element.kind` принят. Годна.
-- **12, 39, 56 (паритет).** Сравнение файлов трёх транспортов на одном входе; поломка одного транспорта — расхождение. Разведённые строки «SDK пишет X» и «CLI пишет X» по отдельности зелены и при разной трактовке `before`, поэтому одна строка.
-- **13, 40 (формы).** Механизм — общие функции `part-inputs.ts`. Если `validateMutation` декодирует сам (вторая копия) — пути разойдутся минимум на одной строке таблицы (значение внутри распознанной формы → родительское поле). Годна.
-- **14, 41 (read-only и порядок).** Нет проверки — запись в общий файл пройдёт. Проверка после адресов — устаревший `text` даст `….text`, а не поле контейнера. Не то поле (`id` вместо `rule`/`address`) — отказ не на том поле. Для блока — `block.index` вне диапазона раньше `block.file` даст `block.index`. Образец `tests/helpers/deployment-cli.ts:21–58` даёт сборку привязанного workspace и прогон трёх транспортов с `--project`; не даёт новых полей. Конфиг: общий файл вне корней проектов читается как read-only во всех (вывод lc4m-59, `src/workspace/discovery.ts`).
-- **15, 42 (batch).** Разрешение адресов по началу batch — индекс 0 во второй операции укажет на удалённый элемент. Частичная запись — файл первой операции изменён. Годна.
-- **16–22 (`where`).** Образца в проекте нет: выпущенные записи условий не правят узлы. Ближайшее — адресные правки шагов (`tests/mutator/view-steps-update.test.ts`), но там нет коннекторов и скобок. Эталон дерева — `ViewWhereCondition`; байты — литерал. Для строки 18 механизм — письменная цепочка: если брать коннектор из сплющенного списка чтения, `(metadata.a and metadata.b) and metadata.c` без `b` даст `(metadata.a and metadata.c)`-подобный результат или снимет внешний `and` — байты другие. Строка 19 ловит и недостающие скобки (дерево чтения другое), и лишние (байты другие).
-- **20 (leaf).** `false` и `'false'` читаются одинаково, поэтому строка обязана проверять токены, а не только чтение.
-- **23–26 (`with`).** Образец `tests/mutator/view-rules-update.test.ts` (style-патч правила) даёт слияние стиля по полям, но не обёртку `with`, не поля связи и не `summary`. `tests/mutator/repeated-string-properties.test.ts` даёт «последнее присваивание решает» для элементов модели.
-- **27–30, 38 (INV-7).** Механизм — индексы ссылок выпущенных операций. Если новая запись пишет текст, который индекс не видит (например, без CST-узла ссылки после ручной склейки), rename не перепишет имя — литерал другой; remove не отвергнет. Строки проверяют обе стороны (rewrite и reject/cascade).
-- **44, 45 (`fix`).** Замена ожидания, а не ослабление: новое ожидание конкретно (литерал и чтение), соседние отказы остаются (SC-008).
-- **46–51 (US-6).** Механизм — `preserveLineEndings` и `carriedLines`. Не навешен на одну из правок (например, на `replaceViewRuleEdit`) — CRLF-строка таблицы красная (`\n` литерала станет `\r\n`). Навешен шире — структурные переводы строк в CRLF файле станут `\n`. Строка 51 ловит второе.
-- **52–56 (US-7).** 0 и `9007199254740991` — граница чтения; `9007199254740992` — первый отвергаемый. Строка 54 — два наблюдения раздельно (чтение правила и вычисленная раскладка); вычисленная раскладка сравнивается с рукописным файлом, поэтому правила LikeC4 (последнее правило, `0`, `routing` тела) не переписываются в тесте.
+- **12, 39, 56 (паритет, находка 13).**
+  - Сравнение файлов трёх транспортов на одном не-default входе с рукописным литералом: один общий ошибочный результат всех путей не пройдёт.
+  - У каждой операции свой различимый вложенный отказ — потеря `address.target.text` одним транспортом видна.
+  - Разведённые строки «SDK пишет X» и «CLI пишет X» по отдельности зелены и при разной трактовке `before`, поэтому строка одна.
+- **13, 40 (формы и preflight, находка 5).**
+  - Если T006/T008 пропустят `formChecks`, отказ пришёл бы из SDK уже при применении операции 0 (`mutations[0].…` с её устаревшим адресом), а не `mutations[1].…`. Вход «корректная по форме операция 0, падающая при применении, + неверная форма в операции 1» это различает; образец — `tests/cli/cli-program.test.ts:198–239`.
+  - Вторая копия декодирования в `validateMutation` расходится с SDK минимум на одной строке таблицы.
+  - Что функция физически одна, по поведению не проверить — это предмет ревью кода.
+- **14, 41 (порядок INV-7, находка 7, ремонт спеки 2).** Порядок: форма → выбор контейнера → read-only → адреса, guard'ы, смысл.
+  - Read-only после адресов — устаревший `text` даёт `….text`.
+  - Read-only после смысла — необъявленный тег или неразрешимая цель дают поле значения, а не контейнера (конфликт «семантика против read-only»).
+  - Read-only раньше формы — неверная форма даёт поле контейнера, а не формы (конфликт «форма против read-only»).
+  - Для блока: `block.index` раньше `block.file` даёт `block.index`; поэтому первый вход — целое положительное значение вне диапазона, а не неверный тип (`viewsBlockAt`, `src/mutator/view-address.ts:513–521`).
+  - `dynamicPredicateGroup` — отдельный контейнер таблицы.
+  - Годна.
+- **15, 42 (batch).** Разрешение адресов по началу batch — индекс 0 во второй операции укажет на удалённый элемент. Частичная запись — файл первой операции изменён в одном из режимов. Годна.
+- **16–22 (`where`).**
+  - Образца в проекте нет: выпущенные записи условий не правят узлы. Ближайшее — адресные правки шагов (`tests/mutator/view-steps-update.test.ts`), но там нет коннекторов и скобок.
+  - Эталон дерева — `ViewWhereCondition`, байты — литерал.
+  - Строка 17 (находка 11): корень по `[]` и потомок `not` по `[0]` — положительные правки. Иначе реализация, запретившая все правки под `not` или правящая корень только через `where: null`, прошла бы на одних отрицательных случаях. Сдвиг путей подтверждается вторым адресным вызовом.
+  - Строка 18: если брать коннектор из сплющенного списка чтения, `(metadata.a and metadata.b) and metadata.c` без `b` снимет не тот `and` — байты другие.
+  - Строка 19 ловит и недостающие скобки (дерево чтения другое), и лишние (байты другие).
+  - Строка 22 (находка 8): роли deployment-only kind и relationship kind в листе.
+- **20 (leaf).** `false` и `'false'` читаются одинаково, поэтому строка проверяет токены, а не только чтение.
+- **23–26 (`with`, находка 12).**
+  - Образец `tests/mutator/view-rules-update.test.ts` даёт слияние стиля по полям, но не обёртку, не поля связи и не `summary`.
+  - Строка 25: отказ пустого `{ md }` для `title` наблюдается только поверх авторского `title` — иначе запрещённый откат на скрытое значение не виден. Два текстовых результата формы литерала: сохранение однострочной формы и переход в многострочную.
+- **27–30, 38 (INV-7, находка 8).**
+  - Механизм — индексы ссылок выпущенных операций. Текст, невидимый индексу, не перепишется при rename и не будет отвергнут при remove.
+  - Строка 29: `removeLibraryIcon` — конкретный отказ (`name` или `address` по селектору; `src/mutator/mutator.ts:805–839`) с проверкой разрешённой привязки до отказа.
+  - Строка 30, «`removed`»: его потеря отвергает допустимую замену (`src/mutator/mutator.ts:5331–5361`), поэтому строка проверяет принятие.
+- **44, 45 (`fix`).** Замена ожидания, а не ослабление: новое ожидание конкретно, соседние отказы и контроль однострочного `title` вне группы остаются.
+- **46–51 (US-6, находки 1, 2, 12).**
+  - Механизм — `preserveLineEndings` и `carriedLines`. Не навешен на одну из правок — красная CRLF-строка. Навешен шире — структурные переводы строк в CRLF файле станут `\n` (строка 51).
+  - Строка 48 — только на фикстурах, которые грамматика принимает: `group` не держит `style` (`ViewRuleGroup` в `node_modules/@likec4/language-server/dist/generated/grammar.mjs`, `src/mutator/rule-specs.ts:103`). `notation` проверяется переносом самого `style` верхнего уровня и межфайловым `moveView` (строка 50).
+  - Строка 49 — каждый внешний комментарий в источнике и назначении на правиле с многострочным литералом, в одной операции.
+  - Строка 46 проверяет и транспорт выпущенных команд: SDK может принять, пока транспорт отвергает.
+- **52–56 (US-7, находки 6, 13).**
+  - 0 и `9007199254740991` — граница чтения; `9007199254740992` — первый отвергаемый.
+  - Строка 54: в одном вызове два независимых наблюдения. Пустая запись на непоследнем правиле красная по `rules[i].autoLayout`, правка не того правила — по `computedViews`. Нулевой `rankSep` отличим от положительного по `computedViews` двух рукописных файлов.
+  - Строка 55 называет выпущенные поля `patch.kind` / `rule.kind`.
 
 ## 6. Карта остатков на строки
 
@@ -113,29 +217,68 @@
 | ОСТ-2-5 (коннектор внутренней письменной группы) | 18 |
 | ОСТ-2-6 (формы транспорта, `--at`, `before`, `patch.with.style`) | 12, 13, 39, 40 |
 | ОСТ-2-7 (чтение правила и вычисленная раскладка) | 54 |
-| ОСТ-2-8 (ссылки, виды deployment, иконки, каскад группы, поле read-only) | 14, 27, 29, 38, 41 |
+| ОСТ-2-8 (ссылки, виды deployment, иконки, каскад группы, поле read-only) | 14, 22, 27, 29, 38, 41 |
 | ОСТ-2-9 (выпущенные ожидания INV-6) | 44, 45; для T011 ожиданий нет (§3.1) |
 | ОСТ-2-10 (правки круга 3 спеки без критики) | все строки по US-1…US-7, INV-3, INV-7, Contract, SC-001…SC-008 |
 | ОСТ-3-1 (BLOCKER, `//`-граница) | 3, 34 (контрольные формы блока `line-comment-boundary`), 18 (в условиях) |
 | ОСТ-3-2 (BLOCKER, три пути переноса) | 48, 50 |
 | ОСТ-3-3 (CST-диапазон `moveViewRule`) | 49 |
 | ОСТ-3-4 (два контекста патча) | 10 |
-| ОСТ-3-5 (скоупы отказов, `null`-only `with`) | 9, 8 |
+| ОСТ-3-5 (скоупы отказов, `null`-only `with`) | 9, 8, 26 |
 | ОСТ-3-6 (цепочки `a or b and c`, крайние операнды, комментарии) | 18 |
 | ОСТ-3-7 (общая проверка формы) | 13, 40 |
 | ОСТ-3-8 (`autoLayout`: чтение и раскладка) | 54 |
 | ОСТ-3-9 (read-only поле и порядок) | 14, 41 |
-| ОСТ-3-10 (виды по ролям, `renameKind` общего имени, иконки) | 11, 29 |
+| ОСТ-3-10 (виды по ролям, `renameKind` общего имени, иконки) | 11, 22, 29 |
 | ОСТ-3-11 (только `updateViewRule`) | 55, 56; типы — `tests/types` (§1) |
 | ОСТ-3-12 (`rank same` по непустым значениям) | 36 |
 | ОСТ-3-13 (табуляции; поля read-only) | 47, 14, 41 |
-| ОСТ-3-14 (правки круга 1 плана и ремонта спеки) | 48, 50 (байтовая гарантия отдельно от переноса в том же файле), 14, 41 (порядок INV-7 / Errors), 11, 29 (листья видов) |
+| ОСТ-3-14 (правки круга 1 плана и ремонта спеки) | 48, 50 (байтовая гарантия отдельно от переноса в том же файле), 14, 41 (порядок INV-7 / Errors), 11, 22, 29 (листья видов) |
 
-Критерии успеха: SC-001 → 1–6; SC-002 → 7–11; SC-003 → 16–22; SC-004 → 13, 23–26; SC-005 → 13, 32–43; SC-006 → 6, 37, 44–51; SC-007 → 52–56; SC-008 → 12–15, 27–31, 38–45, 55, 56 (часть про гайды и `npm run lint` — отказ в tests.md).
+Критерии успеха:
+- SC-001 → 1–6;
+- SC-002 → 7–11;
+- SC-003 → 16–22;
+- SC-004 → 13, 23–26;
+- SC-005 → 13, 32–42;
+- SC-006 → 6, 37, 44–51;
+- SC-007 → 52–56;
+- SC-008 → 12–15, 27–30, 38–42, 44, 45, 55, 56. Часть про гайды и `npm run lint` — отказ в tests.md. Строки 31 и 43 SC-008 не засчитываются (находка 15).
 
-## 7. Допущения
+## 7. Исполнение критики круга 1 (`critics/tests-r1-codex.md`)
 
-- Допущение: `with`-патч только из `null` на элементе в `exclude` / deployment-виде принимается и удаляет свойство (plan.md, «Key design decisions»: «a `null`-only `with` patch writes no value»). Строка 9 фиксирует это поведение; если ведущий решит иначе — меняется одна клетка таблицы строки 9.
-- Допущение: имя одновременно element kind и relationship kind (строка 10) допустимо в спецификации LikeC4 1.60.0 (разные пространства имён). Если исполнитель увидит, что `validateLikeC4` отвергает такую спецификацию, — взять пару «element kind ↔ deployment node kind» для `kind`-листа element-предиката против relation `kind`-листа.
-- Допущение: строки 46 и 48 берут показанный LikeC4 заголовок из `computedViews(...).groups[].title` (помощник `groupTree` в `tests/mutator/view-rules-move.test.ts:55–58` показывает форму). Если `computedViews` не отдаёт заголовок группы в нужной форме — эталон по спеке (US-6, правило `toSingleLine`) литералом.
-- Допущение: новые item- и target-операции без собственных строк вывода печатают в `apply` то же, что выпущенные view-записи без строк (`<operation>: done` у команды). Если T006/T008 вводят строки вывода, поле `output` случая `CASES` (строки 31, 43) берёт их.
+Все 17 находок исполнены в каждом месте, где встречается та же мысль. Строк не убрано: каждая сохранила смысл.
+
+| Находка | Где исполнена |
+| --- | --- |
+| 1 (BLOCKER, `style` в `group`) | 48 (валидные фикстуры), 50 и 51 (`notation` на `style` верхнего уровня), 6 и 37 (размещение соседних литералов) |
+| 2 (внешние комментарии) | 49 (каждый случай с исходом в источнике и назначении, на правиле с литералом), 48 (ссылка на правило в той же операции), §4 |
+| 3 (оба перехода) | 10 |
+| 4 (`wrapper` на всех ветках, дубль `icon`) | 9, 26, 8 (`dynamicPredicateGroup`) |
+| 5 (preflight batch, `at` против `at.index`) | 13, 40, 33 |
+| 6 (два наблюдения `autoLayout`) | 54 |
+| 7 (порядок форма / read-only / смысл, `dynamicPredicateGroup`) | 14, 41 |
+| 8 (иконки, листья, deployment remove, два проекта, `removed`) | 22, 27, 29, 30, 38 |
+| 9 (`rank same` на remove, написанная цепочка) | 36 |
+| 10 (безымянный вид, отказы на валидном контейнере) | 1, 4, 12, 32, 33, 39 |
+| 11 (замена с запятыми, корень и `not`) | 2, 34, 17, 21 |
+| 12 (`title` поверх прежнего, форма литерала, контроль вне группы, транспорт заголовка) | 25, 44, 46 |
+| 13 (отказ каждой операции, вывод, поля `autoLayout`) | 12, 39, 55, 56 |
+| 14 (`editedBefore`, исходы отбрасываемых форм, потребитель глобала) | 1, 7, 23, 32, 36, §4 |
+| 15 (`fix` без зачёта реестра) | 31, 43, 44, 45, §3.1 |
+| 16 (стенд CLI, режимы записи) | 12–15, 39–42, 46, 56, 31, 43; §1 |
+| 17 (общие помощники, договор вывода) | «Нужно для прогона» строк 1, 7, 22, 23, 27, 29, 30, 32, 36, 38, 46, 48, 54; §2, §4 |
+
+## 8. Допущения
+
+- **`null`-only `with`-патч.** Принимается на элементе в `exclude`, в deployment-виде и на `*` в `dynamicPredicateGroup` и удаляет свойство (plan.md, «Key design decisions»: «a `null`-only `with` patch writes no value»). Строка 9 фиксирует это поведение; если ведущий решит иначе, меняется одна клетка строки 9.
+- **Общее имя kind.** Имя, которое одновременно element kind и relationship kind (строка 10), допустимо в спецификации LikeC4 1.60.0: пространства имён разные. Если `validateLikeC4` отвергнет такую спецификацию, взять пару «element kind ↔ deployment node kind» для `kind`-листа element-предиката против relation `kind`-листа.
+- **Заголовок из `computedViews`.** Строки 46 и 48 берут показанный заголовок из `computedViews(...).groups[].title`. Если `computedViews` не отдаёт его в нужной форме, эталон — литерал по спеке (US-6, правило `toSingleLine`).
+- **Поле `at` по входу** (строки 33, 40, 41). Спека и блок `input-shapes` пишут «`{ text }` without `index` is rejected on `at` / `at.index`», не закрепляя поле за конкретным входом. Матрица закрепляет:
+  - у `styleGroup` нет `index` (`{}`, `{ text }`) → `at.index`;
+  - у глобального `style` любой ключ (`{ index: 0 }`) → `at`;
+  - `at.index` не целое ≥ 0 → `at.index`.
+
+  Это совпадает с `globalTargetListAt` в bodies/T001.md («a global style takes `at = {}`; a style group requires `at.index`»). Закрепление в теле T001 — пункт «ПЛАНУ:» в ответе.
+- **Два проекта с общим файлом** (строка 30б). Item-запись не объявляет имён, поэтому текст правила вида не может изменить привязку существующей ссылки, кроме случая порчи разбора (его отсекает парсер). Фикстура, где item-запись меняет привязку только во втором проекте, может не существовать. Тогда (б) проверяет положительную сторону — привязки общего файла в обоих проектах прежние после записи — и тест фиксирует отсутствие отрицательной фикстуры комментарием. Сторона `removed` (а) различима всегда.
+- **Фикстура «написанная цепочка против FQN»** (строка 36): `api` — это `cloud.api`, пишется короткой ссылкой внутри вида `view of cloud` (`docs/guides/view-rules.md:62`; `src/mutator/rule-specs.ts:119–137` сравнивает написанные родители, не FQN).
