@@ -272,6 +272,8 @@ describe('writes in the native failure states (R071)', SLOW, () => {
     const mutator = await load();
     expectIdentityRefusal(mutator, () => mutator.updateView('index', { title: 'x' }), 'generated-views-unavailable');
     expectIdentityRefusal(mutator, () => mutator.updateView('nope', { title: 'x' }), 'generated-views-unavailable');
+    // '' is not a view id: the plain "no such view", whatever LikeC4 can be shown to generate.
+    expectNoSuchView(mutator, () => mutator.updateView('', { title: 'x' }));
     mutator.updateView('main', { title: 'Main' });
     expect(mutator.getView('main')).toMatchObject({ title: 'Main' });
   });
