@@ -3064,9 +3064,9 @@ describe('decoding chain mutations before workspace writes', () => {
     [{ ...insertion, address: { path: [0], text: 7 } }, 'address.text', 'expected a string, got a number'],
     [{ ...insertion, at: -1 }, 'at', 'expected a non-negative integer'],
     [{ ...insertion, at: 0 }, 'segment.source', 'expected a string'],
-    [{ ...insertion, segment: { source: 'db', target: 'ext' } }, 'segment.source', 'unknown field'],
+    [{ ...insertion, segment: { source: 'db', target: 'ext' } }, 'segment.source', 'unsupported field'],
     [{ op: 'addViewChain', id: 'flow', chain: CHAIN, path: [] }, 'path', 'expected a path'],
-  ])('reports the exact field %s when decoding %j', (mutation, field, detail) => {
+  ])('decodes %j and reports the exact field %s', (mutation, field, detail) => {
     expect(() => parseMutationsFile({ mutations: [mutation] })).toThrow(expect.objectContaining({
       name: MutationsFileError.name, path: `mutations[0].${field}`, detail: expect.stringContaining(detail),
     }));
