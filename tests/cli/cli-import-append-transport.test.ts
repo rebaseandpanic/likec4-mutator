@@ -3,9 +3,9 @@ import { InvalidWriteError, LikeC4Workspace, type AddImportOptions, type ImportD
 import { runDeploymentWrite as runProjectCli } from '../helpers/deployment-cli.js';
 
 const host = vi.hoisted(() => ({ separator: undefined as string | undefined }));
-vi.mock('node:path', async importOriginal => {
-  const path = await importOriginal<typeof import('node:path')>();
-  return { ...path, get sep() { return host.separator ?? path.sep; } };
+vi.mock('../../src/mutator/import-ops.js', async importOriginal => {
+  const ops = await importOriginal<typeof import('../../src/mutator/import-ops.js')>();
+  return { ...ops, checkAddImportIntoShape: (options: unknown) => ops.checkAddImportIntoShape(options, host.separator) };
 });
 vi.mock('../../src/cli/encoding.js', async importOriginal => {
   const encoding = await importOriginal<typeof import('../../src/cli/encoding.js')>();

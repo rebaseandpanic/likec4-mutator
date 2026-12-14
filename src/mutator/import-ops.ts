@@ -104,14 +104,14 @@ function requireString(value: unknown, field: string): asserts value is string {
 }
 
 /** Validate an addImport input that supplies an addressed destination. */
-export function checkAddImportIntoShape(options: unknown): void {
+export function checkAddImportIntoShape(options: unknown, separator = sep): void {
   const { project, name, into, file, form } = requireObject(options, 'into', 'import options object');
   requireString(project, 'project');
   requireString(name, 'name');
   checkSourceAddressShape(into, 'into', 'import');
   if (file !== undefined) {
     requireString(file, 'file');
-    if (file.split(sep).join('/') !== into.file.split(sep).join('/')) {
+    if (file.split(separator).join('/') !== into.file.split(separator).join('/')) {
       throw new InvalidWriteError('file', 'must name the file addressed by into');
     }
   }
