@@ -249,7 +249,7 @@ describe('physical references during hop insertion (row 25)', SLOW, () => {
           .filter((ref) => ref.file === view && ref.kindType === 'relationship');
         expect(kindRefs).toMatchObject(['[http]', '.http'].map((written) => ({
           offset: input[view].indexOf(written) + 1, target: 'http', place: { construct: 'connector', context: 'step' },
-          declaration: { file: declaration, offset: MODEL.indexOf('relationship http') },
+          declaration: { file: declaration, offset: MODEL.indexOf('http') },
         })));
       }
     }
