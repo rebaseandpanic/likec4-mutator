@@ -430,12 +430,14 @@ export function planWherePatch(item: ViewAstNode, patch: WherePatch, context: Wh
   const itemRange = cstRange(item);
   const otherEdits = context.itemEdits ?? [];
 
-  // The final expression, for the probes of written conditions.
+  // The final expression, for the probes of written conditions.  An insertion
+  // at the expression's end (a new `with`) follows the condition: not part of it.
   const subjectRange = cstRange(subject);
+  const insertsAfter = (e: TextEdit): boolean => e.offset === e.end && e.offset === subjectRange.end;
   const expression = applyEdits(
     fullText.slice(subjectRange.offset, subjectRange.end),
     otherEdits
-      .filter((e) => e.offset >= subjectRange.offset && e.end <= subjectRange.end)
+      .filter((e) => e.offset >= subjectRange.offset && e.end <= subjectRange.end && !insertsAfter(e))
       .map((e) => ({ ...e, offset: e.offset - subjectRange.offset, end: e.end - subjectRange.offset })),
   );
 
