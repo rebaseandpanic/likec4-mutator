@@ -266,9 +266,10 @@ export function planWithPatch(item: ViewAstNode, patch: WithPatch, context: With
   const valueIndent = (assignment: WithAssignment | undefined): string =>
     assignment ? lineIndent(fullText, assignment.range.offset) : `${lineIndent(fullText, layout.subjectEnd)}  `;
 
+  // An explicit `undefined` is an absent field, as in the input form (withPatchShape).
   for (const name of TOP_FIELDS) {
-    if (!(name in patch)) continue;
     const value = patch[name];
+    if (value === undefined) continue;
     if ((TEXT_FIELDS as readonly string[]).includes(name)) {
       const field = name as TextField;
       patchField(field, value, (assignment, fieldPath) => {
@@ -301,8 +302,8 @@ export function planWithPatch(item: ViewAstNode, patch: WithPatch, context: With
   const style = (patch.style ?? {}) as Record<string, string | boolean | null | undefined>;
   const styleOrder = [...new Set([...STYLE_FIELDS.element, ...STYLE_FIELDS.relation])];
   for (const key of styleOrder) {
-    if (!(key in style)) continue;
     const value = style[key];
+    if (value === undefined) continue;
     patchField(`style.${key}`, value, (_, fieldPath) => {
       // The value is exactly one property of its field (the released style check, its names left to the final item's check).
       checkStyle({ [key]: value }, finalRelation ? 'relationship' : 'element', undefined, `${base}.style`);

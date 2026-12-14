@@ -283,6 +283,11 @@ describe('the with wrapper (row 25)', () => {
     const m = LikeC4Mutator.fromFiles(at('s'));
     expect(patchWith(m, { title: null, style: { color: null } })).toEqual({ changedFiles: [] });
     expect(m.serialize()).toEqual(at('s'));
+    // An explicit undefined is an absent field, as in the input form: nothing is written, removed or judged for it.
+    expectWritten('s -> q', { title: 'T', multiple: undefined }, "s -> q with { title 'T' }", { title: 'T' });
+    expectWritten('s', { title: 'T', description: undefined, navigateTo: undefined, multiple: undefined }, "s with { title 'T' }", { title: 'T' });
+    expectWritten("s with { title 'a' }", { title: undefined, technology: 'T' }, "s with { title 'a' technology 'T' }", { title: 'a', technology: 'T' });
+    expectWritten('s', { style: { color: 'red', shape: undefined } }, 's with { color red }', { style: { color: 'red' } });
     // An empty authored body is not removed either.
     const empty = LikeC4Mutator.fromFiles(at('s with { }'));
     expect(patchWith(empty, { title: null })).toEqual({ changedFiles: [] });
