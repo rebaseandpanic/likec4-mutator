@@ -424,7 +424,7 @@ The `views` block ops address a block instead of a view: `block` `{ file, index 
 | `updateViewsBlockStyleTarget` | `address` `{ index, text?, target: { index, text? } }`, `target` |
 | `removeViewsBlockStyleTarget` | `address` `{ index, text?, target: { index, text? } }` |
 
-The global ops name a definition by `name` (see [Global block](view-rules.md#global-block)); `file` is optional:
+The global ops name a definition by `name` (see [Global block](view-rules.md#global-block)). `file` is optional in the ops whose row lists it; the other ops write an existing definition in its own file and take no `file` (rejected as an unknown field):
 
 | op | fields besides `op` |
 | --- | --- |
@@ -439,8 +439,8 @@ The global ops name a definition by `name` (see [Global block](view-rules.md#glo
 | `updateGlobalRuleItem` | `type`, `name`, `address` `{ index, text?, item: { index, text? } }`, `patch` `{ expression?, where?, with? }` |
 | `removeGlobalRuleItem` | `type`, `name`, `address` `{ index, text?, item: { index, text? } }` |
 | `addGlobalTarget` | `type` (`style` or `styleGroup`), `name`, `at` (`{}` for a global style, `{ index, text? }` for a style group), `target`, `before` `{ index, text? }` |
-| `updateGlobalTarget` | `type`, `name`, `address` (`at` plus `target: { index, text? }`), `target` |
-| `removeGlobalTarget` | `type`, `name`, `address` (`at` plus `target: { index, text? }`) |
+| `updateGlobalTarget` | `type`, `name`, `address` (`at` plus `target: { index, text? }`: `{ target }` for a global style, `{ index, text?, target }` for a style group), `target` |
+| `removeGlobalTarget` | `type`, `name`, `address` (as for `updateGlobalTarget`) |
 | `renameGlobal` | `type`, `name`, `newName` |
 | `removeGlobal` | `type`, `name`, `cascade` (boolean) |
 
