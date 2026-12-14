@@ -351,7 +351,7 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
         expect(kinds.filter((ref) => ref.file === file && ref.kindType === 'relationship')).toMatchObject(
           Array.from(source[file].matchAll(/([.\[])(http|rpc)\b/g), ({ 2: name, index }) => ({
             target: name, offset: index + 1, place: { construct: 'connector', context: 'step' },
-            declaration: { file: declaration, offset: SPEC.indexOf(`relationship ${name}`) },
+            declaration: { file: declaration, offset: SPEC.indexOf(name) },
           })),
         );
         const views = await parsedViews(source, undefined, configuredProjects);
