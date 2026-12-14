@@ -223,20 +223,6 @@ export function globalRuleAt(group: GlobalDefinition, address: GlobalRuleAddress
 }
 
 /**
- * The rule at `address` of the predicate group or dynamic predicate group
- * `group` ({@link globalRuleAt}), for an item write.  `address` may be a
- * composite address: only its `index` and `text` are read.
- *
- * @throws {InvalidWriteError} on `<field>.index` or `<field>.text`
- */
-export function globalPredicateRuleAt(group: GlobalDefinition, address: GlobalRuleAddress, field: string): ViewRuleEntry {
-  if (group.type !== 'predicateGroup' && group.type !== 'dynamicPredicateGroup') {
-    throw new Error(`internal: the ${GLOBAL_TYPE_NAMES[group.type]} '${group.name}' has no predicates`);
-  }
-  return globalRuleAt(group, { index: address.index, ...(address.text !== undefined && { text: address.text }) }, field);
-}
-
-/**
  * The target list `at` of the global style or style group `definition`: the
  * global style's own targets for `{}`, or the targets of the style at
  * `at.index` (with the `text` guard) of a style group.  `at` may be a
