@@ -76,13 +76,11 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
-## What's new in 0.23.0
+## What's new in 0.24.0
 
-- Add, replace and remove one item of an `include` or `exclude` rule, in views and in predicate groups, through the SDK, CLI or batch. [Writing rule items](docs/guides/view-rules.md#writing-rule-items)
-- Edit an item's `where` condition node by node and patch its `with { … }` properties field by field. [Writing rule items](docs/guides/view-rules.md#writing-rule-items)
-- Add, replace and remove one target of a `style` or `rank` rule, of a `views`-block style and of a global style or style group. [Writing rule targets](docs/guides/view-rules.md#writing-rule-targets)
-- Write group titles with line breaks; `moveViewRule` keeps multi-line literals byte for byte. [Multi-line group titles](docs/guides/view-rules.md#multi-line-group-titles)
-- Patch an `autoLayout` rule's direction, spacing and routing in place with `updateViewRule`. [Patching autoLayout](docs/guides/view-rules.md#patching-autolayout)
+- Create dynamic chains and insert or remove individual hops through the SDK, CLI or batch. [Writing chains](docs/guides/dynamic-view-steps.md#writing-chains)
+- Move a branch or handler within a dynamic view while keeping its comments and line endings. [Moving branches and handlers](docs/guides/dynamic-view-steps.md#moving-branches-and-handlers)
+- Create a dynamic view with its initial steps, chains and flows in one atomic operation. [Adding views](docs/guides/views.md#adding-views)
 
 ## Known coverage limits
 
@@ -95,9 +93,9 @@ The [coverage matrix](docs/likec4-coverage.md) lists support by DSL operation fo
 
 ### Views, rules and flows
 
-- View writes select a unique authored name, or an unnamed element view by its file and occurrence. They create unnamed views, set tags, links and a dynamic variant at creation, rename views with their references, convert between view types, set or clear `of` and `extends`, and move a declaration to another file of the same project. Naming an unnamed view, moving a view to another project and adding the imports a moved view needs are not supported. `order`, `routing` and dynamic flow content use a subsequent write. [Writing views](docs/guides/views.md#writing-views) · [Views](docs/likec4-coverage.md#views)
+- View writes select a unique authored name, or an unnamed element view by its file and occurrence. They create unnamed views, set tags, links and a dynamic variant at creation, rename views with their references, convert between view types, set or clear `of` and `extends`, and move a declaration to another file of the same project. Naming an unnamed view, moving a view to another project and adding the imports a moved view needs are not supported. `order` and `routing` use a subsequent write. [Writing views](docs/guides/views.md#writing-views) · [Views](docs/likec4-coverage.md#views)
 - Rules accept complete predicate items and target lists as DSL. Single predicate items with their `where` conditions and `with` overrides, style and rank targets, `autoLayout` fields and multi-line group titles are also edited in place. A new item or expression that ends in a `//` comment is rejected. [Views](docs/likec4-coverage.md#views)
-- Dynamic chains are read as ordered segments and the SDK can patch an existing segment. Chain authoring and independent edits of segments or flow-part ordering remain pending. [Dynamic views](docs/likec4-coverage.md#dynamic-views)
+- Chain segments can be inserted or removed without changing the surviving hops' computed directions. Moving a try primary requires moving the whole try statement. [Dynamic views](docs/likec4-coverage.md#dynamic-views)
 
 ### Imports and library icons
 

@@ -2,9 +2,11 @@
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-14
+
 ### Added
 
-- Move an authored alternative branch or try handler within its dynamic view through the SDK (`moveViewFlowPart`), CLI (`move-view-flow-part`) or batch. The moved part carries its comments. The result reports any emptied containers at their original paths. [Moving branches and handlers](docs/guides/dynamic-view-steps.md#moving-branches-and-handlers) (lc4m-15.71, lc4m-66.2.4.1, lc4m-66.2.4.2, lc4m-66.2.4.3, lc4m-66.2.4.4, lc4m-66.2.4.5, lc4m-66.2.4.6)
+- Move an authored alternative branch or try handler within its dynamic view through the SDK (`moveViewFlowPart`), CLI (`move-view-flow-part`) or batch. The moved part keeps its comments and original LF or CRLF line endings. The result reports any emptied containers at their original paths. [Moving branches and handlers](docs/guides/dynamic-view-steps.md#moving-branches-and-handlers) (lc4m-15.71, lc4m-66.2.4.1, lc4m-66.2.4.2, lc4m-66.2.4.3, lc4m-66.2.4.4, lc4m-66.2.4.5, lc4m-66.2.4.6)
 - Create dynamic chains with `addViewChain` and inside authored flow bodies. Insert and remove individual hops with `addViewChainSegment` and `removeViewChainSegment` through the SDK, CLI and batch. Hop edits keep the surrounding text, surviving bindings, and the surviving hops' computed directions. [Writing chains](docs/guides/dynamic-view-steps.md#writing-chains) (lc4m-15.70, lc4m-66.2.3.1, lc4m-66.2.3.2, lc4m-66.2.3.3, lc4m-66.2.3.5, lc4m-66.2.3.6)
 - Create a dynamic view and its initial steps, chains and flows in one atomic `addView` call, CLI `add-view --steps` command or batch operation. [Adding views](docs/guides/views.md#adding-views) (lc4m-15.80, lc4m-66.2.3.4, lc4m-66.2.3.5, lc4m-66.2.3.6)
 
