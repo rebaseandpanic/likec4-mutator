@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  InvalidWriteError, LikeC4Mutator, type AddViewOpts, type ViewAuthoredFlowSpec, type ViewChainSpec, type ViewStepSpec,
+  InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type AddViewOpts, type ViewAuthoredFlowSpec, type ViewChainSpec, type ViewStepSpec,
 } from '../../src/index.js';
 import { linkedCatalogueReferences, linkedKindReferences, parsedViews } from '../helpers/likec4-model.js';
 
@@ -133,5 +133,62 @@ describe('atomic creation and initial reference bindings (row 37)', SLOW, () => 
     expect((await linkedKindReferences(m.serialize())).filter(({ target }) => target === 'http')).toMatchObject([
       { file: FILE, offset: written.indexOf('http'), place: { construct: 'connector', context: 'step' } },
     ]);
+  });
+
+  it('refuses a shared declaration that would unset a reader binding and accepts an unused name', async () => {
+    const file = 'app/shared/flow.c4';
+    const appModel = 'app/model.c4';
+    const readerModel = 'reader/model.c4';
+    const files = {
+      [file]: FILES[FILE],
+      [appModel]: MODEL,
+      [readerModel]: MODEL + 'views {\n  dynamic view created { b -> c }\n'
+        + '  dynamic view linked { d -> a { navigateTo created } }\n}\n',
+    };
+    const appConfig = { name: 'app' };
+    const readerConfig = { name: 'reader', include: { paths: ['../app/shared'] } };
+    const configs = {
+      'app/likec4.config.json': JSON.stringify(appConfig), 'reader/likec4.config.json': JSON.stringify(readerConfig),
+    };
+    const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+    const m = workspace.bind('app');
+    const asReader = workspace.bind('reader');
+    expect(asReader.getView('existing')).toMatchObject({ file });
+    expect(asReader.getView('created')).toMatchObject({ file: readerModel });
+    const original = m.serialize();
+    const views = m.listViews();
+    expect(() => m.addView({ ...basic, file, steps: [STEP] })).toThrow(expect.objectContaining({
+      name: InvalidWriteError.name, field: 'id', message: expect.stringContaining("in project 'reader'"),
+    }));
+    expect(m.serialize()).toEqual(original);
+    expect(m.listViews()).toEqual(views);
+    expect(m.getView('created')).toBeNull();
+
+    const add = 'added';
+    m.addView({ ...basic, file, id: add, steps: [{ source: 'b', target: 'c', navigateTo: add }] });
+    const expected = { ...original, [file]: BEFORE + '  dynamic view added {\n    b -> c {\n'
+      + '      navigateTo added\n    }\n    autoLayout TopBottom\n  }\n}\n' };
+    expect(m.serialize()).toEqual(expected);
+    expect(m.getView(add)?.steps).toMatchObject([{ type: 'step', path: [0], step: {
+      source: { target: 'b' }, target: { target: 'c' }, body: { navigateTo: { target: add } },
+    } }]);
+    for (const [config, model] of [[appConfig, appModel], [readerConfig, readerModel]] as const) {
+      const configuredProjects = [{ root: config.name, config, members: [model, file] }];
+      const refs = (source: Record<string, string>) => linkedCatalogueReferences({ [model]: source[model]!, [file]: source[file]! }, {
+        configuredProjects, declarationLocations: true, viewDeclarationLocations: true,
+      });
+      const before = await refs(original);
+      const after = await refs(m.serialize());
+      const start = expected[file].indexOf('dynamic view added');
+      expect(after.filter((ref) => ref.file !== file || ref.offset < start)).toEqual(before);
+      if (config.name === 'reader') expect(before.filter((ref) => ref.role === 'navigate-to')).toMatchObject([
+        { file: model, target: { view: 'created' }, declaration: { file: model, offset: files[model].indexOf('dynamic view created') } },
+      ]);
+      expect(after.filter((ref) => ref.file === file && ref.offset >= start)).toMatchObject([
+        { text: 'b', declaration: { file: model, offset: MODEL.indexOf('b = service') } },
+        { text: 'c', declaration: { file: model, offset: MODEL.indexOf('c = service') } },
+        { text: add, role: 'navigate-to', target: { view: add }, declaration: { file, offset: start } },
+      ]);
+    }
   });
 });
