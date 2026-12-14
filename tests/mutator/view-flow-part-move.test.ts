@@ -439,7 +439,7 @@ describe('view, source and destination rejections (row 46)', SLOW, () => {
     [{ path: [1, 1] }, [2], 'to', 'the destination already has a catch'],
   ] as const)('reports the precise reason for a rejected part move %#', (source, to, field, detail) => {
     const m = LikeC4Mutator.fromFiles(before);
-    reject(m, field, () => m.moveViewFlowPart('flow', source as ViewFlowAddress, [...to]), detail);
+    reject(m, field, () => m.moveViewFlowPart('flow', { ...source, path: [...source.path] } as ViewFlowAddress, [...to]), detail);
   });
 
   it('reports a same-file parse refusal on the destination and rolls back the edited text', () => {
