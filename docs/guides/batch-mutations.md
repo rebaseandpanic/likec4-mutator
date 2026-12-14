@@ -388,6 +388,9 @@ Every view write of the library is an op with the same fields as its arguments â
 | `addViewRuleItem` | `rule` `{ index?, path?, text? }`, `item` (the text of one predicate item), `before` `{ index, text? }` (see [Writing rule items](view-rules.md#writing-rule-items)) |
 | `updateViewRuleItem` | `address` `{ index?, path?, text?, item: { index, text? } }`, `patch` `{ expression?, where?, with? }` |
 | `removeViewRuleItem` | `address` `{ index?, path?, text?, item: { index, text? } }` |
+| `addViewRuleTarget` | `rule` `{ index?, path?, text? }` of a `style` or `rank` rule, `target` (the text of one target), `before` `{ index, text? }` (see [Writing rule targets](view-rules.md#writing-rule-targets)) |
+| `updateViewRuleTarget` | `address` `{ index?, path?, text?, target: { index, text? } }`, `target` |
+| `removeViewRuleTarget` | `address` `{ index?, path?, text?, target: { index, text? } }` |
 | `renameView` | `newId`; `id` is a view id only (an unnamed view has none to rename); prints `  renameView: renamed '<id>' to '<newId>'` (see [Renaming views](views.md#renaming-views)) |
 | `moveView` | Required `file`; `folder` (a string, or `null` for a block without folder; omitted keeps the current block's folder); `id` is a view id or an unnamed view's address. For an unnamed view prints `address: <file> #<occurrence>`, its address after the move, which later steps use (see [Moving views to another file](views.md#moving-views-to-another-file)) |
 | `removeView` | `cascade` (boolean) |
@@ -407,6 +410,8 @@ Later mutations address the tree produced by the preceding mutations. Moving a b
 
 The item ops take every SDK argument as a field under its SDK name, and the SDK's `opts.before` as the top-level `before`: `{ "op": "addViewRuleItem", "id": "appView", "rule": { "index": 0 }, "item": "app.cache", "before": { "index": 1 } }`. A rejection names the same field path as the SDK under `mutations[i].`, a value inside a recognised `where` form on its own field (`mutations[i].patch.where.position`, `mutations[i].patch.where.operator`, `mutations[i].patch.where.value`) and a non-object `with` style on `mutations[i].patch.with.style`; only a shape that is none of the forms is rejected on `mutations[i].patch.where` or `mutations[i].patch.with`.
 
+The target ops take their fields in the same way, `at` included: `{ "op": "addGlobalTarget", "type": "styleGroup", "name": "palette", "at": { "index": 1 }, "target": "app.cache", "before": { "index": 0 } }`. A malformed `at`, `block` or target address is rejected on its own field (`mutations[i].at.index`, `mutations[i].block.index`, `mutations[i].address.target.index`) before the batch reads a file, and an address resolves against the state the earlier operations left.
+
 The `views` block ops address a block instead of a view: `block` `{ file, index }` in place of `id` (see [View folders and views blocks](views.md#view-folders-and-views-blocks)):
 
 | op | fields besides `op` and `block` |
@@ -415,6 +420,9 @@ The `views` block ops address a block instead of a view: `block` `{ file, index 
 | `addViewsBlockStyle` | `rule` (a `style` or `globalStyle` rule), `before` `{ index, text? }` |
 | `updateViewsBlockStyle` | `address` `{ index, text? }`, `patch` (a `style` or `globalStyle` patch) |
 | `removeViewsBlockStyle` | `address` |
+| `addViewsBlockStyleTarget` | `style` `{ index, text? }`, `target`, `before` `{ index, text? }` (see [Writing rule targets](view-rules.md#writing-rule-targets)) |
+| `updateViewsBlockStyleTarget` | `address` `{ index, text?, target: { index, text? } }`, `target` |
+| `removeViewsBlockStyleTarget` | `address` `{ index, text?, target: { index, text? } }` |
 
 The global ops name a definition by `name` (see [Global block](view-rules.md#global-block)); `file` is optional:
 
@@ -430,6 +438,9 @@ The global ops name a definition by `name` (see [Global block](view-rules.md#glo
 | `addGlobalRuleItem` | `type` (`predicateGroup` or `dynamicPredicateGroup`), `name`, `rule` `{ index, text? }`, `item`, `before` `{ index, text? }` |
 | `updateGlobalRuleItem` | `type`, `name`, `address` `{ index, text?, item: { index, text? } }`, `patch` `{ expression?, where?, with? }` |
 | `removeGlobalRuleItem` | `type`, `name`, `address` `{ index, text?, item: { index, text? } }` |
+| `addGlobalTarget` | `type` (`style` or `styleGroup`), `name`, `at` (`{}` for a global style, `{ index, text? }` for a style group), `target`, `before` `{ index, text? }` |
+| `updateGlobalTarget` | `type`, `name`, `address` (`at` plus `target: { index, text? }`), `target` |
+| `removeGlobalTarget` | `type`, `name`, `address` (`at` plus `target: { index, text? }`) |
 | `renameGlobal` | `type`, `name`, `newName` |
 | `removeGlobal` | `type`, `name`, `cascade` (boolean) |
 

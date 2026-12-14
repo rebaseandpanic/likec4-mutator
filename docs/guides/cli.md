@@ -107,10 +107,16 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `addViewRuleItem` | `add-view-rule-item` |
 | `updateViewRuleItem` | `update-view-rule-item` |
 | `removeViewRuleItem` | `remove-view-rule-item` |
+| `addViewRuleTarget` | `add-view-rule-target` |
+| `updateViewRuleTarget` | `update-view-rule-target` |
+| `removeViewRuleTarget` | `remove-view-rule-target` |
 | `updateViewsBlock` | `update-views-block` |
 | `addViewsBlockStyle` | `add-views-block-style` |
 | `updateViewsBlockStyle` | `update-views-block-style` |
 | `removeViewsBlockStyle` | `remove-views-block-style` |
+| `addViewsBlockStyleTarget` | `add-views-block-style-target` |
+| `updateViewsBlockStyleTarget` | `update-views-block-style-target` |
+| `removeViewsBlockStyleTarget` | `remove-views-block-style-target` |
 | `addGlobalPredicateGroup` | `add-global-predicate-group` |
 | `addGlobalDynamicPredicateGroup` | `add-global-dynamic-predicate-group` |
 | `addGlobalStyle` | `add-global-style` |
@@ -122,6 +128,9 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `addGlobalRuleItem` | `add-global-rule-item` |
 | `updateGlobalRuleItem` | `update-global-rule-item` |
 | `removeGlobalRuleItem` | `remove-global-rule-item` |
+| `addGlobalTarget` | `add-global-target` |
+| `updateGlobalTarget` | `update-global-target` |
+| `removeGlobalTarget` | `remove-global-target` |
 | `renameGlobal` | `rename-global` |
 | `removeGlobal` | `remove-global` |
 | `addViewFlow` | `add-view-flow` |
@@ -218,7 +227,16 @@ likec4-mutator update-view-rule-item --dir ./c4 --id index --address '{"index":0
 likec4-mutator remove-global-rule-item --dir ./c4 --type predicateGroup --name services --address '{"index":0,"item":{"index":0}}'
 ```
 
-An error names a field inside a JSON flag as `--<flag>.<field>`, for example `Error: --address.item.index: …` or `Error: --patch.where.operator: …`. This is the CLI's text form of the nested field path (the same path the SDK reports as `address.item.index` and `apply` as `mutations[i].address.item.index`), not a flag: there is no `--address.item.index` option.
+The rule target commands take their object arguments as JSON — `--rule`, `--address`, `--before`, `--block`, `--style` and `--at` (`--at '{}'` for a global style) — and `--target` as the target's text, taken literally; `--type` / `--name` name a global style or style group. Each prints `<op>: done`, or `{"operation", "result": { "changedFiles" } }` with `--json`. [Writing rule targets](view-rules.md#writing-rule-targets)
+
+```bash
+likec4-mutator add-view-rule-target --dir ./c4 --id index --rule '{"index":1}' --target 'cloud.db' --before '{"index":0}'
+likec4-mutator update-views-block-style-target --dir ./c4 --block '{"file":"views.c4","index":0}' --address '{"index":0,"target":{"index":1}}' --target 'cloud.*'
+likec4-mutator remove-global-target --dir ./c4 --type styleGroup --name palette --address '{"index":1,"target":{"index":0}}'
+likec4-mutator add-global-target --dir ./c4 --type style --name accent --at '{}' --target 'cloud.api'
+```
+
+An error names a field inside a JSON flag as `--<flag>.<field>`, for example `Error: --address.item.index: …`, `Error: --address.target.text: …`, `Error: --at.index: …` or `Error: --patch.where.operator: …`. This is the CLI's text form of the nested field path (the same path the SDK reports as `address.item.index` and `apply` as `mutations[i].address.item.index`), not a flag: there is no `--address.item.index` option.
 
 Nested `TextInput` values go directly into their JSON flag, for example `--metadata '{"enabled":false,"owners":[{"md":"**Ops**"}]}'` or `--rule '{"kind":"style","targets":"*","style":{"sizing":"fixed"},"notation":{"md":"**Services**"}}'`. The ordinary scalar flags remain literal, including JSON-looking text. Tagged flags are available only on eligible scalar fields. A flag given twice takes its last value. A value that does not fit its encoding (invalid JSON, a wrong shape, `yes` for `true`), a missing required field, an unknown flag, or a field the library rejects fails the command with exit code 1, the reason on stderr and nothing written. A rejected field carries the detail `apply` gives, with the flag in place of the mutation path:
 

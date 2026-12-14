@@ -144,6 +144,39 @@ mutator.removeViewRuleItem('appView', { index: 0, item: { index: 0 } });
     - `patch.with.style` — a style that is not a non-empty object;
     - `patch.with.style.<field>` — an unknown style field, a style field of the other class, or an undeclared color or icon.
 
+### Writing rule targets
+
+`addViewRuleTarget(id, rule, target, opts?)`, `updateViewRuleTarget(id, address, target)` and `removeViewRuleTarget(id, address)` edit one target of a `style` or `rank` rule of a view — an element view's top-level `style` and `rank`, a dynamic view's `style`, a deployment view's `style` — and return `{ changedFiles }`; the other targets and the rule body keep their bytes. The rule is addressed as for `replaceViewRule` (`{ index?, path?, text? }`), a target by `target: { index, text? }` added to it: `index` is the 0-based position in the target list `getView` reports (`rules[i].targets`), `text`, when given, must equal the target's text as read. A trailing comma and an empty position are not targets and take no index. The shared styles of a `views` block ([View folders and views blocks](views.md#view-folders-and-views-blocks)) and global styles ([Global block](#global-block)) have the same three writes.
+
+- **Add** — `target` is the text of exactly one target: one element expression (`*`, `app.api`, `app.*`, `element.kind = service`, …) without `where`, `with` or a relation. It is written at the end of the list, or before the target at `opts.before` (`{ index, text? }`).
+- **Update** — `target` replaces the expression of the target at `address`; no comma or comment is touched. A target already written so changes nothing (`changedFiles: []`).
+- **Remove** — removes the target with its own comments and one comma. The last target of a list is not removed (`address.target`): remove the rule with `removeViewRule`.
+
+The list edits follow the rule of [Writing rule items](#writing-rule-items): comments stay with the target they precede, an authored trailing comma and inner empty positions are kept, a boundary empty position goes with the first or last target, and no write creates a leading, doubled or new trailing comma (`style a, b { }` with `x` added before `a` is `style x, a, b { }`).
+
+**Checks.** The written target is checked as one target of a new rule at that place: references resolve in the view (in a deployment view nodes, instances, elements through an instance and model elements), kinds and tags are declared, and a deployment view takes no new `element.kind` / `element.tag` target. A `rank` written as `rank same` keeps one written parent of its element targets on the final list, whichever target an add, update or remove changes — the written parent chains are compared, not the FQNs, so `api` beside `cloud.db` in a view of `cloud` is rejected although both are children of `cloud`. A `rank` without a value and the other rank values are not checked. The kept targets are not re-judged. Every written reference is a reference as an authored one: renames and moves rewrite it, removals reject it or, with `cascade`, remove the target and an emptied rule.
+
+**Order of the checks.** As for the item writes: the input form first, even in a file that is not editable; then the view (`id`); then whether its file is editable, rejected on `rule` for an add and on `address` for an update or remove; only then the rule and target addresses, their `text` guards and the target.
+
+```typescript
+// appView: style app.api, app.db { color amber }
+mutator.addViewRuleTarget('appView', { index: 1 }, 'app.cache', { before: { index: 1 } });
+// style app.api, app.cache, app.db { color amber }
+mutator.updateViewRuleTarget('appView', { index: 1, target: { index: 0, text: 'app.api' } }, 'app.*');
+// style app.*, app.cache, app.db { color amber }
+mutator.removeViewRuleTarget('appView', { index: 1, target: { index: 2 } });
+// style app.*, app.cache { color amber }
+```
+
+- **Rejected**, with nothing changed:
+  - `id` as for `replaceViewRule` (`id`, `id.file`, `id.occurrence`).
+  - The view's file is not editable: `rule` for an add, `address` for an update or remove, before any other address or value.
+  - The rule address (`rule.index`, `rule.path`, `rule.text` for an add; `address.index`, `address.path`, `address.text` for an update or remove).
+  - A rule other than `style` or `rank` is rejected on `rule` for an add and on `address` for an update or remove.
+  - The target address (`address.target.index`, `address.target.text`), and removing the last target or breaking `rank same` on an update or remove (`address.target`).
+  - `before`, `before.index`, `before.text`.
+  - A target that is not exactly one target — a list, an empty text, a `where`, a `with`, a relation — or that the place does not accept, and an add that breaks `rank same` (`target`).
+
 ## Reading globals
 
 `getGlobals()` returns the definitions of every `global { }` block in four lists — `predicateGroups`, `dynamicPredicateGroups`, `styles`, `styleGroups` — each in LikeC4 document order, then source order.  Each definition has its `name`, `file`, `sourceRange` and `declarationCount`:
@@ -207,4 +240,12 @@ mutator.updateGlobalStyle('accent', { style: { color: 'red', opacity: null } });
 mutator.addGlobalRuleItem('predicateGroup', 'services', { index: 0 }, 'app.cache');
 mutator.updateGlobalRuleItem('predicateGroup', 'services', { index: 0, item: { index: 1 } }, { where: 'tag is #next' });
 mutator.removeGlobalRuleItem('predicateGroup', 'services', { index: 0, item: { index: 0, text: 'app.*' } });
+```
+
+**Writing targets.** The targets of a global style and of a style of a style group are edited as those of a view rule ([Writing rule targets](#writing-rule-targets)), checked in the global scope (no deployment node, instance or element through an instance): `addGlobalTarget(type, name, at, target, opts?)`, `updateGlobalTarget(type, name, address, target)` and `removeGlobalTarget(type, name, address)`. `type` is `style` or `styleGroup` (another type is rejected on `type`). `at` selects the list: `{}` for a global style, which is one list (any key is rejected on `at`); `{ index, text? }`, the style within the group, for a style group (`{}` or `{ text }` is rejected on `at.index`, a style out of range on `at.index`, a stale `text` on `at.text`), so two styles of one group are told apart by `at.index` and a non-first style needs no `before`. `address` is `at` plus `target: { index, text? }` (`address.index`, `address.text`, `address.target.index`, `address.target.text`); `opts.before` is `{ index, text? }` in that list. A name defined more than once is rejected on `name`; a definition in a file that is not editable is rejected on `name` for an add and on `address` for an update or remove, right after the definition is selected. The last target of a list is not removed (`address.target`): change it with `updateGlobalTarget`.
+
+```typescript
+mutator.addGlobalTarget('style', 'accent', {}, 'app.cache');
+mutator.updateGlobalTarget('styleGroup', 'palette', { index: 1, target: { index: 0 } }, 'app.db');
+mutator.removeGlobalTarget('styleGroup', 'palette', { index: 1, target: { index: 1, text: 'app.queue' } });
 ```

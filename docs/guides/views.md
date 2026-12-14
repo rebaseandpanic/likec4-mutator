@@ -242,6 +242,15 @@ mutator.updateViewsBlockStyle({ file: 'views.c4', index: 0 }, { index: 0 }, { ki
 mutator.updateViewsBlock({ file: 'views.c4', index: 1 }, { folder: null });
 ```
 
+- `addViewsBlockStyleTarget(block, style, target, opts?)`, `updateViewsBlockStyleTarget(block, address, target)` and `removeViewsBlockStyleTarget(block, address)` add, replace and remove one target of the shared style at `style` / `address` `{ index, text? }` — `global style` references count in `index` and hold no targets (rejected on `style` for an add, `address` for an update or remove) — with the target address `target: { index, text? }` in `address` and `opts.before` `{ index, text? }`, as [Writing rule targets](view-rules.md#writing-rule-targets) writes a view rule's targets; a target is checked in the scope of the block.
+
+```typescript
+mutator.addViewsBlockStyleTarget({ file: 'views.c4', index: 0 }, { index: 0 }, 'app.cache');
+mutator.removeViewsBlockStyleTarget({ file: 'views.c4', index: 0 }, { index: 0, target: { index: 0, text: 'app.db' } });
+```
+
+The input form of every target write is checked first, `block` included (`block.index` an integer from 0, so `-1` is rejected on `block.index` even in a file that is not editable); then a block in a file that is not editable is rejected on `block.file`, before the range of `block.index` and before the style, target and value checks.
+
 Shared styles are checked as view rules are — target lists, references, declared kinds, tags and colors, style values, `TextInput` notation, a `global style` naming a global style or style group — with two differences: a block takes `style` and `globalStyle` only, and its references resolve as LikeC4 scopes a `views` block (an element, then a deployment node, then an instance); a target that links to a deployment node or instance is rejected, as LikeC4 drops it from the style. LikeC4 applies the shared styles before the own rules of each element and dynamic view of the block, and not to its deployment views. There is no move of a shared style: its place is set by `addViewsBlockStyle`. Rejected, with nothing changed: a file that is not loaded (`block.file`), an index out of range (`block.index`), a folder with a line break (`folder`), a kind other than `style` and `globalStyle` (`rule.kind`), the rule's values (`rule.*`, `patch.*`), an address out of range or a `text` that does not match (`address.index`, `address.text`, `before.*`).
 
 ### Moving views to another file
