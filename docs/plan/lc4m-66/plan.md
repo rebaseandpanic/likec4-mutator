@@ -120,9 +120,9 @@ No new dependency.
 ### Phase Foundational (BLOCKING) — chain contract, rendering and hop semantics
 
 ### T001 · Chain and authored-statement types, shape checks
-- Paths: `src/mutator/chain-ops.ts` (new: chain types, `checkViewChainSpec`, `checkChainSegmentInput`, `checkChainAddress`, `checkHopAddress`), `src/mutator/flow-ops.ts` (authored types, `checkAuthoredStatement`, `checkFlowAddress(value, field)`), `src/index.ts`, `tests/types/view-flow-contract.ts` (new).
+- Paths: `src/mutator/chain-ops.ts` (new: chain types, `checkViewChainSpec`, `checkChainSegmentInput`, `checkChainAddress`, `checkHopAddress`), `src/mutator/flow-ops.ts` (authored types, `checkAuthoredStatement`, `checkFlowAddress(value, field)`), `src/index.ts`.
 - Requirements: US-1, US-2, US-7 (types), INV-7, SC-008, ОСТ-2-2, ОСТ-2-3, ОСТ-2-4, ОСТ-3-8.
-- Gate (class): the directly called shape checks and dispatcher reject every malformed chain, segment, address and authored statement on the field of its defect with the US-1/US-2 fields; the released flow, part and step inputs, still on the released dispatcher, keep their fields and typing; `tests/types/view-flow-contract.ts` compiles a consumer that discriminates step and flow in the released types and an authored input with a chain; `npm run build`, `npm run lint` green. The recursive public-input gate is T003's.
+- Gate (class): the directly called shape checks and dispatcher reject every malformed chain, segment, address and authored statement on the field of its defect with the US-1/US-2 fields; the released flow, part and step inputs, still on the released dispatcher, keep their fields; `npm run build`, `npm run lint` green. The recursive public-input gate is T003's; the type-level contract (SC-008, `tests/types/view-flow-contract.ts`) belongs to the group's test task.
 
 ### T002 · Chain text, hop checks and effective direction
 - Paths: `src/mutator/codegen.ts` (`generateChainHop`), `src/mutator/chain-ops.ts` (`checkViewChain`, `renderViewChain`, `chainHopsAt`, `checkSurvivingHops`), `src/mutator/step-ops.ts` (`checkWrittenHop` extracted from `checkActivatedStep`).
@@ -252,6 +252,6 @@ Open after round 1 (no further plan critique):
 | SC-005 | final check of the batch after T009 (matrix check prepared by T007, T009) |
 | SC-006 | final check of the batch after T009 (mutation run on the whole diff) |
 | SC-007 | T003, T004, T005 (split, at least two per chain-op result), T008 |
-| SC-008 | T001 |
+| SC-008 | T001 (types); `tests/types/view-flow-contract.ts` by the G-chain-contract test task (tests.md row 4) |
 | Edge cases | T004, T005 (chains), T008 (moves), T006 (`navigateTo` to the new view) |
 | ОСТ-2-1…ОСТ-2-7, ОСТ-3-1…ОСТ-3-9 | see Known residuals |
