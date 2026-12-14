@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type ViewChainAddress, type ViewChainFirstSegmentSpec,
+  InvalidWriteError, LikeC4Mutator, LikeC4Workspace, ReferencedRemovalError, type ViewChainAddress, type ViewChainFirstSegmentSpec,
 } from '../../src/index.js';
 import { computedViews, linkedCatalogueReferences, linkedKindReferences, observeDynamicFlow, parsedViews } from '../helpers/likec4-model.js';
 import { stepSequence } from '../helpers/view-writes.js';
@@ -16,10 +16,10 @@ const files = (body: string, eol = '\n') => ({
 });
 const top = (chain: string) => files('    ' + chain + '\n');
 
-function rejects(m: LikeC4Mutator, field: string, run: () => unknown): void {
+function rejects(m: LikeC4Mutator, field: string, run: () => unknown, name = InvalidWriteError.name): void {
   const before = m.serialize();
   const view = m.getView('flow');
-  expect(run).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field }));
+  expect(run).toThrow(expect.objectContaining({ name, field }));
   expect(m.serialize()).toEqual(before);
   expect(m.getView('flow')).toEqual(view);
 }
@@ -248,8 +248,8 @@ describe('released mutations on a chain after insertion (row 26)', () => {
       current.updateViewStep('flow', { path: [0, 0], segment: 1 }, { title: 'Inserted' });
       current.renameElement('x', 'relay');
       expect(reads(current, [0, 0]).segments[1]).toMatchObject({ direction: 'forward', title: 'Inserted', target: { target: 'relay' } });
-      rejects(current, 'fqn', () => current.removeElement('c'));
-      if (last) rejects(current, 'fqn', () => current.removeElement('c', { cascade: true }));
+      rejects(current, 'fqn', () => current.removeElement('c'), ReferencedRemovalError.name);
+      if (last) rejects(current, 'fqn', () => current.removeElement('c', { cascade: true }), ReferencedRemovalError.name);
       else {
         expect(current.removeElement('c', { cascade: true }).implicitFlowRemovals).toEqual([{ kind: 'opt', view: 'flow', path: [0] }]);
         expect(current.getView('flow')!.steps).toMatchObject([{ type: 'step', step: { source: { target: 'd' } } }]);
