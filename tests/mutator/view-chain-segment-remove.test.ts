@@ -156,7 +156,7 @@ describe('physical references of surviving hops (row 30)', SLOW, () => {
         const files = { [model]: source[model], [shared]: source[shared], [alpha]: source[alpha] };
         const refs = await linkedCatalogueReferences(files, { configuredProjects, declarationLocations: true, viewDeclarationLocations: true });
         const start = source[shared].indexOf(body);
-        const physical = (name: string) => ({ file: model, offset: source[model].indexOf(`${name} = service`) });
+        const physical = (name: string) => ({ file: model, offset: source[model].indexOf(` ${name} = service`) + 1 });
         expect(refs.filter((ref) => ref.file === shared && ref.offset >= start)).toMatchObject([
           ...(body === chain ? [{ text: 'a', offset: start, declaration: physical('a') }] : []),
           { text: 'b', offset: start + body.indexOf('b '), declaration: physical('b') },
@@ -173,7 +173,7 @@ describe('physical references of surviving hops (row 30)', SLOW, () => {
         configuredProjects, declarationLocations: true,
       });
       expect(refs.filter((ref) => ref.file === shared && ref.role === 'step-endpoint')).toMatchObject([
-        { text: 'd', offset: sharedAfter[shared].indexOf(kept), declaration: { file: model, offset: after[model].indexOf('d = service') } },
+        { text: 'd', offset: sharedAfter[shared].indexOf(kept), declaration: { file: model, offset: after[model].indexOf(' d = service') + 1 } },
         { text: 'remote.api', declaration: { file: alpha, offset: external.indexOf('api = service') } },
       ]);
     }
