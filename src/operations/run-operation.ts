@@ -193,6 +193,30 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(mutator.removeViewRuleItem(m.id, m.address));
     }
+    case 'addViewRuleTarget': {
+      const m = mutation;
+      return done(mutator.addViewRuleTarget(m.id, m.rule, m.target, { ...(m.before !== undefined && { before: m.before }) }));
+    }
+    case 'updateViewRuleTarget': {
+      const m = mutation;
+      return done(mutator.updateViewRuleTarget(m.id, m.address, m.target));
+    }
+    case 'removeViewRuleTarget': {
+      const m = mutation;
+      return done(mutator.removeViewRuleTarget(m.id, m.address));
+    }
+    case 'addViewsBlockStyleTarget': {
+      const m = mutation;
+      return done(mutator.addViewsBlockStyleTarget(m.block, m.style, m.target, { ...(m.before !== undefined && { before: m.before }) }));
+    }
+    case 'updateViewsBlockStyleTarget': {
+      const m = mutation;
+      return done(mutator.updateViewsBlockStyleTarget(m.block, m.address, m.target));
+    }
+    case 'removeViewsBlockStyleTarget': {
+      const m = mutation;
+      return done(mutator.removeViewsBlockStyleTarget(m.block, m.address));
+    }
     case 'updateViewsBlock': {
       const m = mutation;
       return done(mutator.updateViewsBlock(m.block, { ...(m.folder !== undefined && { folder: m.folder }) }));
@@ -267,6 +291,18 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     case 'removeGlobalRuleItem': {
       const m = mutation;
       return done(mutator.removeGlobalRuleItem(m.type, m.name, m.address));
+    }
+    case 'addGlobalTarget': {
+      const m = mutation;
+      return done(mutator.addGlobalTarget(m.type, m.name, m.at, m.target, { ...(m.before !== undefined && { before: m.before }) }));
+    }
+    case 'updateGlobalTarget': {
+      const m = mutation;
+      return done(mutator.updateGlobalTarget(m.type, m.name, m.address, m.target));
+    }
+    case 'removeGlobalTarget': {
+      const m = mutation;
+      return done(mutator.removeGlobalTarget(m.type, m.name, m.address));
     }
     case 'renameView': {
       const m = mutation;

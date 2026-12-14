@@ -244,6 +244,15 @@ export function itemTextShape(value: unknown, field = 'item'): asserts value is 
   if (typeof value !== 'string') throw new InvalidWriteError(field, `expected the text of one predicate item, got ${quote(value)}`);
 }
 
+/**
+ * The text of a written target of a target list: a string.
+ *
+ * @throws {InvalidWriteError} on `field` for another value
+ */
+export function targetTextShape(value: unknown, field = 'target'): asserts value is string {
+  if (typeof value !== 'string') throw new InvalidWriteError(field, `expected the text of one target, got ${quote(value)}`);
+}
+
 const ITEM_PATCH_KEYS = ['expression', 'where', 'with'] as const;
 
 /**

@@ -265,13 +265,16 @@ import {
   ruleInsertion,
   stepAt,
   stepBoundary,
+  blockStyleListAt,
   checkViewSelector,
+  ruleTargetList,
   selectView,
   selectorText,
   stepPartAt,
   viewName,
   viewsBlockAt,
   viewsBlockStyleAt,
+  type RuleTargetList,
   type StepPathScope,
   type ViewSelectionContext,
 } from './view-address.js';
@@ -326,6 +329,7 @@ import {
   globalNameNode,
   globalGroup,
   globalRuleAt,
+  globalTargetListAt,
   GLOBAL_TYPE_NAMES,
   type GlobalDefinitionSpec,
   type GlobalRuleAddress,
@@ -409,8 +413,31 @@ import {
   projectReferenceError,
   type ViewRuleText,
 } from './write-checks.js';
-import type { GlobalRuleItemAddress, RuleItemPatch, RulePartAddress, StyleRuleSpec, ViewRuleItemAddress, ViewRulePatch, ViewRuleSpec } from './rule-specs.js';
-import { compositeAddressShape, globalTypeShape, itemPatchShape, itemTextShape, partAddressShape, ruleAddressShape } from './part-inputs.js';
+import type {
+  GlobalRuleItemAddress,
+  GlobalTargetAddress,
+  GlobalTargetListAddress,
+  RuleItemPatch,
+  RulePartAddress,
+  StyleRuleSpec,
+  ViewRuleItemAddress,
+  ViewRulePatch,
+  ViewRuleSpec,
+  ViewRuleTargetAddress,
+  ViewsBlockStyleTargetAddress,
+} from './rule-specs.js';
+import {
+  compositeAddressShape,
+  globalTargetListShape,
+  globalTypeShape,
+  itemPatchShape,
+  itemTextShape,
+  partAddressShape,
+  ruleAddressShape,
+  targetTextShape,
+  viewsBlockAddressShape,
+} from './part-inputs.js';
+import { addTargetEdits, removeTargetEdits, updateTargetEdits, type TargetPlace } from './target-ops.js';
 import { addItemEdits, itemRule, removeItemEdits, updateItemEdits, type ItemPlace, type ItemWrite } from './item-ops.js';
 
 export type { AddElementOpts, UpdateElementPatch };
@@ -4840,6 +4867,308 @@ export class LikeC4Mutator {
   }
 
   /**
+   * Add one target to the `style` or `rank` rule at `rule` of the view the
+   * selector `id` names, as {@link updateView} selects it, an unnamed view
+   * included (lc4m-64 US-5).  `target` is the text of one target: one
+   * element expression without `where`, `with` or a relation.  It goes
+   * before the target at `opts.before` (`{ index, text? }` of that rule's
+   * targets, empty positions not counted), else after the last target, as
+   * one list element: a comma is written where the list needs one; every
+   * other target and the rule body keep their bytes.
+   *
+   * The target is checked as {@link addViewRule} checks one target of a new
+   * rule at that place: references resolving in the view (in a deployment
+   * view nodes, instances, elements through an instance and model
+   * elements), declared kinds and tags, no new `element.kind` /
+   * `element.tag` in a deployment view.  A `rank` written as `rank same`
+   * keeps one written parent of its element targets on the final list.
+   *
+   * Checked in this order: the input form; the view; the view's file is
+   * editable (else `rule`); the rule address and kind, `before`, the target.
+   *
+   * @returns `{ changedFiles }`: the view's file
+   * @throws {InvalidWriteError} on `id`, `rule` (not editable, a rule other
+   *   than `style` / `rank`), `rule.index` / `rule.path` / `rule.text`,
+   *   `before` / `before.index` / `before.text`, or `target` (not exactly
+   *   one target, a check of the target at its place, `rank same`)
+   */
+  addViewRuleTarget(id: ViewSelector, rule: ViewRuleAddress, target: string, opts: { before?: RulePartAddress } = {}): ViewWriteResult {
+    checkViewSelector(id, 'id');
+    ruleAddressShape(rule, 'rule');
+    targetTextShape(target);
+    if (opts.before !== undefined) partAddressShape(opts.before, 'before');
+    const { file, list, place } = this.viewTargetList(id, rule, 'rule');
+    return this.writeItem(file, addTargetEdits(list, target, opts.before, place));
+  }
+
+  /**
+   * Replace the target at `address` — a rule address plus `target: {
+   * index, text? }` — of a `style` or `rank` rule of the view the selector
+   * `id` names (lc4m-64 US-5) by `target`, checked as
+   * {@link addViewRuleTarget} checks a new one.  Only the target's
+   * expression is written: commas, comments and the rule body keep their
+   * bytes.  A target already written as `target` changes nothing.
+   *
+   * Checked in this order: the input form; the view; the view's file is
+   * editable (else `address`); the addresses; the target.
+   *
+   * @returns `{ changedFiles }`: the view's file, or none when nothing changed
+   * @throws {InvalidWriteError} on `id`, `address` (not editable, a rule
+   *   other than `style` / `rank`), `address.index` / `address.path` /
+   *   `address.text`, `address.target` (`rank same`),
+   *   `address.target.index` / `address.target.text`, or `target`
+   */
+  updateViewRuleTarget(id: ViewSelector, address: ViewRuleTargetAddress, target: string): ViewWriteResult {
+    checkViewSelector(id, 'id');
+    compositeAddressShape(address, 'address', 'viewRule', 'target');
+    targetTextShape(target);
+    const { file, list, place } = this.viewTargetList(id, address, 'address');
+    return this.writeItem(file, updateTargetEdits(list, address.target, 'address.target', target, place));
+  }
+
+  /**
+   * Remove the target at `address` — a rule address plus `target: { index,
+   * text? }` — of a `style` or `rank` rule of the view the selector `id`
+   * names (lc4m-64 US-5), with its comments and one comma; every other
+   * target keeps its bytes.  The rule's only target is not removed: remove
+   * the rule with {@link removeViewRule}.  A `rank same` keeps one written
+   * parent on the final list.
+   *
+   * Checked in this order: the input form; the view; the view's file is
+   * editable (else `address`); the addresses.
+   *
+   * @returns `{ changedFiles }`: the view's file
+   * @throws {InvalidWriteError} on `id`, `address` (not editable, a rule
+   *   other than `style` / `rank`), `address.index` / `address.path` /
+   *   `address.text`, `address.target` (the only target, `rank same`),
+   *   `address.target.index` / `address.target.text`
+   */
+  removeViewRuleTarget(id: ViewSelector, address: ViewRuleTargetAddress): ViewWriteResult {
+    checkViewSelector(id, 'id');
+    compositeAddressShape(address, 'address', 'viewRule', 'target');
+    const { file, list, place } = this.viewTargetList(id, address, 'address');
+    return this.writeItem(file, removeTargetEdits(list, address.target, 'address.target', 'remove the rule with removeViewRule', place));
+  }
+
+  /**
+   * Add one target to the shared style at `style` (`{ index, text? }`,
+   * `global style` references counted) of the `views` block at `block`
+   * (lc4m-64 US-5), before the target at `opts.before`, else after the last
+   * target, as {@link addViewRuleTarget} adds one.  The target is checked in
+   * the scope of the block's file, as {@link addViewsBlockStyle} checks
+   * one.
+   *
+   * Checked in this order: the input form (`block.index` an integer from 0
+   * included); the block, its file editable (else `block.file`, before
+   * `block.index`); the style address, `before`, the target.
+   *
+   * @returns `{ changedFiles }`: the block's file
+   * @throws {InvalidWriteError} on `block` / `block.file` / `block.index`,
+   *   `style` (a `global style` reference), `style.index` / `style.text`,
+   *   `before` / `before.index` / `before.text`, or `target`
+   */
+  addViewsBlockStyleTarget(block: ViewsBlockAddress, style: ViewsBlockStyleAddress, target: string, opts: { before?: RulePartAddress } = {}): ViewWriteResult {
+    viewsBlockAddressShape(block);
+    partAddressShape(style, 'style');
+    targetTextShape(target);
+    if (opts.before !== undefined) partAddressShape(opts.before, 'before');
+    const { file, list, place } = this.blockTargetList(block, style, 'style');
+    return this.writeItem(file, addTargetEdits(list, target, opts.before, place));
+  }
+
+  /**
+   * Replace the target at `address` — the shared style address plus
+   * `target: { index, text? }` — of the `views` block at `block` (lc4m-64
+   * US-5), as {@link updateViewRuleTarget} replaces one, checked in the
+   * scope of the block's file.
+   *
+   * Checked in this order: the input form; the block, its file editable
+   * (else `block.file`); the addresses; the target.
+   *
+   * @returns `{ changedFiles }`: the block's file, or none when nothing changed
+   * @throws {InvalidWriteError} on `block` / `block.file` / `block.index`,
+   *   `address` (a `global style` reference), `address.index` /
+   *   `address.text`, `address.target.index` / `address.target.text`, or
+   *   `target`
+   */
+  updateViewsBlockStyleTarget(block: ViewsBlockAddress, address: ViewsBlockStyleTargetAddress, target: string): ViewWriteResult {
+    viewsBlockAddressShape(block);
+    compositeAddressShape(address, 'address', 'indexed', 'target');
+    targetTextShape(target);
+    const { file, list, place } = this.blockTargetList(block, address, 'address');
+    return this.writeItem(file, updateTargetEdits(list, address.target, 'address.target', target, place));
+  }
+
+  /**
+   * Remove the target at `address` — the shared style address plus
+   * `target: { index, text? }` — of the `views` block at `block` (lc4m-64
+   * US-5), as {@link removeViewRuleTarget} removes one.  The style's only
+   * target is not removed: remove the style with
+   * {@link removeViewsBlockStyle}.
+   *
+   * Checked in this order: the input form; the block, its file editable
+   * (else `block.file`); the addresses.
+   *
+   * @returns `{ changedFiles }`: the block's file
+   * @throws {InvalidWriteError} on `block` / `block.file` / `block.index`,
+   *   `address` (a `global style` reference), `address.index` /
+   *   `address.text`, `address.target` (the only target),
+   *   `address.target.index` / `address.target.text`
+   */
+  removeViewsBlockStyleTarget(block: ViewsBlockAddress, address: ViewsBlockStyleTargetAddress): ViewWriteResult {
+    viewsBlockAddressShape(block);
+    compositeAddressShape(address, 'address', 'indexed', 'target');
+    const { file, list, place } = this.blockTargetList(block, address, 'address');
+    return this.writeItem(file, removeTargetEdits(list, address.target, 'address.target', 'remove the style with removeViewsBlockStyle', place));
+  }
+
+  /**
+   * Add one target to the global style `name` (`type` `style`, `at` `{}`)
+   * or to the style at `at` (`{ index, text? }`) of the style group `name`
+   * (`type` `styleGroup`) (lc4m-64 US-5), before the target at
+   * `opts.before`, else after the last target, as {@link addViewRuleTarget}
+   * adds one.  The target is checked in the global scope, as
+   * {@link updateGlobalStyle} checks targets: no reference to a deployment
+   * node, an instance or an element through an instance.
+   *
+   * Checked in this order: the input form; the definition; its file is
+   * editable (else `name`); the style address, `before`, the target.
+   *
+   * @returns `{ changedFiles }`: the definition's file
+   * @throws {InvalidWriteError} on `type` (not `style` / `styleGroup`),
+   *   `name` (no such definition, defined more than once, not editable),
+   *   `at` / `at.index` / `at.text`, `before` / `before.index` /
+   *   `before.text`, or `target`
+   */
+  addGlobalTarget(type: GlobalType, name: string, at: GlobalTargetListAddress, target: string, opts: { before?: RulePartAddress } = {}): GlobalWriteResult {
+    globalTypeShape(type, 'target');
+    globalTargetListShape(type, at, 'at');
+    targetTextShape(target);
+    if (opts.before !== undefined) partAddressShape(opts.before, 'before');
+    const { file, list, place } = this.globalTargetList(type, name, at, 'name', 'at');
+    return this.writeItem(file, addTargetEdits(list, target, opts.before, place));
+  }
+
+  /**
+   * Replace the target at `address` — the list address (none for a global
+   * style; `index`, `text?` of the style for a style group) plus `target: {
+   * index, text? }` — of the global style or style group `name` (lc4m-64
+   * US-5), as {@link updateViewRuleTarget} replaces one, checked as
+   * {@link addGlobalTarget} checks a new one.
+   *
+   * Checked in this order: the input form; the definition; its file is
+   * editable (else `address`); the addresses; the target.
+   *
+   * @returns `{ changedFiles }`: the definition's file, or none when nothing changed
+   * @throws {InvalidWriteError} on `type`, `name`, `address` (not editable),
+   *   `address.index` / `address.text`, `address.target.index` /
+   *   `address.target.text`, or `target`
+   */
+  updateGlobalTarget(type: GlobalType, name: string, address: GlobalTargetAddress, target: string): GlobalWriteResult {
+    globalTypeShape(type, 'target');
+    compositeAddressShape(address, 'address', type, 'target');
+    targetTextShape(target);
+    const { file, list, place } = this.globalTargetList(type, name, address, 'address', 'address');
+    return this.writeItem(file, updateTargetEdits(list, address.target, 'address.target', target, place));
+  }
+
+  /**
+   * Remove the target at `address` — the list address plus `target: {
+   * index, text? }` — of the global style or style group `name` (lc4m-64
+   * US-5), as {@link removeViewRuleTarget} removes one.  The list's only
+   * target is not removed: change it with {@link updateGlobalTarget}.
+   *
+   * Checked in this order: the input form; the definition; its file is
+   * editable (else `address`); the addresses.
+   *
+   * @returns `{ changedFiles }`: the definition's file
+   * @throws {InvalidWriteError} on `type`, `name`, `address` (not editable),
+   *   `address.index` / `address.text`, `address.target` (the only target),
+   *   `address.target.index` / `address.target.text`
+   */
+  removeGlobalTarget(type: GlobalType, name: string, address: GlobalTargetAddress): GlobalWriteResult {
+    globalTypeShape(type, 'target');
+    compositeAddressShape(address, 'address', type, 'target');
+    const { file, list, place } = this.globalTargetList(type, name, address, 'address', 'address');
+    return this.writeItem(file, removeTargetEdits(list, address.target, 'address.target', 'change it with updateGlobalTarget', place));
+  }
+
+  /**
+   * The target list of the `style` / `rank` rule at `address` of the view
+   * `id` for a target write: the view selected, its file editable (else
+   * `field`), then the rule (`field.*`) and its kind (`field`).
+   */
+  private viewTargetList(id: ViewSelector, address: ViewRuleAddress, field: string): { file: string; list: RuleTargetList; place: TargetPlace } {
+    const view = this.selectWrittenView(id);
+    const file = this.viewFile(view);
+    this.requireEditable(file, field);
+    const rule = ruleAt(view, address, field);
+    if (rule.kind !== 'style' && rule.kind !== 'rank') {
+      throw new InvalidWriteError(
+        field,
+        `the rule at ${JSON.stringify(rule.path)} of ${viewName(view)} is ${/^[aeiou]/i.test(rule.kind) ? 'an' : 'a'} ${rule.kind} rule, which has no targets; targets belong to style and rank rules`,
+      );
+    }
+    return {
+      file,
+      list: ruleTargetList(rule),
+      place: {
+        fullText: this.document(file).fullText,
+        kind: rule.kind,
+        same: rule.kind === 'rank' && rule.node.value === 'same',
+        spec: { scope: 'view', view, group: rule.parent !== undefined },
+        resolver: this.viewResolver(),
+      },
+    };
+  }
+
+  /**
+   * The target list of the shared style at `address` of the `views` block
+   * `block` for a target write: the block selected with its file editable
+   * (`block.file` before `block.index`), then the style (`field`,
+   * `field.*`).
+   */
+  private blockTargetList(block: ViewsBlockAddress, address: ViewsBlockStyleAddress, field: string): { file: string; list: RuleTargetList; place: TargetPlace } {
+    const entry = viewsBlockAt(this.views, this.editableFiles ?? this.sources.keys(), block);
+    const file = entry.file!;
+    return {
+      file,
+      list: blockStyleListAt(entry, { index: address.index, ...(address.text !== undefined && { text: address.text }) }, field),
+      place: {
+        fullText: this.document(file).fullText,
+        kind: 'style',
+        same: false,
+        spec: { scope: 'global', container: 'viewsBlock', node: entry.node },
+        resolver: this.viewResolver(),
+      },
+    };
+  }
+
+  /**
+   * The target list at `at` of the global style or style group `name` of
+   * `type` for a target write: the definition selected, its file editable
+   * (else `editableField`), then the list (`atField`, `atField.*`).
+   */
+  private globalTargetList(
+    type: GlobalType, name: string, at: GlobalTargetListAddress, editableField: string, atField: string,
+  ): { file: string; list: RuleTargetList; place: TargetPlace } {
+    const definition = globalDefinitionAt(this.globals, type, name);
+    const file = definition.file!;
+    this.requireEditable(file, editableField);
+    return {
+      file,
+      list: globalTargetListAt(definition, at, atField),
+      place: {
+        fullText: this.document(file).fullText,
+        kind: 'style',
+        same: false,
+        spec: { scope: 'global', container: 'styleGroup', node: definition.block.node },
+        resolver: this.viewResolver(),
+      },
+    };
+  }
+
+  /**
    * The predicate rule at `address` of the view `id` for an item write:
    * the view selected, its file editable (else `field`), then the rule
    * (`field.*`) and its kind (`field`).
@@ -4879,7 +5208,7 @@ export class LikeC4Mutator {
     };
   }
 
-  /** Write the edits of an item write into `file`; nothing for a write without edits. */
+  /** Write the edits of an item or target write into `file`; nothing for a write without edits. */
   private writeItem(file: string, write: ItemWrite): ViewWriteResult {
     if (write.edits.length === 0) return { changedFiles: [] };
     const before = this.document(file).fullText;

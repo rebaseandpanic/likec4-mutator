@@ -33,8 +33,30 @@ import {
   checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkStructuredStep, checkViewFlowPartSpec, checkViewFlowSpec,
   type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
 } from './mutator/flow-ops.js';
-import type { GlobalRuleItemAddress, RuleItemPatch, RulePartAddress, StyleRuleSpec, ViewRuleItemAddress, ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
-import { compositeAddressShape, globalTypeShape, itemPatchShape, itemTextShape, partAddressShape, ruleAddressShape } from './mutator/part-inputs.js';
+import type {
+  GlobalRuleItemAddress,
+  GlobalTargetAddress,
+  GlobalTargetListAddress,
+  RuleItemPatch,
+  RulePartAddress,
+  StyleRuleSpec,
+  ViewRuleItemAddress,
+  ViewRulePatch,
+  ViewRuleSpec,
+  ViewRuleTargetAddress,
+  ViewsBlockStyleTargetAddress,
+} from './mutator/rule-specs.js';
+import {
+  compositeAddressShape,
+  globalTargetListShape,
+  globalTypeShape,
+  itemPatchShape,
+  itemTextShape,
+  partAddressShape,
+  ruleAddressShape,
+  targetTextShape,
+  viewsBlockAddressShape,
+} from './mutator/part-inputs.js';
 import {
   InvalidWriteError,
   checkAutoLayout,
@@ -217,6 +239,48 @@ export interface RemoveViewRuleItemMutation {
   address: ViewRuleItemAddress;
 }
 
+export interface AddViewRuleTargetMutation {
+  op: 'addViewRuleTarget';
+  id: ViewSelector;
+  rule: ViewRuleAddress;
+  target: string;
+  before?: RulePartAddress;
+}
+
+export interface UpdateViewRuleTargetMutation {
+  op: 'updateViewRuleTarget';
+  id: ViewSelector;
+  address: ViewRuleTargetAddress;
+  target: string;
+}
+
+export interface RemoveViewRuleTargetMutation {
+  op: 'removeViewRuleTarget';
+  id: ViewSelector;
+  address: ViewRuleTargetAddress;
+}
+
+export interface AddViewsBlockStyleTargetMutation {
+  op: 'addViewsBlockStyleTarget';
+  block: ViewsBlockAddress;
+  style: ViewsBlockStyleAddress;
+  target: string;
+  before?: RulePartAddress;
+}
+
+export interface UpdateViewsBlockStyleTargetMutation {
+  op: 'updateViewsBlockStyleTarget';
+  block: ViewsBlockAddress;
+  address: ViewsBlockStyleTargetAddress;
+  target: string;
+}
+
+export interface RemoveViewsBlockStyleTargetMutation {
+  op: 'removeViewsBlockStyleTarget';
+  block: ViewsBlockAddress;
+  address: ViewsBlockStyleTargetAddress;
+}
+
 export interface MoveViewRuleMutation {
   op: 'moveViewRule';
   id: ViewSelector;
@@ -343,6 +407,30 @@ export interface RemoveGlobalRuleItemMutation {
   type: GlobalType;
   name: string;
   address: GlobalRuleItemAddress;
+}
+
+export interface AddGlobalTargetMutation {
+  op: 'addGlobalTarget';
+  type: GlobalType;
+  name: string;
+  at: GlobalTargetListAddress;
+  target: string;
+  before?: RulePartAddress;
+}
+
+export interface UpdateGlobalTargetMutation {
+  op: 'updateGlobalTarget';
+  type: GlobalType;
+  name: string;
+  address: GlobalTargetAddress;
+  target: string;
+}
+
+export interface RemoveGlobalTargetMutation {
+  op: 'removeGlobalTarget';
+  type: GlobalType;
+  name: string;
+  address: GlobalTargetAddress;
 }
 
 /** `LikeC4Mutator.renameGlobal`: the definition and every reference resolving to it. */
@@ -879,6 +967,15 @@ export type Mutation =
   | AddGlobalRuleItemMutation
   | UpdateGlobalRuleItemMutation
   | RemoveGlobalRuleItemMutation
+  | AddViewRuleTargetMutation
+  | UpdateViewRuleTargetMutation
+  | RemoveViewRuleTargetMutation
+  | AddViewsBlockStyleTargetMutation
+  | UpdateViewsBlockStyleTargetMutation
+  | RemoveViewsBlockStyleTargetMutation
+  | AddGlobalTargetMutation
+  | UpdateGlobalTargetMutation
+  | RemoveGlobalTargetMutation
   | RemoveGlobalRuleMutation
   | RenameGlobalMutation
   | RemoveGlobalMutation
@@ -1905,10 +2002,16 @@ export const MUTATION_FIELDS = {
   addViewRuleItem: { id: reqView, rule: reqJson, item: reqStr, before: json },
   updateViewRuleItem: { id: reqView, address: reqJson, patch: reqJson },
   removeViewRuleItem: { id: reqView, address: reqJson },
+  addViewRuleTarget: { id: reqView, rule: reqJson, target: reqStr, before: json },
+  updateViewRuleTarget: { id: reqView, address: reqJson, target: reqStr },
+  removeViewRuleTarget: { id: reqView, address: reqJson },
   updateViewsBlock: { block: reqJson, folder: nullStr },
   addViewsBlockStyle: { block: reqJson, rule: reqJson, before: json },
   updateViewsBlockStyle: { block: reqJson, address: reqJson, patch: reqJson },
   removeViewsBlockStyle: { block: reqJson, address: reqJson },
+  addViewsBlockStyleTarget: { block: reqJson, style: reqJson, target: reqStr, before: json },
+  updateViewsBlockStyleTarget: { block: reqJson, address: reqJson, target: reqStr },
+  removeViewsBlockStyleTarget: { block: reqJson, address: reqJson },
   addGlobalPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
   addGlobalDynamicPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
   addGlobalStyle: { name: reqStr, targets: reqStr, style: json, notation: text, file: str },
@@ -1920,6 +2023,9 @@ export const MUTATION_FIELDS = {
   addGlobalRuleItem: { type: reqStr, name: reqStr, rule: reqJson, item: reqStr, before: json },
   updateGlobalRuleItem: { type: reqStr, name: reqStr, address: reqJson, patch: reqJson },
   removeGlobalRuleItem: { type: reqStr, name: reqStr, address: reqJson },
+  addGlobalTarget: { type: reqStr, name: reqStr, at: reqJson, target: reqStr, before: json },
+  updateGlobalTarget: { type: reqStr, name: reqStr, address: reqJson, target: reqStr },
+  removeGlobalTarget: { type: reqStr, name: reqStr, address: reqJson },
   renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
   removeGlobal: { type: reqStr, name: reqStr, cascade: presence },
   renameView: { id: reqStr, newId: reqStr },
@@ -2328,6 +2434,68 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'removeViewRuleItem':
       formChecks(m.op, path, () => compositeAddressShape(m.address, 'address', 'viewRule', 'item'));
+      return;
+    // The target writes: the input shapes the SDK checks first (T001), so the three transports report one field.
+    case 'addViewRuleTarget':
+      formChecks(m.op, path, () => {
+        ruleAddressShape(m.rule, 'rule');
+        targetTextShape(m.target);
+        if (m.before !== undefined) partAddressShape(m.before, 'before');
+      });
+      return;
+    case 'updateViewRuleTarget':
+      formChecks(m.op, path, () => {
+        compositeAddressShape(m.address, 'address', 'viewRule', 'target');
+        targetTextShape(m.target);
+      });
+      return;
+    case 'removeViewRuleTarget':
+      formChecks(m.op, path, () => compositeAddressShape(m.address, 'address', 'viewRule', 'target'));
+      return;
+    case 'addViewsBlockStyleTarget':
+      formChecks(m.op, path, () => {
+        viewsBlockAddressShape(m.block);
+        partAddressShape(m.style, 'style');
+        targetTextShape(m.target);
+        if (m.before !== undefined) partAddressShape(m.before, 'before');
+      });
+      return;
+    case 'updateViewsBlockStyleTarget':
+      formChecks(m.op, path, () => {
+        viewsBlockAddressShape(m.block);
+        compositeAddressShape(m.address, 'address', 'indexed', 'target');
+        targetTextShape(m.target);
+      });
+      return;
+    case 'removeViewsBlockStyleTarget':
+      formChecks(m.op, path, () => {
+        viewsBlockAddressShape(m.block);
+        compositeAddressShape(m.address, 'address', 'indexed', 'target');
+      });
+      return;
+    case 'addGlobalTarget':
+      formChecks(m.op, path, () => {
+        globalTypeShape(m.type, 'target');
+        globalTargetListShape(m.type, m.at, 'at');
+        targetTextShape(m.target);
+        if (m.before !== undefined) partAddressShape(m.before, 'before');
+      });
+      requireString(m, 'name', path);
+      return;
+    case 'updateGlobalTarget':
+      formChecks(m.op, path, () => {
+        globalTypeShape(m.type, 'target');
+        compositeAddressShape(m.address, 'address', m.type, 'target');
+        targetTextShape(m.target);
+      });
+      requireString(m, 'name', path);
+      return;
+    case 'removeGlobalTarget':
+      formChecks(m.op, path, () => {
+        globalTypeShape(m.type, 'target');
+        compositeAddressShape(m.address, 'address', m.type, 'target');
+      });
+      requireString(m, 'name', path);
       return;
     case 'updateViewsBlock':
       requireBlockAddress(m, 'block', path);
