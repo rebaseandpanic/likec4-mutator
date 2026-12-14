@@ -450,6 +450,7 @@ views {
     ['an include patch of an include rule', { index: 0 }, { kind: 'include', expression: 'cloud' }, 'patch.kind'],
     ['a patch that is null', { index: 1 }, null, 'patch'],
     ['a patch that is a string', { index: 1 }, 'x', 'patch'],
+    ['a patch that is undefined', { index: 1 }, undefined, 'patch'],
   ])('rejects %s on %s', (_, address, patch, field) => {
     const mutator = LikeC4Mutator.fromFiles(RS);
     expectRejected(mutator, field, () => mutator.updateViewRule('v', address, patch as unknown as ViewRulePatch));
@@ -476,6 +477,7 @@ views {
     expect(titled.serialize()['m.c4']).toContain("'a\nb'");
     expectRejected(mutator, 'patch.opacity', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', opacity: '200%' }));
     expectRejected(mutator, 'patch.value', () => mutator.updateViewRule('v', { index: 3 }, { kind: 'rank', value: 'top' as never }));
+    expectRejected(mutator, 'patch.title', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', title: 42 as never }));
     expectRejected(mutator, 'patch.color', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', color: 42 as never }));
     expectRejected(mutator, 'patch.border', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', border: 42 as never }));
     expectRejected(mutator, 'patch.opacity', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', opacity: 42 as never }));
