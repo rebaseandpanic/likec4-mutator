@@ -228,21 +228,22 @@ describe('source layout and comment ownership (row 44)', () => {
     assertWritten(m, files('    try { a -> b } /* keep */ finally { c -> a }\n    try { d -> q }\n    catch { b -> c }\n'));
   });
 
-  it('reindents the moved branch and preserves line breaks and tabs inside a literal', () => {
+  it('reindents a branch without changing mixed line endings in its body, comments or literal', () => {
     const literal = "'''\r\n            first\n\tsecond\r\n          '''";
-    const source = "    alt {\r\n      when 'Move' {\r\n        a -> b {\r\n          title " + literal
-      + '\r\n        }\r\n      }\r\n      else { c -> d }\r\n    }\r\n';
-    const dest = '    opt {\r\n      alt {\r\n        when { d -> q }\r\n      }\r\n    }\r\n';
-    const whole = (body: string) => {
-      const result = files(body.replace(literal, 'LITERAL').replaceAll('\r\n', '\n'), '\r\n');
-      result[FILE] = result[FILE].replace('LITERAL', literal);
+    const withPart = (body: string, part: string) => {
+      const result = files(body, '\r\n');
+      result[FILE] = result[FILE].replace('PART', () => part);
       return result;
     };
-    const m = LikeC4Mutator.fromFiles(whole(source + dest));
+    const dest = '    opt {\n      alt {\n        when { d -> q }\n      }\n    }\n';
+    const part = "      // first owned\n      // second owned\r\n      when 'Move' {\n        a -> b {\r\n          title " + literal
+      + '\n        }\n      } // owned tail';
+    const moved = "        // first owned\n        // second owned\r\n        when 'Move' {\n          a -> b {\r\n            title " + literal
+      + '\n          }\n        } // owned tail';
+    const m = LikeC4Mutator.fromFiles(withPart('    alt {\nPART\n      else { c -> d }\n    }\n' + dest, part));
     m.moveViewFlowPart('flow', { path: [0, 0] }, [1, 0, 1]);
-    assertWritten(m, whole('    alt {\r\n      else { c -> d }\r\n    }\r\n'
-      + "    opt {\r\n      alt {\r\n        when { d -> q }\r\n        when 'Move' {\r\n"
-      + '          a -> b {\r\n            title ' + literal + '\r\n          }\r\n        }\r\n      }\r\n    }\r\n'));
+    assertWritten(m, withPart('    alt {\n      else { c -> d }\n    }\n'
+      + dest.replace('      }\n', 'PART\n      }\n'), moved));
   });
 });
 

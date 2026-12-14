@@ -540,7 +540,7 @@ function mergeAtSameOffset(edits: TextEdit[]): TextEdit[] {
 export function stepTransfer(doc: ParsedDocument, entry: ViewStepStatementEntry) {
   const cst = entry.node.$cstNode as CstNode | undefined;
   if (!cst) throw new Error('internal: step statement without a CST node');
-  const transfer = sourceTransfer(doc, cst.offset, cst.end, cst);
+  const transfer = sourceTransfer(doc, cst.offset, cst.end, cst, lineEndingOf(doc.fullText));
   return { ...transfer, removal: buildRemovalEdit(doc.fullText, transfer.offset, transfer.end) };
 }
 
@@ -565,13 +565,12 @@ export function partTransfer(doc: ParsedDocument, part: ViewStepBlockPart) {
   return { ...transfer, removal };
 }
 
-function sourceTransfer(doc: ParsedDocument, from: number, through: number, cst: CstNode) {
+function sourceTransfer(doc: ParsedDocument, from: number, through: number, cst: CstNode, normalizeTo?: LineEnding) {
   const { fullText } = doc;
   const offset = attachedStepStart(fullText, from);
   const trailing = /^[ \t]*\/\/[^\r\n]*/.exec(fullText.slice(through));
   const end = through + (trailing?.[0].length ?? 0);
   const originalIndent = getNodeIndent({ $cstNode: { offset: from } }, fullText).length;
-  const eol = lineEndingOf(fullText);
   // The bytes inside a multiline token are part of its value, including line endings.
   const tokens = [...CstUtils.streamCst(cst.root)]
     .filter((node) => !('content' in node) && node.offset >= offset && node.end <= end && node.range.start.line !== node.range.end.line);
@@ -593,7 +592,7 @@ function sourceTransfer(doc: ParsedDocument, from: number, through: number, cst:
         const prefix = insideToken || body.trim() === '' ? '' : indent;
         anchors.push({ start: start + strip, end: contentEnd, shift: text.length + prefix.length - start - strip });
         text += prefix + body.slice(strip);
-        if (newline !== '') text += verbatim(contentEnd) ? newline : eol;
+        if (newline !== '') text += verbatim(contentEnd) ? newline : normalizeTo ?? newline;
         start += line.length;
       }
       return {
