@@ -165,16 +165,21 @@ describe('row 56: the autoLayout patch in the three transports', SLOW, () => {
     }
   });
 
+  // The last column: the field of a batch whose earlier operation fails when it runs. A form
+  // error is found before any operation runs; a final rule with a nodeSep and no rankSep
+  // depends on the rule, so the earlier failure comes first.
   it.each([
-    ['rankSep -1', { kind: 'autoLayout', rankSep: -1 }, 'patch.rankSep'],
-    ['direction null', { kind: 'autoLayout', direction: null }, 'patch.direction'],
-    ['nodeSep without a rankSep', { kind: 'autoLayout', nodeSep: 5 }, 'patch.nodeSep'],
-    ['rankSep removed while a nodeSep is set', { kind: 'autoLayout', rankSep: null, nodeSep: 5 }, 'patch.rankSep'],
-    ['a patch without a field', { kind: 'autoLayout' }, 'patch'],
-  ] as const)('%s is rejected on one field in each transport', async (_, patch, field) => {
+    ['rankSep -1', { kind: 'autoLayout', rankSep: -1 }, 'patch.rankSep', 'mutations[1].patch.rankSep'],
+    ['direction null', { kind: 'autoLayout', direction: null }, 'patch.direction', 'mutations[1].patch.direction'],
+    ['nodeSep without a rankSep', { kind: 'autoLayout', nodeSep: 5 }, 'patch.nodeSep', 'mutations[0].id'],
+    ['rankSep removed while a nodeSep is set', { kind: 'autoLayout', rankSep: null, nodeSep: 5 }, 'patch.rankSep', 'mutations[0].id'],
+    ['a patch without a field', { kind: 'autoLayout' }, 'patch', 'mutations[1].patch'],
+  ] as const)('%s is rejected on one field in each transport', async (_, patch, field, afterFailing) => {
     expect(sdkField((m) => m.updateViewRule('v', ADDRESS, patch as never))).toBe(field);
     await expectRefused({ command: ['update-view-rule', '--id', 'v', '--address', JSON.stringify(ADDRESS), '--patch', JSON.stringify(patch)] }, `--${field}`);
     await expectRefused({ mutations: [{ op: 'updateViewRule', id: 'v', address: ADDRESS, patch }] }, `mutations[0].${field}`);
+    const failing = { op: 'updateViewRule', id: 'zzz', address: ADDRESS, patch: { kind: 'autoLayout', direction: 'LeftRight' } };
+    await expectRefused({ mutations: [failing, { op: 'updateViewRule', id: 'v', address: ADDRESS, patch }] }, afterFailing);
   });
 
   it('update-views-block-style rejects the kind on patch.kind, as its apply', async () => {
