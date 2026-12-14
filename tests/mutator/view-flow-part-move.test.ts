@@ -19,10 +19,10 @@ const alt = (branches: string) => '    alt {\n' + branches + '    }\n';
 const tryPart = (keyword: string, leaf: string) => '    ' + keyword + ' { ' + leaf + ' }\n';
 const keep = '    d -> q\n';
 
-function reject(m: LikeC4Mutator, field: string, call: () => unknown): void {
+function reject(m: LikeC4Mutator, field: string, call: () => unknown, detail?: string): void {
   const before = m.serialize();
   const reads = m.listViews();
-  expect(call).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field }));
+  expect(call).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field, ...(detail !== undefined && { detail }) }));
   expect(m.serialize()).toEqual(before);
   expect(m.listViews()).toEqual(reads);
 }
@@ -409,6 +409,23 @@ describe('view, source and destination rejections (row 46)', SLOW, () => {
   const before = files(alternatives + primary + handler + more + keep);
 
   it.each([
+    [{ path: [0, 0], text: 2 }, [0, 2], 'from.text', 'expected a string'],
+    [{ path: [1, 0] }, [0, 2], 'from', 'expected a complete branch or handler'],
+    [{ path: [0, 0] }, [1, 1], 'to', 'expected a branch boundary inside an alt'],
+    [{ path: [1, 1] }, [0], 'to', 'expected another try as the handler destination'],
+    [{ path: [1, 1] }, [1], 'to', 'expected another try as the handler destination'],
+    [{ path: [1, 1] }, [2], 'to', 'the destination already has a catch'],
+  ] as const)('reports the precise reason for a rejected part move %#', (source, to, field, detail) => {
+    const m = LikeC4Mutator.fromFiles(before);
+    reject(m, field, () => m.moveViewFlowPart('flow', source as ViewFlowAddress, [...to]), detail);
+  });
+
+  it('reports a same-file parse refusal on the destination and rolls back the edited text', () => {
+    const m = LikeC4Mutator.fromFiles({ ...before, [FILE]: before[FILE] + 'model {' });
+    reject(m, 'to', () => m.moveViewFlowPart('flow', { path: [0, 0] }, [0, 2]));
+  });
+
+  it.each([
     ['from', null, [0, 2]], ['from.extra', { path: [0, 0], extra: true }, [0, 2]],
     ['from.path', {}, [0, 2]], ['from.path[1]', { path: [0, -1] }, [0, 2]], ['from.text', { path: [0, 0], text: 2 }, [0, 2]],
     ['text', { path: [0, 0], text: 'stale' }, [0, 2]], ['to', { path: [0, 0] }, []], ['to[1]', { path: [0, 0] }, [0, 1.5]],
@@ -425,10 +442,10 @@ describe('view, source and destination rejections (row 46)', SLOW, () => {
     const loose = LikeC4Mutator.fromFiles(files('    when { a -> b }\n' + alternatives));
     reject(loose, 'from', () => loose.moveViewFlowPart('flow', { path: [0] }, [1, 0]));
     const nested = LikeC4Mutator.fromFiles(files('    try { a -> b } catch { try { b -> d } }\n' + keep));
-    reject(nested, 'to', () => nested.moveViewFlowPart('flow', { path: [0, 1] }, [0, 1, 0]));
+    reject(nested, 'to', () => nested.moveViewFlowPart('flow', { path: [0, 1] }, [0, 1, 0]), 'the destination is inside the moved part');
     const recovered = LikeC4Mutator.fromFiles({ [FILE]: SPEC + MODEL
       + 'views {\n  dynamic view flow {\n    try { a -> b } catch { c -> d }\n    try {\n      b -> c\n' });
-    reject(recovered, 'to', () => recovered.moveViewFlowPart('flow', { path: [0, 1] }, [1]));
+    reject(recovered, 'to', () => recovered.moveViewFlowPart('flow', { path: [0, 1] }, [1]), 'the destination has no recovered insertion boundary');
     const incomplete = LikeC4Mutator.fromFiles({ [FILE]: SPEC + MODEL
       + 'views {\n  dynamic view flow {\n    alt { when { a -> b }\n    }\n    alt {\n      when { c -> d\n' });
     reject(incomplete, 'from', () => incomplete.moveViewFlowPart('flow', { path: [1, 0] }, [0, 1]));
