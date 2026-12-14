@@ -358,6 +358,8 @@ describe('row 39: one input, the same write in the SDK, the CLI and apply', SLOW
     ['addGlobalTarget with a stale before', { op: 'addGlobalTarget', args: { type: 'styleGroup', name: 'sg', at: { index: 1 }, target: 'cloud', before: { index: 0, text: 'cloud.db' } } }, 'before.text'],
     ['updateGlobalTarget with a stale target', { op: 'updateGlobalTarget', args: { type: 'style', name: 'gs', address: { target: { index: 1, text: 'cloud.api' } }, target: 'cloud' } }, 'address.target.text'],
     ['removeGlobalTarget of a target index out of range', { op: 'removeGlobalTarget', args: { type: 'styleGroup', name: 'sg', address: { index: 1, target: { index: 2 } } } }, 'address.target.index'],
+    ['updateGlobalTarget with a stale style of a style group', { op: 'updateGlobalTarget', args: { type: 'styleGroup', name: 'sg', address: { index: 1, text: 'style nope', target: { index: 0 } }, target: 'cloud' } }, 'address.text'],
+    ['removeGlobalTarget with a stale style of a style group', { op: 'removeGlobalTarget', args: { type: 'styleGroup', name: 'sg', address: { index: 1, text: 'style nope', target: { index: 0 } } } }, 'address.text'],
   ];
 
   it.each(REJECTED)('%s: rejected on the same nested field in each transport', async (_, input, field) => {
@@ -386,6 +388,13 @@ describe('row 40: a target input form is rejected on the same field in the SDK, 
     ['an empty name of an add', { op: 'addGlobalTarget', args: { type: 'style', name: '', at: {}, target: 'cloud' } }, 'name'],
     ['an empty name of an update', { op: 'updateGlobalTarget', args: { type: 'style', name: '', address: { target: { index: 0 } }, target: 'cloud' } }, 'name'],
     ['an empty name of a remove', { op: 'removeGlobalTarget', args: { type: 'styleGroup', name: '', address: { index: 1, target: { index: 0 } } } }, 'name'],
+    ['an unknown key of the before of a view rule add', { op: 'addViewRuleTarget', args: { id: 'v', rule: { index: 1 }, target: 'cloud', before: { index: 0, foo: 1 } } }, 'before.foo'],
+    ['an unknown key of the before of a views block add', { op: 'addViewsBlockStyleTarget', args: { block: BLOCK, style: { index: 0 }, target: 'cloud', before: { index: 0, foo: 1 } } }, 'before.foo'],
+    ['an unknown key of the before of a global add', { op: 'addGlobalTarget', args: { type: 'style', name: 'gs', at: {}, target: 'cloud', before: { index: 0, foo: 1 } } }, 'before.foo'],
+    ['an unknown key of the outer address of a view rule remove', { op: 'removeViewRuleTarget', args: { id: 'v', address: { index: 1, foo: 1, target: { index: 0 } } } }, 'address.foo'],
+    ['an unknown key of the outer address of a views block update', { op: 'updateViewsBlockStyleTarget', args: { block: BLOCK, address: { index: 0, foo: 1, target: { index: 0 } }, target: 'cloud' } }, 'address.foo'],
+    ['an unknown key of the outer address of a views block remove', { op: 'removeViewsBlockStyleTarget', args: { block: BLOCK, address: { index: 0, foo: 1, target: { index: 0 } } } }, 'address.foo'],
+    ['a style index from -1 of a style group update', { op: 'updateGlobalTarget', args: { type: 'styleGroup', name: 'sg', address: { index: -1, target: { index: 0 } }, target: 'cloud' } }, 'address.index'],
   ];
 
   it.each(FORMS)('%s', async (_, input, field) => {
@@ -396,11 +405,40 @@ describe('row 40: a target input form is rejected on the same field in the SDK, 
     expect(expectTransportRejection(await runWrite(FILES, { mutations: [mutation] }, 'in-place'), FILES, `mutations[0].${field}`, 'in-place')).toBe(`${error.detail}\n`);
   });
 
-  it.each(['in-place', 'existing-output'] as const)('the batch preflight rejects a later form error before an earlier failing operation runs (%s)', async (mode) => {
-    const stale = { op: 'updateGlobalTarget', type: 'styleGroup', name: 'sg', address: { index: 1, target: { index: 0, text: 'cloud.db' } }, target: 'cloud' };
-    const bad = { op: 'addGlobalTarget', type: 'styleGroup', name: 'sg', at: { text: 'x' }, target: 'cloud' };
-    expectTransportRejection(await runWrite(FILES, { mutations: [stale, bad] }, mode), FILES, 'mutations[1].at.index', mode);
-  });
+  // A later operation with a form error, one per form check of each target operation.
+  const BAD_BLOCK = { file: 'model.c4', index: -1 };
+  const BAD_ADDRESS = { index: -1, target: { index: 0 } };
+  const LATER: Array<[string, object, string]> = [
+    ['addGlobalTarget, a style group at without an index', { op: 'addGlobalTarget', type: 'styleGroup', name: 'sg', at: { text: 'x' }, target: 'cloud' }, 'at.index'],
+    ['addViewRuleTarget, a rule index from -1', { op: 'addViewRuleTarget', id: 'v', rule: { index: -1 }, target: 'cloud' }, 'rule.index'],
+    ['addViewRuleTarget, a target that is a number', { op: 'addViewRuleTarget', id: 'v', rule: { index: 1 }, target: 1 }, 'target'],
+    ['addViewRuleTarget, a before index from -1', { op: 'addViewRuleTarget', id: 'v', rule: { index: 1 }, target: 'cloud', before: { index: -1 } }, 'before.index'],
+    ['updateViewRuleTarget, a rule index from -1', { op: 'updateViewRuleTarget', id: 'v', address: BAD_ADDRESS, target: 'cloud' }, 'address.index'],
+    ['updateViewRuleTarget, a target that is a number', { op: 'updateViewRuleTarget', id: 'v', address: { index: 1, target: { index: 0 } }, target: 1 }, 'target'],
+    ['removeViewRuleTarget, a rule index from -1', { op: 'removeViewRuleTarget', id: 'v', address: BAD_ADDRESS }, 'address.index'],
+    ['addViewsBlockStyleTarget, a block index from -1', { op: 'addViewsBlockStyleTarget', block: BAD_BLOCK, style: { index: 0 }, target: 'cloud' }, 'block.index'],
+    ['addViewsBlockStyleTarget, a target that is a number', { op: 'addViewsBlockStyleTarget', block: BLOCK, style: { index: 0 }, target: 1 }, 'target'],
+    ['addViewsBlockStyleTarget, a before index from -1', { op: 'addViewsBlockStyleTarget', block: BLOCK, style: { index: 0 }, target: 'cloud', before: { index: -1 } }, 'before.index'],
+    ['updateViewsBlockStyleTarget, a block index from -1', { op: 'updateViewsBlockStyleTarget', block: BAD_BLOCK, address: { index: 0, target: { index: 0 } }, target: 'cloud' }, 'block.index'],
+    ['updateViewsBlockStyleTarget, a style index from -1', { op: 'updateViewsBlockStyleTarget', block: BLOCK, address: BAD_ADDRESS, target: 'cloud' }, 'address.index'],
+    ['updateViewsBlockStyleTarget, a target that is a number', { op: 'updateViewsBlockStyleTarget', block: BLOCK, address: { index: 0, target: { index: 0 } }, target: 1 }, 'target'],
+    ['removeViewsBlockStyleTarget, a block index from -1', { op: 'removeViewsBlockStyleTarget', block: BAD_BLOCK, address: { index: 0, target: { index: 0 } } }, 'block.index'],
+    ['removeViewsBlockStyleTarget, a style index from -1', { op: 'removeViewsBlockStyleTarget', block: BLOCK, address: BAD_ADDRESS }, 'address.index'],
+    ['addGlobalTarget, an empty name', { op: 'addGlobalTarget', type: 'style', name: '', at: {}, target: 'cloud' }, 'name'],
+    ['addGlobalTarget, a target that is a number', { op: 'addGlobalTarget', type: 'style', name: 'gs', at: {}, target: 1 }, 'target'],
+    ['addGlobalTarget, a before index from -1', { op: 'addGlobalTarget', type: 'style', name: 'gs', at: {}, target: 'cloud', before: { index: -1 } }, 'before.index'],
+    ['updateGlobalTarget, an empty name', { op: 'updateGlobalTarget', type: 'style', name: '', address: { target: { index: 0 } }, target: 'cloud' }, 'name'],
+    ['updateGlobalTarget, a target that is a number', { op: 'updateGlobalTarget', type: 'style', name: 'gs', address: { target: { index: 0 } }, target: 1 }, 'target'],
+    ['removeGlobalTarget, an empty name', { op: 'removeGlobalTarget', type: 'styleGroup', name: '', address: { index: 1, target: { index: 0 } } }, 'name'],
+  ];
+
+  it.each((['in-place', 'existing-output'] as const).flatMap((mode) => LATER.map(([label, bad, field]) => [mode, label, bad, field] as const)))(
+    'the batch preflight rejects a later form error before an earlier failing operation runs (%s, %s)',
+    async (mode, _, bad, field) => {
+      const stale = { op: 'updateGlobalTarget', type: 'styleGroup', name: 'sg', address: { index: 1, target: { index: 0, text: 'cloud.db' } }, target: 'cloud' };
+      expectTransportRejection(await runWrite(FILES, { mutations: [stale, bad] }, mode), FILES, `mutations[1].${field}`, mode);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -497,6 +535,26 @@ views {
       const batch = expectTransportRejection(await runWrite(INPUTS, { mutations: [mutation] }, mode, ['--project', 'app']), INPUTS, `mutations[0].${field}`, mode);
       expect(cli).toBe(`${error.detail}\n`);
       expect(batch).toBe(`${error.detail}\n`);
+    }
+  });
+
+  // A flag carries text: the command gets the string '1', whose container comes next;
+  // the SDK and apply get the number, rejected on target before the container.
+  const NOT_TEXT: Array<[string, Input, string]> = [
+    ['add, view', view('addViewRuleTarget', { rule: { index: 1 }, target: 1 }), 'rule'],
+    ['update, view', view('updateViewRuleTarget', { address: TARGET, target: 1 }), 'address'],
+    ['add, views block', block('addViewsBlockStyleTarget', { style: { index: 0 }, target: 1 }), 'block.file'],
+    ['update, views block', block('updateViewsBlockStyleTarget', { address: { index: 0, target: { index: 0 } }, target: 1 }), 'block.file'],
+    ['add, styleGroup', global('addGlobalTarget', 'styleGroup', { at: at('styleGroup'), target: 1 }), 'name'],
+    ['update, styleGroup', global('updateGlobalTarget', 'styleGroup', { address: at('styleGroup', { target: { index: 0 } }), target: 1 }), 'address'],
+  ];
+
+  it.each(NOT_TEXT)('%s: a target that is no string is rejected on target in the SDK and apply', async (_, input, commandField) => {
+    const { sdk, flags, mutation } = transports(input);
+    expect(sdkRejection(await bound(), sdk).field).toBe('target');
+    for (const mode of ['in-place', 'existing-output'] as const) {
+      expectTransportRejection(await runWrite(INPUTS, { command: flags }, mode, ['--project', 'app']), INPUTS, `--${commandField}`, mode);
+      expectTransportRejection(await runWrite(INPUTS, { mutations: [mutation] }, mode, ['--project', 'app']), INPUTS, 'mutations[0].target', mode);
     }
   });
 });
