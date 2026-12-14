@@ -33,7 +33,8 @@ import {
   checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkStructuredStep, checkViewFlowPartSpec, checkViewFlowSpec,
   type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
 } from './mutator/flow-ops.js';
-import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
+import type { GlobalRuleItemAddress, RuleItemPatch, RulePartAddress, StyleRuleSpec, ViewRuleItemAddress, ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
+import { compositeAddressShape, globalTypeShape, itemPatchShape, itemTextShape, partAddressShape } from './mutator/part-inputs.js';
 import {
   InvalidWriteError,
   checkAutoLayout,
@@ -195,6 +196,27 @@ export interface UpdateViewRuleMutation {
   patch: ViewRulePatch;
 }
 
+export interface AddViewRuleItemMutation {
+  op: 'addViewRuleItem';
+  id: ViewSelector;
+  rule: ViewRuleAddress;
+  item: string;
+  before?: RulePartAddress;
+}
+
+export interface UpdateViewRuleItemMutation {
+  op: 'updateViewRuleItem';
+  id: ViewSelector;
+  address: ViewRuleItemAddress;
+  patch: RuleItemPatch;
+}
+
+export interface RemoveViewRuleItemMutation {
+  op: 'removeViewRuleItem';
+  id: ViewSelector;
+  address: ViewRuleItemAddress;
+}
+
 export interface MoveViewRuleMutation {
   op: 'moveViewRule';
   id: ViewSelector;
@@ -297,6 +319,30 @@ export interface RemoveGlobalRuleMutation {
   type: GlobalType;
   name: string;
   address: GlobalRuleAddress;
+}
+
+export interface AddGlobalRuleItemMutation {
+  op: 'addGlobalRuleItem';
+  type: GlobalType;
+  name: string;
+  rule: GlobalRuleAddress;
+  item: string;
+  before?: RulePartAddress;
+}
+
+export interface UpdateGlobalRuleItemMutation {
+  op: 'updateGlobalRuleItem';
+  type: GlobalType;
+  name: string;
+  address: GlobalRuleItemAddress;
+  patch: RuleItemPatch;
+}
+
+export interface RemoveGlobalRuleItemMutation {
+  op: 'removeGlobalRuleItem';
+  type: GlobalType;
+  name: string;
+  address: GlobalRuleItemAddress;
 }
 
 /** `LikeC4Mutator.renameGlobal`: the definition and every reference resolving to it. */
@@ -827,6 +873,12 @@ export type Mutation =
   | UpdateGlobalStyleMutation
   | AddGlobalRuleMutation
   | UpdateGlobalRuleMutation
+  | AddViewRuleItemMutation
+  | UpdateViewRuleItemMutation
+  | RemoveViewRuleItemMutation
+  | AddGlobalRuleItemMutation
+  | UpdateGlobalRuleItemMutation
+  | RemoveGlobalRuleItemMutation
   | RemoveGlobalRuleMutation
   | RenameGlobalMutation
   | RemoveGlobalMutation
@@ -1850,6 +1902,9 @@ export const MUTATION_FIELDS = {
   updateViewRule: { id: reqView, address: reqJson, patch: reqJson },
   moveViewRule: { id: reqView, from: reqJson, to: reqJson },
   removeViewRule: { id: reqView, address: reqJson },
+  addViewRuleItem: { id: reqView, rule: reqJson, item: reqStr, before: json },
+  updateViewRuleItem: { id: reqView, address: reqJson, patch: reqJson },
+  removeViewRuleItem: { id: reqView, address: reqJson },
   updateViewsBlock: { block: reqJson, folder: nullStr },
   addViewsBlockStyle: { block: reqJson, rule: reqJson, before: json },
   updateViewsBlockStyle: { block: reqJson, address: reqJson, patch: reqJson },
@@ -1862,6 +1917,9 @@ export const MUTATION_FIELDS = {
   addGlobalRule: { type: reqStr, name: reqStr, rule: reqJson, before: json },
   updateGlobalRule: { type: reqStr, name: reqStr, address: reqJson, rule: reqJson },
   removeGlobalRule: { type: reqStr, name: reqStr, address: reqJson },
+  addGlobalRuleItem: { type: reqStr, name: reqStr, rule: reqJson, item: reqStr, before: json },
+  updateGlobalRuleItem: { type: reqStr, name: reqStr, address: reqJson, patch: reqJson },
+  removeGlobalRuleItem: { type: reqStr, name: reqStr, address: reqJson },
   renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
   removeGlobal: { type: reqStr, name: reqStr, cascade: presence },
   renameView: { id: reqStr, newId: reqStr },
@@ -2254,6 +2312,22 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'removeViewRule':
       ruleAddressAt(m, 'address', path, true);
       return;
+    case 'addViewRuleItem':
+      ruleAddressAt(m, 'rule', path, true);
+      formChecks(m.op, path, () => {
+        itemTextShape(m.item);
+        if (m.before !== undefined) partAddressShape(m.before, 'before');
+      });
+      return;
+    case 'updateViewRuleItem':
+      formChecks(m.op, path, () => {
+        compositeAddressShape(m.address, 'address', 'viewRule', 'item');
+        itemPatchShape(m.patch);
+      });
+      return;
+    case 'removeViewRuleItem':
+      formChecks(m.op, path, () => compositeAddressShape(m.address, 'address', 'viewRule', 'item'));
+      return;
     case 'updateViewsBlock':
       requireBlockAddress(m, 'block', path);
       optionalNullableString(m, 'folder', path);
@@ -2322,6 +2396,30 @@ export function validateMutation(m: JsonObject, path: string): void {
       optionalEnum(m, 'type', path, GLOBAL_TYPES);
       requireString(m, 'name', path);
       blockStyleAddressAt(m, 'address', path, true, 'a rule address');
+      return;
+    case 'addGlobalRuleItem':
+      formChecks(m.op, path, () => {
+        globalTypeShape(m.type, 'item');
+        partAddressShape(m.rule, 'rule');
+        itemTextShape(m.item);
+        if (m.before !== undefined) partAddressShape(m.before, 'before');
+      });
+      requireString(m, 'name', path);
+      return;
+    case 'updateGlobalRuleItem':
+      formChecks(m.op, path, () => {
+        globalTypeShape(m.type, 'item');
+        compositeAddressShape(m.address, 'address', 'indexed', 'item');
+        itemPatchShape(m.patch);
+      });
+      requireString(m, 'name', path);
+      return;
+    case 'removeGlobalRuleItem':
+      formChecks(m.op, path, () => {
+        globalTypeShape(m.type, 'item');
+        compositeAddressShape(m.address, 'address', 'indexed', 'item');
+      });
+      requireString(m, 'name', path);
       return;
     case 'addGlobalStyle':
       requireString(m, 'name', path);

@@ -699,7 +699,8 @@ const RULE_KINDS: Readonly<Record<IncludeViewType, readonly ViewRuleKeyword[]>> 
   deployment: ['include', 'exclude'],
 };
 
-const RELATION_EXPRESSIONS: ReadonlySet<string> = new Set([
+/** The AST types of a relation expression (the subject of a relation predicate). */
+export const RELATION_EXPRESSIONS: ReadonlySet<string> = new Set([
   'DirectedRelationExpr',
   'OutgoingRelationExpr',
   'IncomingRelationExpr',

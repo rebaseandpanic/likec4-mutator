@@ -181,6 +181,18 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(mutator.removeViewRule(m.id, m.address));
     }
+    case 'addViewRuleItem': {
+      const m = mutation;
+      return done(mutator.addViewRuleItem(m.id, m.rule, m.item, { ...(m.before !== undefined && { before: m.before }) }));
+    }
+    case 'updateViewRuleItem': {
+      const m = mutation;
+      return done(mutator.updateViewRuleItem(m.id, m.address, m.patch));
+    }
+    case 'removeViewRuleItem': {
+      const m = mutation;
+      return done(mutator.removeViewRuleItem(m.id, m.address));
+    }
     case 'updateViewsBlock': {
       const m = mutation;
       return done(mutator.updateViewsBlock(m.block, { ...(m.folder !== undefined && { folder: m.folder }) }));
@@ -243,6 +255,18 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     case 'removeGlobalRule': {
       const m = mutation;
       return done(mutator.removeGlobalRule(m.type, m.name, m.address));
+    }
+    case 'addGlobalRuleItem': {
+      const m = mutation;
+      return done(mutator.addGlobalRuleItem(m.type, m.name, m.rule, m.item, { ...(m.before !== undefined && { before: m.before }) }));
+    }
+    case 'updateGlobalRuleItem': {
+      const m = mutation;
+      return done(mutator.updateGlobalRuleItem(m.type, m.name, m.address, m.patch));
+    }
+    case 'removeGlobalRuleItem': {
+      const m = mutation;
+      return done(mutator.removeGlobalRuleItem(m.type, m.name, m.address));
     }
     case 'renameView': {
       const m = mutation;

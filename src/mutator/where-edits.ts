@@ -396,7 +396,7 @@ function lands(f: TextEdit, fi: number, e: TextEdit, ei: number): boolean {
 const delta = (edit: TextEdit): number => edit.newText.length - (edit.end - edit.offset);
 
 /** Where the new text of `edits[i]` lands in the result of `applyEdits(text, edits)`. */
-function landing(edits: readonly TextEdit[], i: number): number {
+export function landing(edits: readonly TextEdit[], i: number): number {
   const e = edits[i]!;
   return edits.reduce((offset, f, fi) => (lands(f, fi, e, i) ? offset + delta(f) : offset), e.offset);
 }

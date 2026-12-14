@@ -408,7 +408,9 @@ import {
   projectReferenceError,
   type ViewRuleText,
 } from './write-checks.js';
-import type { StyleRuleSpec, ViewRulePatch, ViewRuleSpec } from './rule-specs.js';
+import type { GlobalRuleItemAddress, RuleItemPatch, RulePartAddress, StyleRuleSpec, ViewRuleItemAddress, ViewRulePatch, ViewRuleSpec } from './rule-specs.js';
+import { compositeAddressShape, globalTypeShape, itemPatchShape, itemTextShape, partAddressShape, ruleAddressShape } from './part-inputs.js';
+import { addItemEdits, itemRule, removeItemEdits, updateItemEdits, type ItemPlace, type ItemWrite } from './item-ops.js';
 
 export type { AddElementOpts, UpdateElementPatch };
 export type { AddDeploymentNodeOpts, UpdateDeploymentNodePatch };
@@ -4394,6 +4396,96 @@ export class LikeC4Mutator {
   }
 
   /**
+   * Add one item to the `include` / `exclude` rule at `rule` (any depth) of
+   * the view the selector `id` names, as {@link updateView} selects it, an
+   * unnamed view included (lc4m-64 US-1).  `item` is the text of one
+   * predicate item: an element or relation expression with an optional
+   * `where` and an optional `with`.  It goes before the item at
+   * `opts.before` (`{ index, text? }` of that rule), else after the rule's
+   * last item, as one list element: a comma is written where the list needs
+   * one; every other item keeps its bytes.
+   *
+   * The item is checked as an item of a new rule of that kind at that place
+   * (US-2): references in the view's scope, declared kinds, tags and colors,
+   * a typed `navigateTo`, and the place restrictions of {@link addViewRule}
+   * (no `with` in an `exclude` or a deployment view, no relation predicate
+   * in a dynamic view, …).
+   *
+   * Checked in this order: the input form; the view; the view's file is
+   * editable (else `rule`); the rule address, `before` and the item.
+   *
+   * @returns `{ changedFiles }`: the view's file
+   * @throws {InvalidWriteError} on `id`, `rule` (not editable, a rule
+   *   without items), `rule.index` / `rule.path` / `rule.text`,
+   *   `before` / `before.index` / `before.text`, or `item` (not exactly one
+   *   item, a check of the item at its place)
+   */
+  addViewRuleItem(id: ViewSelector, rule: ViewRuleAddress, item: string, opts: { before?: RulePartAddress } = {}): ViewWriteResult {
+    ruleAddressShape(rule, 'rule');
+    itemTextShape(item);
+    if (opts.before !== undefined) partAddressShape(opts.before, 'before');
+    const { file, entry, place } = this.viewItemRule(id, rule, 'rule');
+    return this.writeItem(file, addItemEdits(entry, item, opts.before, place));
+  }
+
+  /**
+   * Patch the item at `address` — a rule address plus `item: { index,
+   * text? }` — of an `include` / `exclude` rule of the view the selector
+   * `id` names (lc4m-64 US-1, US-3, US-4).  `patch.expression` replaces the
+   * item's expression (one element or relation expression, without `where`
+   * and `with`) and keeps its `where` and `with`; `patch.where` edits the
+   * condition ({@link WherePatch}); `patch.with` patches the properties
+   * ({@link WithPatch}).  The parts are written as one minimal edit of the
+   * item; the rest of the item and of the rule keeps its bytes.
+   *
+   * A `null` in `with` is resolved against the item before the write; every
+   * written value is checked for the final expression.  The final item is
+   * checked at its place as {@link addViewRuleItem} checks a new one, each
+   * failure on the field of the part that holds it; kept parts are
+   * re-checked only when the expression changes (on `patch.expression`).
+   * A patch the item already reads changes nothing.
+   *
+   * Checked in this order: the input form; the view; the view's file is
+   * editable (else `address`); the addresses; the parts.
+   *
+   * @returns `{ changedFiles }`: the view's file, or none when nothing changed
+   * @throws {InvalidWriteError} on `id`, `address` (not editable, a rule
+   *   without items), `address.index` / `address.path` / `address.text`,
+   *   `address.item` / `address.item.index` / `address.item.text`, `patch`,
+   *   `patch.expression`, `patch.where`, `patch.where.<field>`,
+   *   `patch.with`, `patch.with.<field>`, `patch.with.style`,
+   *   `patch.with.style.<field>`
+   */
+  updateViewRuleItem(id: ViewSelector, address: ViewRuleItemAddress, patch: RuleItemPatch): ViewWriteResult {
+    compositeAddressShape(address, 'address', 'viewRule', 'item');
+    itemPatchShape(patch);
+    const { file, entry, place } = this.viewItemRule(id, address, 'address');
+    return this.writeItem(file, updateItemEdits(entry, address.item, 'address.item', patch, place));
+  }
+
+  /**
+   * Remove the item at `address` — a rule address plus `item: { index,
+   * text? }` — of an `include` / `exclude` rule of the view the selector
+   * `id` names (lc4m-64 US-1), with its separator; every other item keeps
+   * its bytes.  The rule's only item is not removed: remove the rule with
+   * {@link removeViewRule}.
+   *
+   * Checked in this order: the input form; the view; the view's file is
+   * editable (else `address`); the addresses.
+   *
+   * @returns `{ changedFiles }`: the view's file
+   * @throws {InvalidWriteError} on `id`, `address` (not editable, a rule
+   *   without items), `address.index` / `address.path` / `address.text`,
+   *   `address.item` (the rule's only item), `address.item.index` /
+   *   `address.item.text`
+   */
+  removeViewRuleItem(id: ViewSelector, address: ViewRuleItemAddress): ViewWriteResult {
+    compositeAddressShape(address, 'address', 'viewRule', 'item');
+    const { file, entry, place } = this.viewItemRule(id, address, 'address');
+    return this.writeItem(file, removeItemEdits(entry, address.item, 'address.item', 'remove the rule with removeViewRule', place));
+  }
+
+  /**
    * Set or remove the folder of the `views` block at `block` (US-8, D179):
    * `{ file, index }`, the block's position among the `views` blocks of a
    * loaded file.  `patch.folder` replaces the written folder string, or is
@@ -4661,6 +4753,131 @@ export class LikeC4Mutator {
     }
     const file = group.file!;
     this.writeViewEdits(file, [removeViewRuleEdit(this.document(file), old.node)], new Set([old.node]), 'address');
+    return { changedFiles: [file] };
+  }
+
+  /**
+   * Add one item to the `include` / `exclude` rule at `rule` (`{ index,
+   * text? }`) of the predicate group or dynamic predicate group `name`
+   * (lc4m-64 US-1), before the item at `opts.before`, else after the rule's
+   * last item, as {@link addViewRuleItem} adds one.  The item is checked as
+   * an item of a new rule of the group in the global scope, whether or not
+   * a view uses the group: no reference to a deployment node, an instance
+   * or an element through an instance; in a dynamic predicate group no
+   * relation predicate and no `with` on a wildcard, `element.kind` or
+   * `element.tag`.
+   *
+   * Checked in this order: the input form; the definition; its file is
+   * editable (else `name`); the rule address, `before` and the item.
+   *
+   * @returns `{ changedFiles }`: the definition's file
+   * @throws {InvalidWriteError} on `type` (not `predicateGroup` /
+   *   `dynamicPredicateGroup`), `name` (no such group, defined more than
+   *   once, not editable), `rule` (a rule without items), `rule.index` /
+   *   `rule.text`, `before` / `before.index` / `before.text`, or `item`
+   */
+  addGlobalRuleItem(type: GlobalType, name: string, rule: GlobalRuleAddress, item: string, opts: { before?: RulePartAddress } = {}): GlobalWriteResult {
+    globalTypeShape(type, 'item');
+    partAddressShape(rule, 'rule');
+    itemTextShape(item);
+    if (opts.before !== undefined) partAddressShape(opts.before, 'before');
+    const { file, entry, place } = this.globalItemRule(type, name, rule, 'name', 'rule');
+    return this.writeItem(file, addItemEdits(entry, item, opts.before, place));
+  }
+
+  /**
+   * Patch the item at `address` — the rule address `{ index, text? }` plus
+   * `item: { index, text? }` — of a rule of the predicate group or dynamic
+   * predicate group `name` (lc4m-64 US-1, US-3, US-4), as
+   * {@link updateViewRuleItem} patches one, checked in the global scope as
+   * {@link addGlobalRuleItem} checks a new item.
+   *
+   * Checked in this order: the input form; the definition; its file is
+   * editable (else `address`); the addresses; the parts.
+   *
+   * @returns `{ changedFiles }`: the definition's file, or none when nothing changed
+   * @throws {InvalidWriteError} on `type`, `name`, `address` (not editable,
+   *   a rule without items), `address.index` / `address.text`,
+   *   `address.item` / `address.item.index` / `address.item.text`, `patch`,
+   *   `patch.expression`, `patch.where`, `patch.where.<field>`,
+   *   `patch.with`, `patch.with.<field>`, `patch.with.style`,
+   *   `patch.with.style.<field>`
+   */
+  updateGlobalRuleItem(type: GlobalType, name: string, address: GlobalRuleItemAddress, patch: RuleItemPatch): GlobalWriteResult {
+    globalTypeShape(type, 'item');
+    compositeAddressShape(address, 'address', 'indexed', 'item');
+    itemPatchShape(patch);
+    const { file, entry, place } = this.globalItemRule(type, name, address, 'address', 'address');
+    return this.writeItem(file, updateItemEdits(entry, address.item, 'address.item', patch, place));
+  }
+
+  /**
+   * Remove the item at `address` — the rule address `{ index, text? }` plus
+   * `item: { index, text? }` — of a rule of the predicate group or dynamic
+   * predicate group `name` (lc4m-64 US-1), as {@link removeViewRuleItem}
+   * removes one.  The rule's only item is not removed: change the rule with
+   * {@link updateGlobalRule} or remove it with {@link removeGlobalRule}.
+   *
+   * Checked in this order: the input form; the definition; its file is
+   * editable (else `address`); the addresses.
+   *
+   * @returns `{ changedFiles }`: the definition's file
+   * @throws {InvalidWriteError} on `type`, `name`, `address` (not editable,
+   *   a rule without items), `address.index` / `address.text`,
+   *   `address.item` (the rule's only item), `address.item.index` /
+   *   `address.item.text`
+   */
+  removeGlobalRuleItem(type: GlobalType, name: string, address: GlobalRuleItemAddress): GlobalWriteResult {
+    globalTypeShape(type, 'item');
+    compositeAddressShape(address, 'address', 'indexed', 'item');
+    const { file, entry, place } = this.globalItemRule(type, name, address, 'address', 'address');
+    return this.writeItem(file, removeItemEdits(entry, address.item, 'address.item', 'change the rule with updateGlobalRule or remove it with removeGlobalRule', place));
+  }
+
+  /**
+   * The predicate rule at `address` of the view `id` for an item write:
+   * the view selected, its file editable (else `field`), then the rule
+   * (`field.*`) and its kind (`field`).
+   */
+  private viewItemRule(id: ViewSelector, address: ViewRuleAddress, field: string): { file: string; entry: ViewRuleEntry & { kind: 'include' | 'exclude' }; place: ItemPlace } {
+    const view = this.selectWrittenView(id);
+    const file = this.viewFile(view);
+    this.requireEditable(file, field);
+    const rule = ruleAt(view, address, field);
+    const entry = itemRule(rule, field, `the rule at ${JSON.stringify(rule.path)} of ${viewName(view)}`);
+    return {
+      file,
+      entry,
+      place: { fullText: this.document(file).fullText, type: view.type, body: view, resolver: this.viewResolver(), workspace: this.workspace },
+    };
+  }
+
+  /**
+   * The predicate rule at `address` of the group `name` of `type` for an
+   * item write: the definition selected, its file editable (else
+   * `editableField`), then the rule (`ruleField.*`) and its kind
+   * (`ruleField`).
+   */
+  private globalItemRule(
+    type: 'predicateGroup' | 'dynamicPredicateGroup', name: string, address: GlobalRuleAddress, editableField: string, ruleField: string,
+  ): { file: string; entry: ViewRuleEntry & { kind: 'include' | 'exclude' }; place: ItemPlace } {
+    const group = globalGroup(globalDefinitionAt(this.globals, type, name));
+    const file = group.file!;
+    this.requireEditable(file, editableField);
+    const rule = globalRuleAt(group, address, ruleField);
+    const entry = itemRule(rule, ruleField, `rule ${rule.index} of the ${GLOBAL_TYPE_NAMES[group.type]} '${group.name}'`);
+    const scopeType = group.type === 'dynamicPredicateGroup' ? 'dynamic' : 'element';
+    return {
+      file,
+      entry,
+      place: { fullText: this.document(file).fullText, type: scopeType, body: { type: scopeType, scope: group.block.node }, resolver: this.viewResolver(), workspace: this.workspace },
+    };
+  }
+
+  /** Write the edits of an item write into `file`; nothing for a write without edits. */
+  private writeItem(file: string, write: ItemWrite): ViewWriteResult {
+    if (write.edits.length === 0) return { changedFiles: [] };
+    this.writeViewEdits(file, write.edits, write.removed, write.field);
     return { changedFiles: [file] };
   }
 

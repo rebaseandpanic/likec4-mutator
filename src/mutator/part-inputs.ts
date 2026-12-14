@@ -235,6 +235,15 @@ export function globalTypeShape(value: unknown, family: 'item' | 'target', field
   }
 }
 
+/**
+ * The text of a new predicate item: a string.
+ *
+ * @throws {InvalidWriteError} on `field` for another value
+ */
+export function itemTextShape(value: unknown, field = 'item'): asserts value is string {
+  if (typeof value !== 'string') throw new InvalidWriteError(field, `expected the text of one predicate item, got ${quote(value)}`);
+}
+
 const ITEM_PATCH_KEYS = ['expression', 'where', 'with'] as const;
 
 /**
