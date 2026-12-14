@@ -73,6 +73,17 @@ describe('insertion at hop boundaries (row 21)', SLOW, () => {
 });
 
 describe('preserving surviving directions (row 22)', SLOW, () => {
+  it.each([
+    ['b -> a -> b -> a', 3, 'c', 'b -> a -> b -> a -> c', [false, true, false, false]],
+    ['a -> b -> c -> a -> b -> a', 4, 'd', 'a -> b -> c -> a -> b -> d -> a', [false, false, false, false, false, true]],
+  ] as const)('uses original indices before and after the insertion in %s', async (before, at, target, after, backward) => {
+    const m = LikeC4Mutator.fromFiles(top(before));
+    expect(m.addViewChainSegment('flow', { path: [0] }, at, { target })).toEqual({ changedFiles: [FILE] });
+    expect(m.serialize()).toEqual(top(after));
+    expect(reads(m, [0]).segments.map(({ direction }) => direction === 'backward')).toEqual(backward);
+    expect(await directions(m.serialize())).toEqual(backward);
+  });
+
   it('rejects a direction change in the same chain in active and inactive bodies', async () => {
     const before = 'a -> b -> c -> b -> a';
     const wouldBe = 'a -> b -> x -> c -> b -> a';
@@ -160,6 +171,18 @@ describe('chain preconditions and address fields (row 23)', SLOW, () => {
 });
 
 describe('authored check of each changed hop (row 24)', SLOW, () => {
+  it('explains an invalid boundary and a parent-child hop', () => {
+    const m = LikeC4Mutator.fromFiles(top('a -> b -> c'));
+    const address = { path: [0] };
+    expect(() => m.addViewChainSegment('flow', address, 3, { target: 'x' })).toThrow(expect.objectContaining({
+      name: InvalidWriteError.name, field: 'at', detail: 'expected a hop boundary from 0 through the chain length',
+    }));
+    expect(() => m.addViewChainSegment('flow', address, 0, { source: 'p', target: 'p.child' })).toThrow(expect.objectContaining({
+      name: InvalidWriteError.name, field: 'segment.target', detail: expect.stringContaining('are a parent and its descendant'),
+    }));
+    expect(m.serialize()).toEqual(top('a -> b -> c'));
+  });
+
   it.each([
     ['at', -1, { target: 'x' }], ['at', 1.5, { target: 'x' }], ['at', 3, { target: 'x' }],
     ['segment', 1, null], ['segment.source', 0, { target: 'c' }], ['segment.source', 1, { source: 'b', target: 'x' }],
