@@ -12,6 +12,7 @@ import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { ItemWrite } from './item-ops.js';
 import { addListItemEdit, endsInLineComment, listLayout, removeListItemEdit, replaceListItemEdit } from './list-edits.js';
 import { sameWrittenParents, type RulePartAddress } from './rule-specs.js';
+import { lineEndingOf, withLineEnding } from './text-edit.js';
 import { targetAt, type RuleTargetList } from './view-address.js';
 import { checkRuleTarget, InvalidWriteError, targetParentChains, type RuleSpecPlace } from './write-checks.js';
 
@@ -52,6 +53,11 @@ function writtenTarget(text: string): string {
   return endsInLineComment(target) ? `${target}\n` : target;
 }
 
+/** `text` with the line endings the write gives it in the document `fullText`. */
+function inDocument(text: string, fullText: string): string {
+  return withLineEnding([{ offset: 0, end: 0, newText: text }], lineEndingOf(fullText))[0]!.newText;
+}
+
 /**
  * The `rank same` check of the final list `texts` (the values as written):
  * its element targets share one written parent, as the released `rank`
@@ -87,7 +93,8 @@ export function addTargetEdits(list: RuleTargetList, text: string, before: RuleP
 
 /**
  * The edit that replaces the target at `address` of `list` by `text`; none
- * when the target is already written so (the kept list is not re-judged).
+ * when the target is already written so, with the document's line endings
+ * (the kept list is not re-judged).
  *
  * @throws {InvalidWriteError} on `<field>.index` / `<field>.text`, `target`,
  *   or `<field>` for a `rank same` the final list breaks
@@ -95,7 +102,7 @@ export function addTargetEdits(list: RuleTargetList, text: string, before: RuleP
 export function updateTargetEdits(list: RuleTargetList, address: RulePartAddress, field: string, text: string, place: TargetPlace): ItemWrite {
   const old = targetAt(list, address, field);
   const target = writtenTarget(text);
-  if (target === written(old)) return { edits: [], removed: new Set(), field: 'target' };
+  if (inDocument(target, place.fullText) === written(old)) return { edits: [], removed: new Set(), field: 'target' };
   checkRuleTarget(text, place.kind, place.spec, place.resolver, 'target');
   const i = list.targets.indexOf(old);
   checkSame(list.targets.map((t, k) => (k === i ? target : written(t))), place, field);

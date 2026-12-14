@@ -557,6 +557,14 @@ describe('row 37: target writes keep the bytes outside the changed part', SLOW, 
     expect(m.serialize()).toEqual({ 'm.c4': BODY });
   });
 
+  it('a target replaced by its text with LF line breaks in a CRLF file changes nothing and is not re-checked', () => {
+    // The authored target names an undeclared kind, which a new target may not: only an unchanged write leaves it.
+    const source = `${TSPEC}views {\n  view v of cloud {\n    include *\n    style cloud.api, element.kind =\n      missing {\n      color red\n    }\n  }\n}\n`.replaceAll('\n', '\r\n');
+    const m = LikeC4Mutator.fromFiles({ 'm.c4': source });
+    expect(m.updateViewRuleTarget('v', { index: 1, target: { index: 1 } }, 'element.kind =\n      missing')).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual({ 'm.c4': source });
+  });
+
   const WRITES: Array<[string, (m: LikeC4Mutator) => unknown, string]> = [
     ['an add', (m) => m.addViewRuleTarget('v', { index: 1 }, 'cloud.web'), 'cloud.api, cloud.db, cloud.web'],
     ['a replace', (m) => m.updateViewRuleTarget('v', { index: 1, target: { index: 0 } }, 'cloud.web'), 'cloud.web, cloud.db'],
