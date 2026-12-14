@@ -106,53 +106,58 @@ describe('physical references of surviving hops (row 30)', SLOW, () => {
   });
 
   it('keeps the first target token and its project binding when the chain becomes a step', async () => {
-    const model = 'app/model.c4';
-    const view = 'app/flow.c4';
+    const app = 'app/model.c4';
+    const reader = 'reader/model.c4';
+    const view = 'app/shared/flow.c4';
     const alpha = 'alpha/model.c4';
-    const beta = 'beta/model.c4';
     const external = 'specification { element service }\nmodel { remote = service { api = service } }\n';
-    const chain = "a -> remote.api 'old' { navigateTo later } .http c 'keep'";
-    const kept = "remote.api .http c 'keep'";
+    const chain = "a -> b 'old' { navigateTo later } .http remote.api 'keep'";
+    const kept = "b .http remote.api 'keep'";
     const line = 'views { dynamic view flow { ' + chain + ' } }\n';
+    const definitions = MODEL + 'views {\n' + OTHER + '}\n';
     const input = {
-      [model]: MODEL + 'views {\n' + OTHER + '}\n', [view]: "import remote from 'alpha'\n" + line,
-      [alpha]: external, [beta]: '// project beta\n' + external,
+      [app]: definitions, [reader]: '// independent reader declarations\n' + definitions,
+      [view]: "import remote from 'alpha'\n" + line, [alpha]: external,
     };
+    const appConfig = { name: 'app' };
+    const readerConfig = { name: 'reader', include: { paths: ['../app/shared'] } };
+    const providerConfig = { name: 'alpha' };
     const configs = {
-      'app/likec4.config.json': '{"name":"app"}', 'alpha/likec4.config.json': '{"name":"alpha"}',
-      'beta/likec4.config.json': '{"name":"beta"}', 'reader/likec4.config.json': '{"name":"reader","include":{"paths":["../app"]}}',
+      'app/likec4.config.json': JSON.stringify(appConfig), 'alpha/likec4.config.json': JSON.stringify(providerConfig),
+      'reader/likec4.config.json': JSON.stringify(readerConfig),
     };
-    const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: input, configs })).bind('app');
+    const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: input, configs });
+    for (const project of ['app', 'reader']) expect(selected(workspace.bind(project), [0]).type).toBe('chain');
+    const m = workspace.bind('app');
     m.removeViewChainSegment('flow', { path: [0], segment: 0 });
     const after = { ...input, [view]: input[view].replace(chain, kept) };
     expect(m.serialize()).toEqual(after);
-    expect(selected(m, [0])).toMatchObject({ type: 'step', step: { source: { text: 'remote.api', target: '@alpha.remote.api' },
-      target: { target: 'c' }, direction: 'forward', kind: { name: 'http', form: 'dot' }, title: 'keep' } });
-    // Each native interpretation reads the same file bytes and registers
-    // the provider named alpha at its own physical root.
-    for (const [project, provider, providerFile] of [['app', 'alpha', alpha], ['reader', 'beta', beta]] as const) {
-      const config = project === 'reader' ? { name: project, include: { paths: ['../app'] } } : { name: project };
-      const refs = async (source: typeof input) =>
-        (await linkedCatalogueReferences({ [model]: source[model], [view]: source[view], [providerFile]: source[providerFile] }, {
-          configuredProjects: [
-            { root: project, config, members: [view, model] },
-            { root: provider, config: { name: 'alpha' }, members: [providerFile] },
-          ],
-          declarationLocations: true,
-        })).filter((ref) => ref.file === view && (ref.role === 'step-endpoint' || ref.role === 'navigate-to'));
-      const beforeRefs = await refs(input);
-      const afterRefs = await refs(after);
-      const physical = { file: providerFile, offset: input[providerFile].indexOf('api = service') };
-      expect(beforeRefs).toMatchObject([
-        { text: 'a', offset: input[view].indexOf(chain) },
-        { text: 'remote.api', offset: input[view].indexOf('remote.api'), declaration: physical },
-        { text: 'later', role: 'navigate-to' },
-        { text: 'c', declaration: { file: model, offset: MODEL.indexOf('c = service') } },
-      ]);
-      expect(afterRefs).toMatchObject([
-        { text: 'remote.api', offset: after[view].indexOf('remote.api'), declaration: physical },
-        { text: 'c', declaration: { file: model, offset: MODEL.indexOf('c = service') } },
-      ]);
+    const reloaded = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: after, configs });
+    for (const [config, model] of [[appConfig, app], [readerConfig, reader]] as const) {
+      expect(selected(reloaded.bind(config.name), [0])).toMatchObject({ type: 'step', path: [0], step: {
+        source: { text: 'b', target: 'b' }, target: { text: 'remote.api', target: '@alpha.remote.api' },
+        direction: 'forward', kind: { name: 'http', form: 'dot' }, title: 'keep',
+      } });
+      const configuredProjects = [
+        { root: config.name, config, members: [view, model] },
+        { root: providerConfig.name, config: providerConfig, members: [alpha] },
+      ];
+      for (const [source, body] of [[input, chain], [after, kept]] as const) {
+        const files = { [model]: source[model], [view]: source[view], [alpha]: source[alpha] };
+        const refs = await linkedCatalogueReferences(files, { configuredProjects, declarationLocations: true, viewDeclarationLocations: true });
+        const start = source[view].indexOf(body);
+        const physical = (name: string) => ({ file: model, offset: source[model].indexOf(`${name} = service`) });
+        expect(refs.filter((ref) => ref.file === view && ref.offset >= start)).toMatchObject([
+          ...(body === chain ? [{ text: 'a', offset: start, declaration: physical('a') }] : []),
+          { text: 'b', offset: start + body.indexOf('b '), declaration: physical('b') },
+          ...(body === chain ? [{ text: 'later', role: 'navigate-to', offset: start + body.indexOf('later'),
+            declaration: { file: model, offset: source[model].indexOf('dynamic view later') } }] : []),
+          { text: 'remote.api', offset: start + body.indexOf('remote.api'), declaration: { file: alpha, offset: external.indexOf('api = service') } },
+        ]);
+        expect((await linkedKindReferences(files, { configuredProjects, declarationLocations: true })).filter((ref) => ref.file === view))
+          .toMatchObject([{ target: 'http', offset: start + body.indexOf('http'), place: { construct: 'connector', context: 'step' },
+            declaration: { file: model, offset: source[model].indexOf('relationship http') } }]);
+      }
     }
   });
 });
