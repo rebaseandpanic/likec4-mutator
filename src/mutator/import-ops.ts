@@ -1,6 +1,6 @@
 import { sep } from 'node:path';
 import { GrammarUtils, type CstNode } from 'langium';
-import { isSingleImport } from '../parser/grammar.js';
+import { commentRanges, isSingleImport } from '../parser/grammar.js';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
 import type { ImportDeclaration, ImportItem } from '../query/import-index.js';
@@ -158,11 +158,19 @@ function separators(text: string, declaration: ImportDeclaration) {
     .map(token => ({ text: token.image, offset: offset + token.startOffset, end: offset + token.startOffset + token.image.length }));
 }
 
+function providerLiteral(project: string): string {
+  return `'${escapeString(project)}'`;
+}
+
+export function importDeclarationText(project: string, name: string, form: 'single' | 'list'): string {
+  const imported = form === 'list' ? `{ ${name} }` : name;
+  return `import ${imported} from ${providerLiteral(project)}`;
+}
+
 export function addImportEdits(doc: ParsedDocument, declarations: readonly ImportDeclaration[], input: AddImportOptions): TextEdit[] {
   const { fullText } = doc;
   const { name, project, form } = input;
-  const imported = form === 'list' ? `{ ${name} }` : name;
-  const snippet = `import ${imported} from '${escapeString(project)}'`;
+  const snippet = importDeclarationText(project, name, form ?? 'single');
   if (!isSingleImport(snippet, project, name)) throw new InvalidWriteError('project', 'the provider ID cannot be written as an import');
   const list = form === 'single' ? undefined : declarations.find(entry => entry.project === project && entry.form === 'list' && entry.items.length > 0);
   if (!list) {
@@ -215,7 +223,7 @@ export function appendImportEdits(doc: ParsedDocument, declaration: ImportDeclar
   return [{ offset, end: offset, newText: `, ${name}` }];
 }
 
-export function removeImportEdits(doc: ParsedDocument, declaration: ImportDeclaration, item: ImportItem): TextEdit[] {
+export function removeImportEdits(doc: ParsedDocument, declaration: ImportDeclaration, item: ImportItem, field = 'name'): TextEdit[] {
   const { fullText } = doc;
   const { offset, end } = declaration.range;
   if (declaration.items.length === 1) {
@@ -225,7 +233,7 @@ export function removeImportEdits(doc: ParsedDocument, declaration: ImportDeclar
   const following = commas.find(token => token.offset >= item.range.end);
   const preceding = commas.filter(token => token.end <= item.range.offset).at(-1);
   const comma = following ?? preceding;
-  if (!comma) throw new InvalidWriteError('name', 'the import has no recovered list separator');
+  if (!comma) throw new InvalidWriteError(field, 'the import has no recovered list separator');
   const gap = following ? fullText.slice(item.range.end, comma.offset) : fullText.slice(comma.end, item.range.offset);
   if (/^\s*$/.test(gap)) {
     const from = Math.min(item.range.offset, comma.offset);
@@ -233,4 +241,51 @@ export function removeImportEdits(doc: ParsedDocument, declaration: ImportDeclar
     return [buildRemovalEdit(fullText, from, to, { keepLineComments: true })];
   }
   return [{ offset: item.range.offset, end: item.range.end, newText: '' }, { offset: comma.offset, end: comma.end, newText: '' }];
+}
+
+function splitPlacementEdit(fullText: string, end: number, text: string): TextEdit {
+  const tail = fullText.slice(end);
+  const newline = tail.indexOf('\n');
+  const lineEnd = newline < 0 ? tail.length : newline - (tail[newline - 1] === '\r' ? 1 : 0);
+  const comments = new Map(commentRanges(tail).map(comment => [comment.offset, comment]));
+  const leading = /^[\t ]*/.exec(tail)![0].length;
+  let lastCommentEnd = 0;
+  for (let cursor = leading; cursor < lineEnd;) {
+    const comment = comments.get(cursor);
+    if (!comment) return { offset: end, end: end + leading, newText: `\n${text}\n` };
+    if (comment.end > lineEnd) {
+      const offset = end + lastCommentEnd;
+      return { offset, end: offset, newText: `\n${text}` };
+    }
+    lastCommentEnd = comment.end;
+    cursor = comment.end + /^[\t ]*/.exec(tail.slice(comment.end))![0].length;
+  }
+  if (newline < 0) return { offset: fullText.length, end: fullText.length, newText: `\n${text}` };
+  const offset = end + newline + 1;
+  return { offset, end: offset, newText: `${text}\n` };
+}
+
+export function updateImportEdits(
+  doc: ParsedDocument, declaration: ImportDeclaration, item: ImportItem, change: ImportPatch, field: string,
+): TextEdit[] {
+  const cst = importCst(doc, declaration);
+  const from = GrammarUtils.findNodeForKeyword(cst, 'from');
+  const provider = GrammarUtils.findNodeForProperty(cst, 'project');
+  const close = declaration.form === 'list' ? GrammarUtils.findNodeForKeyword(cst, '}') : undefined;
+  const { range } = item;
+  if (!from || !provider || provider.offset < from.end || range.offset < declaration.range.offset || range.end > from.offset ||
+      (declaration.form === 'list' && (!close || close.offset < range.end || close.end > from.offset)) ||
+      doc.fullText.slice(range.offset, range.end) !== item.name ||
+      doc.errors.some(error => error.offset >= declaration.range.offset && error.offset < declaration.range.end)) {
+    throw new InvalidWriteError(field, 'the import declaration was not completely recovered');
+  }
+
+  if (change.project !== undefined && declaration.items.length > 1) {
+    const text = importDeclarationText(change.project, change.name ?? item.name, declaration.form);
+    return [...removeImportEdits(doc, declaration, item, field), splitPlacementEdit(doc.fullText, declaration.range.end, text)];
+  }
+  const edits: TextEdit[] = [];
+  if (change.name !== undefined) edits.push({ offset: range.offset, end: range.end, newText: change.name });
+  if (change.project !== undefined) edits.push({ offset: provider.offset, end: provider.end, newText: providerLiteral(change.project) });
+  return edits;
 }
