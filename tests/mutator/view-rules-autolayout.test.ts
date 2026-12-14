@@ -265,3 +265,29 @@ describe('a patch that leaves the bytes as they are changes no file (review W4-C
   });
 });
 
+// ----- row 52, review W4-W3: comments between the tokens ---------------------
+
+describe('row 52: comments between the tokens stay where they are (review W4-W3)', SLOW, () => {
+  const view = (rule: string): Files => files(`  view v {\n    include *\n    ${rule}\n  }\n`);
+  const LINES = 'autoLayout TopBottom // dir\n      100 // rank\n      ortho // routing';
+  const CASES: Array<[string, string, AutoLayoutRulePatch, string, Record<string, unknown>]> = [
+    ['a nodeSep inserted after a rankSep glued to a block comment', 'autoLayout TopBottom/*d*/100 // after', { kind: 'autoLayout', nodeSep: 50 }, 'autoLayout TopBottom/*d*/100 50 // after', { direction: 'TopBottom', rankSep: 100, nodeSep: 50 }],
+    ['a routing inserted after a block comment and a rankSep', 'autoLayout TopBottom /*d*/ 100/*r*/', { kind: 'autoLayout', routing: 'ortho' }, 'autoLayout TopBottom /*d*/ 100 ortho/*r*/', { direction: 'TopBottom', rankSep: 100, routing: 'ortho' }],
+    ['a rankSep inserted after a direction glued to a block comment', 'autoLayout TopBottom/*d*/ortho', { kind: 'autoLayout', rankSep: 10 }, 'autoLayout TopBottom 10/*d*/ortho', { direction: 'TopBottom', rankSep: 10, routing: 'ortho' }],
+    ['a rankSep glued to a block comment removed', 'autoLayout TopBottom/*d*/100 ortho', { kind: 'autoLayout', rankSep: null }, 'autoLayout TopBottom/*d*/ ortho', { direction: 'TopBottom', routing: 'ortho' }],
+    ['a routing glued to a block comment removed', 'autoLayout TopBottom 100/*r*/ortho/*e*/', { kind: 'autoLayout', routing: null }, 'autoLayout TopBottom 100/*r*//*e*/', { direction: 'TopBottom', rankSep: 100 }],
+    ['a nodeSep inserted on a line of its own', LINES, { kind: 'autoLayout', nodeSep: 50 }, 'autoLayout TopBottom // dir\n      100 50 // rank\n      ortho // routing', { direction: 'TopBottom', rankSep: 100, nodeSep: 50, routing: 'ortho' }],
+    ['a rankSep on a line of its own removed', LINES, { kind: 'autoLayout', rankSep: null }, 'autoLayout TopBottom // dir\n // rank\n      ortho // routing', { direction: 'TopBottom', routing: 'ortho' }],
+    ['a routing on a line of its own removed', LINES, { kind: 'autoLayout', routing: null }, 'autoLayout TopBottom // dir\n      100 // rank\n // routing', { direction: 'TopBottom', rankSep: 100 }],
+    ['a routing inserted after a rankSep on a line of its own', 'autoLayout TopBottom // dir\n      100 // rank', { kind: 'autoLayout', routing: 'spline' }, 'autoLayout TopBottom // dir\n      100 spline // rank', { direction: 'TopBottom', rankSep: 100, routing: 'spline' }],
+    ['a direction replaced between line comments', LINES, { kind: 'autoLayout', direction: 'LeftRight' }, 'autoLayout LeftRight // dir\n      100 // rank\n      ortho // routing', { direction: 'LeftRight', rankSep: 100, routing: 'ortho' }],
+  ];
+
+  it.each(CASES)('%s', async (_, rule, patch, written, read) => {
+    const m = LikeC4Mutator.fromFiles(view(rule));
+    expect(m.updateViewRule('v', { index: 1 }, patch)).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()).toEqual(view(written));
+    expect(m.getView('v')!.rules[1]!.autoLayout).toStrictEqual(read);
+    await expectValidLikeC4(m.serialize());
+  });
+});
