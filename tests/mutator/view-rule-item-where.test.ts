@@ -256,6 +256,14 @@ describe('parentheses only where US-3 needs them (row 19)', () => {
     expectWritten(`s where (${A} or ${B}) and ${C}`, { at: [0, 1], remove: true }, `s where (${A}) and ${C}`, { and: [tag('a'), tag('c')] });
   });
 
+  it.each([
+    ['or', 'after', '(metadata.a or metadata.x) and metadata.c', { and: [{ or: [meta('a'), meta('x')] }, meta('c')] }],
+    ['or', 'before', '(metadata.x or metadata.a) and metadata.c', { and: [{ or: [meta('x'), meta('a')] }, meta('c')] }],
+    ['and', 'after', '(metadata.a and metadata.x) and metadata.c', { and: [meta('a'), meta('x'), meta('c')] }],
+  ] as const)('an operand in its own written parentheses gets an %s sibling %s inside them (review W2-C4)', (operator, position, after, tree) => {
+    expectWritten('s where (metadata.a) and metadata.c', { at: [0], add: 'metadata.x', operator, position }, `s where ${after}`, tree as ViewWhereCondition);
+  });
+
   it('an operand in written parentheses that gets a sibling has it written inside them', () => {
     expectWritten(`s where (${A} and ${B}) and ${C}`, { at: [1], add: X, operator: 'and', position: 'after' }, `s where (${A} and ${B} and ${X}) and ${C}`, {
       and: [tag('a'), tag('b'), tag('x'), tag('c')],

@@ -544,7 +544,16 @@ export function planWherePatch(item: ViewAstNode, patch: WherePatch, context: Wh
     const after = patch.position === 'after';
     const chain = index.chainOf(x);
     const addField = `${field}.add`;
-    if (chain && chain.operator === operator) {
+    // US-3: an operand in its own written parentheses that gains a neighbour gets it inside them, unless its
+    // form would then need a pair of its own (a `not` or a looser list); the written pair is the group's.
+    const coreTop: Top = isBinary(x) ? connective(x) : isNegation(x) ? 'not' : 'atom';
+    if (index.parenthesised(x) && !needsParentheses(coreTop, operator, after)) {
+      const t = wrapped(patch.add, needsParentheses(written.top, operator, !after));
+      edits = [after
+        ? insertion(xRange.core.end, [` ${operator} `, { text: t, field: addField }])
+        : insertion(xRange.core.offset, [{ text: t, field: addField }, ` ${operator} `])];
+      expectedTree = normalized(changedAt(current, at, (node) => ({ [operator]: after ? [node, written.read] : [written.read, node] }) as ViewWhereCondition));
+    } else if (chain && chain.operator === operator) {
       // Joins the written chain next to `x`.
       const k = chain.operands.indexOf(x);
       const followed = after ? index.followed(x) : true;
