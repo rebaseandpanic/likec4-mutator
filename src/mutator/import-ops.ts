@@ -1,3 +1,4 @@
+import { sep } from 'node:path';
 import { isSingleImport } from '../parser/grammar.js';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
@@ -18,6 +19,122 @@ export interface AddImportOptions {
 export type RemoveImportSelector =
   | { address: SourceAddress; project?: never; name?: never; file?: never }
   | { project: string; name: string; file?: string; address?: never };
+
+export type UpdateImportSelector = RemoveImportSelector;
+
+export interface ImportPatch {
+  project?: string;
+  name?: string;
+}
+
+const SOURCE_ADDRESS_FIELDS = [
+  'kind', 'project', 'file', 'offset', 'end', 'fingerprint', 'revision',
+] as const satisfies readonly (keyof SourceAddress)[];
+const REVISION_FIELDS = [
+  'issuer', 'version',
+] as const satisfies readonly (keyof NonNullable<SourceAddress['revision']>)[];
+
+function describeValue(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'an array';
+  return `a ${typeof value}`;
+}
+
+function requireObject(value: unknown, field: string, shape: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidWriteError(field,
+      value === undefined ? `required ${shape} is missing` : `expected ${shape}, got ${describeValue(value)}`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function rejectUnknownFields(value: Record<string, unknown>, fields: readonly string[], field: string, owner: string): void {
+  for (const key of Object.keys(value)) {
+    if (!fields.includes(key)) {
+      throw new InvalidWriteError(`${field}.${key}`, `unknown field '${key}' for ${owner}; expected one of ${fields.join(', ')}`);
+    }
+  }
+}
+
+function requireAddressString(value: unknown, field: string): void {
+  if (typeof value !== 'string' || value === '') {
+    throw new InvalidWriteError(field, value === undefined || value === ''
+      ? 'required non-empty string is missing'
+      : `expected a non-empty string, got ${describeValue(value)}`);
+  }
+}
+
+function addressIndex(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new InvalidWriteError(field, 'expected a non-negative safe integer');
+  }
+  return value;
+}
+
+/** Check the occurrence address without reading a project or source file. */
+export function checkSourceAddressShape(value: unknown, field: string, kind: SourceAddress['kind']): asserts value is SourceAddress {
+  const address = requireObject(value, field, 'source address object');
+  rejectUnknownFields(address, SOURCE_ADDRESS_FIELDS, field, 'a source address');
+  if (address.kind !== kind) throw new InvalidWriteError(`${field}.kind`, `expected '${kind}'`);
+  requireAddressString(address.project, `${field}.project`);
+  requireAddressString(address.file, `${field}.file`);
+  const offset = addressIndex(address.offset, `${field}.offset`);
+  if (addressIndex(address.end, `${field}.end`) <= offset) {
+    throw new InvalidWriteError(`${field}.end`, 'expected an offset after the start');
+  }
+  if (typeof address.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(address.fingerprint)) {
+    throw new InvalidWriteError(`${field}.fingerprint`, 'expected a SHA-256 source fingerprint');
+  }
+  if (address.revision !== undefined) {
+    const revisionField = `${field}.revision`;
+    const revision = requireObject(address.revision, revisionField, 'revision object');
+    rejectUnknownFields(revision, REVISION_FIELDS, revisionField, 'a source revision');
+    requireAddressString(revision.issuer, `${revisionField}.issuer`);
+    addressIndex(revision.version, `${revisionField}.version`);
+  }
+}
+
+function requireString(value: unknown, field: string): asserts value is string {
+  if (typeof value !== 'string') {
+    throw new InvalidWriteError(field,
+      value === undefined ? 'required string is missing' : `expected a string, got ${describeValue(value)}`);
+  }
+}
+
+/** Validate an addImport input that supplies an addressed destination. */
+export function checkAddImportIntoShape(options: unknown): void {
+  const { project, name, into, file, form } = requireObject(options, 'into', 'import options object');
+  requireString(project, 'project');
+  requireString(name, 'name');
+  checkSourceAddressShape(into, 'into', 'import');
+  if (file !== undefined) {
+    requireString(file, 'file');
+    if (file.split(sep).join('/') !== into.file.split(sep).join('/')) {
+      throw new InvalidWriteError('file', 'must name the file addressed by into');
+    }
+  }
+  if (form !== undefined) throw new InvalidWriteError('form', 'cannot be supplied with into');
+}
+
+export function checkImportSelectorShape(selector: unknown): asserts selector is UpdateImportSelector {
+  const { address, project, name, file } = requireObject(selector, 'address', 'import selector object');
+  if (address === undefined) {
+    requireString(project, 'project');
+    requireString(name, 'name');
+    if (file !== undefined) requireString(file, 'file');
+    return;
+  }
+  if (project !== undefined || name !== undefined || file !== undefined) {
+    throw new InvalidWriteError('address', 'supply an address or a name selector');
+  }
+  checkSourceAddressShape(address, 'address', 'import');
+}
+
+export function checkImportPatchShape(patch: unknown): asserts patch is ImportPatch {
+  const value = requireObject(patch, 'patch', 'import patch object');
+  rejectUnknownFields(value, ['project', 'name'], 'patch', 'an import patch');
+  for (const [key, entry] of Object.entries(value)) requireString(entry, `patch.${key}`);
+}
 
 function separators(text: string, declaration: ImportDeclaration) {
   const offset = declaration.range.offset;

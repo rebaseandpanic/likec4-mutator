@@ -12,7 +12,7 @@
 import { checkRelationshipPlacements, DECLARATION_FORMS, type DeclarationForm, type ElementStyle, type RelationshipPlacements, type RelationshipStyle } from './mutator/codegen.js';
 import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
 import type { ElementStylePatch, RelationshipStylePatch } from './mutator/style-ops.js';
-import type { AddImportOptions, RemoveImportSelector } from './mutator/import-ops.js';
+import { checkSourceAddressShape, type AddImportOptions, type RemoveImportSelector } from './mutator/import-ops.js';
 import type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
 import type { SourceAddress } from './workspace/source-address.js';
 import {
@@ -1376,18 +1376,8 @@ function objectAt(obj: JsonObject, key: string, path: string, shape: string, req
   return value;
 }
 
-const SOURCE_ADDRESS_FIELDS = ['kind', 'project', 'file', 'offset', 'end', 'fingerprint', 'revision'] as const satisfies readonly (keyof SourceAddress)[];
-const REVISION_FIELDS = ['issuer', 'version'] as const satisfies readonly (keyof NonNullable<SourceAddress['revision']>)[];
-
-function addressIndex(obj: JsonObject, key: string, path: string): number {
-  const value = obj[key];
-  if (!isIndex(value) || !Number.isSafeInteger(value)) {
-    throw new MutationsFileError(`${path}.${key}`, 'expected a non-negative safe integer');
-  }
-  return value;
-}
-
-function occurrenceSelector(m: JsonObject, path: string, kind: SourceAddress['kind']): void {
+function occurrenceSelector(m: JsonObject, path: string, op: 'removeImport' | 'removeLibraryIcon'): void {
+  const kind: SourceAddress['kind'] = op === 'removeImport' ? 'import' : 'icon';
   if (m.address === undefined) {
     if (kind === 'import') requireString(m, 'project', path);
     requireString(m, 'name', path);
@@ -1398,23 +1388,7 @@ function occurrenceSelector(m: JsonObject, path: string, kind: SourceAddress['ki
   if (m.project !== undefined || m.name !== undefined || m.file !== undefined) {
     throw new MutationsFileError(at, 'supply an address or a name selector');
   }
-  const address = objectAt(m, 'address', path, 'source address object', true)!;
-  rejectUnknownFields(address, SOURCE_ADDRESS_FIELDS, at, 'a source address');
-  if (address.kind !== kind) throw new MutationsFileError(`${at}.kind`, `expected '${kind}'`);
-  requireString(address, 'project', at);
-  requireString(address, 'file', at);
-  const offset = addressIndex(address, 'offset', at);
-  if (addressIndex(address, 'end', at) <= offset) throw new MutationsFileError(`${at}.end`, 'expected an offset after the start');
-  if (typeof address.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(address.fingerprint)) {
-    throw new MutationsFileError(`${at}.fingerprint`, 'expected a SHA-256 source fingerprint');
-  }
-  const revision = objectAt(address, 'revision', at, 'revision object', false);
-  if (revision) {
-    const revPath = `${at}.revision`;
-    rejectUnknownFields(revision, REVISION_FIELDS, revPath, 'a source revision');
-    requireString(revision, 'issuer', revPath);
-    addressIndex(revision, 'version', revPath);
-  }
+  formChecks(op, path, () => checkSourceAddressShape(m.address, 'address', kind));
 }
 
 const PREDICATE_RULE_FIELDS = ['kind', 'expression'] as const satisfies ReadonlyArray<keyof ViewRuleText>;
@@ -2184,7 +2158,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'removeImport':
     case 'removeLibraryIcon':
-      occurrenceSelector(m, path, m.op === 'removeImport' ? 'import' : 'icon');
+      occurrenceSelector(m, path, m.op);
       return;
     case 'addElement':
       for (const key of ['kind', 'id']) requireString(m, key, path);
