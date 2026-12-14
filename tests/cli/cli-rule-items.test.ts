@@ -465,6 +465,51 @@ describe('row 13: an input form is rejected on the same field in the SDK, the CL
       ],
       'name',
     ],
+    [
+      'an unknown key of the before of a view add',
+      [
+        { op: 'addViewRuleItem', id: 'v', rule: { index: 0 }, item: 'cloud', before: { index: 0, foo: 1 } },
+        ['--id', 'v', '--rule', json({ index: 0 }), '--item', 'cloud', '--before', json({ index: 0, foo: 1 })],
+        (m) => m.addViewRuleItem('v', { index: 0 }, 'cloud', { before: { index: 0, foo: 1 } as never }),
+      ],
+      'before.foo',
+    ],
+    [
+      'an unknown key of the before of a global add',
+      [
+        { op: 'addGlobalRuleItem', type: 'predicateGroup', name: 'pg', rule: { index: 0 }, item: 'cloud', before: { index: 0, foo: 1 } },
+        ['--type', 'predicateGroup', '--name', 'pg', '--rule', json({ index: 0 }), '--item', 'cloud', '--before', json({ index: 0, foo: 1 })],
+        (m) => m.addGlobalRuleItem('predicateGroup', 'pg', { index: 0 }, 'cloud', { before: { index: 0, foo: 1 } as never }),
+      ],
+      'before.foo',
+    ],
+    [
+      'a rule index from -1 of a global add',
+      [
+        { op: 'addGlobalRuleItem', type: 'predicateGroup', name: 'pg', rule: { index: -1 }, item: 'cloud' },
+        ['--type', 'predicateGroup', '--name', 'pg', '--rule', json({ index: -1 }), '--item', 'cloud'],
+        (m) => m.addGlobalRuleItem('predicateGroup', 'pg', { index: -1 }, 'cloud'),
+      ],
+      'rule.index',
+    ],
+    [
+      'an unknown key of the outer address of a view remove',
+      [
+        { op: 'removeViewRuleItem', id: 'v', address: { index: 0, foo: 1, item: { index: 0 } } },
+        ['--id', 'v', '--address', json({ index: 0, foo: 1, item: { index: 0 } })],
+        (m) => m.removeViewRuleItem('v', { index: 0, foo: 1, item: { index: 0 } } as never),
+      ],
+      'address.foo',
+    ],
+    [
+      'an unknown key of the outer address of a global update',
+      [
+        { op: 'updateGlobalRuleItem', type: 'predicateGroup', name: 'pg', address: { index: 0, foo: 1, item: { index: 0 } }, patch: { expression: 'cloud' } },
+        ['--type', 'predicateGroup', '--name', 'pg', '--address', json({ index: 0, foo: 1, item: { index: 0 } }), '--patch', json({ expression: 'cloud' })],
+        (m) => m.updateGlobalRuleItem('predicateGroup', 'pg', { index: 0, foo: 1, item: { index: 0 } } as never, { expression: 'cloud' }),
+      ],
+      'address.foo',
+    ],
   ];
 
   it.each(FORMS)('%s', async (_, [mutation, flags, sdk], field) => {
@@ -487,11 +532,33 @@ describe('row 13: an input form is rejected on the same field in the SDK, the CL
     expectTransportRejection(await runWrite(FILES, { mutations: [{ op, id, ...fields }] }, 'in-place'), FILES, 'mutations[0].id.file', 'in-place');
   });
 
-  it.each(['in-place', 'existing-output'] as const)('the batch preflight rejects a later form error before an earlier failing operation runs (%s)', async (mode) => {
-    const stale = { op: 'updateViewRuleItem', id: 'v', address: { index: 0, item: { index: 0, text: 'cloud.db' } }, patch: { expression: 'cloud' } };
-    const [bad] = update({ where: { at: [0], add: 'tag is #hot', operator: 'and', position: 'sideways' } });
-    expectTransportRejection(await runWrite(FILES, { mutations: [stale, bad] }, mode), FILES, 'mutations[1].patch.where.position', mode);
-  });
+  // A later operation with a form error, one per form check of each item operation.
+  const BAD_ADDRESS = { index: -1, item: { index: 0 } };
+  const pg = (op: string, fields: object): object => ({ op, type: 'predicateGroup', name: 'pg', ...fields });
+  const LATER: Array<[string, object, string]> = [
+    ['a where position that is no side', update({ where: { at: [0], add: 'tag is #hot', operator: 'and', position: 'sideways' } })[0], 'patch.where.position'],
+    ['addViewRuleItem, a rule index from -1', { op: 'addViewRuleItem', id: 'v', rule: { index: -1 }, item: 'cloud' }, 'rule.index'],
+    ['addViewRuleItem, an item that is a number', { op: 'addViewRuleItem', id: 'v', rule: { index: 0 }, item: 1 }, 'item'],
+    ['addViewRuleItem, a before index from -1', { op: 'addViewRuleItem', id: 'v', rule: { index: 0 }, item: 'cloud', before: { index: -1 } }, 'before.index'],
+    ['updateViewRuleItem, a rule index from -1', { op: 'updateViewRuleItem', id: 'v', address: BAD_ADDRESS, patch: { expression: 'cloud' } }, 'address.index'],
+    ['removeViewRuleItem, a rule index from -1', { op: 'removeViewRuleItem', id: 'v', address: BAD_ADDRESS }, 'address.index'],
+    ['addGlobalRuleItem, an empty name', { ...pg('addGlobalRuleItem', { rule: { index: 0 }, item: 'cloud' }), name: '' }, 'name'],
+    ['addGlobalRuleItem, a rule index from -1', pg('addGlobalRuleItem', { rule: { index: -1 }, item: 'cloud' }), 'rule.index'],
+    ['addGlobalRuleItem, an item that is a number', pg('addGlobalRuleItem', { rule: { index: 0 }, item: 1 }), 'item'],
+    ['addGlobalRuleItem, a before index from -1', pg('addGlobalRuleItem', { rule: { index: 0 }, item: 'cloud', before: { index: -1 } }), 'before.index'],
+    ['updateGlobalRuleItem, an empty patch', pg('updateGlobalRuleItem', { address: ADDRESS, patch: {} }), 'patch'],
+    ['updateGlobalRuleItem, an empty name', { ...pg('updateGlobalRuleItem', { address: ADDRESS, patch: { expression: 'cloud' } }), name: '' }, 'name'],
+    ['updateGlobalRuleItem, a rule index from -1', pg('updateGlobalRuleItem', { address: BAD_ADDRESS, patch: { expression: 'cloud' } }), 'address.index'],
+    ['removeGlobalRuleItem, a rule index from -1', pg('removeGlobalRuleItem', { address: BAD_ADDRESS }), 'address.index'],
+  ];
+
+  it.each((['in-place', 'existing-output'] as const).flatMap((mode) => LATER.map(([label, bad, field]) => [mode, label, bad, field] as const)))(
+    'the batch preflight rejects a later form error before an earlier failing operation runs (%s, %s)',
+    async (mode, _, bad, field) => {
+      const stale = { op: 'updateViewRuleItem', id: 'v', address: { index: 0, item: { index: 0, text: 'cloud.db' } }, patch: { expression: 'cloud' } };
+      expectTransportRejection(await runWrite(FILES, { mutations: [stale, bad] }, mode), FILES, `mutations[1].${field}`, mode);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -602,14 +669,21 @@ views {
     }
   });
 
-  it('a global add with a name that is no string is rejected on name in each transport', async () => {
-    const error = sdkRejection(await bound(), (m) => m.addGlobalRuleItem('predicateGroup', 1 as never, { index: 0 }, 'cloud'));
-    expect(error.field).toBe('name');
-    const flags = ['--type', 'predicateGroup', '--name', '1', '--rule', json({ index: 0 }), '--item', 'cloud'];
-    const mutation = { op: 'addGlobalRuleItem', type: 'predicateGroup', name: 1, rule: { index: 0 }, item: 'cloud' };
+  // A flag carries text: the command gets the string '1', a name no group has or an item text
+  // whose container comes next; the SDK and apply get the number, rejected before the container.
+  const NOT_TEXT: Array<[string, Input, string, string]> = [
+    ['a global add with a name that is no string', global('addGlobalRuleItem', 'predicateGroup', { name: 1, rule: { index: 0 }, item: 'cloud' }), 'name', 'name'],
+    ['a view add with an item that is no string', view('addViewRuleItem', { rule: { index: 0 }, item: 1 }), 'item', 'rule'],
+    ['a global add with an item that is no string', global('addGlobalRuleItem', 'predicateGroup', { rule: { index: 0 }, item: 1 }), 'item', 'name'],
+  ];
+
+  it.each(NOT_TEXT)('%s is rejected on %s in the SDK and apply', async (_, input, field, commandField) => {
+    const { sdk, flags, mutation } = transports(input);
+    const error = sdkRejection(await bound(), sdk);
+    expect(error.field).toBe(field);
     for (const mode of ['in-place', 'existing-output'] as const) {
-      expectTransportRejection(await runWrite(INPUTS, { command: ['add-global-rule-item', ...flags] }, mode, ['--project', 'app']), INPUTS, '--name', mode);
-      expectTransportRejection(await runWrite(INPUTS, { mutations: [mutation] }, mode, ['--project', 'app']), INPUTS, 'mutations[0].name', mode);
+      expectTransportRejection(await runWrite(INPUTS, { command: [kebab(input.op), ...flags] }, mode, ['--project', 'app']), INPUTS, `--${commandField}`, mode);
+      expectTransportRejection(await runWrite(INPUTS, { mutations: [mutation] }, mode, ['--project', 'app']), INPUTS, `mutations[0].${field}`, mode);
     }
   });
 });
