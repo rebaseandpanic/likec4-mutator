@@ -4577,6 +4577,94 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-14T18:15:56Z",
+      "digest": "sha256:cf15f21df4b15dfa2309b854d93eba4c5e7eb20bb5db4b405acd6cf2f06690e4",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:19b59b7acf2c8183f23571165c1a556c70046b929142a002f5bbf6cec581bb70",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'path'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 53,
+            "line": 1240,
+            "start": 47
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rcf15f21df4b15dfa2309b854d93eba4c5e7eb20bb5db4b405acd6cf2f06690e4",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 1241,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'path'"
+      },
+      "reason": "непродуктивный: Публичный moveViewFlowPart отдаёт from для неверного исходного пути и from.path для ошибки формы. Отдельное поле path не доходит до этой ветки mutationFieldPath.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:15:56Z",
+      "digest": "sha256:d26013fe34fdfc71dee9dba284ba61a68d8daa637a4936de4822ab0072fccd29",
+      "fingerprint": {
+        "file": "src/mutations-file.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:19b59b7acf2c8183f23571165c1a556c70046b929142a002f5bbf6cec581bb70",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "field === 'path'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 53,
+            "line": 1240,
+            "start": 37
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutations-file.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutations-file.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd26013fe34fdfc71dee9dba284ba61a68d8daa637a4936de4822ab0072fccd29",
+      "readable": {
+        "file": "src/mutations-file.ts",
+        "line": 1241,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "field === 'path'"
+      },
+      "reason": "непродуктивный: Публичный moveViewFlowPart отдаёт from для неверного исходного пути и from.path для ошибки формы. Отдельное поле path не доходит до этой ветки mutationFieldPath.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
       "date": "2026-12-14T10:43:31Z",
       "digest": "sha256:341302f01975131f863a1d366c1d3d02ad82acad656df985c7b165c496a2a2e2",
       "fingerprint": {
@@ -6863,6 +6951,1106 @@
       },
       "reason": "A reference range cannot begin at the extend keyword of the enclosing block; relevant names begin after it.",
       "run": "likec4-mutator-mutation-20261208-003745-fcad"
+    },
+    {
+      "date": "2026-12-14T18:15:57Z",
+      "digest": "sha256:1750285947951166a8ee58ae3992bb343bb24a0089232e724c377333fb12201d",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "typeof segment !== 'number'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 42,
+            "line": 58,
+            "start": 15
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r1750285947951166a8ee58ae3992bb343bb24a0089232e724c377333fb12201d",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 59,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "typeof segment !== 'number'"
+      },
+      "reason": "эквивалентный: Number.isInteger возвращает false и для отсутствующего номера, и для всех значений, у которых typeof не number.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:39Z",
+      "digest": "sha256:4ee053290e0b0cd69a35cf731a480b9e74be2100fa6a4b8b426b13b955a9243b",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!source?.$cstNode",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 24,
+            "line": 103,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4ee053290e0b0cd69a35cf731a480b9e74be2100fa6a4b8b426b13b955a9243b",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 104,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!source?.$cstNode"
+      },
+      "reason": "непродуктивный: Вставка на нулевой границе получает первый шаг только после проверки вклада. Разрешимый исходный FQN приходит из написанного токена с CST.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:39Z",
+      "digest": "sha256:7c1130d74bced53af96e83f8ec7a0aed35f34c00027b1528d03dd559a7ce5dda",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "source?.$cstNode",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 24,
+            "line": 103,
+            "start": 8
+          },
+          "replacement": "source.$cstNode",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7c1130d74bced53af96e83f8ec7a0aed35f34c00027b1528d03dd559a7ce5dda",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 104,
+        "mutator": "OptionalChaining",
+        "replacement": "source.$cstNode",
+        "source": "source?.$cstNode"
+      },
+      "reason": "непродуктивный: Вставка на нулевой границе получает первый шаг только после проверки вклада. Разрешимый исходный FQN приходит из написанного токена с CST.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:15:58Z",
+      "digest": "sha256:111959669ca98faf85411cc1a5d2cbe8b3696a20247ba739330f2a608aa1d22a",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 93,
+            "line": 115,
+            "start": 91
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r111959669ca98faf85411cc1a5d2cbe8b3696a20247ba739330f2a608aa1d22a",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 116,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "эквивалентный: Строковая заглушка в списке пустого тела не имеет $type и value. Она ничего не добавляет в множество удаляемых узлов.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:15:58Z",
+      "digest": "sha256:01d84366ed55fe518503071739feb188b34a98b11c8a9b41cc25edb439a1e85c",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "property.$type === 'RelationNavigateToProperty' && property.value",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 74,
+            "line": 116,
+            "start": 9
+          },
+          "replacement": "property.$type === 'RelationNavigateToProperty' || property.value",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r01d84366ed55fe518503071739feb188b34a98b11c8a9b41cc25edb439a1e85c",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 117,
+        "mutator": "LogicalOperator",
+        "replacement": "property.$type === 'RelationNavigateToProperty' || property.value",
+        "source": "property.$type === 'RelationNavigateToProperty' && property.value"
+      },
+      "reason": "эквивалентный: Дополнительно помечаются только значения уже вырезанного тела хопа, включая undefined при отсутствии значения. Вне удалённого тела сохраняются те же ссылки.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:15:58Z",
+      "digest": "sha256:1053be027988f73ac0cfc0769a81fdd95f678fa656afc951da80f6e725264e21",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "property.$type === 'RelationNavigateToProperty'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 56,
+            "line": 116,
+            "start": 9
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r1053be027988f73ac0cfc0769a81fdd95f678fa656afc951da80f6e725264e21",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 117,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "property.$type === 'RelationNavigateToProperty'"
+      },
+      "reason": "эквивалентный: Дополнительно помечаются только значения уже вырезанного тела хопа, включая undefined при отсутствии значения. Вне удалённого тела сохраняются те же ссылки.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:15:58Z",
+      "digest": "sha256:151bbcf0428909c6318c8ffe497be650688cc19d5733895e7869f9dd1b44554a",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "property.$type === 'RelationNavigateToProperty' && property.value",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 74,
+            "line": 116,
+            "start": 9
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r151bbcf0428909c6318c8ffe497be650688cc19d5733895e7869f9dd1b44554a",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 117,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "property.$type === 'RelationNavigateToProperty' && property.value"
+      },
+      "reason": "эквивалентный: Дополнительно помечаются только значения уже вырезанного тела хопа, включая undefined при отсутствии значения. Вне удалённого тела сохраняются те же ссылки.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:39Z",
+      "digest": "sha256:8af5413b722cdceb79d083548e75cabec7f4d90d7ebd060fc521f2a0d7966f32",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!source?.$cstNode || !target?.$cstNode",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 45,
+            "line": 122,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8af5413b722cdceb79d083548e75cabec7f4d90d7ebd060fc521f2a0d7966f32",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 123,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!source?.$cstNode || !target?.$cstNode"
+      },
+      "reason": "непродуктивный: Удаление первого хопа проходит проверку вклада всей цепочки. Оба концевых FQN должны разрешаться, а их написанные токены имеют CST.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:39Z",
+      "digest": "sha256:abc90d8986be8d9bc07bf7f75f17da0521939b8aab115b266e0e0701294e4ce1",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "target?.$cstNode",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 45,
+            "line": 122,
+            "start": 29
+          },
+          "replacement": "target.$cstNode",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rabc90d8986be8d9bc07bf7f75f17da0521939b8aab115b266e0e0701294e4ce1",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 123,
+        "mutator": "OptionalChaining",
+        "replacement": "target.$cstNode",
+        "source": "target?.$cstNode"
+      },
+      "reason": "непродуктивный: Удаление первого хопа проходит проверку вклада всей цепочки. Оба концевых FQN должны разрешаться, а их написанные токены имеют CST.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:39Z",
+      "digest": "sha256:c3082a5c2e5fc40656d85e06d7c651484d56691343442df88f5c9ef959b548f1",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "source?.$cstNode",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 24,
+            "line": 122,
+            "start": 8
+          },
+          "replacement": "source.$cstNode",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc3082a5c2e5fc40656d85e06d7c651484d56691343442df88f5c9ef959b548f1",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 123,
+        "mutator": "OptionalChaining",
+        "replacement": "source.$cstNode",
+        "source": "source?.$cstNode"
+      },
+      "reason": "непродуктивный: Удаление первого хопа проходит проверку вклада всей цепочки. Оба концевых FQN должны разрешаться, а их написанные токены имеют CST.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:39Z",
+      "digest": "sha256:ee777e8eda1d9455aefd070d7066b5e1e19dedfbfc51a0aba454dc55e0b08e1b",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!source?.$cstNode || !target?.$cstNode",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 45,
+            "line": 122,
+            "start": 7
+          },
+          "replacement": "!source?.$cstNode && !target?.$cstNode",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ree777e8eda1d9455aefd070d7066b5e1e19dedfbfc51a0aba454dc55e0b08e1b",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 123,
+        "mutator": "LogicalOperator",
+        "replacement": "!source?.$cstNode && !target?.$cstNode",
+        "source": "!source?.$cstNode || !target?.$cstNode"
+      },
+      "reason": "непродуктивный: Удаление первого хопа проходит проверку вклада всей цепочки. Оба концевых FQN должны разрешаться, а их написанные токены имеют CST.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:15:59Z",
+      "digest": "sha256:a194e3177e7b276e7daaf9d8797c5f8960d8bd15725366a83253acd6993f603e",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "target.$cstNode.end < end",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 32,
+            "line": 127,
+            "start": 7
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra194e3177e7b276e7daaf9d8797c5f8960d8bd15725366a83253acd6993f603e",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 128,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "target.$cstNode.end < end"
+      },
+      "reason": "эквивалентный: Конец цели не расположен после конца хопа. При совпадении границ добавляется пустая правка без изменения текста и диапазонов ссылок.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:15:59Z",
+      "digest": "sha256:a9d74c33dd236e7494bc92ab71d0ff9848a001ec9961597a96f98b12c8e85fca",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "target.$cstNode.end < end",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 32,
+            "line": 127,
+            "start": 7
+          },
+          "replacement": "target.$cstNode.end <= end",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra9d74c33dd236e7494bc92ab71d0ff9848a001ec9961597a96f98b12c8e85fca",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 128,
+        "mutator": "EqualityOperator",
+        "replacement": "target.$cstNode.end <= end",
+        "source": "target.$cstNode.end < end"
+      },
+      "reason": "эквивалентный: Конец цели не расположен после конца хопа. При совпадении границ добавляется пустая правка без изменения текста и диапазонов ссылок.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:00Z",
+      "digest": "sha256:146d9a7e2ad08442ee26a47316cd7fb85c95295b59e5c6cfc4fec4db4d5a0883",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "kind === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 40,
+            "line": 135,
+            "start": 22
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r146d9a7e2ad08442ee26a47316cd7fb85c95295b59e5c6cfc4fec4db4d5a0883",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 136,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "kind === undefined"
+      },
+      "reason": "эквивалентный: Дополнительный вызов relationshipKind(undefined) ищет undefined в словаре имён и возвращает undefined, как исходная ветка.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:00Z",
+      "digest": "sha256:2a2bd6ff09b3e9a6e10068e839cf6a6c5cfd1a4ef3618556bd3c4759313ffaf0",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "kind === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 40,
+            "line": 135,
+            "start": 22
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2a2bd6ff09b3e9a6e10068e839cf6a6c5cfd1a4ef3618556bd3c4759313ffaf0",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 136,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "kind === undefined"
+      },
+      "reason": "непродуктивный: Мутация убирает часть проверки неизменности вида связи у обоих снимков. Удаление хопа сохраняет написание и объявления каждого оставшегося вида связи.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:00Z",
+      "digest": "sha256:daa80997ec828e66d54e6b99f10c95e6903b4bd397f944b0ff66a46814606278",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "kind === undefined",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 40,
+            "line": 135,
+            "start": 22
+          },
+          "replacement": "kind !== undefined",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rdaa80997ec828e66d54e6b99f10c95e6903b4bd397f944b0ff66a46814606278",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 136,
+        "mutator": "EqualityOperator",
+        "replacement": "kind !== undefined",
+        "source": "kind === undefined"
+      },
+      "reason": "непродуктивный: Мутация убирает часть проверки неизменности вида связи у обоих снимков. Удаление хопа сохраняет написание и объявления каждого оставшегося вида связи.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:00Z",
+      "digest": "sha256:9556d21224086ff1d659ff05a8fb792e2338bca6d87157202360db08ad69d431",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "defaults?.file === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 53,
+            "line": 136,
+            "start": 25
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9556d21224086ff1d659ff05a8fb792e2338bca6d87157202360db08ad69d431",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 137,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "defaults?.file === undefined"
+      },
+      "reason": "непродуктивный: Мутация убирает часть проверки неизменности вида связи у обоих снимков. Удаление хопа сохраняет написание и объявления каждого оставшегося вида связи.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:00Z",
+      "digest": "sha256:581ebf2360132f676e2a4d16c52079c457a35d518bb5fdfcd96ab790a225d138",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ kind, kindForm, declaration }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 43,
+            "line": 137,
+            "start": 12
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r581ebf2360132f676e2a4d16c52079c457a35d518bb5fdfcd96ab790a225d138",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 138,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ kind, kindForm, declaration }"
+      },
+      "reason": "непродуктивный: Мутация убирает часть проверки неизменности вида связи у обоих снимков. Удаление хопа сохраняет написание и объявления каждого оставшегося вида связи.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:01Z",
+      "digest": "sha256:8e7f2e1d1ed724caebba0f5ba9e4d55aa6b6a94dbdf6b7289d22caf77b9d42b0",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "depth < path.length",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 42,
+            "line": 144,
+            "start": 23
+          },
+          "replacement": "depth <= path.length",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8e7f2e1d1ed724caebba0f5ba9e4d55aa6b6a94dbdf6b7289d22caf77b9d42b0",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 145,
+        "mutator": "EqualityOperator",
+        "replacement": "depth <= path.length",
+        "source": "depth < path.length"
+      },
+      "reason": "эквивалентный: При достижении последнего компонента обход всегда возвращает направления или выходит через break. Дополнительная итерация возможна только для пустого пути и даёт тот же отказ.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:40Z",
+      "digest": "sha256:18b0c10a8d9582a5481c7fb036bbd50c5d444b6b54b8a649837e1a768c7b1fc6",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!statement",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 19,
+            "line": 146,
+            "start": 9
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r18b0c10a8d9582a5481c7fb036bbd50c5d444b6b54b8a649837e1a768c7b1fc6",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 147,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!statement"
+      },
+      "reason": "непродуктивный: chainHopsAt получает уже прочитанный путь цепочки или шага. Отсутствующий узел, часть или лист другого типа отсекаются stepAt в публичном пути.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:40Z",
+      "digest": "sha256:b1f570367aeab2d4ee937a04ccaa4fec9e8a715e9ff17811da7da6110efa718a",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "statement.type === 'step'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 36,
+            "line": 149,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rb1f570367aeab2d4ee937a04ccaa4fec9e8a715e9ff17811da7da6110efa718a",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 150,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "statement.type === 'step'"
+      },
+      "reason": "непродуктивный: chainHopsAt получает уже прочитанный путь цепочки или шага. Отсутствующий узел, часть или лист другого типа отсекаются stepAt в публичном пути.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:02Z",
+      "digest": "sha256:4ad382d84ea973cb3d98e592af6e74ae46a8aacc3d836278abc0fa8de6155647",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "statement.type === 'opaque' && statement.flow",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 61,
+            "line": 154,
+            "start": 16
+          },
+          "replacement": "statement.type === 'opaque' || statement.flow",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4ad382d84ea973cb3d98e592af6e74ae46a8aacc3d836278abc0fa8de6155647",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 155,
+        "mutator": "LogicalOperator",
+        "replacement": "statement.type === 'opaque' || statement.flow",
+        "source": "statement.type === 'opaque' && statement.flow"
+      },
+      "reason": "эквивалентный: Для пути внутри цепочки после отдельной ветки parallel остаётся только opaque с flow. Читатель opaque всегда формирует flow, а шаги не могут быть промежуточными узлами.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:02Z",
+      "digest": "sha256:a6c1be1460ec3306912efa3df5a76f121ba430d1083d4d60acd433b9446d9839",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "statement.type === 'opaque'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 43,
+            "line": 154,
+            "start": 16
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra6c1be1460ec3306912efa3df5a76f121ba430d1083d4d60acd433b9446d9839",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 155,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "statement.type === 'opaque'"
+      },
+      "reason": "эквивалентный: Для пути внутри цепочки после отдельной ветки parallel остаётся только opaque с flow. Читатель opaque всегда формирует flow, а шаги не могут быть промежуточными узлами.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:02Z",
+      "digest": "sha256:c56105035ed3e81e56144c54ae9ea748d362756eb8c26755194e31a37fd9480d",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "statement.type === 'opaque' && statement.flow",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 61,
+            "line": 154,
+            "start": 16
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc56105035ed3e81e56144c54ae9ea748d362756eb8c26755194e31a37fd9480d",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 155,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "statement.type === 'opaque' && statement.flow"
+      },
+      "reason": "эквивалентный: Для пути внутри цепочки после отдельной ветки parallel остаётся только opaque с flow. Читатель opaque всегда формирует flow, а шаги не могут быть промежуточными узлами.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:40Z",
+      "digest": "sha256:fe7d1f5134b36caa032c5e88d8b6dbe066da81a5aed17ad00a7f0ff31ca345d4",
+      "fingerprint": {
+        "file": "src/mutator/chain-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:13efafac6406d17be17e75eb5e41e6e76d9ff2a8f7906031b9c0ddf310102088",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!part",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 18,
+            "line": 160,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/chain-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/chain-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rfe7d1f5134b36caa032c5e88d8b6dbe066da81a5aed17ad00a7f0ff31ca345d4",
+      "readable": {
+        "file": "src/mutator/chain-ops.ts",
+        "line": 161,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!part"
+      },
+      "reason": "непродуктивный: chainHopsAt получает уже прочитанный путь цепочки или шага. Отсутствующий узел, часть или лист другого типа отсекаются stepAt в публичном пути.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-07T16:27:18Z",
@@ -14475,6 +15663,490 @@
       },
       "reason": "Body selection already required a body with a CST node before patchAuthoredExtend can run.",
       "run": "likec4-mutator-mutation-20261208-003745-fcad"
+    },
+    {
+      "date": "2026-12-14T18:16:03Z",
+      "digest": "sha256:7fb67a2608b66a3a64ad4a6dea148d1b7381f929890bed28bf4c9e3e52978b26",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!cst || parent.parts.some((part) => !part.span)",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 54,
+            "line": 325,
+            "start": 7
+          },
+          "replacement": "!cst && parent.parts.some(part => !part.span)",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7fb67a2608b66a3a64ad4a6dea148d1b7381f929890bed28bf4c9e3e52978b26",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 326,
+        "mutator": "LogicalOperator",
+        "replacement": "!cst && parent.parts.some(part => !part.span)",
+        "source": "!cst || parent.parts.some((part) => !part.span)"
+      },
+      "reason": "непродуктивный: У неполного try недоступна граница последней части, а у незакрытого alt срабатывает проверка фигурных скобок. Эти входы уже отсекаются последующими проверками до записи.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:03Z",
+      "digest": "sha256:eaea6b5a72be461b4bf6624a0fcb2f29f2c68792cee48bab5d5113a60e0feaec",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!cst || parent.parts.some((part) => !part.span)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 54,
+            "line": 325,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "reaea6b5a72be461b4bf6624a0fcb2f29f2c68792cee48bab5d5113a60e0feaec",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 326,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!cst || parent.parts.some((part) => !part.span)"
+      },
+      "reason": "непродуктивный: У неполного try недоступна граница последней части, а у незакрытого alt срабатывает проверка фигурных скобок. Эти входы уже отсекаются последующими проверками до записи.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:03Z",
+      "digest": "sha256:fcb28dd6de302a8fad744b5bf9986d964fe1ca780ff3778bc95b0244136f27b2",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(part) => !part.span",
+          "gaps": [],
+          "mutator": "ArrowFunction",
+          "position": {
+            "end": 53,
+            "line": 325,
+            "start": 33
+          },
+          "replacement": "() => undefined",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rfcb28dd6de302a8fad744b5bf9986d964fe1ca780ff3778bc95b0244136f27b2",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 326,
+        "mutator": "ArrowFunction",
+        "replacement": "() => undefined",
+        "source": "(part) => !part.span"
+      },
+      "reason": "непродуктивный: У неполного try недоступна граница последней части, а у незакрытого alt срабатывает проверка фигурных скобок. Эти входы уже отсекаются последующими проверками до записи.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:03Z",
+      "digest": "sha256:9ceeb5eecef9284a6c2fad1fe5c6d8d9b82646b773b5cce6e8acd5d3743172df",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "start - 1",
+          "gaps": [],
+          "mutator": "ArithmeticOperator",
+          "position": {
+            "end": 59,
+            "line": 336,
+            "start": 50
+          },
+          "replacement": "start + 1",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9ceeb5eecef9284a6c2fad1fe5c6d8d9b82646b773b5cce6e8acd5d3743172df",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 337,
+        "mutator": "ArithmeticOperator",
+        "replacement": "start + 1",
+        "source": "start - 1"
+      },
+      "reason": "эквивалентный: Якорь вставки начинается ключевым словом или началом комментария. Между start − 1 и start + 1 нового перевода строки нет, поэтому начало строки совпадает.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:04Z",
+      "digest": "sha256:2684096388f995e42ea07aad7f6c5dba8cc979fb0ea0bc584f33d16518d3c4a8",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "parent.parts.at(-1)?.span",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 40,
+            "line": 342,
+            "start": 15
+          },
+          "replacement": "parent.parts.at(-1).span",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2684096388f995e42ea07aad7f6c5dba8cc979fb0ea0bc584f33d16518d3c4a8",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 343,
+        "mutator": "OptionalChaining",
+        "replacement": "parent.parts.at(-1).span",
+        "source": "parent.parts.at(-1)?.span"
+      },
+      "reason": "непродуктивный: Неполные части отсекаются проверкой span. Целый try всегда содержит первичную часть, и после неё доступна граница.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:04Z",
+      "digest": "sha256:da1228dd2b32c75f509513cc03b7b542db112c23aeecbb7fb167429dafd33a45",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "parent.parts.at(-1)?.span?.end",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 45,
+            "line": 342,
+            "start": 15
+          },
+          "replacement": "parent.parts.at(-1)?.span.end",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rda1228dd2b32c75f509513cc03b7b542db112c23aeecbb7fb167429dafd33a45",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 343,
+        "mutator": "OptionalChaining",
+        "replacement": "parent.parts.at(-1)?.span.end",
+        "source": "parent.parts.at(-1)?.span?.end"
+      },
+      "reason": "непродуктивный: Неполные части отсекаются проверкой span. Целый try всегда содержит первичную часть, и после неё доступна граница.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:04Z",
+      "digest": "sha256:e459bd8e1672b0e4d9b55fe81808565644c961ca6d0b28fbabe09061386b0782",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "end === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 24,
+            "line": 343,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re459bd8e1672b0e4d9b55fe81808565644c961ca6d0b28fbabe09061386b0782",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 344,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "end === undefined"
+      },
+      "reason": "непродуктивный: Неполные части отсекаются проверкой span. Целый try всегда содержит первичную часть, и после неё доступна граница.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:04Z",
+      "digest": "sha256:05c5a96e3b15d1249fbee54e4153154a0cca9fdd506aad9efa55d4af637f5f69",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "newline === -1",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 50,
+            "line": 345,
+            "start": 36
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r05c5a96e3b15d1249fbee54e4153154a0cca9fdd506aad9efa55d4af637f5f69",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 346,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "newline === -1"
+      },
+      "reason": "непродуктивный: Ветка с хвостом без перевода строки и без закрывающих токенов внешнего view возможна только при незакрытом исходном DSL. Вставка обработчика не закрывает этот вид.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:04Z",
+      "digest": "sha256:a195484c6af6b7d439efa22d9d6c49ec72a18b561bc9c7a259489bec1de24c42",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "-1",
+          "gaps": [],
+          "mutator": "UnaryOperator",
+          "position": {
+            "end": 50,
+            "line": 345,
+            "start": 48
+          },
+          "replacement": "+1",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra195484c6af6b7d439efa22d9d6c49ec72a18b561bc9c7a259489bec1de24c42",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 346,
+        "mutator": "UnaryOperator",
+        "replacement": "+1",
+        "source": "-1"
+      },
+      "reason": "непродуктивный: Ветка с хвостом без перевода строки и без закрывающих токенов внешнего view возможна только при незакрытом исходном DSL. Вставка обработчика не закрывает этот вид.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:04Z",
+      "digest": "sha256:0cee582d4607afad57619922a8df41204b171be283b26bbe6c6f6f35f0bbe290",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "-1",
+          "gaps": [],
+          "mutator": "UnaryOperator",
+          "position": {
+            "end": 23,
+            "line": 347,
+            "start": 21
+          },
+          "replacement": "+1",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r0cee582d4607afad57619922a8df41204b171be283b26bbe6c6f6f35f0bbe290",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 348,
+        "mutator": "UnaryOperator",
+        "replacement": "+1",
+        "source": "-1"
+      },
+      "reason": "непродуктивный: Ветка с хвостом без перевода строки и без закрывающих токенов внешнего view возможна только при незакрытом исходном DSL. Вставка обработчика не закрывает этот вид.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:04Z",
+      "digest": "sha256:f5581adfd19d790a4303011bc8600e7d0ad4911bd3d922be905d540724518ba7",
+      "fingerprint": {
+        "file": "src/mutator/flow-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:47a45c0429dc67a6c03093cefd336575e120c66fe14d7fc2d03f06e03deb9985",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "newline !== -1",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 23,
+            "line": 347,
+            "start": 9
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/flow-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/flow-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf5581adfd19d790a4303011bc8600e7d0ad4911bd3d922be905d540724518ba7",
+      "readable": {
+        "file": "src/mutator/flow-ops.ts",
+        "line": 348,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "newline !== -1"
+      },
+      "reason": "непродуктивный: Ветка с хвостом без перевода строки и без закрывающих токенов внешнего view возможна только при незакрытом исходном DSL. Вставка обработчика не закрывает этот вид.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-06T07:24:35Z",
@@ -30229,6 +31901,94 @@
       "run": "likec4-mutator-mutation-20261213-035426-8bb1-p1"
     },
     {
+      "date": "2026-12-14T18:16:05Z",
+      "digest": "sha256:9a69f041a0cd0d3a6210cdb32cf6f6a320b91b270516dd46490393b40883d5c7",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "id !== null",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 22,
+            "line": 3601,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9a69f041a0cd0d3a6210cdb32cf6f6a320b91b270516dd46490393b40883d5c7",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 3602,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "id !== null"
+      },
+      "reason": "эквивалентный: При id null метод возвращает результат с адресом до проверки initial steps. Для оставшихся вызовов id уже задан.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:06Z",
+      "digest": "sha256:f231973f788307123a68fb2f8d2c380acb39f848c216d7b3f49f282ad07a3295",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'step'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 67,
+            "line": 3607,
+            "start": 61
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf231973f788307123a68fb2f8d2c380acb39f848c216d7b3f49f282ad07a3295",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 3608,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'step'"
+      },
+      "reason": "эквивалентный: В writeAuthoredStatement метка step приводит к ветке по умолчанию. После записи только flow и part проверяются отдельными развилками, поэтому пустая метка даёт тот же путь.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
       "date": "2026-12-13T06:39:11Z",
       "digest": "sha256:304a9619492225e08b2314f891e9bcdc5790685aa8ef638456c62668ad89f204",
       "fingerprint": {
@@ -38061,6 +39821,886 @@
       "run": "likec4-mutator-mutation-20261207-140749-d233"
     },
     {
+      "date": "2026-12-14T18:16:06Z",
+      "digest": "sha256:7d809691c12279a72bc04f717371741d86aa10fa83331d7a0d4b17a2264dfb06",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'from'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 43,
+            "line": 5482,
+            "start": 37
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7d809691c12279a72bc04f717371741d86aa10fa83331d7a0d4b17a2264dfb06",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5483,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'from'"
+      },
+      "reason": "эквивалентный: Ошибки поиска исходной части оборачиваются в поле from, кроме text. Детали в stepPartAt содержат путь и текст без переданного имени поля.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:41Z",
+      "digest": "sha256:2324b3292e3252cbcfeab5ad1803cf1b52221a0fd762e1d639cf328ed3fdcf81",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ancestor",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 69,
+            "line": 5497,
+            "start": 61
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2324b3292e3252cbcfeab5ad1803cf1b52221a0fd762e1d639cf328ed3fdcf81",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5498,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "ancestor"
+      },
+      "reason": "непродуктивный: План удаления подставляет перенесённую часть в список назначения, а вложенное в источник назначение отсекается до плана. Узел назначения и его предки остаются непустыми.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:41Z",
+      "digest": "sha256:28fd9439509570974accaecf96817590d5d6e174f8dda6347626ec9a4bddbdb2",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n      if (plan.removed.has(ancestor)) throw new InvalidWriteError('to', 'cleanup would remove the destination');\n    }",
+          "gaps": [],
+          "mutator": "BlockStatement",
+          "position": {
+            "end": 6,
+            "line": 5497,
+            "start": 99
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r28fd9439509570974accaecf96817590d5d6e174f8dda6347626ec9a4bddbdb2",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5498,
+        "mutator": "BlockStatement",
+        "replacement": "{}",
+        "source": "{\n      if (plan.removed.has(ancestor)) throw new InvalidWriteError('to', 'cleanup would remove the destination');\n    }"
+      },
+      "reason": "непродуктивный: План удаления подставляет перенесённую часть в список назначения, а вложенное в источник назначение отсекается до плана. Узел назначения и его предки остаются непустыми.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:41Z",
+      "digest": "sha256:bf47bc30ea17a8e6bfc2f6e29e476c2f2baa927c95d3a5bbcb67b870f05b5d93",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "plan.removed.has(ancestor)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 37,
+            "line": 5498,
+            "start": 11
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbf47bc30ea17a8e6bfc2f6e29e476c2f2baa927c95d3a5bbcb67b870f05b5d93",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5499,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "plan.removed.has(ancestor)"
+      },
+      "reason": "непродуктивный: План удаления подставляет перенесённую часть в список назначения, а вложенное в источник назначение отсекается до плана. Узел назначения и его предки остаются непустыми.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:07Z",
+      "digest": "sha256:06bcdfe297df617041c7209d855352ae404559cd9e9877945c796d36cc42d55e",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "part.parent === parent",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 76,
+            "line": 5510,
+            "start": 54
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r06bcdfe297df617041c7209d855352ae404559cd9e9877945c796d36cc42d55e",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5511,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "part.parent === parent"
+      },
+      "reason": "эквивалентный: У перенесённой части нет form. sameParent используется только для проверки размещения узла с form, а дочерние проверки получают true явно.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:07Z",
+      "digest": "sha256:f3eac4bf4b0ceb5eb45bc6dc0ffbaa74af5691cbd4cfcd8fba5811985698b7e4",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "part.parent === parent",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 76,
+            "line": 5510,
+            "start": 54
+          },
+          "replacement": "part.parent !== parent",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf3eac4bf4b0ceb5eb45bc6dc0ffbaa74af5691cbd4cfcd8fba5811985698b7e4",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5511,
+        "mutator": "EqualityOperator",
+        "replacement": "part.parent !== parent",
+        "source": "part.parent === parent"
+      },
+      "reason": "эквивалентный: У перенесённой части нет form. sameParent используется только для проверки размещения узла с form, а дочерние проверки получают true явно.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:07Z",
+      "digest": "sha256:fc910360a9f204e7f15ff5d7085ba8210247f90eb1d4c0a012214564f0355198",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "part.parent === parent",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 76,
+            "line": 5510,
+            "start": 54
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rfc910360a9f204e7f15ff5d7085ba8210247f90eb1d4c0a012214564f0355198",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5511,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "part.parent === parent"
+      },
+      "reason": "эквивалентный: У перенесённой части нет form. sameParent используется только для проверки размещения узла с form, а дочерние проверки получают true явно.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:30627a1f959a263c33385bf4506a787b0695bfb3ff8240e5036371c16a5eb6e6",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'to'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 68,
+            "line": 5530,
+            "start": 64
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r30627a1f959a263c33385bf4506a787b0695bfb3ff8240e5036371c16a5eb6e6",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5531,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'to'"
+      },
+      "reason": "эквивалентный: Последний параметр stepBoundary задаёт префикс ошибки невалидного индекса. checkFlowPath уже проверил все компоненты to до поиска границы.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:bd358092fbea4e9772a0916ab4240071577768c51ca61652ff6b339b8e9033c8",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'written'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 62,
+            "line": 5530,
+            "start": 53
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbd358092fbea4e9772a0916ab4240071577768c51ca61652ff6b339b8e9033c8",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5531,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'written'"
+      },
+      "reason": "эквивалентный: Проверка области адреса особым образом обрабатывает только legacy. written и пустая строка проходят один и тот же обход написанного дерева.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:9673fdd3e09cd83386f94e36787570c366b56c6c2c3fedfc1a29715d48fac633",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'written'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 60,
+            "line": 5537,
+            "start": 51
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9673fdd3e09cd83386f94e36787570c366b56c6c2c3fedfc1a29715d48fac633",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5538,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'written'"
+      },
+      "reason": "эквивалентный: Проверка области адреса особым образом обрабатывает только legacy. written и пустая строка проходят один и тот же обход написанного дерева.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:09Z",
+      "digest": "sha256:e3a157ab0166e861ebdc10663d0a342b9aac4aa832e71f892a07f954dab354af",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'to'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 49,
+            "line": 5537,
+            "start": 45
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re3a157ab0166e861ebdc10663d0a342b9aac4aa832e71f892a07f954dab354af",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5538,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'to'"
+      },
+      "reason": "эквивалентный: stepAt исключения адреса оборачиваются в поле to с прежней detail. Параметр stepAt меняет только поле, которое затем заменяется.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:09Z",
+      "digest": "sha256:d06bf33f5667251418c7837ea26b69d8937d430b6a0093d4f7b3a3ee5e67dbc0",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "error instanceof InvalidWriteError",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 47,
+            "line": 5539,
+            "start": 13
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd06bf33f5667251418c7837ea26b69d8937d430b6a0093d4f7b3a3ee5e67dbc0",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5540,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "error instanceof InvalidWriteError"
+      },
+      "reason": "непродуктивный: В этом сравнении результат меняется только для внутреннего исключения другого класса. Штатные ошибки адреса или авторской проверки имеют тип InvalidWriteError.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:10Z",
+      "digest": "sha256:00176d2b9ed7506ff870a1ab9e92360ec9576548aa5079fb2e203211852ba6c0",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "source.keyword === 'catch'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 41,
+            "line": 5549,
+            "start": 15
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r00176d2b9ed7506ff870a1ab9e92360ec9576548aa5079fb2e203211852ba6c0",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5550,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "source.keyword === 'catch'"
+      },
+      "reason": "эквивалентный: Для finally добавить его перед finally невозможно, поскольку дубликат уже проверен. Когда переносится catch, условие source.keyword уже истинно.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:a653de6c1ffa7a7fc0040d6098c0faa91578e165f8a0c5b5a0e761ce7f3b6101",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'written'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 66,
+            "line": 5600,
+            "start": 57
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra653de6c1ffa7a7fc0040d6098c0faa91578e165f8a0c5b5a0e761ce7f3b6101",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5601,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'written'"
+      },
+      "reason": "эквивалентный: Проверка области адреса особым образом обрабатывает только legacy. written и пустая строка проходят один и тот же обход написанного дерева.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:a59b13920cc08a6971d6c9673647299ea719a8e02264553ac9c72dd10fd75d51",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'written'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 97,
+            "line": 5635,
+            "start": 88
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra59b13920cc08a6971d6c9673647299ea719a8e02264553ac9c72dd10fd75d51",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5636,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'written'"
+      },
+      "reason": "эквивалентный: Проверка области адреса особым образом обрабатывает только legacy. written и пустая строка проходят один и тот же обход написанного дерева.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:41Z",
+      "digest": "sha256:25d6ee5d12b707dafec03f02c7b47ae65129ce429c13c7df5c7caa416c1786db",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "entry.form !== 'chain'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 35,
+            "line": 5636,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r25d6ee5d12b707dafec03f02c7b47ae65129ce429c13c7df5c7caa416c1786db",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5637,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "entry.form !== 'chain'"
+      },
+      "reason": "непродуктивный: Перед генерацией минимум два хопа и все концы проверяются. Рендер оставляет прямые коннекторы и заявленный путь, а синтаксически неверный результат отсекается записью.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:41Z",
+      "digest": "sha256:51ce1cf604221989d638f9450d15566bba1fff7b8e9659cdf68e1dfb91f7a2fa",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "entry.form !== 'chain' || !presence.intrinsic(entry)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 65,
+            "line": 5636,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r51ce1cf604221989d638f9450d15566bba1fff7b8e9659cdf68e1dfb91f7a2fa",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5637,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "entry.form !== 'chain' || !presence.intrinsic(entry)"
+      },
+      "reason": "непродуктивный: Перед генерацией минимум два хопа и все концы проверяются. Рендер оставляет прямые коннекторы и заявленный путь, а синтаксически неверный результат отсекается записью.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:41Z",
+      "digest": "sha256:7b3d7864daf669d4dac81253d33c05d2c863de33e470a04c597f3b1f23c52adb",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "entry.form !== 'chain' || !presence.intrinsic(entry)",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 65,
+            "line": 5636,
+            "start": 13
+          },
+          "replacement": "entry.form !== 'chain' && !presence.intrinsic(entry)",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7b3d7864daf669d4dac81253d33c05d2c863de33e470a04c597f3b1f23c52adb",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5637,
+        "mutator": "LogicalOperator",
+        "replacement": "entry.form !== 'chain' && !presence.intrinsic(entry)",
+        "source": "entry.form !== 'chain' || !presence.intrinsic(entry)"
+      },
+      "reason": "непродуктивный: Перед генерацией минимум два хопа и все концы проверяются. Рендер оставляет прямые коннекторы и заявленный путь, а синтаксически неверный результат отсекается записью.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:06Z",
+      "digest": "sha256:f721afe9a45a77e74673c2283e19dea0dac50423ec80950562067f342e467c7d",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'step'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 60,
+            "line": 5703,
+            "start": 54
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf721afe9a45a77e74673c2283e19dea0dac50423ec80950562067f342e467c7d",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5704,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'step'"
+      },
+      "reason": "эквивалентный: В writeAuthoredStatement метка step приводит к ветке по умолчанию. После записи только flow и part проверяются отдельными развилками, поэтому пустая метка даёт тот же путь.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:ff9cfe1400cf1551ab848e3a2c498fc39bbf66341d8c75ef6b81db8e28eb7feb",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'written'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 62,
+            "line": 5754,
+            "start": 53
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rff9cfe1400cf1551ab848e3a2c498fc39bbf66341d8c75ef6b81db8e28eb7feb",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5755,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'written'"
+      },
+      "reason": "эквивалентный: Проверка области адреса особым образом обрабатывает только legacy. written и пустая строка проходят один и тот же обход написанного дерева.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
       "date": "2026-12-06T07:47:07Z",
       "digest": "sha256:beef49393da4ab6a528062131a7253e76f754fef5ea2fe2f15217a171fb41e35",
       "fingerprint": {
@@ -38103,6 +40743,94 @@
       },
       "reason": "Copied references keep their order within the transported file, frame, role and spelling. Source-order pairing identifies the same occurrences.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:c72fd04b6c534f5d7d0348f95c760892c89bb99bf8b23faf1d8ecafaa6e7333a",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'written'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 63,
+            "line": 5794,
+            "start": 54
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc72fd04b6c534f5d7d0348f95c760892c89bb99bf8b23faf1d8ecafaa6e7333a",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5795,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'written'"
+      },
+      "reason": "эквивалентный: Проверка области адреса особым образом обрабатывает только legacy. written и пустая строка проходят один и тот же обход написанного дерева.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:7a7d91ac97f68b8f9b17e3c7471371d6d92e48088a52eb1ca2389aa3f360d6a9",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'written'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 40,
+            "line": 5796,
+            "start": 31
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7a7d91ac97f68b8f9b17e3c7471371d6d92e48088a52eb1ca2389aa3f360d6a9",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5797,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'written'"
+      },
+      "reason": "эквивалентный: Проверка области адреса особым образом обрабатывает только legacy. written и пустая строка проходят один и тот же обход написанного дерева.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-06T07:47:07Z",
@@ -38193,6 +40921,138 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-14T18:16:11Z",
+      "digest": "sha256:ff1a628c37ee07adf22d222448630b31a12d52cff74cd2e6930d8c141b6fe1cf",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "oldIndex < index",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 88,
+            "line": 5808,
+            "start": 72
+          },
+          "replacement": "oldIndex <= index",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rff1a628c37ee07adf22d222448630b31a12d52cff74cd2e6930d8c141b6fe1cf",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5809,
+        "mutator": "EqualityOperator",
+        "replacement": "oldIndex <= index",
+        "source": "oldIndex < index"
+      },
+      "reason": "эквивалентный: При равенстве индексов функция уже возвращает undefined. После этой ветки сравнения < и <= дают одинаковый результат.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:20ffec07dfe413f867694814cf86f7775391a363e71ea94fa54065920c79834a",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "sha256:27043fb6b4838ac3e0e7015b047b049769f4c746a7edf2e165b3f08fc172ea63",
+          "gaps": [],
+          "mutator": "BlockStatement",
+          "position": {
+            "end": 6,
+            "line": 5809,
+            "start": 109
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r20ffec07dfe413f867694814cf86f7775391a363e71ea94fa54065920c79834a",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5810,
+        "mutator": "BlockStatement",
+        "replacement": "{}",
+        "source": "sha256:27043fb6b4838ac3e0e7015b047b049769f4c746a7edf2e165b3f08fc172ea63"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:789e03fcb713041012481aade2e19aa0668a50002d9b91d793127c8666ec5e73",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "sha256:afc9e1a851a4b6c825958115778b6453af09b056d75404297d9fab190ccd0fb3",
+          "gaps": [],
+          "mutator": "BlockStatement",
+          "position": {
+            "end": 8,
+            "line": 5811,
+            "start": 57
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r789e03fcb713041012481aade2e19aa0668a50002d9b91d793127c8666ec5e73",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5812,
+        "mutator": "BlockStatement",
+        "replacement": "{}",
+        "source": "sha256:afc9e1a851a4b6c825958115778b6453af09b056d75404297d9fab190ccd0fb3"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
       "date": "2026-12-06T07:47:08Z",
       "digest": "sha256:253572c5e3723413ac5d573a2b3c6adbafa29d112bc6dc3523d523021c972c9c",
       "fingerprint": {
@@ -38237,6 +41097,50 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:04471b2e7629ac0121dcf74ae644824b5400c0106667461912a57157810520cf",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "next === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 31,
+            "line": 5813,
+            "start": 13
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r04471b2e7629ac0121dcf74ae644824b5400c0106667461912a57157810520cf",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5814,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "next === undefined"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
       "date": "2026-12-08T21:16:22Z",
       "digest": "sha256:51c99a892f1e8a2f8f8159ca22111a4bea05064e12c5f378bc334f2a39c95713",
       "fingerprint": {
@@ -38279,6 +41183,358 @@
       },
       "reason": "Only human-readable rejection text changes. The same field-specific InvalidWriteError, unchanged input and no publication remain.",
       "run": "likec4-mutator-mutation-20261208-191540-a9ff"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:2d86a3fee74fc0ab75469e0d43599cd43c9be26981c932b3872902ab05b6150d",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!current || old.kind !== current.kind",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 50,
+            "line": 5815,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2d86a3fee74fc0ab75469e0d43599cd43c9be26981c932b3872902ab05b6150d",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5816,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!current || old.kind !== current.kind"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:5ca2fdc9f4d6a55c0c26611262926d3e2b86a6e42d711197b8ae9ed66b459ebf",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!current || old.kind !== current.kind || old.kindForm !== current.kindForm ||\n            !sameReferenceLocation(old.declaration, current.declaration, carry)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 80,
+            "line": 5815,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r5ca2fdc9f4d6a55c0c26611262926d3e2b86a6e42d711197b8ae9ed66b459ebf",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5816,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!current || old.kind !== current.kind || old.kindForm !== current.kindForm ||\n            !sameReferenceLocation(old.declaration, current.declaration, carry)"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:7da0e07d628657b68cbb5faa6df7d2c5df9b814ebd2cdc15070c50927a8e53db",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "old.kindForm !== current.kindForm",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 87,
+            "line": 5815,
+            "start": 54
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7da0e07d628657b68cbb5faa6df7d2c5df9b814ebd2cdc15070c50927a8e53db",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5816,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "old.kindForm !== current.kindForm"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:a5eec361ca1c6b1f0400c53c959864d746bd2fa4d21f39a786f6630540467754",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!current || old.kind !== current.kind || old.kindForm !== current.kindForm ||\n            !sameReferenceLocation(old.declaration, current.declaration, carry)",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 80,
+            "line": 5815,
+            "start": 13
+          },
+          "replacement": "(!current || old.kind !== current.kind || old.kindForm !== current.kindForm) && !sameReferenceLocation(old.declaration, current.declaration, carry)",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra5eec361ca1c6b1f0400c53c959864d746bd2fa4d21f39a786f6630540467754",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5816,
+        "mutator": "LogicalOperator",
+        "replacement": "(!current || old.kind !== current.kind || old.kindForm !== current.kindForm) && !sameReferenceLocation(old.declaration, current.declaration, carry)",
+        "source": "!current || old.kind !== current.kind || old.kindForm !== current.kindForm ||\n            !sameReferenceLocation(old.declaration, current.declaration, carry)"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:abe680030da8e18eb0f43fa31901e97a5f11ed2d15d797bd78518a7cef57d82a",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "old.kind !== current.kind",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 50,
+            "line": 5815,
+            "start": 25
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rabe680030da8e18eb0f43fa31901e97a5f11ed2d15d797bd78518a7cef57d82a",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5816,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "old.kind !== current.kind"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:accaafcc3a0522fb793ff72a87b102f014775c15fc77799712b13bc24439cb22",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!current || old.kind !== current.kind",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 50,
+            "line": 5815,
+            "start": 13
+          },
+          "replacement": "!current && old.kind !== current.kind",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "raccaafcc3a0522fb793ff72a87b102f014775c15fc77799712b13bc24439cb22",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5816,
+        "mutator": "LogicalOperator",
+        "replacement": "!current && old.kind !== current.kind",
+        "source": "!current || old.kind !== current.kind"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:d8cb2b2e5278c02f97427b79bedf7e1ca94ede429bf2d2e2b2516c771093c99e",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!current || old.kind !== current.kind || old.kindForm !== current.kindForm",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 87,
+            "line": 5815,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd8cb2b2e5278c02f97427b79bedf7e1ca94ede429bf2d2e2b2516c771093c99e",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5816,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!current || old.kind !== current.kind || old.kindForm !== current.kindForm"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:42Z",
+      "digest": "sha256:ee3374e74ab92eb2570a599767586df6fccd14b5edff65e1aadd1ee7734f0138",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!current || old.kind !== current.kind || old.kindForm !== current.kindForm",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 87,
+            "line": 5815,
+            "start": 13
+          },
+          "replacement": "(!current || old.kind !== current.kind) && old.kindForm !== current.kindForm",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ree3374e74ab92eb2570a599767586df6fccd14b5edff65e1aadd1ee7734f0138",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5816,
+        "mutator": "LogicalOperator",
+        "replacement": "(!current || old.kind !== current.kind) && old.kindForm !== current.kindForm",
+        "source": "!current || old.kind !== current.kind || old.kindForm !== current.kindForm"
+      },
+      "reason": "непродуктивный: Штатная вырезка хопа сохраняет коннекторы всех выживших хопов, их порядок и объявления видов связи. Локации объявлений переносятся по карте правки, число хопов проверяется независимо.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-08T21:16:22Z",
@@ -38763,6 +42019,50 @@
       },
       "reason": "The same unique written owner id was indexed before and reappears in the staged file, since the operation only inserts an ordinary implicit relation in its body and does not change declarations.",
       "run": "likec4-mutator-mutation-20261208-191540-a9ff"
+    },
+    {
+      "date": "2026-12-14T18:16:09Z",
+      "digest": "sha256:e35377ef924b06efee46ede27d3db712198b8d5f87caa7560ac1da32bdde9f8d",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "error instanceof InvalidWriteError",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 45,
+            "line": 5836,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re35377ef924b06efee46ede27d3db712198b8d5f87caa7560ac1da32bdde9f8d",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5837,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "error instanceof InvalidWriteError"
+      },
+      "reason": "непродуктивный: В этом сравнении результат меняется только для внутреннего исключения другого класса. Штатные ошибки адреса или авторской проверки имеют тип InvalidWriteError.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-08T21:16:28Z",
@@ -39555,6 +42855,94 @@
       },
       "reason": "The moved tree has at least its root name. Every name is cut, so neither traversal finds a retained token.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-14T18:16:08Z",
+      "digest": "sha256:faca2207b02a6759bf01ef9e9a6d59ccd4976d6269f00afde84f1bdb964dd979",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'written'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 79,
+            "line": 5850,
+            "start": 70
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rfaca2207b02a6759bf01ef9e9a6d59ccd4976d6269f00afde84f1bdb964dd979",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5851,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'written'"
+      },
+      "reason": "эквивалентный: Проверка области адреса особым образом обрабатывает только legacy. written и пустая строка проходят один и тот же обход написанного дерева.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:12Z",
+      "digest": "sha256:fad3725682dab61b55fa50eb5a67cf7d76a885f8b27790a4361307765739f53d",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "this.validateActivatedViewSteps(view, resolver, hopField);",
+          "gaps": [],
+          "mutator": "CallExpression",
+          "position": {
+            "end": 65,
+            "line": 5853,
+            "start": 7
+          },
+          "replacement": ";",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rfad3725682dab61b55fa50eb5a67cf7d76a885f8b27790a4361307765739f53d",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 5854,
+        "mutator": "CallExpression",
+        "replacement": ";",
+        "source": "this.validateActivatedViewSteps(view, resolver, hopField);"
+      },
+      "reason": "непродуктивный: Вставка и удаление требуют исходный intrinsic и проверяют сохранение эффективного вклада оставшихся хопов. Другие операторы и активность содержащих частей от такой правки не меняются.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-06T07:47:14Z",
@@ -41403,6 +44791,446 @@
       },
       "reason": "The preflight requires both final endpoint declarations to be reader-visible, and the identity edit changes no deployment declaration or resolver scope. Staged endpoint and original-container proofs already cover preservation of that reader-visible pair.",
       "run": "likec4-mutator-mutation-20261208-191540-a9ff"
+    },
+    {
+      "date": "2026-12-14T18:16:13Z",
+      "digest": "sha256:c0df1d2c1b9c6c99d526ba35a903b6f31e2f88489ec035fafda8e1a9672da318",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "candidate.node.$cstNode?.offset",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 83,
+            "line": 6234,
+            "start": 52
+          },
+          "replacement": "candidate.node.$cstNode.offset",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc0df1d2c1b9c6c99d526ba35a903b6f31e2f88489ec035fafda8e1a9672da318",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6235,
+        "mutator": "OptionalChaining",
+        "replacement": "candidate.node.$cstNode.offset",
+        "source": "candidate.node.$cstNode?.offset"
+      },
+      "reason": "непродуктивный: После успешного разбора переносимого полного тела и поиска точного пути кандидат имеет CST шага или span части. Отсутствующая граница здесь означала бы сбой внутренней подготовки.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:13Z",
+      "digest": "sha256:53984457dff5fab883daa954cbb9fcc6bcfa3b6fbb28fc3f28f0c5c4a79e7648",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'form'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 17,
+            "line": 6235,
+            "start": 11
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r53984457dff5fab883daa954cbb9fcc6bcfa3b6fbb28fc3f28f0c5c4a79e7648",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6236,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'form'"
+      },
+      "reason": "эквивалентный: Во вторую ветку определения candidateStart попадает только исходная часть. Там candidate всегда получен из stepPartAt и не имеет form.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:13Z",
+      "digest": "sha256:d1c7edd96ff8794e9817305267cbdda723b1f36a2b7a005005c056cfa93bc785",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "candidate.span?.offset",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 67,
+            "line": 6235,
+            "start": 45
+          },
+          "replacement": "candidate.span.offset",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd1c7edd96ff8794e9817305267cbdda723b1f36a2b7a005005c056cfa93bc785",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6236,
+        "mutator": "OptionalChaining",
+        "replacement": "candidate.span.offset",
+        "source": "candidate.span?.offset"
+      },
+      "reason": "непродуктивный: После успешного разбора переносимого полного тела и поиска точного пути кандидат имеет CST шага или span части. Отсутствующая граница здесь означала бы сбой внутренней подготовки.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:14Z",
+      "digest": "sha256:ce305b7d040c829485d31b69d31a0ff9bf759002ce0570c98fdba267e11fcde8",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rendered?.offsetOf",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 51,
+            "line": 6236,
+            "start": 33
+          },
+          "replacement": "rendered.offsetOf",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rce305b7d040c829485d31b69d31a0ff9bf759002ce0570c98fdba267e11fcde8",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6237,
+        "mutator": "OptionalChaining",
+        "replacement": "rendered.offsetOf",
+        "source": "rendered?.offsetOf"
+      },
+      "reason": "эквивалентный: Публичные перемещения передают render в подготовку вставки, он синхронно заполняет rendered до парного сопоставления.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:43Z",
+      "digest": "sha256:112cc2845cbd482b39ec5e891b0dd652541cb273b2242b688b4971b3b989a4f6",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!original || start === undefined || candidateStart === undefined",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 75,
+            "line": 6237,
+            "start": 11
+          },
+          "replacement": "(!original || start === undefined) && candidateStart === undefined",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r112cc2845cbd482b39ec5e891b0dd652541cb273b2242b688b4971b3b989a4f6",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6238,
+        "mutator": "LogicalOperator",
+        "replacement": "(!original || start === undefined) && candidateStart === undefined",
+        "source": "!original || start === undefined || candidateStart === undefined"
+      },
+      "reason": "непродуктивный: У исходной части или шага есть исходный диапазон, рендер сохраняет якорь первого токена, а после успешного разбора кандидат имеет CST или span. Эта проверка ловит сбой внутреннего сопоставления.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:43Z",
+      "digest": "sha256:139c2cac8e1ad43ddf3605ab1dc630fbab58319c88ff80556857da9c31631f9b",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!original || start === undefined || candidateStart === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 75,
+            "line": 6237,
+            "start": 11
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r139c2cac8e1ad43ddf3605ab1dc630fbab58319c88ff80556857da9c31631f9b",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6238,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!original || start === undefined || candidateStart === undefined"
+      },
+      "reason": "непродуктивный: У исходной части или шага есть исходный диапазон, рендер сохраняет якорь первого токена, а после успешного разбора кандидат имеет CST или span. Эта проверка ловит сбой внутреннего сопоставления.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:43Z",
+      "digest": "sha256:55f9d464f260ffacce242f56224dd2c9caca31ceb57174ea37ba87704366f9e3",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "candidateStart === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 75,
+            "line": 6237,
+            "start": 47
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r55f9d464f260ffacce242f56224dd2c9caca31ceb57174ea37ba87704366f9e3",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6238,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "candidateStart === undefined"
+      },
+      "reason": "непродуктивный: У исходной части или шага есть исходный диапазон, рендер сохраняет якорь первого токена, а после успешного разбора кандидат имеет CST или span. Эта проверка ловит сбой внутреннего сопоставления.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:43Z",
+      "digest": "sha256:60ed5ac9709bfaea03f776c96d1ae79d017784d44e9b182bcc9cd01490c31a4e",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "start === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 43,
+            "line": 6237,
+            "start": 24
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r60ed5ac9709bfaea03f776c96d1ae79d017784d44e9b182bcc9cd01490c31a4e",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6238,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "start === undefined"
+      },
+      "reason": "непродуктивный: У исходной части или шага есть исходный диапазон, рендер сохраняет якорь первого токена, а после успешного разбора кандидат имеет CST или span. Эта проверка ловит сбой внутреннего сопоставления.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:43Z",
+      "digest": "sha256:908040bd916502194c1829960c5acb7fab5b0f13b0aba59ad30a1d857fa5e673",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!original || start === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 43,
+            "line": 6237,
+            "start": 11
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r908040bd916502194c1829960c5acb7fab5b0f13b0aba59ad30a1d857fa5e673",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6238,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!original || start === undefined"
+      },
+      "reason": "непродуктивный: У исходной части или шага есть исходный диапазон, рендер сохраняет якорь первого токена, а после успешного разбора кандидат имеет CST или span. Эта проверка ловит сбой внутреннего сопоставления.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:43Z",
+      "digest": "sha256:9ad4edcaae5b2c0bfe6a0517ca014f9dcab10674759293bf821aebd5e93a2973",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e58bc42a82f76c38f36d3dad2c97e506dd2d8b803f44764048b2e738ee8b8f89",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!original || start === undefined",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 43,
+            "line": 6237,
+            "start": 11
+          },
+          "replacement": "!original && start === undefined",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9ad4edcaae5b2c0bfe6a0517ca014f9dcab10674759293bf821aebd5e93a2973",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 6238,
+        "mutator": "LogicalOperator",
+        "replacement": "!original && start === undefined",
+        "source": "!original || start === undefined"
+      },
+      "reason": "непродуктивный: У исходной части или шага есть исходный диапазон, рендер сохраняет якорь первого токена, а после успешного разбора кандидат имеет CST или span. Эта проверка ловит сбой внутреннего сопоставления.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-06T07:47:17Z",
@@ -49807,6 +53635,358 @@
       },
       "reason": "Drops descriptive prose while preserving the same InvalidWriteError on the step target and refusing the edit.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-14T18:16:43Z",
+      "digest": "sha256:36d1393a62f1cad4776409774383c1109f957b90cbe7413c372a6323fe8a0c83",
+      "fingerprint": {
+        "file": "src/mutator/step-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8fc25d8f2f25ed2bb8570e89e3df4ba371342ee05077b2e307cb8def095e92db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!part.span || !cst",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 25,
+            "line": 549,
+            "start": 7
+          },
+          "replacement": "!part.span && !cst",
+          "scope": null,
+          "tree": "src/mutator/step-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/step-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r36d1393a62f1cad4776409774383c1109f957b90cbe7413c372a6323fe8a0c83",
+      "readable": {
+        "file": "src/mutator/step-ops.ts",
+        "line": 550,
+        "mutator": "LogicalOperator",
+        "replacement": "!part.span && !cst",
+        "source": "!part.span || !cst"
+      },
+      "reason": "непродуктивный: moveViewFlowPart уже проверяет, что у исходной части есть span. readStepPart строит span из ключевого слова CST и закрывающей скобки, поэтому CST существует.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:43Z",
+      "digest": "sha256:f8a9c7f24f41ad2a211af3fbfa9473568a26475469710c0e597d3b262f88f055",
+      "fingerprint": {
+        "file": "src/mutator/step-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8fc25d8f2f25ed2bb8570e89e3df4ba371342ee05077b2e307cb8def095e92db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!part.span || !cst",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 25,
+            "line": 549,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/step-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/step-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf8a9c7f24f41ad2a211af3fbfa9473568a26475469710c0e597d3b262f88f055",
+      "readable": {
+        "file": "src/mutator/step-ops.ts",
+        "line": 550,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!part.span || !cst"
+      },
+      "reason": "непродуктивный: moveViewFlowPart уже проверяет, что у исходной части есть span. readStepPart строит span из ключевого слова CST и закрывающей скобки, поэтому CST существует.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:15Z",
+      "digest": "sha256:58ad6111f4e85ad4cbc24aa6c0115844ef35bdfc00853acb79144163f41a1a63",
+      "fingerprint": {
+        "file": "src/mutator/step-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8fc25d8f2f25ed2bb8570e89e3df4ba371342ee05077b2e307cb8def095e92db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "offset - 1",
+          "gaps": [],
+          "mutator": "ArithmeticOperator",
+          "position": {
+            "end": 58,
+            "line": 554,
+            "start": 48
+          },
+          "replacement": "offset + 1",
+          "scope": null,
+          "tree": "src/mutator/step-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/step-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r58ad6111f4e85ad4cbc24aa6c0115844ef35bdfc00853acb79144163f41a1a63",
+      "readable": {
+        "file": "src/mutator/step-ops.ts",
+        "line": 555,
+        "mutator": "ArithmeticOperator",
+        "replacement": "offset + 1",
+        "source": "offset - 1"
+      },
+      "reason": "эквивалентный: Переносимая строка начинается ключевым словом или знаком комментария. При поиске перевода строки через offset + 1 остаётся тот же разделитель.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:16Z",
+      "digest": "sha256:21e4f2284754e741794393efc3011634d9fc588fc218cf27abe3cc885400d1e2",
+      "fingerprint": {
+        "file": "src/mutator/step-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8fc25d8f2f25ed2bb8570e89e3df4ba371342ee05077b2e307cb8def095e92db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "/^[ \\t]*/",
+          "gaps": [],
+          "mutator": "Regex",
+          "position": {
+            "end": 25,
+            "line": 555,
+            "start": 16
+          },
+          "replacement": "/[ \\t]*/",
+          "scope": null,
+          "tree": "src/mutator/step-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/step-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r21e4f2284754e741794393efc3011634d9fc588fc218cf27abe3cc885400d1e2",
+      "readable": {
+        "file": "src/mutator/step-ops.ts",
+        "line": 556,
+        "mutator": "Regex",
+        "replacement": "/[ \\t]*/",
+        "source": "/^[ \\t]*/"
+      },
+      "reason": "эквивалентный: Незаякоренный поиск нуля или более пробелов и табуляций тоже берёт совпадение, начиная с первого символа хвоста.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:17Z",
+      "digest": "sha256:45833fb8babc84641f0395925d8d664b265ce5107b6663824b5d9824596525e2",
+      "fingerprint": {
+        "file": "src/mutator/step-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8fc25d8f2f25ed2bb8570e89e3df4ba371342ee05077b2e307cb8def095e92db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "after === fullText.length",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 45,
+            "line": 557,
+            "start": 20
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/step-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/step-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r45833fb8babc84641f0395925d8d664b265ce5107b6663824b5d9824596525e2",
+      "readable": {
+        "file": "src/mutator/step-ops.ts",
+        "line": 558,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "after === fullText.length"
+      },
+      "reason": "непродуктивный: Часть на физическом EOF оставляет незакрытый динамический вид и views. Такая запись отсекается проверкой парсера.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:17Z",
+      "digest": "sha256:ffe3cdc1ac99ac77e5945e3f80ab1ca02607ad17926a25d6d5bccf3b94d6bab3",
+      "fingerprint": {
+        "file": "src/mutator/step-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8fc25d8f2f25ed2bb8570e89e3df4ba371342ee05077b2e307cb8def095e92db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "step.left?.modelElement",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 66,
+            "line": 782,
+            "start": 43
+          },
+          "replacement": "step.left.modelElement",
+          "scope": null,
+          "tree": "src/mutator/step-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/step-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rffe3cdc1ac99ac77e5945e3f80ab1ca02607ad17926a25d6d5bccf3b94d6bab3",
+      "readable": {
+        "file": "src/mutator/step-ops.ts",
+        "line": 783,
+        "mutator": "OptionalChaining",
+        "replacement": "step.left.modelElement",
+        "source": "step.left?.modelElement"
+      },
+      "reason": "непродуктивный: Для последующего хопа без собственного left всегда передаётся предыдущая правая ссылка. Прямой доступ к left в этой ветке не исполняется.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:18Z",
+      "digest": "sha256:c629571717e9ee460515648c8dab728ca390ae3836e15ba7489a4a2ffbd1d5c3",
+      "fingerprint": {
+        "file": "src/mutator/step-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8fc25d8f2f25ed2bb8570e89e3df4ba371342ee05077b2e307cb8def095e92db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "step.right?.modelElement",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 55,
+            "line": 783,
+            "start": 31
+          },
+          "replacement": "step.right.modelElement",
+          "scope": null,
+          "tree": "src/mutator/step-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/step-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc629571717e9ee460515648c8dab728ca390ae3836e15ba7489a4a2ffbd1d5c3",
+      "readable": {
+        "file": "src/mutator/step-ops.ts",
+        "line": 784,
+        "mutator": "OptionalChaining",
+        "replacement": "step.right.modelElement",
+        "source": "step.right?.modelElement"
+      },
+      "reason": "непродуктивный: У написанного хопа, дошедшего до авторской проверки после успешного разбора, есть обязательный правый ElementRef. Потеря выражения на синтаксическом уровне отсекается при записи.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
+      "date": "2026-12-14T18:16:18Z",
+      "digest": "sha256:a4802816b3b74784c74a4bd3584bad2d9a64037c90afcf420202741b4fe85bed",
+      "fingerprint": {
+        "file": "src/mutator/step-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8fc25d8f2f25ed2bb8570e89e3df4ba371342ee05077b2e307cb8def095e92db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 84,
+            "line": 793,
+            "start": 82
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/mutator/step-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/step-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra4802816b3b74784c74a4bd3584bad2d9a64037c90afcf420202741b4fe85bed",
+      "readable": {
+        "file": "src/mutator/step-ops.ts",
+        "line": 794,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "эквивалентный: Для хопа без custom список с примитивной строкой проходит activatedStepProperty без распознанного свойства и ничего не проверяет.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-14T10:44:06Z",
@@ -81181,6 +85361,50 @@
       "run": "likec4-mutator-mutation-20261213-035426-8bb1-p2"
     },
     {
+      "date": "2026-12-14T18:16:19Z",
+      "digest": "sha256:a06d955daf94de8e7bce13115c0936c56e350e329f64e0e9d9a507a3e3c3a135",
+      "fingerprint": {
+        "file": "src/operations/run-operation.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4af737ed0ab2d6a4b83f43da85031ec639ccd299c7e975560479bff46458497a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.steps === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 42,
+            "line": 148,
+            "start": 21
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/operations/run-operation.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/operations/run-operation.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra06d955daf94de8e7bce13115c0936c56e350e329f64e0e9d9a507a3e3c3a135",
+      "readable": {
+        "file": "src/operations/run-operation.ts",
+        "line": 149,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "m.steps === undefined"
+      },
+      "reason": "эквивалентный: При отсутствующем steps добавляется свойство со значением undefined. addView передаёт то же undefined в проверку и пропускает запись операторов.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
+    },
+    {
       "date": "2026-12-14T10:44:18Z",
       "digest": "sha256:a4a14837c6da421a3e66199c7dd908d3b3d08b13e23f27e38aefd4a20358669c",
       "fingerprint": {
@@ -81443,6 +85667,50 @@
       },
       "reason": "addGlobalTarget reads the before option only after comparing it with undefined, so passing an explicit undefined equals omitting it.",
       "run": "likec4-mutator-mutation-20261214-060330-047e"
+    },
+    {
+      "date": "2026-12-14T18:16:19Z",
+      "digest": "sha256:3e0c95c8dec0dff5672635481e0f415fe7f26e9fc87827d6346275f321e2127c",
+      "fingerprint": {
+        "file": "src/operations/run-operation.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4af737ed0ab2d6a4b83f43da85031ec639ccd299c7e975560479bff46458497a",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "mutation.path === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 96,
+            "line": 343,
+            "start": 69
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/operations/run-operation.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/operations/run-operation.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r3e0c95c8dec0dff5672635481e0f415fe7f26e9fc87827d6346275f321e2127c",
+      "readable": {
+        "file": "src/operations/run-operation.ts",
+        "line": 344,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "mutation.path === undefined"
+      },
+      "reason": "эквивалентный: addViewChain читает opts.path. Пустой объект и объект с path: undefined запускают один и тот же выбор места по умолчанию.",
+      "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
       "date": "2026-12-06T07:36:42Z",
