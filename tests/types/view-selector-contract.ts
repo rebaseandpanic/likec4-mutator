@@ -13,7 +13,8 @@ type Assignable<A extends B, B> = A;
 type SelectingOp =
   | 'updateView' | 'removeView' | 'addViewRule' | 'replaceViewRule' | 'updateViewRule' | 'moveViewRule' | 'removeViewRule'
   | 'addViewFlow' | 'addViewFlowPart' | 'updateViewFlow' | 'updateViewFlowPart' | 'removeViewFlowPart'
-  | 'addViewStep' | 'updateViewStep' | 'moveViewStep' | 'removeViewStep' | 'addViewParallel' | 'addViewChain';
+  | 'addViewStep' | 'updateViewStep' | 'moveViewStep' | 'removeViewStep' | 'addViewParallel'
+  | 'addViewChain' | 'addViewChainSegment';
 
 /** The selector parameter of each selecting method and the `id` of its mutation. */
 type SelectorOf<Op extends SelectingOp> = Parameters<LikeC4Mutator[Op]>[0];

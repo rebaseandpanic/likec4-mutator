@@ -28,7 +28,10 @@ import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js'
 import type { DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
-import { checkViewChainSpec, type ViewChainSpec } from './mutator/chain-ops.js';
+import {
+  checkChainSegmentInput, checkViewChainSpec, type ViewChainAddress, type ViewChainFirstSegmentSpec,
+  type ViewChainSegmentSpec, type ViewChainSpec,
+} from './mutator/chain-ops.js';
 import { checkViewSelector } from './mutator/view-address.js';
 import {
   checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkStructuredStep, checkViewFlowPartSpec, checkViewFlowSpec,
@@ -506,6 +509,14 @@ export interface AddViewChainMutation {
   id: ViewSelector;
   chain: ViewChainSpec;
   path?: number[];
+}
+
+export interface AddViewChainSegmentMutation {
+  op: 'addViewChainSegment';
+  id: ViewSelector;
+  address: ViewChainAddress;
+  at: number;
+  segment: ViewChainFirstSegmentSpec | ViewChainSegmentSpec;
 }
 
 export interface UpdateViewStepMutation {
@@ -998,6 +1009,7 @@ export type Mutation =
   | RemoveViewFlowPartMutation
   | AddViewStepMutation
   | AddViewChainMutation
+  | AddViewChainSegmentMutation
   | UpdateViewStepMutation
   | MoveViewStepMutation
   | RemoveViewStepMutation
@@ -1206,6 +1218,7 @@ export function mutationFieldPath(op: Mutation['op'], path: string, field: strin
   if ((op === 'updateViewStep' || op === 'removeViewStep') && ['path', 'segment', 'text'].includes(field)) jsonField = `address.${field}`;
   if ((op === 'updateViewFlow' || op === 'updateViewFlowPart' || op === 'removeViewFlowPart') &&
       (field === 'path' || field === 'text')) jsonField = `address.${field}`;
+  if (op === 'addViewChainSegment' && (field === 'path' || field === 'text')) jsonField = `address.${field}`;
   if (op === 'moveViewStep' && ['segment', 'text'].includes(field)) jsonField = `from.${field}`;
   return `${path}.${jsonField}`;
 }
@@ -1628,6 +1641,14 @@ function requireStepAddress(obj: JsonObject, key: string, path: string): void {
       `expected a non-negative integer, got ${typeof address.segment === 'number' ? address.segment : describeValue(address.segment)}`,
     );
   }
+  optionalString(address, 'text', at);
+}
+
+function requireChainAddress(obj: JsonObject, path: string): void {
+  const address = objectAt(obj, 'address', path, 'a chain address { path, text? }', true)!;
+  const at = `${path}.address`;
+  rejectUnknownFields(address, ['path', 'text'], at, 'a chain address');
+  pathAt(address, 'path', at, true);
   optionalString(address, 'text', at);
 }
 
@@ -2068,6 +2089,7 @@ export const MUTATION_FIELDS = {
   removeViewFlowPart: { id: reqView, address: reqJson },
   addViewStep: { id: reqView, step: reqJson, path: json },
   addViewChain: { id: reqView, chain: reqJson, path: json },
+  addViewChainSegment: { id: reqView, address: reqJson, at: { kind: 'number', required: true }, segment: reqJson },
   updateViewStep: { id: reqView, address: reqJson, patch: reqJson },
   moveViewStep: { id: reqView, from: reqJson, to: reqJson },
   removeViewStep: { id: reqView, address: reqJson },
@@ -2676,6 +2698,11 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'addViewChain':
       formChecks(m.op, path, () => checkViewChainSpec(m.chain, 'chain'));
       pathAt(m, 'path', path, false);
+      return;
+    case 'addViewChainSegment':
+      requireChainAddress(m, path);
+      if (!isIndex(m.at)) throw new MutationsFileError(`${path}.at`, 'expected a non-negative integer');
+      formChecks(m.op, path, () => checkChainSegmentInput(m.segment, 'segment', m.at === 0));
       return;
     case 'updateViewStep':
       requireStepAddress(m, 'address', path);

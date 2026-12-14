@@ -1,12 +1,14 @@
+import type { ParsedDocument } from '../parser/types.js';
 import type { ViewStepInfo } from '../query/types.js';
-import type { ViewDeclaration } from '../query/view-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewStepStatementEntry } from '../query/view-index.js';
 import { buildViewSteps } from '../query/view-query.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { generateChainHop, generateStep, type GenerateStepOpts } from './codegen.js';
 import { FIRST_CHAIN_SEGMENT_KEYS, LATER_CHAIN_SEGMENT_KEYS, checkStructuredStepInput, fields, record } from './flow-ops.js';
-import { checkForwardViewHop, type ViewStepSpec } from './step-ops.js';
-import type { LineEnding } from './text-edit.js';
+import { getNodeIndent } from './indent.js';
+import { checkForwardViewHop, writtenStep, type StepUpdate, type ViewStepSpec } from './step-ops.js';
+import { lineEndingOf, type LineEnding } from './text-edit.js';
 import { InvalidWriteError } from './write-checks.js';
 
 export type ViewChainFirstSegmentSpec = Omit<ViewStepSpec, 'direction'>;
@@ -90,6 +92,20 @@ export function renderViewChain([first, ...later]: readonly [CheckedHop, ...Chec
     + later.map((hop) => generateChainHop({ ...hop, indent }, eol)).join('');
 }
 
+/** Write the new hop at its boundary and leave the following connector and body intact. */
+export function insertHopEdits(doc: ParsedDocument, statement: ViewStepStatementEntry, at: number, hop: CheckedHop): StepUpdate {
+  const indent = getNodeIndent(statement.node, doc.fullText);
+  const eol = lineEndingOf(doc.fullText);
+  if (at > 0) {
+    const offset = statement.segments[at - 1]!.end;
+    return { edits: [{ offset, end: offset, newText: generateChainHop({ ...hop, indent }, eol) }], removed: new Set() };
+  }
+  const source = writtenStep(statement.segments[0]!.node).left?.modelElement as ViewAstNode | undefined;
+  if (!source?.$cstNode) throw new InvalidWriteError('address', 'the chain has no written source range');
+  const { offset, end } = source.$cstNode;
+  return { edits: [{ offset, end, newText: generateStep({ ...hop, indent }, eol).slice(indent.length) }], removed: new Set([source]) };
+}
+
 /** Read the written directions at a leaf, including in an inactive flow body. */
 export function chainHopsAt(view: ViewDeclaration, resolver: ViewReferenceResolver, path: readonly number[]): ViewStepInfo['direction'][] {
   let statements = buildViewSteps(view, resolver);
@@ -122,6 +138,13 @@ export function chainHopsAt(view: ViewDeclaration, resolver: ViewReferenceResolv
 interface ChainHopState {
   directions: readonly ViewStepInfo['direction'][];
   effective: boolean;
+}
+
+export function chainHopState(view: ViewDeclaration, resolver: ViewReferenceResolver, statement: ViewStepStatementEntry): ChainHopState {
+  return {
+    directions: chainHopsAt(view, resolver, statement.path),
+    effective: resolver.stepContribution(view).effective(statement),
+  };
 }
 
 /** Compare each surviving old hop to its position after the edit. */

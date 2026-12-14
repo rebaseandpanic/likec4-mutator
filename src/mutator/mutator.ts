@@ -281,7 +281,9 @@ import {
 import { containerAllows, viewContainer } from './rule-specs.js';
 import {
   checkActivatedStep,
+  checkForwardViewHop,
   checkViewStep,
+  checkWrittenHop,
   flowTitleEdits,
   flowRemoval,
   insertStepEdits,
@@ -321,7 +323,10 @@ import {
   type ViewAuthoredFlowSpec,
   type ViewFlowTitlePatch,
 } from './flow-ops.js';
-import { checkViewChain, checkViewChainSpec, renderViewChain, type ViewChainSpec } from './chain-ops.js';
+import {
+  chainHopState, checkChainAddress, checkChainSegmentInput, checkSurvivingHops, checkViewChain, checkViewChainSpec,
+  insertHopEdits, renderViewChain, type ViewChainAddress, type ViewChainFirstSegmentSpec, type ViewChainSegmentSpec, type ViewChainSpec,
+} from './chain-ops.js';
 import { blockInsertEdit, chooseBlockPlacement, viewsBlockByFolder, viewsFolder, type BlockPlacement } from './block-placement.js';
 import {
   addGlobalRuleEdits,
@@ -5584,6 +5589,84 @@ export class LikeC4Mutator {
     const doc = this.document(this.viewFile(view));
     const render = renderViewChain(hops, lineEndingOf(doc.fullText));
     return this.insertAuthoredStatement(view, render, insertion, path, 'chain', 'chain', [{ path: [], field: 'chain' }]);
+  }
+
+  /**
+   * Insert a hop at boundary `at` of the chain addressed by `{ path, text? }`.
+   * At boundary zero give `segment.source` as well as `segment.target`.
+   * At later boundaries the previous hop's target is the new hop's source.
+   * The next hop, when present, starts at the new target and keeps its text.
+   *
+   * Rejected without changes: an invalid view or a read-only file (`id` or
+   * its selector field), a malformed address, stale guard or a dropped chain
+   * (`address`, `path`, `text` or `address.<field>`), or an invalid new hop
+   * (`segment` or `segment.<field>`). `at` reports an invalid boundary, an
+   * invalid rebound hop, a change in a surviving hop's direction or
+   * contribution, invalid activated content, or a rejected file edit.
+   *
+   * @returns `{ changedFiles }` containing the view's file.
+   */
+  addViewChainSegment(
+    id: ViewSelector, address: ViewChainAddress, at: number, segment: ViewChainFirstSegmentSpec | ViewChainSegmentSpec,
+  ): ViewWriteResult {
+    const view = this.selectDynamicView(id);
+    const file = this.viewFile(view);
+    this.requireEditable(file, 'id');
+    checkChainAddress(address);
+    const resolver = this.viewResolver();
+    const statement = this.intrinsicChainAt(view, resolver, address);
+    if (!Number.isInteger(at) || at < 0 || at > statement.segments.length) {
+      throw new InvalidWriteError('at', 'expected a hop boundary from 0 through the chain length');
+    }
+    let source: string;
+    if (at === 0) {
+      checkChainSegmentInput(segment, 'segment', true);
+      source = segment.source;
+    } else {
+      checkChainSegmentInput(segment, 'segment', false);
+      source = resolveFqnRef(writtenStep(statement.segments[at - 1]!.node).right.modelElement);
+    }
+    const checked = checkForwardViewHop(view, segment, source, resolver, this.workspace, 'segment');
+    const following = statement.segments[at];
+    if (following) this.checkReboundChainHop(view, resolver, checked.target, following.node, 'at');
+    const { edits, removed } = insertHopEdits(this.document(file), statement, at, checked);
+    return this.writeChainHopEdits(view, resolver, statement, edits, removed, 'at', (index) => index < at ? index : index + 1);
+  }
+
+  private intrinsicChainAt(view: ViewDeclaration, resolver: ViewReferenceResolver, address: ViewChainAddress): ViewStepStatementEntry {
+    const { statement } = stepAt(view, address, '', 'written');
+    if (statement.form !== 'chain') throw new InvalidWriteError('path', 'expected the address of a chain');
+    if (!resolver.stepContribution(view).intrinsic(statement)) {
+      throw new InvalidWriteError('address', 'the chain does not contribute on its own');
+    }
+    return statement;
+  }
+
+  private checkReboundChainHop(
+    view: ViewDeclaration, resolver: ViewReferenceResolver, source: string, node: ViewAstNode, field: string,
+  ): void {
+    try {
+      checkWrittenHop(view, source, node, resolver, this.workspace, field);
+    } catch (error) {
+      if (error instanceof InvalidWriteError) throw new InvalidWriteError(field, error.detail);
+      throw error;
+    }
+  }
+
+  private writeChainHopEdits(
+    view: ViewDeclaration, resolver: ViewReferenceResolver, statement: ViewStepStatementEntry,
+    edits: TextEdit[], removed: ReadonlySet<object>, field: string, map: (oldIndex: number) => number | undefined,
+  ): ViewWriteResult {
+    const file = this.viewFile(view);
+    const before = chainHopState(view, resolver, statement);
+    this.writeViewEdits(file, edits, removed, field, undefined, () => {
+      const updated = this.selectDynamicView(view.id!);
+      const after = stepAt(updated, { path: statement.path }, field, 'written').statement;
+      checkSurvivingHops(before, chainHopState(updated, this.viewResolver(), after), map, field);
+      this.validateActivatedViewSteps(view, resolver, field);
+      return {};
+    });
+    return { changedFiles: [file] };
   }
 
   /**
