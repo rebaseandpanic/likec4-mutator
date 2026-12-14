@@ -59,6 +59,17 @@ describe('chain rendering (row 4)', SLOW, () => {
     ] });
   });
 
+  it('keeps a chain connector forward when a segment inherits a step direction', () => {
+    class FirstHop {
+      get source() { return 'a'; }
+      get target() { return 'b'; }
+      get direction() { return 'backward' as const; }
+    }
+    const m = LikeC4Mutator.fromFiles(filesWith('    d -> a'));
+    m.addViewChain('flow', { segments: [new FirstHop(), { target: 'c' }] });
+    expect(m.serialize()).toEqual(filesWith('    d -> a\n    a -> b -> c'));
+  });
+
   it.each([['LF', '\n'], ['CRLF', '\r\n']] as const)('writes and reads all hop fields with %s', async (_name, eol) => {
     const plain = generateChainHop({ indent: INDENT, target: 'b', kindForm: 'dot', title: 'Calls', notes: '' }, eol);
     expect(plain).toBe(" -> b 'Calls'");
