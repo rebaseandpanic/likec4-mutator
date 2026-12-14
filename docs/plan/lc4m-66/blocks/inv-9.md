@@ -1,0 +1,2 @@
+<!-- выдержка -->
+- **INV-9 · Activated content.** Every written step and hop that is activated content after a write — moved or not, the stationary handlers of a `try` whose primary starts to contribute included — is checked as authored content (INV-2) and must contribute; otherwise the write is rejected on the operation's field (`chain` or the statement's field for creation, `at` or `segment` for hop writes, `to` for moves). (US-1, US-2, US-3, US-4, US-5, US-6, US-7)

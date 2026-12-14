@@ -94,7 +94,7 @@ When one hop remains, the statement is written as a single step with that hop's 
 
 **Acceptance.**
 - The chain (or the single step) reads back with the remaining hops in order, each with its fields; every remaining hop's written text is kept. Removing a middle or the last hop deletes that hop's connector, target and body and writes nothing new; removing hop 0 deletes the first source, the first connector and hop 0's kind, title and body (its `navigateTo` and other body references included); only hop 0's target token stays, as the chain's written source, unchanged (INV-8). Example the tests fix: removing hop 0 of `a -> b 'old' { navigateTo v } -> c 'keep'` gives the single step `b -> c 'keep'`, and the reference to `v` is gone.
-- The rebound hop is checked as an authored hop with its final endpoints (US-1 checks), rejected on `segment` (for example removing the middle hop of `a → x → a.child` leaves the parent/descendant pair `a → a.child`).
+- The rebound hop is checked as an authored hop with its final endpoints (US-1 checks), rejected on `segment` (for example removing hop 1 of `q → a → x → a.child` leaves the parent/descendant pair `a → a.child`).
 - INV-3 holds for every surviving hop, rejected on `segment`. Examples the tests fix: removing hop 0 of `a → b → c → a → b → a` gives `b → c → a → b → a`, where the last hop still returns (now reversing a later pair) and every other surviving hop stays forward — accepted; removing hop 0 of `a → b → a` would leave the single step `b → a` written forward although that hop was returning — rejected on `segment`.
 - The addressed chain must contribute intrinsically before the write, as in US-3, else rejected on `address`.
 - A hop of a single step cannot be addressed: a single step is removed with `removeViewStep`. Other rejection fields follow the error field table (US-8).
@@ -145,7 +145,7 @@ The caller addresses a `catch` or `finally` part (`{ path, text? }`) and gives a
 | Defect | SDK field | `apply` field (after `mutations[i].`) |
 |---|---|---|
 | view selector: the new operations take the same `id` selector as the released flow writes and reject it with the same fields (an unknown, unnamed or non-dynamic view on `id`) | `id` | `id` |
-| malformed chain or statement | `chain` (not an object, unknown field), `chain.segments` (not an array, fewer than two), `chain.segments[i]`, `chain.segments[i].<field>`; inside flows and `addView` the statement path | same |
+| malformed chain or statement | `chain` (not an object), `chain.<key>` (unknown field, as US-2 and the released input checks name it), `chain.segments` (not an array, fewer than two), `chain.segments[i]`, `chain.segments[i].<field>`; inside flows and `addView` the statement path | same |
 | malformed boundary | `path`, `path[k]` | same |
 | chain or hop address | the field `updateViewStep` reports for the same defect: `address` (not an object), `path` (missing, empty or malformed path, a path to no statement), `segment`, `text` (stale guard), and `path` for a statement that is not a chain | the same under `address.` |
 | part address in a move | the field `removeViewFlowPart` reports for the same defect, with `from` in place of `address` (`from`, `path`, `text`), and `from` for an address that selects no branch or handler | the same under `from.` |
@@ -293,6 +293,10 @@ None.
 - ОСТ-2-5 · MAJOR · лимит владельца · этап 2, круг 3 · text output lines of the new operations in `apply` and the standalone command (US-8) → носитель: критика плана
 - ОСТ-2-6 · MAJOR · лимит владельца · этап 2, круг 3 · late rejection of `apply` and SDK `addView` in both output modes (INV-1, SC-002, SC-004) → носитель: критика плана
 - ОСТ-2-7 · MAJOR · лимит владельца · этап 2, круг 3 · правка последнего круга без критики: US-2, US-4, US-8, INV-1, INV-6, INV-8, INV-10, Integration points, SC-001, SC-002, SC-004, SC-007, SC-008 → носитель: критика плана
+
+## Changelog
+
+- 2026-12-14 · repair 1 (from stage 3, plan author): US-4 example corrected to a three-hop chain (`q → a → x → a.child`, removing hop 1), the two-hop example could not produce the pair; error table row for an unknown field of the chain object aligned with US-2 and the released input checks (`chain.<key>`, not bare `chain`). Redo below: plan bodies quoting US-4 and the error table (`blocks/us-4`, `blocks/error-fields`); the test plan uses the three-hop example.
 
 ## FOR-PLAN backlog
 

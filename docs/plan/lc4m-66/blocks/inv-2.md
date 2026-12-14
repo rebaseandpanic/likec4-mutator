@@ -1,0 +1,2 @@
+<!-- выдержка -->
+- **INV-2 · Authored checks.** Every hop, step and flow the write creates or rebinds is checked as the released writers check authored content at its final place: references, parent/descendant, kinds (none on a step written with `<-`; a typed hop LikeC4 computes as returning stays accepted, US-1), `navigateTo`, styles, text forms, parallel nesting, contribution of each new flow, part and chain. (US-1, US-2, US-3, US-4, US-7)

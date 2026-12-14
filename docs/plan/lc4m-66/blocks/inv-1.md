@@ -1,0 +1,2 @@
+<!-- выдержка -->
+- **INV-1 · Atomicity.** A rejected SDK write changes no loaded file. A batch or standalone command rejected by input decoding or by any mutation, a later one after earlier successful mutations included, writes no file and prints no success line: `apply` with `--in-place` and with `--output`, the standalone command in place (without `--output`) and with `--output`. A failure of the file system while the output is being written keeps the released behaviour (files are written one by one, without rollback). (all US)

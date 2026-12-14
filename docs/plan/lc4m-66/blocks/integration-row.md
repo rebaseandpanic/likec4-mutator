@@ -1,0 +1,2 @@
+<!-- выдержка -->
+| SDK callers | new operations; new `addView` field; chain objects in authored statements | additive; the released exported input types keep their members and meaning, so a typed consumer that reads `statements` and tells the released step and flow variants apart still compiles and behaves the same; the chain object is expressed by a new exported type that the authoring inputs accept in addition |

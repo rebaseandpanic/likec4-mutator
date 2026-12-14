@@ -1,0 +1,5 @@
+<!-- выдержка -->
+- A chain inside a context that does not contribute (an empty primary's handler): INV-3 compares contribution (absent before and after) and the effective direction as defined in Terms. In `try { } catch { a -> b -> c -> b -> a }`, inserting at `at = 1` a hop to `x` turns the written `c -> b` forward — rejected on `at`; an insertion that keeps every surviving hop's direction is accepted. The tests assert the direction through the reads (the computed view has no hop of that chain before or after). New and rebound hops are still checked as authored content (INV-2).
+- A chain with a recovered syntax error in the view's file: the released rule applies — the view's own file must parse after the write; other files may carry errors.
+- A hop insertion or removal that changes which earlier pair a later hop returns to while every surviving hop keeps its direction: accepted (INV-3 compares contribution and direction only; US-3 and US-4 examples).
+- A hop insertion creating a self-loop hop (`x -> x`): accepted or rejected exactly as an authored single step `x -> x` is.
