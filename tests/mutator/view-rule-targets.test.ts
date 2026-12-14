@@ -392,6 +392,21 @@ model {
     expect(rule.style).toEqual({ color: 'red' });
     await expectValidLikeC4(m.serialize());
   });
+
+  /** A view whose rank rule is `rank` */
+  const ranked = (rank: string): Files => ({ 'm.c4': `${LETTERS}views {\n  view v {\n    include *\n    ${rank}\n  }\n}\n` });
+
+  // A written target that ends in a line comment keeps the line break that ends it: the separator and the next target stay tokens.
+  it.each([
+    ['an add before the first target', 'rank source { a }', (m: LikeC4Mutator) => m.addViewRuleTarget('v', { index: 1 }, 'b // note\n', { before: { index: 0 } }), 'rank source { b // note\n, a }', ['b', 'a']],
+    ['a replace of the first target', 'rank source { a, c }', (m: LikeC4Mutator) => m.updateViewRuleTarget('v', { index: 1, target: { index: 0 } }, 'b // note'), 'rank source { b // note\n, c }', ['b', 'c']],
+  ] as const)('%s by a text that ends in a line comment', async (_, rank, write, written, targets) => {
+    const m = LikeC4Mutator.fromFiles(ranked(rank));
+    expect(write(m)).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()).toEqual(ranked(written));
+    expect(m.getView('v')!.rules[1]!.targets!.map((t) => t.text)).toEqual(targets);
+    await expectValidLikeC4(m.serialize());
+  });
 });
 
 // ----- row 35 ---------------------------------------------------------------

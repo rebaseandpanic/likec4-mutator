@@ -10,7 +10,7 @@
 import type { ViewAstNode } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { ItemWrite } from './item-ops.js';
-import { addListItemEdit, listLayout, removeListItemEdit, replaceListItemEdit } from './list-edits.js';
+import { addListItemEdit, endsInLineComment, listLayout, removeListItemEdit, replaceListItemEdit } from './list-edits.js';
 import { sameWrittenParents, type RulePartAddress } from './rule-specs.js';
 import { targetAt, type RuleTargetList } from './view-address.js';
 import { checkRuleTarget, InvalidWriteError, targetParentChains, type RuleSpecPlace } from './write-checks.js';
@@ -43,6 +43,16 @@ function written(target: ViewAstNode): string {
 }
 
 /**
+ * The target `text` as written: trimmed, with the line break that ends a
+ * trailing `//` comment, so that the separator and the next target after
+ * it stay tokens.
+ */
+function writtenTarget(text: string): string {
+  const target = text.trim();
+  return endsInLineComment(target) ? `${target}\n` : target;
+}
+
+/**
  * The `rank same` check of the final list `texts` (the values as written):
  * its element targets share one written parent, as the released `rank`
  * writes check it.  Nothing for another rule.
@@ -69,7 +79,7 @@ function checkSame(texts: readonly string[], place: TargetPlace, field: string):
 export function addTargetEdits(list: RuleTargetList, text: string, before: RulePartAddress | undefined, place: TargetPlace): ItemWrite {
   const at = before === undefined ? undefined : list.targets.indexOf(targetAt(list, before, 'before'));
   checkRuleTarget(text, place.kind, place.spec, place.resolver, 'target');
-  const target = text.trim();
+  const target = writtenTarget(text);
   checkSame([...list.targets.map(written), target], place, 'target');
   const edit = addListItemEdit(listLayout(listNode(list), place.fullText), target, at);
   return { edits: [edit], removed: new Set(), field: 'target' };
@@ -84,7 +94,7 @@ export function addTargetEdits(list: RuleTargetList, text: string, before: RuleP
  */
 export function updateTargetEdits(list: RuleTargetList, address: RulePartAddress, field: string, text: string, place: TargetPlace): ItemWrite {
   const old = targetAt(list, address, field);
-  const target = text.trim();
+  const target = writtenTarget(text);
   if (target === written(old)) return { edits: [], removed: new Set(), field: 'target' };
   checkRuleTarget(text, place.kind, place.spec, place.resolver, 'target');
   const i = list.targets.indexOf(old);

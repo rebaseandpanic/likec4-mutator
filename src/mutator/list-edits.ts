@@ -217,6 +217,11 @@ export function addListItemEdit(layout: ListLayout, text: string, before?: numbe
   return verified(layout, { offset: at, end: at, newText: `${text},${copied === '' ? ' ' : copied}` });
 }
 
+/** Whether `text` ends inside a `//` comment, whose line break a written text must keep. */
+export function endsInLineComment(text: string): boolean {
+  return lex(text).comments.some((comment) => comment.line && comment.end === text.length);
+}
+
 /** The edit that replaces the expression of item `i` by `text`; no comma or comment is touched. */
 export function replaceListItemEdit(layout: ListLayout, i: number, text: string): TextEdit {
   const item = layout.items[i];
