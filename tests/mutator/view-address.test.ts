@@ -74,6 +74,11 @@ const INVALID_ARGUMENTS: ReadonlyArray<readonly [string, (m: LikeC4Mutator, id: 
   ['addViewRule', (m, id) => m.addViewRule(id, null as never)],
   ['replaceViewRule', (m, id) => m.replaceViewRule(id, null as never, null as never)],
   ['updateViewRule', (m, id) => m.updateViewRule(id, null as never, null as never)],
+  // The autoLayout patch and the target writes check their selector first too.
+  ['updateViewRule with an autoLayout patch', (m, id) => m.updateViewRule(id, null as never, { kind: 'autoLayout', direction: null } as never)],
+  ['addViewRuleTarget', (m, id) => m.addViewRuleTarget(id, null as never, null as never)],
+  ['updateViewRuleTarget', (m, id) => m.updateViewRuleTarget(id, null as never, null as never)],
+  ['removeViewRuleTarget', (m, id) => m.removeViewRuleTarget(id, null as never)],
   ['moveViewRule', (m, id) => m.moveViewRule(id, null as never, null as never)],
   ['removeViewRule', (m, id) => m.removeViewRule(id, null as never)],
   ['addViewFlow', (m, id) => m.addViewFlow(id, null as never, null as never)],
