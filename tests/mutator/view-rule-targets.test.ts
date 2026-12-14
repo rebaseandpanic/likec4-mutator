@@ -351,6 +351,14 @@ views {
     ['removing the only target of a view rule', (m) => m.removeViewRuleTarget('v', { index: 2, target: { index: 0 } }), 'address.target'],
     ['removing the only target of a global style', (m) => m.removeGlobalTarget('style', 'gs', { target: { index: 0 } }), 'address.target'],
     ['removing the only target of a style of a group', (m) => m.removeGlobalTarget('styleGroup', 'sg', { index: 0, target: { index: 0 } }), 'address.target'],
+    // The input form is checked on its own field before any container is selected.
+    ['a block address that is no object', (m) => m.addViewsBlockStyleTarget(5 as never, { index: 1 }, 'cloud.web'), 'block'],
+    ['a block file that is no string, with a bad index', (m) => m.addViewsBlockStyleTarget({ file: 1, index: -1 } as never, { index: 1 }, 'cloud.web'), 'block.file'],
+    ['an at of a style group that is no object', (m) => m.addGlobalTarget('styleGroup', 'sg', 5 as never, 'cloud.web'), 'at'],
+    ['an at text that is no string, for an unknown name', (m) => m.addGlobalTarget('styleGroup', 'nope', { index: 0, text: 1 } as never, 'cloud.web'), 'at.text'],
+    ['an unknown key of a style group address', (m) => m.removeGlobalTarget('styleGroup', 'sg', { index: 1, target: { index: 0 }, foo: 1 } as never), 'address.foo'],
+    ['a name that is no string, with a bad at', (m) => m.addGlobalTarget('style', 1 as never, { index: 0 } as never, 'cloud.web'), 'name'],
+    ['a target that is no string, in an unknown view', (m) => m.addViewRuleTarget('nope', { index: 1 }, 1 as never), 'target'],
   ];
 
   it.each(REJECTIONS)('%s → %s', (_, write, field) => {
@@ -392,6 +400,10 @@ model {
     ['without the first target the line comment of the next one past an empty position stays', '    style a,\n      // to b\n      ,\n      b', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 0 } }), '    style // to b\n      b'],
     ['without a middle target its comment past an empty position goes and the empty position stays', '    style a, /* to b */ , b, c', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 1, text: 'b' } }), '    style a, , c'],
     ['an add before a target goes before its comment past an empty position', '    style a, /* to b */ , b', (m) => m.addViewRuleTarget('v', { index: 1 }, 'x', { before: { index: 1, text: 'b' } }), '    style a, x, /* to b */ , b'],
+    ['without the first target every comment of the next one stays, and only those', '    style a, /* b1 */ /* b2 */b, /* to c */ c', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 0 } }), '    style /* b1 */ /* b2 */b, /* to c */ c'],
+    // A comment between an item and the comma after it belongs to that item.
+    ['without the last target the comment of the previous one before its comma stays', '    style a/* x */, /* to b */ b', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 1 } }), '    style a/* x */'],
+    ['without the last target a block comment of the previous one keeps no space after it', '    style a /* x */ , b', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 1 } }), '    style a /* x */'],
   ];
 
   it.each(CASES)('%s', async (_, style, write, written) => {
@@ -408,9 +420,11 @@ model {
 
   // A written target that ends in a line comment keeps the line break that ends it: the separator and the next target stay tokens.
   it.each([
-    ['an add before the first target', 'rank source { a }', (m: LikeC4Mutator) => m.addViewRuleTarget('v', { index: 1 }, 'b // note\n', { before: { index: 0 } }), 'rank source { b // note\n, a }', ['b', 'a']],
-    ['a replace of the first target', 'rank source { a, c }', (m: LikeC4Mutator) => m.updateViewRuleTarget('v', { index: 1, target: { index: 0 } }, 'b // note'), 'rank source { b // note\n, c }', ['b', 'c']],
-  ] as const)('%s by a text that ends in a line comment', async (_, rank, write, written, targets) => {
+    ['an add before the first target by a text that ends in a line comment', 'rank source { a }', (m: LikeC4Mutator) => m.addViewRuleTarget('v', { index: 1 }, 'b // note\n', { before: { index: 0 } }), 'rank source { b // note\n, a }', ['b', 'a']],
+    ['a replace of the first target by a text that ends in a line comment', 'rank source { a, c }', (m: LikeC4Mutator) => m.updateViewRuleTarget('v', { index: 1, target: { index: 0 } }, 'b // note'), 'rank source { b // note\n, c }', ['b', 'c']],
+    // Only a trailing line comment takes a line break: a leading one already ends before the target.
+    ['a replace of the first target by a text whose line comment is not at its end', 'rank source { a, c }', (m: LikeC4Mutator) => m.updateViewRuleTarget('v', { index: 1, target: { index: 0 } }, '// note\nb'), 'rank source { // note\nb, c }', ['b', 'c']],
+  ] as const)('%s', async (_, rank, write, written, targets) => {
     const m = LikeC4Mutator.fromFiles(ranked(rank));
     expect(write(m)).toEqual({ changedFiles: ['m.c4'] });
     expect(m.serialize()).toEqual(ranked(written));
@@ -499,6 +513,7 @@ describe('row 36: rank same on the final list', () => {
   const RANKS = `specification {
   element system
   element service
+  tag t
 }
 model {
   a = system {
@@ -535,6 +550,10 @@ model {
     ['a compatible add with empty positions', 'rank same { a.x,, a.y, }', (m: LikeC4Mutator) => m.addViewRuleTarget('v', { index: 1 }, 'a.w'), 'rank same { a.x,, a.y, a.w, }'],
     ['a rank without a value', 'rank { a.x }', (m: LikeC4Mutator) => m.addViewRuleTarget('v', { index: 1 }, 'b.z'), 'rank { a.x, b.z }'],
     ['a rank min', 'rank min { a.x }', (m: LikeC4Mutator) => m.addViewRuleTarget('v', { index: 1 }, 'b.z'), 'rank min { a.x, b.z }'],
+    // Only element-reference targets have a parent: LikeC4 compares the FqnRef targets alone.
+    ['an add of the same parent beside a wildcard, element.kind and element.tag', 'rank same { *, element.kind = service, element.tag = #t, a.x }', (m: LikeC4Mutator) => m.addViewRuleTarget('v', { index: 1 }, 'a.y'), 'rank same { *, element.kind = service, element.tag = #t, a.x, a.y }'],
+    // The final list holds the new target at the replaced one's place.
+    ['an update that ends an authored violation', 'rank same { a.x, a.y, b.z }', (m: LikeC4Mutator) => m.updateViewRuleTarget('v', at(2, 'b.z'), 'a.w'), 'rank same { a.x, a.y, a.w }'],
   ] as const)('%s is accepted', async (_, rank, write, written) => {
     const m = LikeC4Mutator.fromFiles(view(rank));
     expect(write(m)).toEqual({ changedFiles: ['m.c4'] });
