@@ -158,7 +158,11 @@ export function updateItemEdits(rule: ViewRuleEntry & { kind: ViewRuleKeyword },
       );
     }
     finalClass = classOf(node);
-    expressionEdit = { offset: subjectRange.offset, end: subjectRange.end, newText: patch.expression.trim() };
+    // The same expression is no change: the kept parts are not re-judged and its references stay guarded.
+    const text = patch.expression.trim();
+    if (text !== fullText.slice(subjectRange.offset, subjectRange.end)) {
+      expressionEdit = { offset: subjectRange.offset, end: subjectRange.end, newText: text };
+    }
   }
 
   const withPlan = patch.with === undefined ? undefined : planWithPatch(item, patch.with, { fullText, oldClass, finalClass });

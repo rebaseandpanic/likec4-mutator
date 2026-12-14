@@ -443,6 +443,12 @@ views {
     expectRejectedOn(m, 'patch.expression', () => patchV(m, { expression: 'a', where }));
   });
 
+  it('a patch that repeats the expression does not re-judge the kept parts (review W2-C6)', () => {
+    const m = LikeC4Mutator.fromFiles(at('a with { color nocolor }'));
+    expect(patchV(m, { expression: 'a', with: { title: 'A' } })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()).toEqual(at("a with { color nocolor title 'A' }"));
+  });
+
   it('a patch without an expression change does not re-judge the kept parts', () => {
     const m = LikeC4Mutator.fromFiles(at('a with { color nocolor }'));
     patchV(m, { with: { title: 'A' } });
