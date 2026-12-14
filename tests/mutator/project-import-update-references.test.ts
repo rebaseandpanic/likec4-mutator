@@ -155,6 +155,29 @@ it('row 19 keeps local references when replacing a shadowed occurrence', async (
   expect(await linked(app.serialize())).toEqual(await linked(files));
 });
 
+it('row 19 keeps a view predicate bound to a child of a duplicated local scope', async () => {
+  const body = specification + 'views { view page of box { include remote.api } }\n';
+  const files = {
+    [a]: importP + '\n' + body,
+    [b]: 'model { box = service }\n',
+    [c]: 'model { box = service { remote = service { api = service } } }\n',
+    [p]: specification + 'model { remote = service { backend = service { api = service } } }\n',
+    [q]: specification + 'model { remote = service { api = service } }\n',
+  };
+  const expected = { ...files, [a]: importQ + '\n' + body };
+  for (const source of [files, expected]) {
+    const refs = (await native(source)).filter(ref => ref.file === a && ref.role === 'predicate-item' && ref.text === 'remote.api');
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).toMatchObject({
+      target: { model: 'box.remote.api' }, declaration: { file: c, offset: files[c].indexOf('api = service') },
+    });
+    expect(refs[0]?.importSite).toBeUndefined();
+  }
+  const app = await bind(files);
+  expect(app.updateImport({ project: 'p', name: 'remote' }, { project: 'q' })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(expected);
+});
+
 it.each([{ name: 'renamed' }, { project: 'q', name: 'renamed' }])('row 20 refuses changing a name with live references, case %#', async patch => {
   const files = { ...sources, [a]: sources[a] + 'model { client -> remote.leaf }\n' };
   denied(await bind(files), patch, 'patch.name', location(files, a, 'remote.leaf'));
