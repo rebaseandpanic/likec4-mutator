@@ -1,0 +1,16 @@
+<!-- выдержка -->
+- The appended name is already written in the file (in any declaration) → refused on `name`.
+- Replacement provider lacks the descendant a live reference uses (`remote.leaf` without `leaf`) → refused with the reference.
+- A shortened reference `remote.api` bound to `@p.remote.backend.api`: accepted when the new provider has `remote.backend.api`; refused when its unique `api` is under another branch, even if `remote.backend.api` also exists elsewhere in it.
+- A reference outside the occurrence's file bound through a view scope (including a scope inherited through `extends` from another file) or a deployment instance → checked as any reference (INV-3b); global predicates and styles, view-block styles and nested dynamic steps are written references and are checked the same way.
+- An append opens the scope of a view of the new root, and a reference inside that view resolved to a local element of the same name → refused on `into` (D8).
+- A declaration followed by another construct on the same line, a trailing comment continuing onto later lines, CRLF line endings, a file without a final line break → the split follows US-3's placement rule.
+- An `extend` relationship block in another file applies to a relationship written through the replaced occurrence; after the change it would no longer apply, or it would start to apply to another one → refused on `patch.project` (D9).
+- The edited file has a syntax error outside the selected declaration → both writes are refused (`into`, or the selector field).
+- Two occurrences share a name: a provider change of one → refused on `patch.project`; a name change of one → allowed when no reference starts resolving through the other.
+- An occurrence whose target does not resolve → can be replaced; its new target is checked by INV-2.
+- Two files of the selected project import the same root name from different providers: replacing one occurrence changes only the references bound to it; references bound to the other file's occurrence keep their targets.
+- A file another project reads through its include configuration: its imports resolve in that project, it is not editable, and both writes are refused on the selector or `into` field; its references are unchanged.
+- The new name of a replacement matches a dangling reference, or one of two duplicate `remote` imports is renamed so that a previously ambiguous reference would resolve through the other → refused.
+- Splitting a list that has comments between items, a comment next to the moved item, a trailing `//` comment, or both terminators → the original declaration keeps them (INV-7).
+- Concurrency: none; the mutator is single-threaded and addresses follow the released revision rules.
