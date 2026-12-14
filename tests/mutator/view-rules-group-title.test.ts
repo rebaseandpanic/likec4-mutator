@@ -82,6 +82,12 @@ describe('row 46: a group title with a line break is written as one literal and 
       expect(rule.text).toBe(`group '${written}' {${eol}      include a${eol}    }`);
       expect(await shownTitle(expected, [0])).toBe(shown);
       await expectValidLikeC4(expected);
+
+      // A view without a body gets one, its structural line breaks as the file's and the literal as given.
+      const bare = (body: string): Files => ({ 'm.c4': `${MODEL}views {\n  view v${body}\n}\n`.replaceAll('\n', eol).replace('TITLE', written) });
+      const n = LikeC4Mutator.fromFiles(bare(''));
+      expect(n.addViewRule('v', group(title))).toEqual({ changedFiles: ['m.c4'] });
+      expect(n.serialize()).toEqual(bare(" {\n    group 'TITLE' {\n      include a\n    }\n  }"));
     });
 
     const PATHS: Array<[string, (m: LikeC4Mutator, title: string) => unknown, string, number[]]> = [
