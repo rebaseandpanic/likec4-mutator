@@ -435,6 +435,14 @@ views {
     expectRejectedOn(m, field, () => patchV(m, patch as RuleItemPatch));
   });
 
+  it.each([
+    ['removed', null],
+    ['replaced', 'kind is service'],
+  ] as const)('a where %s with a kept relation field after an element expression is rejected on patch.expression (review W2-C2)', (_, where) => {
+    const m = LikeC4Mutator.fromFiles(at(RELATION));
+    expectRejectedOn(m, 'patch.expression', () => patchV(m, { expression: 'a', where }));
+  });
+
   it('a patch without an expression change does not re-judge the kept parts', () => {
     const m = LikeC4Mutator.fromFiles(at('a with { color nocolor }'));
     patchV(m, { with: { title: 'A' } });

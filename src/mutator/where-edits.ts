@@ -65,6 +65,16 @@ export interface WherePlan {
   writtenRanges: WrittenRange[];
   /** The candidate item text: the item with all edits applied */
   candidate: string;
+  /**
+   * The post-condition: the candidate is one item and reads back with
+   * `expectedTree`.  Run after the candidate passed the item's checks
+   * (`checkRuleItemAt`), so that a patch whose other parts the final item
+   * does not accept is rejected on their field first.
+   *
+   * @throws {Error} an internal error when the candidate is not one item or
+   *   reads back with another condition
+   */
+  verify(): void;
 }
 
 type Connective = 'and' | 'or';
@@ -417,7 +427,7 @@ function mapped(edits: readonly TextEdit[], p: number): number {
  *   not exactly one condition), `<field>.operator` / `<field>.value` (a leaf
  *   combination US-3 does not allow, a value that is not a name)
  * @throws {Error} an internal error when the candidate does not keep the
- *   tokens or read back as the expected tree
+ *   tokens; the read-back post-condition is {@link WherePlan.verify}
  */
 export function planWherePatch(item: ViewAstNode, patch: WherePatch, context: WherePlanContext): WherePlan {
   const field = context.field ?? 'patch.where';
@@ -591,24 +601,26 @@ export function planWherePatch(item: ViewAstNode, patch: WherePatch, context: Wh
     const itemText = fullText.slice(itemRange.offset, itemRange.end);
     const candidate = applyEdits(itemText, all);
     keepsTokens(itemText, all, candidate);
-    const probe = ruleItemProbe(context.kind, candidate, context.type);
-    let node: ParsedAstNode;
-    try {
-      node = isExactlyOne(probe, { offset: 0, end: candidate.length }, 'item', 'item');
-    } catch {
-      throw new Error(`internal: the condition edit of ${JSON.stringify(itemText)} gives ${JSON.stringify(candidate)}, which is not one item`);
-    }
-    const read = reader.item(node as unknown as ViewAstNode).where;
-    if (canonical(read) !== canonical(expected)) {
-      throw new Error(
-        `internal: the condition edit of ${JSON.stringify(itemText)} gives ${JSON.stringify(candidate)}, which reads as ${canonical(read)}, not ${canonical(expected)}`,
-      );
-    }
+    const verify = (): void => {
+      const probe = ruleItemProbe(context.kind, candidate, context.type);
+      let node: ParsedAstNode;
+      try {
+        node = isExactlyOne(probe, { offset: 0, end: candidate.length }, 'item', 'item');
+      } catch {
+        throw new Error(`internal: the condition edit of ${JSON.stringify(itemText)} gives ${JSON.stringify(candidate)}, which is not one item`);
+      }
+      const read = reader.item(node as unknown as ViewAstNode).where;
+      if (canonical(read) !== canonical(expected)) {
+        throw new Error(
+          `internal: the condition edit of ${JSON.stringify(itemText)} gives ${JSON.stringify(candidate)}, which reads as ${canonical(read)}, not ${canonical(expected)}`,
+        );
+      }
+    };
     const writtenRanges = planned.flatMap((edit, i) => {
       const at = landing(all, i);
       return (edit.written ?? []).map((w) => ({ offset: at + w.offset, end: at + w.end, field: w.field }));
     });
-    return { edits: planned.map(({ written: _written, ...edit }) => edit), expectedTree: expected, writtenRanges, candidate };
+    return { edits: planned.map(({ written: _written, ...edit }) => edit), expectedTree: expected, writtenRanges, candidate, verify };
   }
 
   /** The edits of a leaf patch. */

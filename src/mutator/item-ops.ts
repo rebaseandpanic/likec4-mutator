@@ -197,6 +197,7 @@ export function updateItemEdits(rule: ViewRuleEntry & { kind: ViewRuleKeyword },
     { before, writesWith, writesIcon },
     { patch: 'patch' },
   );
+  wherePlan?.verify();
   if (candidate === before) return { edits: [], removed: new Set(), field: 'patch' };
 
   // The references the patch replaces on purpose: the old expression and the `with` properties it rewrites or removes.
