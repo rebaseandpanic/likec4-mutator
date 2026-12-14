@@ -91,7 +91,7 @@ describe('physical references of surviving hops (row 30)', SLOW, () => {
       offset: start + index,
       text: spelling,
       ...(spelling === 'later' ? { role: 'navigate-to', target: { view: 'later' } }
-        : { role: 'step-endpoint', target: { model: spelling }, declaration: { file: FILE, offset: MODEL.indexOf(spelling + ' = service') } }),
+        : { role: 'step-endpoint', target: { model: spelling }, declaration: { file: FILE, offset: MODEL.indexOf(' ' + spelling + ' = service') + 1 } }),
     }));
     expect(await refs(before, chain.length)).toMatchObject(sites(chain));
     expect(await refs(after, next.length)).toMatchObject(sites(next));
