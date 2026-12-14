@@ -292,6 +292,35 @@ describe('addViewChain rejections and activation (rows 10–12)', SLOW, () => {
 });
 
 describe('authored chain statements inside flows and parts (rows 13–15)', SLOW, () => {
+  it('writes independently addressed chains into a top-level try and each handler', () => {
+    const m = LikeC4Mutator.fromFiles(flow(''));
+    const first = { segments: [{ source: 'd', target: 'c' }, { target: 'a' }] } satisfies ViewChainSpec;
+    m.addViewFlow('flow', [0], { keyword: 'try', statements: [first], catch: { statements: [CHAIN] }, finally: { statements: [first] } });
+    expect(m.serialize()).toEqual(flow('    try {\n      d -> c -> a\n    } catch {\n      ' + CHAIN_TEXT
+      + '\n    } finally {\n      d -> c -> a\n    }\n'));
+    expect(writtenChains(m).map(({ path, text }) => ({ path, text }))).toEqual([
+      { path: [0, 0, 0], text: 'd -> c -> a' }, { path: [0, 1, 0], text: CHAIN_TEXT }, { path: [0, 2, 0], text: 'd -> c -> a' },
+    ]);
+  });
+
+  it('uses the first active chain location when two chains activate an invalid handler', () => {
+    const bad = LikeC4Mutator.fromFiles(flow('    try { alt { } } catch { missing -> d }\n'));
+    rejects(bad, 'flow.statements[0]', () => bad.addViewFlow('flow', [0, 0, 1], {
+      keyword: 'opt', statements: [CHAIN, CHAIN],
+    }));
+    rejects(bad, 'part.statements[0]', () => bad.addViewFlowPart('flow', [0, 0, 0, 0], {
+      keyword: 'when', statements: [CHAIN, CHAIN],
+    }));
+  });
+
+  it('checks activated content after a branch with just a step and refuses an inactive branch', () => {
+    const step = { source: 'd', target: 'a' };
+    const bad = LikeC4Mutator.fromFiles(flow('    try { alt { } } catch { missing -> d }\n'));
+    rejects(bad, 'part', () => bad.addViewFlowPart('flow', [0, 0, 0, 0], { keyword: 'when', statements: [step] }));
+    const inactive = LikeC4Mutator.fromFiles(flow('    try { } catch { alt { when { d -> a } } }\n'));
+    rejects(inactive, 'part', () => inactive.addViewFlowPart('flow', [0, 1, 0, 1], { keyword: 'when', statements: [CHAIN] }));
+  });
+
   it('writes chains in every body, alone and alongside steps and flows (row 13)', async () => {
     const m = LikeC4Mutator.fromFiles(flow(''));
     const control = { source: 'd', target: 'a' };
