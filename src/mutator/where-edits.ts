@@ -613,9 +613,13 @@ export function planWherePatch(item: ViewAstNode, patch: WherePatch, context: Wh
     keepsTokens(itemText, all, candidate);
     const verify = (): void => {
       const probe = ruleItemProbe(context.kind, candidate, context.type);
+      // The item spans its tokens: a comment kept at the end of the candidate, such as one before a removed
+      // `where`, lies outside the item node.
+      const { tokens: visible } = lex(candidate);
+      const span = { offset: visible[0]?.offset ?? 0, end: visible.at(-1)?.end ?? candidate.length };
       let node: ParsedAstNode;
       try {
-        node = isExactlyOne(probe, { offset: 0, end: candidate.length }, 'item', 'item');
+        node = isExactlyOne(probe, span, 'item', 'item');
       } catch {
         throw new Error(`internal: the condition edit of ${JSON.stringify(itemText)} gives ${JSON.stringify(candidate)}, which is not one item`);
       }

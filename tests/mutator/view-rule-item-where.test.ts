@@ -112,6 +112,15 @@ describe('the whole where (row 16)', () => {
   it('removes the condition with its keyword', () => {
     expectWritten(`s where ${A}`, null, 's', undefined);
     expectWritten(`s where ${A} with { title 'S' }`, null, "s with { title 'S' }", undefined);
+    // A comment between the expression and `where` is not the condition's: it stays, a `//` one with its line break,
+    // whether the item ends there or goes on.
+    expectWritten(`s /* c */ where ${A}`, null, 's /* c */', undefined);
+    expectWritten(`s/* c */where ${A}`, null, 's/* c */', undefined);
+    expectWritten(`s // c\n      where ${A}`, null, 's // c\n      ', undefined);
+    expectWritten(`/* c0 */ s where /* d */ ${A}`, null, '/* c0 */ s', undefined);
+    expectWritten(`s /* c */ where ${A} with { title 'S' }`, null, "s /* c */ with { title 'S' }", undefined);
+    expectWritten(`s/* c */where ${A} with { title 'S' }`, null, "s/* c */ with { title 'S' }", undefined);
+    expectWritten(`s // c\n      where ${A} with { title 'S' }`, null, "s // c\n       with { title 'S' }", undefined);
     // An item without a where: nothing to remove, nothing written.
     const m = LikeC4Mutator.fromFiles(at('s'));
     expect(patchWhere(m, null)).toEqual({ changedFiles: [] });
