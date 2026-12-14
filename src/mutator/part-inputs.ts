@@ -236,6 +236,15 @@ export function globalTypeShape(value: unknown, family: 'item' | 'target', field
 }
 
 /**
+ * The name of a global definition: a non-empty string.
+ *
+ * @throws {InvalidWriteError} on `field` for another value
+ */
+export function globalNameShape(value: unknown, field = 'name'): asserts value is string {
+  if (typeof value !== 'string' || value === '') throw new InvalidWriteError(field, `expected the name of a definition, a non-empty string, got ${quote(value)}`);
+}
+
+/**
  * The text of a new predicate item: a string.
  *
  * @throws {InvalidWriteError} on `field` for another value

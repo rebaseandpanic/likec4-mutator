@@ -383,6 +383,9 @@ describe('row 40: a target input form is rejected on the same field in the SDK, 
     ['a type without targets', { op: 'addGlobalTarget', args: { type: 'predicateGroup', name: 'sg', at: {}, target: 'cloud' } }, 'type'],
     ['a target index from -1', { op: 'updateViewRuleTarget', args: { id: 'v', address: { index: 1, target: { index: -1 } }, target: 'cloud' } }, 'address.target.index'],
     ['a target text that is a number', { op: 'removeViewsBlockStyleTarget', args: { block: BLOCK, address: { index: 0, target: { index: 0, text: 1 } } } }, 'address.target.text'],
+    ['an empty name of an add', { op: 'addGlobalTarget', args: { type: 'style', name: '', at: {}, target: 'cloud' } }, 'name'],
+    ['an empty name of an update', { op: 'updateGlobalTarget', args: { type: 'style', name: '', address: { target: { index: 0 } }, target: 'cloud' } }, 'name'],
+    ['an empty name of a remove', { op: 'removeGlobalTarget', args: { type: 'styleGroup', name: '', address: { index: 1, target: { index: 0 } } } }, 'name'],
   ];
 
   it.each(FORMS)('%s', async (_, input, field) => {

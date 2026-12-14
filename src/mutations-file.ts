@@ -49,6 +49,7 @@ import type {
 import {
   compositeAddressShape,
   globalTargetListShape,
+  globalNameShape,
   globalTypeShape,
   itemPatchShape,
   itemTextShape,
@@ -2476,26 +2477,26 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'addGlobalTarget':
       formChecks(m.op, path, () => {
         globalTypeShape(m.type, 'target');
+        globalNameShape(m.name);
         globalTargetListShape(m.type, m.at, 'at');
         targetTextShape(m.target);
         if (m.before !== undefined) partAddressShape(m.before, 'before');
       });
-      requireString(m, 'name', path);
       return;
     case 'updateGlobalTarget':
       formChecks(m.op, path, () => {
         globalTypeShape(m.type, 'target');
+        globalNameShape(m.name);
         compositeAddressShape(m.address, 'address', m.type, 'target');
         targetTextShape(m.target);
       });
-      requireString(m, 'name', path);
       return;
     case 'removeGlobalTarget':
       formChecks(m.op, path, () => {
         globalTypeShape(m.type, 'target');
+        globalNameShape(m.name);
         compositeAddressShape(m.address, 'address', m.type, 'target');
       });
-      requireString(m, 'name', path);
       return;
     case 'updateViewsBlock':
       requireBlockAddress(m, 'block', path);

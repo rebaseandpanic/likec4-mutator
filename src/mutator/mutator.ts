@@ -429,6 +429,7 @@ import type {
 import {
   compositeAddressShape,
   globalTargetListShape,
+  globalNameShape,
   globalTypeShape,
   itemPatchShape,
   itemTextShape,
@@ -5042,6 +5043,7 @@ export class LikeC4Mutator {
    */
   addGlobalTarget(type: GlobalType, name: string, at: GlobalTargetListAddress, target: string, opts: { before?: RulePartAddress } = {}): GlobalWriteResult {
     globalTypeShape(type, 'target');
+    globalNameShape(name);
     globalTargetListShape(type, at, 'at');
     targetTextShape(target);
     if (opts.before !== undefined) partAddressShape(opts.before, 'before');
@@ -5066,6 +5068,7 @@ export class LikeC4Mutator {
    */
   updateGlobalTarget(type: GlobalType, name: string, address: GlobalTargetAddress, target: string): GlobalWriteResult {
     globalTypeShape(type, 'target');
+    globalNameShape(name);
     compositeAddressShape(address, 'address', type, 'target');
     targetTextShape(target);
     const { file, list, place } = this.globalTargetList(type, name, address, 'address', 'address');
@@ -5088,6 +5091,7 @@ export class LikeC4Mutator {
    */
   removeGlobalTarget(type: GlobalType, name: string, address: GlobalTargetAddress): GlobalWriteResult {
     globalTypeShape(type, 'target');
+    globalNameShape(name);
     compositeAddressShape(address, 'address', type, 'target');
     const { file, list, place } = this.globalTargetList(type, name, address, 'address', 'address');
     return this.writeItem(file, removeTargetEdits(list, address.target, 'address.target', 'change it with updateGlobalTarget', place));
