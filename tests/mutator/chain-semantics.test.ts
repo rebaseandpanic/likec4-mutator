@@ -74,7 +74,7 @@ describe('chain rendering (row 4)', SLOW, () => {
       },
     });
     expect(segments[2]).toMatchObject({ arrow: '.http', kind: { name: 'http', form: 'dot' } });
-    expect(segments[2]!.body).toEqual({ title: 'Another\nline' });
+    expect(segments[2]!.body).toEqual({ title: `Another${eol}line` });
     const observed = await observeDynamicFlow(files, 'flow');
     expect(observed.diagnostics).toEqual([]);
     expect(observed.edgeEndpoints).toEqual([['a', 'b'], ['b', 'c'], ['c', 'd']]);
