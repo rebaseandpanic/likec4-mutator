@@ -298,6 +298,13 @@ deployment {
       'global {\n  predicateGroup pg {\n    include app.api\n    include app.db\n  }\n  styleGroup sg {\n    style app {\n      color red\n    }\n  }\n  style hot app.api {\n    color amber\n  }\n}\n' +
       'views {\n  view v {\n    global predicate pg\n    global style sg\n    global style hot\n  }\n}\n',
   },
+  /** Predicate rules with two items in a view, a predicate group and a dynamic predicate group (lc4m-64 row 31) */
+  items: {
+    'model.c4':
+      'specification {\n  element e\n}\nmodel {\n  cloud = e {\n    api = e\n    db = e\n  }\n}\n' +
+      'global {\n  predicateGroup pg {\n    include cloud.api, cloud.db\n  }\n  dynamicPredicateGroup dg {\n    include cloud.api, cloud.db\n  }\n}\n' +
+      'views {\n  view v of cloud {\n    include cloud.api, cloud.db\n  }\n}\n',
+  },
 } as const satisfies Record<string, string | Record<string, string>>;
 
 type Model = keyof typeof MODELS;
@@ -903,6 +910,11 @@ const authoredFlags = ['--file', 'ext.c4', '--occurrence', '2'];
 const authoredPatch = { tags: ['updated'] };
 const authoredChange = (body: string, replacement: string) => ({
   file: 'ext.c4', edit: (source: string) => source.replace(body, replacement), result: { changedFiles: ['ext.c4'] },
+});
+
+/** The expected edit of an item command on the `items` model: `body` replaced in `model.c4`. */
+const itemChange = (body: string, replacement: string) => ({
+  file: 'model.c4', edit: (source: string) => source.replace(body, replacement), result: { changedFiles: ['model.c4'] },
 });
 
 const LINKS = [{ url: 'https://example.com/docs', label: 'Docs' }];
@@ -1719,6 +1731,49 @@ const CASES: Case[] = [
     args: ['remove-global-rule', '--type', 'predicateGroup', '--name', 'pg', '--address', '{"index":0,"text":"include app.api"}'],
     mutation: { op: 'removeGlobalRule', type: 'predicateGroup', name: 'pg', address: { index: 0, text: 'include app.api' } },
     call: (m) => m.removeGlobalRule('predicateGroup', 'pg', { index: 0, text: 'include app.api' }),
+  },
+  // lc4m-64 row 31: the item commands print `<op>: done` (no `output`: `apply` prints no line of its own).
+  {
+    model: 'items',
+    args: ['add-view-rule-item', '--id', 'v', '--rule', '{"index":0}', '--item', 'cloud', '--before', '{"index":1,"text":"cloud.db"}'],
+    mutation: { op: 'addViewRuleItem', id: 'v', rule: { index: 0 }, item: 'cloud', before: { index: 1, text: 'cloud.db' } },
+    call: (m) => m.addViewRuleItem('v', { index: 0 }, 'cloud', { before: { index: 1, text: 'cloud.db' } }),
+    expected: itemChange('view v of cloud {\n    include cloud.api, cloud.db', 'view v of cloud {\n    include cloud.api, cloud, cloud.db'),
+  },
+  {
+    model: 'items',
+    args: ['update-view-rule-item', '--id', 'v', '--address', '{"index":0,"item":{"index":1,"text":"cloud.db"}}', '--patch', '{"expression":"cloud.*","with":{"title":"Parts"}}'],
+    mutation: { op: 'updateViewRuleItem', id: 'v', address: { index: 0, item: { index: 1, text: 'cloud.db' } }, patch: { expression: 'cloud.*', with: { title: 'Parts' } } },
+    call: (m) => m.updateViewRuleItem('v', { index: 0, item: { index: 1, text: 'cloud.db' } }, { expression: 'cloud.*', with: { title: 'Parts' } }),
+    expected: itemChange('view v of cloud {\n    include cloud.api, cloud.db', "view v of cloud {\n    include cloud.api, cloud.* with { title 'Parts' }"),
+  },
+  {
+    model: 'items',
+    args: ['remove-view-rule-item', '--id', 'v', '--address', '{"index":0,"item":{"index":0,"text":"cloud.api"}}'],
+    mutation: { op: 'removeViewRuleItem', id: 'v', address: { index: 0, item: { index: 0, text: 'cloud.api' } } },
+    call: (m) => m.removeViewRuleItem('v', { index: 0, item: { index: 0, text: 'cloud.api' } }),
+    expected: itemChange('view v of cloud {\n    include cloud.api, cloud.db', 'view v of cloud {\n    include cloud.db'),
+  },
+  {
+    model: 'items',
+    args: ['add-global-rule-item', '--type', 'predicateGroup', '--name', 'pg', '--rule', '{"index":0,"text":"include cloud.api, cloud.db"}', '--item', 'cloud'],
+    mutation: { op: 'addGlobalRuleItem', type: 'predicateGroup', name: 'pg', rule: { index: 0, text: 'include cloud.api, cloud.db' }, item: 'cloud' },
+    call: (m) => m.addGlobalRuleItem('predicateGroup', 'pg', { index: 0, text: 'include cloud.api, cloud.db' }, 'cloud'),
+    expected: itemChange('predicateGroup pg {\n    include cloud.api, cloud.db', 'predicateGroup pg {\n    include cloud.api, cloud.db, cloud'),
+  },
+  {
+    model: 'items',
+    args: ['update-global-rule-item', '--type', 'dynamicPredicateGroup', '--name', 'dg', '--address', '{"index":0,"item":{"index":0}}', '--patch', '{"expression":"cloud"}'],
+    mutation: { op: 'updateGlobalRuleItem', type: 'dynamicPredicateGroup', name: 'dg', address: { index: 0, item: { index: 0 } }, patch: { expression: 'cloud' } },
+    call: (m) => m.updateGlobalRuleItem('dynamicPredicateGroup', 'dg', { index: 0, item: { index: 0 } }, { expression: 'cloud' }),
+    expected: itemChange('dynamicPredicateGroup dg {\n    include cloud.api, cloud.db', 'dynamicPredicateGroup dg {\n    include cloud, cloud.db'),
+  },
+  {
+    model: 'items',
+    args: ['remove-global-rule-item', '--type', 'predicateGroup', '--name', 'pg', '--address', '{"index":0,"item":{"index":1,"text":"cloud.db"}}'],
+    mutation: { op: 'removeGlobalRuleItem', type: 'predicateGroup', name: 'pg', address: { index: 0, item: { index: 1, text: 'cloud.db' } } },
+    call: (m) => m.removeGlobalRuleItem('predicateGroup', 'pg', { index: 0, item: { index: 1, text: 'cloud.db' } }),
+    expected: itemChange('predicateGroup pg {\n    include cloud.api, cloud.db', 'predicateGroup pg {\n    include cloud.api'),
   },
   {
     model: 'groups',
@@ -3145,6 +3200,49 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'removeGlobalRule', type: 'styleGroup', name: 'sg', address: { index: 0 } },
     field: 'address',
     flag: 'address',
+  },
+  // lc4m-64 row 31: a stale guard of a nested address, named by its nested flag.
+  {
+    model: 'items',
+    args: ['add-view-rule-item', '--id', 'v', '--rule', '{"index":0}', '--item', 'cloud', '--before', '{"index":1,"text":"cloud.api"}'],
+    mutation: { op: 'addViewRuleItem', id: 'v', rule: { index: 0 }, item: 'cloud', before: { index: 1, text: 'cloud.api' } },
+    field: 'before.text',
+    flag: 'before.text',
+  },
+  {
+    model: 'items',
+    args: ['update-view-rule-item', '--id', 'v', '--address', '{"index":0,"item":{"index":1,"text":"cloud.api"}}', '--patch', '{"expression":"cloud"}'],
+    mutation: { op: 'updateViewRuleItem', id: 'v', address: { index: 0, item: { index: 1, text: 'cloud.api' } }, patch: { expression: 'cloud' } },
+    field: 'address.item.text',
+    flag: 'address.item.text',
+  },
+  {
+    model: 'items',
+    args: ['remove-view-rule-item', '--id', 'v', '--address', '{"index":0,"item":{"index":0,"text":"cloud.db"}}'],
+    mutation: { op: 'removeViewRuleItem', id: 'v', address: { index: 0, item: { index: 0, text: 'cloud.db' } } },
+    field: 'address.item.text',
+    flag: 'address.item.text',
+  },
+  {
+    model: 'items',
+    args: ['add-global-rule-item', '--type', 'predicateGroup', '--name', 'pg', '--rule', '{"index":0}', '--item', 'cloud', '--before', '{"index":0,"text":"cloud.db"}'],
+    mutation: { op: 'addGlobalRuleItem', type: 'predicateGroup', name: 'pg', rule: { index: 0 }, item: 'cloud', before: { index: 0, text: 'cloud.db' } },
+    field: 'before.text',
+    flag: 'before.text',
+  },
+  {
+    model: 'items',
+    args: ['update-global-rule-item', '--type', 'dynamicPredicateGroup', '--name', 'dg', '--address', '{"index":0,"item":{"index":0,"text":"cloud.db"}}', '--patch', '{"expression":"cloud"}'],
+    mutation: { op: 'updateGlobalRuleItem', type: 'dynamicPredicateGroup', name: 'dg', address: { index: 0, item: { index: 0, text: 'cloud.db' } }, patch: { expression: 'cloud' } },
+    field: 'address.item.text',
+    flag: 'address.item.text',
+  },
+  {
+    model: 'items',
+    args: ['remove-global-rule-item', '--type', 'predicateGroup', '--name', 'pg', '--address', '{"index":0,"item":{"index":1,"text":"cloud.api"}}'],
+    mutation: { op: 'removeGlobalRuleItem', type: 'predicateGroup', name: 'pg', address: { index: 0, item: { index: 1, text: 'cloud.api' } } },
+    field: 'address.item.text',
+    flag: 'address.item.text',
   },
   {
     model: 'groups',
