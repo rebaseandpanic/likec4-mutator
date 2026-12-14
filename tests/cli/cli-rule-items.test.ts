@@ -420,6 +420,51 @@ describe('row 13: an input form is rejected on the same field in the SDK, the CL
       ],
       'type',
     ],
+    [
+      'an empty name of an add (review W2-R1a)',
+      [
+        { op: 'addGlobalRuleItem', type: 'predicateGroup', name: '', rule: { index: 0 }, item: 'cloud' },
+        ['--type', 'predicateGroup', '--name', '', '--rule', json({ index: 0 }), '--item', 'cloud'],
+        (m) => m.addGlobalRuleItem('predicateGroup', '', { index: 0 }, 'cloud'),
+      ],
+      'name',
+    ],
+    [
+      'an empty name of an update (review W2-R1a)',
+      [
+        { op: 'updateGlobalRuleItem', type: 'predicateGroup', name: '', address: ADDRESS, patch: { expression: 'cloud' } },
+        ['--type', 'predicateGroup', '--name', '', '--address', json(ADDRESS), '--patch', json({ expression: 'cloud' })],
+        (m) => m.updateGlobalRuleItem('predicateGroup', '', ADDRESS, { expression: 'cloud' }),
+      ],
+      'name',
+    ],
+    [
+      'an empty name of a remove (review W2-R1a)',
+      [
+        { op: 'removeGlobalRuleItem', type: 'dynamicPredicateGroup', name: '', address: ADDRESS },
+        ['--type', 'dynamicPredicateGroup', '--name', '', '--address', json(ADDRESS)],
+        (m) => m.removeGlobalRuleItem('dynamicPredicateGroup', '', ADDRESS),
+      ],
+      'name',
+    ],
+    [
+      'an empty name before a malformed rule address (review W2-R1a)',
+      [
+        { op: 'addGlobalRuleItem', type: 'predicateGroup', name: '', rule: { index: -1 }, item: 'cloud' },
+        ['--type', 'predicateGroup', '--name', '', '--rule', json({ index: -1 }), '--item', 'cloud'],
+        (m) => m.addGlobalRuleItem('predicateGroup', '', { index: -1 }, 'cloud'),
+      ],
+      'name',
+    ],
+    [
+      'an empty name before a malformed item address (review W2-R1a)',
+      [
+        { op: 'removeGlobalRuleItem', type: 'predicateGroup', name: '', address: { index: 0, item: { index: -1 } } },
+        ['--type', 'predicateGroup', '--name', '', '--address', json({ index: 0, item: { index: -1 } })],
+        (m) => m.removeGlobalRuleItem('predicateGroup', '', { index: 0, item: { index: -1 } }),
+      ],
+      'name',
+    ],
   ];
 
   it.each(FORMS)('%s', async (_, [mutation, flags, sdk], field) => {

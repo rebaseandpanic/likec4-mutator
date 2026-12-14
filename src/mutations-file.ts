@@ -2590,26 +2590,26 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'addGlobalRuleItem':
       formChecks(m.op, path, () => {
         globalTypeShape(m.type, 'item');
+        globalNameShape(m.name);
         partAddressShape(m.rule, 'rule');
         itemTextShape(m.item);
         if (m.before !== undefined) partAddressShape(m.before, 'before');
       });
-      requireString(m, 'name', path);
       return;
     case 'updateGlobalRuleItem':
       formChecks(m.op, path, () => {
         globalTypeShape(m.type, 'item');
+        globalNameShape(m.name);
         compositeAddressShape(m.address, 'address', 'indexed', 'item');
         itemPatchShape(m.patch);
       });
-      requireString(m, 'name', path);
       return;
     case 'removeGlobalRuleItem':
       formChecks(m.op, path, () => {
         globalTypeShape(m.type, 'item');
+        globalNameShape(m.name);
         compositeAddressShape(m.address, 'address', 'indexed', 'item');
       });
-      requireString(m, 'name', path);
       return;
     case 'addGlobalStyle':
       requireString(m, 'name', path);

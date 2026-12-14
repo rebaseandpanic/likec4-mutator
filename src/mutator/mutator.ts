@@ -4836,6 +4836,7 @@ export class LikeC4Mutator {
    */
   addGlobalRuleItem(type: GlobalType, name: string, rule: GlobalRuleAddress, item: string, opts: { before?: RulePartAddress } = {}): GlobalWriteResult {
     globalTypeShape(type, 'item');
+    globalNameShape(name);
     partAddressShape(rule, 'rule');
     itemTextShape(item);
     if (opts.before !== undefined) partAddressShape(opts.before, 'before');
@@ -4863,6 +4864,7 @@ export class LikeC4Mutator {
    */
   updateGlobalRuleItem(type: GlobalType, name: string, address: GlobalRuleItemAddress, patch: RuleItemPatch): GlobalWriteResult {
     globalTypeShape(type, 'item');
+    globalNameShape(name);
     compositeAddressShape(address, 'address', 'indexed', 'item');
     itemPatchShape(patch);
     const { file, entry, place } = this.globalItemRule(type, name, address, 'address', 'address');
@@ -4887,6 +4889,7 @@ export class LikeC4Mutator {
    */
   removeGlobalRuleItem(type: GlobalType, name: string, address: GlobalRuleItemAddress): GlobalWriteResult {
     globalTypeShape(type, 'item');
+    globalNameShape(name);
     compositeAddressShape(address, 'address', 'indexed', 'item');
     const { file, entry, place } = this.globalItemRule(type, name, address, 'address', 'address');
     return this.writeItem(file, removeItemEdits(entry, address.item, 'address.item', 'change the rule with updateGlobalRule or remove it with removeGlobalRule', place));
