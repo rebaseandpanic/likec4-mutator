@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type ViewAuthoredFlowPartSpec, type ViewAuthoredFlowSpec,
+  InvalidWriteError, LikeC4Mutator, LikeC4Workspace, ReferencedRemovalError, type ViewAuthoredFlowPartSpec, type ViewAuthoredFlowSpec,
   type ViewChainSpec, type ViewSelector,
 } from '../../src/index.js';
 import {
@@ -35,10 +35,10 @@ function flow(body: string): Files {
   return fixture('  dynamic view flow {\n' + body + '  }');
 }
 
-function rejects(m: LikeC4Mutator, field: string, run: () => unknown): void {
+function rejects(m: LikeC4Mutator, field: string, run: () => unknown, name = InvalidWriteError.name): void {
   const files = m.serialize();
   const before = m.listViews();
-  expect(run).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field }));
+  expect(run).toThrow(expect.objectContaining({ name, field }));
   expect(m.serialize()).toEqual(files);
   expect(m.listViews()).toEqual(before);
 }
@@ -411,8 +411,8 @@ describe('released lookups and edits on newly written chains (row 16)', SLOW, ()
     m.addViewChain('flow', { segments: [{ source: 'a', target: 'b' }, { target: 'c', kind: 'http', navigateTo: 'later' }] });
     const manual = LikeC4Mutator.fromFiles(flow('    a -> b -[http]-> c {\n      navigateTo later\n    }\n'));
     for (const current of [m, manual]) {
-      rejects(current, 'name', () => current.removeKind('relationship', 'http'));
-      rejects(current, 'id', () => current.removeView('later'));
+      rejects(current, 'name', () => current.removeKind('relationship', 'http'), ReferencedRemovalError.name);
+      rejects(current, 'id', () => current.removeView('later'), ReferencedRemovalError.name);
       current.renameKind('relationship', 'http', 'calls');
       current.renameView('later', 'details');
       expect(writtenChains(current)).toMatchObject([{ path: [0], segments: [{}, {
