@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-14
+
 ### Added
 
 - Add, replace and remove one item of an `include` or `exclude` rule of a view, at any depth, or of a predicate group or dynamic predicate group, through the SDK (`addViewRuleItem`, `updateViewRuleItem`, `removeViewRuleItem`, `addGlobalRuleItem`, `updateGlobalRuleItem`, `removeGlobalRuleItem`), CLI (`add-view-rule-item`, …) or batch. Items are addressed by their read index; list edits keep the comments of the other items, an authored trailing comma and empty positions; every new item is checked as an item of a new rule at that place, and a container in a file that is not editable is rejected on `rule` / `name` or `address` before any other address. [Writing rule items](docs/guides/view-rules.md#writing-rule-items) (lc4m-15.65, lc4m-64.2.2.1, lc4m-64.2.2.2, lc4m-64.2.2.3, lc4m-64.2.3.3, lc4m-64.2.3.10)
