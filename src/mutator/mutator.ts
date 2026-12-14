@@ -4877,8 +4877,10 @@ export class LikeC4Mutator {
   /** Write the edits of an item write into `file`; nothing for a write without edits. */
   private writeItem(file: string, write: ItemWrite): ViewWriteResult {
     if (write.edits.length === 0) return { changedFiles: [] };
+    const before = this.document(file).fullText;
     this.writeViewEdits(file, write.edits, write.removed, write.field);
-    return { changedFiles: [file] };
+    // Edits that give the same bytes once the file's line endings are applied change nothing.
+    return { changedFiles: this.document(file).fullText === before ? [] : [file] };
   }
 
   /**

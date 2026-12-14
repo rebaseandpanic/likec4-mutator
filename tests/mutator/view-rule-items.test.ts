@@ -640,6 +640,13 @@ b'
     ['BOM and CRLF', (text) => `﻿${text.replaceAll('\n', '\r\n')}`],
   ];
 
+  it('a where whose bytes are the same after the CRLF line endings changes nothing (review W2-W2)', () => {
+    const crlf = LITERALS.replace(RULE, 'include s where metadata.a\n      and metadata.b, q').replaceAll('\n', '\r\n');
+    const m = LikeC4Mutator.fromFiles({ 'm.c4': crlf });
+    expect(m.updateViewRuleItem('v', { index: 1, item: { index: 0 } }, { where: 'metadata.a\n      and metadata.b' })).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual({ 'm.c4': crlf });
+  });
+
   describe.each(FORMS)('%s', (_, form) => {
     it.each(OPS)('%s keeps line endings, the BOM and the multi-line literals of other rules', (__, write, change) => {
       const m = LikeC4Mutator.fromFiles({ 'm.c4': form(LITERALS) });

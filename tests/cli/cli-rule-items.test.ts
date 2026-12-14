@@ -297,6 +297,18 @@ describe('row 12: one input, the same write in the SDK, the CLI and apply', SLOW
     expect(outcome.files).toEqual(FILES);
   });
 
+  it('prints an empty changedFiles with --json when the where is the same after the CRLF line endings (review W2-W2)', async () => {
+    const files = { 'model.c4': edited('  view v of cloud {', 'cloud.api where metadata.a\n      and metadata.b, cloud.db')['model.c4']!.replaceAll('\n', '\r\n') };
+    const patch = { where: 'metadata.a\n      and metadata.b' };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.updateViewRuleItem('v', { index: 0, item: { index: 0 } }, patch)).toEqual({ changedFiles: [] });
+    const flags = ['update-view-rule-item', '--id', 'v', '--address', json({ index: 0, item: { index: 0 } }), '--patch', json(patch)];
+    const outcome = await runWrite(files, { command: flags }, 'in-place', ['--json']);
+    expect([outcome.code, outcome.stderr]).toEqual([0, '']);
+    expect(JSON.parse(outcome.stdout)).toStrictEqual({ operation: 'updateViewRuleItem', result: { changedFiles: [] } });
+    expect(outcome.files).toEqual(files);
+  });
+
   const REJECTED: Array<[string, ItemCase['mutation'], string[], (m: LikeC4Mutator) => unknown, string]> = [
     [
       'addViewRuleItem with a stale before',
