@@ -89,6 +89,7 @@ describe('chain rendering (row 4)', SLOW, () => {
     expect(segments.map(({ source, target }) => [source.target, target.target])).toEqual([['a', 'b'], ['b', 'c'], ['c', 'd']]);
     expect(segments[0]).toMatchObject({ arrow: '->', title: 'Calls' });
     expect(segments[0]).not.toHaveProperty('kind');
+    expect(segments[1]!.text).toMatch(/^[ \t]*title (?:'''|""")\r?\n/m);
     expect(segments[1]).toMatchObject({
       arrow: '-[http]->', kind: { name: 'http', form: 'bracket' },
       body: {
