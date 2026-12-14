@@ -3078,6 +3078,11 @@ describe('decoding chain mutations before workspace writes', () => {
   });
 });
 
+it('requires a move destination when decoding a part move', () => {
+  expect(() => parseMutationsFile({ mutations: [{ op: 'moveViewFlowPart', id: 'flow', from: { path: [0, 0] } }] }))
+    .toThrow(expect.objectContaining({ name: MutationsFileError.name, path: 'mutations[0].to', detail: 'required path is missing' }));
+});
+
 const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('moveViewFlowPart', 'structuredFlow', { from: { path: [2, 8] }, to: [2, 0] },
     flowArgs('move-view-flow-part', ['--from', { path: [2, 8] }], ['--to', [2, 0]]), 'from',
