@@ -339,6 +339,8 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       return done(mutator.addViewChain(mutation.id, mutation.chain, mutation.path === undefined ? {} : { path: mutation.path }));
     case 'addViewChainSegment':
       return done(mutator.addViewChainSegment(mutation.id, mutation.address, mutation.at, mutation.segment));
+    case 'removeViewChainSegment':
+      return done(mutator.removeViewChainSegment(mutation.id, mutation.address));
     case 'updateViewStep': {
       const m = mutation;
       return done(mutator.updateViewStep(m.id, m.address, m.patch));

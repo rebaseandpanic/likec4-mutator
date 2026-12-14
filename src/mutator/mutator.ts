@@ -303,6 +303,7 @@ import {
   writtenStep,
   type ImplicitFlowRemoval,
   type StepInsertion,
+  type StepUpdate,
   type ViewStepPatch,
   type ViewStepSpec,
 } from './step-ops.js';
@@ -324,8 +325,9 @@ import {
   type ViewFlowTitlePatch,
 } from './flow-ops.js';
 import {
-  chainHopState, checkChainAddress, checkChainSegmentInput, checkSurvivingHops, checkViewChain, checkViewChainSpec,
-  insertHopEdits, renderViewChain, type ViewChainAddress, type ViewChainFirstSegmentSpec, type ViewChainSegmentSpec, type ViewChainSpec,
+  chainHopState, checkChainAddress, checkChainSegmentInput, checkHopAddress, checkSurvivingHops, checkViewChain, checkViewChainSpec,
+  insertHopEdits, removeHopEdits, renderViewChain, survivingHopKinds, type ViewChainAddress, type ViewChainFirstSegmentSpec,
+  type ViewChainSegmentAddress, type ViewChainSegmentSpec, type ViewChainSpec,
 } from './chain-ops.js';
 import { blockInsertEdit, chooseBlockPlacement, viewsBlockByFolder, viewsFolder, type BlockPlacement } from './block-placement.js';
 import {
@@ -5614,7 +5616,8 @@ export class LikeC4Mutator {
     this.requireEditable(file, 'id');
     checkChainAddress(address);
     const resolver = this.viewResolver();
-    const statement = this.intrinsicChainAt(view, resolver, address);
+    const { statement } = stepAt(view, address, '', 'written');
+    this.requireIntrinsicChain(view, resolver, statement);
     if (!Number.isInteger(at) || at < 0 || at > statement.segments.length) {
       throw new InvalidWriteError('at', 'expected a hop boundary from 0 through the chain length');
     }
@@ -5629,17 +5632,64 @@ export class LikeC4Mutator {
     const checked = checkForwardViewHop(view, segment, source, resolver, this.workspace, 'segment');
     const following = statement.segments[at];
     if (following) this.checkReboundChainHop(view, resolver, checked.target, following.node, 'at');
-    const { edits, removed } = insertHopEdits(this.document(file), statement, at, checked);
-    return this.writeChainHopEdits(view, resolver, statement, edits, removed, 'at', (index) => index < at ? index : index + 1);
+    const edit = insertHopEdits(this.document(file), statement, at, checked);
+    return this.writeChainHopEdits(view, resolver, statement, edit, 'at', 'at', (index) => index < at ? index : index + 1);
   }
 
-  private intrinsicChainAt(view: ViewDeclaration, resolver: ViewReferenceResolver, address: ViewChainAddress): ViewStepStatementEntry {
-    const { statement } = stepAt(view, address, '', 'written');
+  /**
+   * Remove one addressed hop from a chain, keeping the remaining hops in
+   * order. Removing hop zero keeps its target as the new first source.
+   * Removing a middle hop connects its former source to the next target.
+   * When one hop remains it is written as a single forward step.
+   *
+   * Rejected without changes: an invalid view selector (`id` or its
+   * nested field), malformed address or a dropped chain (`address` or its
+   * nested field), a non-chain statement or unknown path (`path`), a stale
+   * guard (`text`), or an invalid hop selection (`segment`). `segment`
+   * also reports an invalid rebound hop, changed direction or contribution
+   * of a surviving hop, or invalid activated content. A rejected file edit
+   * or change to a surviving kind binding is reported on `address`.
+   *
+   * @returns `{ changedFiles }` containing the view's file.
+   */
+  removeViewChainSegment(id: ViewSelector, address: ViewChainSegmentAddress): ViewWriteResult {
+    const view = this.selectDynamicView(id);
+    checkHopAddress(address);
+    const { path, segment: index } = address;
+    const { statement } = stepAt(view, { path }, '', 'written');
+    if (statement.form !== 'chain') throw new InvalidWriteError('path', 'expected the address of a chain');
+    stepAt(view, address, '', 'written');
+    const resolver = this.viewResolver();
+    this.requireIntrinsicChain(view, resolver, statement);
+    const following = statement.segments[index + 1];
+    if (index > 0 && following) {
+      const preceding = writtenStep(statement.segments[index - 1]!.node);
+      this.checkReboundChainHop(view, resolver, resolveFqnRef(preceding.right.modelElement), following.node, 'segment');
+    }
+    const edit = removeHopEdits(statement, index);
+    const oldKinds = survivingHopKinds(statement, this.workspace);
+    const file = this.viewFile(view);
+    const carry = carryLocations(new Map([[file, copiedFileRanges(this.document(file).fullText, edit.edits)]]));
+    const map = (oldIndex: number) => oldIndex === index ? undefined : oldIndex < index ? oldIndex : oldIndex - 1;
+    return this.writeChainHopEdits(view, resolver, statement, edit, 'address', 'segment', map, (updated) => {
+      const kinds = survivingHopKinds(updated, this.workspace);
+      for (const [oldIndex, old] of oldKinds.entries()) {
+        const next = map(oldIndex);
+        if (next === undefined) continue;
+        const current = kinds[next];
+        if (!current || old.kind !== current.kind || old.kindForm !== current.kindForm ||
+            !sameReferenceLocation(old.declaration, current.declaration, carry)) {
+          throw new InvalidWriteError('address', 'a surviving hop would change its kind binding');
+        }
+      }
+    });
+  }
+
+  private requireIntrinsicChain(view: ViewDeclaration, resolver: ViewReferenceResolver, statement: ViewStepStatementEntry): void {
     if (statement.form !== 'chain') throw new InvalidWriteError('path', 'expected the address of a chain');
     if (!resolver.stepContribution(view).intrinsic(statement)) {
       throw new InvalidWriteError('address', 'the chain does not contribute on its own');
     }
-    return statement;
   }
 
   private checkReboundChainHop(
@@ -5655,15 +5705,17 @@ export class LikeC4Mutator {
 
   private writeChainHopEdits(
     view: ViewDeclaration, resolver: ViewReferenceResolver, statement: ViewStepStatementEntry,
-    edits: TextEdit[], removed: ReadonlySet<object>, field: string, map: (oldIndex: number) => number | undefined,
+    edit: StepUpdate, field: string, hopField: string, map: (oldIndex: number) => number | undefined,
+    validate?: (updated: ViewStepStatementEntry) => void,
   ): ViewWriteResult {
     const file = this.viewFile(view);
     const before = chainHopState(view, resolver, statement);
-    this.writeViewEdits(file, edits, removed, field, undefined, () => {
+    this.writeViewEdits(file, edit.edits, edit.removed, field, undefined, () => {
       const updated = this.selectDynamicView(view.id!);
       const after = stepAt(updated, { path: statement.path }, field, 'written').statement;
-      checkSurvivingHops(before, chainHopState(updated, this.viewResolver(), after), map, field);
-      this.validateActivatedViewSteps(view, resolver, field);
+      validate?.(after);
+      checkSurvivingHops(before, chainHopState(updated, this.viewResolver(), after), map, hopField);
+      this.validateActivatedViewSteps(view, resolver, hopField);
       return {};
     });
     return { changedFiles: [file] };

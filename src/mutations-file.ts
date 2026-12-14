@@ -30,7 +30,7 @@ import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.j
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
 import {
   checkChainSegmentInput, checkViewChainSpec, type ViewChainAddress, type ViewChainFirstSegmentSpec,
-  type ViewChainSegmentSpec, type ViewChainSpec,
+  type ViewChainSegmentAddress, type ViewChainSegmentSpec, type ViewChainSpec,
 } from './mutator/chain-ops.js';
 import { checkViewSelector } from './mutator/view-address.js';
 import {
@@ -517,6 +517,12 @@ export interface AddViewChainSegmentMutation {
   address: ViewChainAddress;
   at: number;
   segment: ViewChainFirstSegmentSpec | ViewChainSegmentSpec;
+}
+
+export interface RemoveViewChainSegmentMutation {
+  op: 'removeViewChainSegment';
+  id: ViewSelector;
+  address: ViewChainSegmentAddress;
 }
 
 export interface UpdateViewStepMutation {
@@ -1010,6 +1016,7 @@ export type Mutation =
   | AddViewStepMutation
   | AddViewChainMutation
   | AddViewChainSegmentMutation
+  | RemoveViewChainSegmentMutation
   | UpdateViewStepMutation
   | MoveViewStepMutation
   | RemoveViewStepMutation
@@ -1215,7 +1222,8 @@ export function mutationFieldPath(op: Mutation['op'], path: string, field: strin
   let jsonField = field;
   if (op === 'addElement' && (field === 'name' || field.startsWith('name.'))) jsonField = `id${field.slice(4)}`;
   // The step writers name the parts of their own step address alone.
-  if ((op === 'updateViewStep' || op === 'removeViewStep') && ['path', 'segment', 'text'].includes(field)) jsonField = `address.${field}`;
+  if ((op === 'updateViewStep' || op === 'removeViewStep' || op === 'removeViewChainSegment') &&
+      ['path', 'segment', 'text'].includes(field)) jsonField = `address.${field}`;
   if ((op === 'updateViewFlow' || op === 'updateViewFlowPart' || op === 'removeViewFlowPart') &&
       (field === 'path' || field === 'text')) jsonField = `address.${field}`;
   if (op === 'addViewChainSegment' && (field === 'path' || field === 'text')) jsonField = `address.${field}`;
@@ -1630,12 +1638,12 @@ function blockStyleAddressAt(obj: JsonObject, key: string, path: string, require
 }
 
 /** A step address `{ path, segment?, text? }` at `obj[key]` (required). */
-function requireStepAddress(obj: JsonObject, key: string, path: string): void {
+function requireStepAddress(obj: JsonObject, key: string, path: string, requireSegment = false): void {
   const address = objectAt(obj, key, path, 'a step address { path, segment?, text? }', true)!;
   const at = `${path}.${key}`;
   rejectUnknownFields(address, STEP_ADDRESS_FIELDS, at, 'a step address');
   pathAt(address, 'path', at, true);
-  if (address.segment !== undefined && !isIndex(address.segment)) {
+  if ((requireSegment || address.segment !== undefined) && !isIndex(address.segment)) {
     throw new MutationsFileError(
       `${at}.segment`,
       `expected a non-negative integer, got ${typeof address.segment === 'number' ? address.segment : describeValue(address.segment)}`,
@@ -2090,6 +2098,7 @@ export const MUTATION_FIELDS = {
   addViewStep: { id: reqView, step: reqJson, path: json },
   addViewChain: { id: reqView, chain: reqJson, path: json },
   addViewChainSegment: { id: reqView, address: reqJson, at: { kind: 'number', required: true }, segment: reqJson },
+  removeViewChainSegment: { id: reqView, address: reqJson },
   updateViewStep: { id: reqView, address: reqJson, patch: reqJson },
   moveViewStep: { id: reqView, from: reqJson, to: reqJson },
   removeViewStep: { id: reqView, address: reqJson },
@@ -2703,6 +2712,9 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireChainAddress(m, path);
       if (!isIndex(m.at)) throw new MutationsFileError(`${path}.at`, 'expected a non-negative integer');
       formChecks(m.op, path, () => checkChainSegmentInput(m.segment, 'segment', m.at === 0));
+      return;
+    case 'removeViewChainSegment':
+      requireStepAddress(m, 'address', path, true);
       return;
     case 'updateViewStep':
       requireStepAddress(m, 'address', path);

@@ -106,6 +106,39 @@ export function insertHopEdits(doc: ParsedDocument, statement: ViewStepStatement
   return { edits: [{ offset, end, newText: generateStep({ ...hop, indent }, eol).slice(indent.length) }], removed: new Set([source]) };
 }
 
+/** Cut the hop without regenerating the following connector or the new first source. */
+export function removeHopEdits(statement: ViewStepStatementEntry, index: number): StepUpdate {
+  const { node, offset, end } = statement.segments[index]!;
+  const { left, right } = writtenStep(node);
+  const source = left?.modelElement as ViewAstNode | undefined;
+  const target = right.modelElement as ViewAstNode | undefined;
+  const removed = new Set<object>();
+  for (const property of (node.custom as { props?: ViewAstNode[] } | undefined)?.props ?? []) {
+    if (property.$type === 'RelationNavigateToProperty' && property.value) removed.add(property.value);
+  }
+  if (index > 0 && target) {
+    removed.add(target);
+    return { edits: [{ offset, end, newText: '' }], removed };
+  }
+  if (!source?.$cstNode || !target?.$cstNode) {
+    throw new InvalidWriteError('address', 'the first hop has no written endpoint ranges');
+  }
+  removed.add(source);
+  const edits = [{ offset: source.$cstNode.offset, end: target.$cstNode.offset, newText: '' }];
+  if (target.$cstNode.end < end) edits.push({ offset: target.$cstNode.end, end, newText: '' });
+  return { edits, removed };
+}
+
+/** Written kind and selected declaration of every surviving hop, in order. */
+export function survivingHopKinds(statement: ViewStepStatementEntry, workspace: WorkspaceIndex) {
+  return statement.segments.map(({ node }) => {
+    const { kind, kindForm } = writtenStep(node);
+    const defaults = kind === undefined ? undefined : workspace.relationshipKind(kind)?.defaults;
+    const declaration = defaults?.file === undefined ? undefined : { file: defaults.file, range: defaults.sourceRange };
+    return { kind, kindForm, declaration };
+  });
+}
+
 /** Read the written directions at a leaf, including in an inactive flow body. */
 export function chainHopsAt(view: ViewDeclaration, resolver: ViewReferenceResolver, path: readonly number[]): ViewStepInfo['direction'][] {
   let statements = buildViewSteps(view, resolver);
