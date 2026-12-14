@@ -126,6 +126,15 @@ describe('preserving surviving directions (row 22)', SLOW, () => {
 });
 
 describe('chain preconditions and address fields (row 23)', SLOW, () => {
+  it('describes why a single step cannot be addressed as a chain', () => {
+    const input = top('a -> b');
+    const m = LikeC4Mutator.fromFiles(input);
+    expect(() => m.addViewChainSegment('flow', { path: [0] }, 1, { target: 'x' })).toThrow(expect.objectContaining({
+      name: InvalidWriteError.name, field: 'path', detail: 'expected the address of a chain',
+    }));
+    expect(m.serialize()).toEqual(input);
+  });
+
   it.each(['a -> missing -> c', 'a <- b -> c'])('rejects a dropped chain %s', async (chain) => {
     const source = files('    ' + chain + '\n    d -> q\n');
     expect((await observeDynamicFlow(source, 'flow')).edgeEndpoints).toEqual([['d', 'q']]);
