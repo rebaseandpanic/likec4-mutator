@@ -1602,6 +1602,9 @@ export function targetParentChains(
   });
 }
 
+/** The fields of an `autoLayout` rule patch (lc4m-64 US-7). */
+const AUTO_LAYOUT_PATCH_FIELDS = ['kind', 'direction', 'rankSep', 'nodeSep', 'routing'];
+
 /** The patch fields of each rule kind a patch takes (D187). */
 const PATCH_FIELDS: Readonly<Record<string, readonly string[]>> = {
   style: ['kind', 'targets', 'style', 'notation'],
@@ -1610,7 +1613,7 @@ const PATCH_FIELDS: Readonly<Record<string, readonly string[]>> = {
   includeAncestors: ['kind', 'value'],
   globalPredicate: ['kind', 'name'],
   globalStyle: ['kind', 'name'],
-  autoLayout: ['kind', 'direction', 'rankSep', 'nodeSep', 'routing'],
+  autoLayout: AUTO_LAYOUT_PATCH_FIELDS,
 };
 
 /**
@@ -1717,6 +1720,24 @@ export function checkRulePatch(
       checkAutoLayoutPatch(p, rule, field);
       return;
   }
+}
+
+/**
+ * The input form of an `autoLayout` rule patch (lc4m-64 US-7), checked in
+ * the SDK, the CLI and `apply` before the rule is looked up: an object of
+ * the fields of the kind only, then {@link checkAutoLayoutPatchForm}.
+ *
+ * @throws {InvalidWriteError} on `field`, `<field>.<key>` (an unknown key)
+ *   or a field {@link checkAutoLayoutPatchForm} names
+ */
+export function autoLayoutPatchShape(value: unknown, field: string): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new InvalidWriteError(field, `${quote(value)} is not a rule patch`);
+  for (const key of Object.keys(value)) {
+    if (!AUTO_LAYOUT_PATCH_FIELDS.includes(key)) {
+      throw new InvalidWriteError(`${field}.${key}`, `unknown field for a patch of a autoLayout rule; expected one of ${AUTO_LAYOUT_PATCH_FIELDS.join(', ')}`);
+    }
+  }
+  checkAutoLayoutPatchForm(value as Record<string, unknown>, field);
 }
 
 /**

@@ -408,6 +408,7 @@ import {
   checkViewRule,
   checkRuleSpec,
   checkRulePatch,
+  autoLayoutPatchShape,
   dropsConsumingViews,
   isInRelationExpression,
   projectReferenceError,
@@ -4353,6 +4354,9 @@ export class LikeC4Mutator {
    * an `autoLayout` patch sets a field, takes the grammar's direction and
    * routing keywords, whole spacings from 0 to `Number.MAX_SAFE_INTEGER`,
    * no `direction: null`, and leaves no `nodeSep` without a `rankSep`.
+   * For an `autoLayout` patch the forms of `id`, `address` and `patch` are
+   * checked first, in that order, as the CLI and `apply` check them; then
+   * the view, the rule at the address, its kind and the final rule.
    *
    * @returns `{ changedFiles }`: the view's file; none for an `autoLayout`
    *   patch or a multi-line group `title` that leaves the file's bytes as
@@ -4361,6 +4365,12 @@ export class LikeC4Mutator {
    *   `autoLayout` patch with no field) or `patch.*`
    */
   updateViewRule(id: ViewSelector, address: ViewRuleAddress, patch: ViewRuleUpdatePatch): ViewWriteResult {
+    if (typeof patch === 'object' && patch !== null && (patch as { kind?: unknown }).kind === 'autoLayout') {
+      // An autoLayout patch checks the forms of its inputs before any lookup, as the CLI and apply do (lc4m-64 US-7).
+      checkViewSelector(id, 'id');
+      ruleAddressShape(address, 'address');
+      autoLayoutPatchShape(patch, 'patch');
+    }
     const view = this.selectWrittenView(id);
     const rule = ruleAt(view, address, 'address');
     const targets = (rule.node.targets as { $cstNode?: { text?: string } } | undefined)?.$cstNode?.text;

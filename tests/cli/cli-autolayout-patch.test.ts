@@ -123,11 +123,12 @@ function sdkField(write: (m: LikeC4Mutator) => unknown): string {
 }
 
 /** A rejection in the CLI or `apply`: code 1, empty stdout, the error naming `prefix`, no file written. */
-async function expectRefused(write: Write, prefix: string): Promise<void> {
+async function expectRefused(write: Write, prefix: string, detail?: string): Promise<void> {
   for (const toOutput of [false, true]) {
     const outcome = await runWrite(write, toOutput);
     expect([outcome.code, outcome.stdout]).toEqual([1, '']);
     expect(outcome.stderr.startsWith(`Error: ${prefix}: `), outcome.stderr).toBe(true);
+    if (detail !== undefined) expect(outcome.stderr).toBe(`Error: ${prefix}: ${detail}\n`);
     expect(outcome.files).toEqual(FILES);
     expect(outcome.output).toBeUndefined();
   }
@@ -210,5 +211,34 @@ describe('row 56: the autoLayout patch in the three transports', SLOW, () => {
     const batch = await runWrite({ mutations: [{ op: 'updateViewRule', ...input }] }, false);
     expect([batch.code, batch.stderr]).toEqual([0, '']);
     expect(batch.files).toEqual(FILES);
+  });
+
+  // One input with several faults names the same first field in the SDK, the CLI and apply:
+  // the forms of the selector, the address and the patch, then the rule and the final values.
+  it.each([
+    ['an address past the rules and direction null', 'v', { index: 99 }, { kind: 'autoLayout', direction: null }, 'patch.direction'],
+    ['an address of an include rule and direction null', 'v', { index: 0 }, { kind: 'autoLayout', direction: null }, 'patch.direction'],
+    ['an address of a group and rankSep -1', 'v', { index: 2 }, { kind: 'autoLayout', rankSep: -1 }, 'patch.rankSep'],
+    ['an unknown view and routing curvy', 'zzz', { index: 1 }, { kind: 'autoLayout', routing: 'curvy' }, 'patch.routing'],
+    ['an address past the rules and a patch without a field', 'v', { index: 99 }, { kind: 'autoLayout' }, 'patch'],
+    ['an unknown field and direction null', 'v', { index: 1 }, { kind: 'autoLayout', bogus: 1, direction: null }, 'patch.bogus'],
+    ['a malformed address and direction null', 'v', { index: -1 }, { kind: 'autoLayout', direction: null }, 'address.index'],
+    ['an address without index or path and rankSep -1', 'v', { text: 'x' }, { kind: 'autoLayout', rankSep: -1 }, 'address.index'],
+    ['an address past the rules and a valid patch', 'v', { index: 99 }, { kind: 'autoLayout', nodeSep: 5 }, 'address.index'],
+    ['an address of an include rule and a valid patch', 'v', { index: 0 }, { kind: 'autoLayout', nodeSep: 5 }, 'patch.kind'],
+  ] as const)('%s: the same field in each transport (review W4-C3)', async (_, id, address, patch, field) => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    let error: unknown;
+    try {
+      m.updateViewRule(id, address as never, patch as never);
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect((error as InvalidWriteError).field).toBe(field);
+    expect(m.serialize()).toEqual(FILES);
+    const detail = (error as InvalidWriteError).detail;
+    await expectRefused({ command: ['update-view-rule', '--id', id, '--address', JSON.stringify(address), '--patch', JSON.stringify(patch)] }, `--${field}`, detail);
+    await expectRefused({ mutations: [{ op: 'updateViewRule', id, address, patch }] }, `mutations[0].${field}`, detail);
   });
 });

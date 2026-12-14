@@ -78,7 +78,7 @@ import {
   checkNewViewVariant,
   checkViewId,
   checkViewIncludes,
-  checkAutoLayoutPatchForm,
+  autoLayoutPatchShape,
 } from './mutator/write-checks.js';
 
 export interface LinkSpec {
@@ -1550,7 +1550,7 @@ function requireRulePatch(
       requireString(patch, 'name', at);
       return;
     case 'autoLayout':
-      formChecks('updateViewRule', path, () => checkAutoLayoutPatchForm(patch, key));
+      // Checked by `autoLayoutPatchShape` in the `updateViewRule` case.
       return;
   }
 }
@@ -2429,6 +2429,14 @@ export function validateMutation(m: JsonObject, path: string): void {
       requireRule(m, 'rule', path);
       return;
     case 'updateViewRule':
+      if (isObject(m.patch) && m.patch.kind === 'autoLayout') {
+        // The forms of an autoLayout patch's inputs are those the SDK checks, in its order (lc4m-64 US-7).
+        formChecks(m.op, path, () => {
+          ruleAddressShape(m.address, 'address');
+          autoLayoutPatchShape(m.patch, 'patch');
+        });
+        return;
+      }
       ruleAddressAt(m, 'address', path, true);
       requireRulePatch(m, 'patch', path, VIEW_RULE_PATCH_FIELDS);
       return;
