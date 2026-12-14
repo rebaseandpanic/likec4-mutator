@@ -16,7 +16,7 @@ import { DeploymentIndex } from '../../src/query/deployment-index.js';
 import { ViewIndex } from '../../src/query/view-index.js';
 import { ViewReferenceResolver } from '../../src/query/view-resolver.js';
 import { WorkspaceIndex } from '../../src/query/workspace-index.js';
-import { computedViews, expectValidLikeC4 } from '../helpers/likec4-model.js';
+import { computedViews, expectValidLikeC4, type LikeC4ComputedView } from '../helpers/likec4-model.js';
 import { expectValidViewWrite } from '../helpers/view-writes.js';
 
 const SOURCE = `specification {
@@ -119,8 +119,10 @@ interface Container {
   read: (m: LikeC4Mutator) => string[] | undefined;
   /** The text the list's line holds, to find the written references */
   line: string;
-  /** The view LikeC4 applies the list to; a write changes its computed view */
-  consumer?: string;
+  /** The view LikeC4 applies the list to, by id or picked from the computed views; a write changes it */
+  consumer: string | ((views: Record<string, LikeC4ComputedView>) => string);
+  /** False where the added target is not a node of the consumer, so an add need not change its computed view */
+  addShows?: false;
 }
 
 const UNNAMED = { file: 'm.c4', occurrence: 1 };
@@ -156,6 +158,12 @@ const CONTAINERS: Container[] = [
     update: (m, i, t) => m.updateViewRuleTarget(UNNAMED, { index: 1, target: { index: i } }, t),
     remove: (m, i) => m.removeViewRuleTarget(UNNAMED, { index: 1, target: { index: i } }),
     read: (m) => viewTargets(m, UNNAMED, 1),
+    // The unnamed view is the one element view besides the generated index.
+    consumer: (views) => {
+      const ids = Object.values(views).filter((v) => v.type === 'element' && v.id !== 'index').map((v) => v.id);
+      expect(ids, 'one unnamed element view').toHaveLength(1);
+      return ids[0]!;
+    },
   },
   {
     name: 'a style of a dynamic view',
@@ -176,6 +184,9 @@ const CONTAINERS: Container[] = [
     update: (m, i, t) => m.updateViewRuleTarget('dep', { index: 1, target: { index: i } }, t),
     remove: (m, i) => m.removeViewRuleTarget('dep', { index: 1, target: { index: i } }),
     read: (m) => viewTargets(m, 'dep', 1),
+    consumer: 'dep',
+    // `include *` shows the top-level nodes; the instance host.i1 need not be one.
+    addShows: false,
   },
   {
     name: 'a shared style of a views block',
@@ -215,9 +226,9 @@ describe('row 32: a target is added, replaced and removed in every container of 
   describe.each(CONTAINERS)('$name', (c) => {
     const [first, second] = c.targets;
     const w = c.written;
-    const WRITES: Array<[string, (m: LikeC4Mutator) => unknown, string[], { edited?: string; inserted?: string }]> = [
-      ['add at the end', (m) => c.add(m, w), [first, second, w], { inserted: w }],
-      ['add before the first target', (m) => c.add(m, w, { index: 0, text: first }), [w, first, second], { inserted: w }],
+    const WRITES: Array<[string, (m: LikeC4Mutator) => unknown, string[], { edited?: string; inserted?: string; add?: true }]> = [
+      ['add at the end', (m) => c.add(m, w), [first, second, w], { inserted: w, add: true }],
+      ['add before the first target', (m) => c.add(m, w, { index: 0, text: first }), [w, first, second], { inserted: w, add: true }],
       ['replace the second target', (m) => c.update(m, 1, w), [first, w], { edited: second, inserted: w }],
       ['remove the first target', (m) => c.remove(m, 0), [second], { edited: first }],
     ];
@@ -234,12 +245,11 @@ describe('row 32: a target is added, replaced and removed in every container of 
         editedBefore: (r) => r.text === changed.edited && r.at === listLine(before['m.c4']!),
         insertedAfter: (r) => r.text === changed.inserted && r.at === listLine(expected['m.c4']!),
       });
-      if (c.consumer) {
-        const id = c.consumer;
-        const [written, handWritten, original] = await Promise.all([computedViews(m.serialize()), computedViews(expected), computedViews(before)]);
-        expect(written[id]).toEqual(handWritten[id]);
-        expect(written[id]).not.toEqual(original[id]);
-      }
+      const [written, handWritten, original] = await Promise.all([computedViews(m.serialize()), computedViews(expected), computedViews(before)]);
+      const id = typeof c.consumer === 'string' ? c.consumer : c.consumer(handWritten);
+      expect(written[id], `the computed view ${id}`).toBeDefined();
+      expect(written[id]).toEqual(handWritten[id]);
+      if (!changed.add || c.addShows !== false) expect(written[id]).not.toEqual(original[id]);
     });
   });
 
