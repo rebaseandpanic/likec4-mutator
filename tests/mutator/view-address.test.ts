@@ -87,13 +87,17 @@ const INVALID_ARGUMENTS: ReadonlyArray<readonly [string, (m: LikeC4Mutator, id: 
   ['updateViewFlowPart', (m, id) => m.updateViewFlowPart(id, null as never, null as never)],
   ['removeViewFlowPart', (m, id) => m.removeViewFlowPart(id, null as never)],
   ['addViewStep', (m, id) => m.addViewStep(id, null as never)],
+  ['addViewChain', (m, id) => m.addViewChain(id, null as never)],
+  ['addViewChainSegment', (m, id) => m.addViewChainSegment(id, null as never, -1, null as never)],
+  ['removeViewChainSegment', (m, id) => m.removeViewChainSegment(id, null as never)],
+  ['moveViewFlowPart', (m, id) => m.moveViewFlowPart(id, null as never, null as never)],
   ['updateViewStep', (m, id) => m.updateViewStep(id, null as never, null as never)],
   ['moveViewStep', (m, id) => m.moveViewStep(id, null as never, null as never)],
   ['removeViewStep', (m, id) => m.removeViewStep(id, null as never)],
   ['addViewParallel', (m, id) => m.addViewParallel(id, null as never)],
 ];
 
-/** The ten step, flow and parallel writes, with arguments of the right shape. */
+/** Step, chain, flow and parallel writes, with arguments of the right shape. */
 const STEP_WRITES: ReadonlyArray<readonly [string, (m: LikeC4Mutator, id: ViewSelector) => unknown]> = [
   ['addViewFlow', (m, id) => m.addViewFlow(id, [0], { keyword: 'alt', parts: [{ keyword: 'when', statements: [{ source: 'app.web', target: 'app.api' }] }] } as never)],
   ['addViewFlowPart', (m, id) => m.addViewFlowPart(id, [0, 0], { keyword: 'else', statements: [{ source: 'app.web', target: 'app.api' }] } as never)],
@@ -101,6 +105,12 @@ const STEP_WRITES: ReadonlyArray<readonly [string, (m: LikeC4Mutator, id: ViewSe
   ['updateViewFlowPart', (m, id) => m.updateViewFlowPart(id, { path: [0, 0] }, { title: 'T' })],
   ['removeViewFlowPart', (m, id) => m.removeViewFlowPart(id, { path: [0, 0] })],
   ['addViewStep', (m, id) => m.addViewStep(id, { source: 'app.web', target: 'app.api' })],
+  ['addViewChain', (m, id) => m.addViewChain(id, { segments: [
+    { source: 'app.web', target: 'app.api' }, { target: 'app.web' },
+  ] })],
+  ['addViewChainSegment', (m, id) => m.addViewChainSegment(id, { path: [0] }, 1, { target: 'app.web' })],
+  ['removeViewChainSegment', (m, id) => m.removeViewChainSegment(id, { path: [0], segment: 0 })],
+  ['moveViewFlowPart', (m, id) => m.moveViewFlowPart(id, { path: [0, 0] }, [0, 1])],
   ['updateViewStep', (m, id) => m.updateViewStep(id, { path: [0] }, { title: 'T' })],
   ['moveViewStep', (m, id) => m.moveViewStep(id, { path: [0] }, [1])],
   ['removeViewStep', (m, id) => m.removeViewStep(id, { path: [0] })],
