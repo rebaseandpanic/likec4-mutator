@@ -1,0 +1,257 @@
+# Addressed edits of authored dynamic flows
+
+**Task** lc4m-66 (batch lc4m-15.70, lc4m-15.71, lc4m-15.80) · **Base** 0.23.0 (b6daf1e) · **Status** Draft · **Date** 2026-12-14
+**Affects** rebaseandpanic/likec4-mutator (SDK, standalone CLI, `apply` batch, guides, coverage matrix) · **Type** feature · **Based on** the released dynamic step and flow writes (`addViewStep`, `updateViewStep`, `moveViewStep`, `removeViewStep`, `addViewParallel`, `addViewFlow`, `addViewFlowPart`, `updateViewFlow`, `updateViewFlowPart`, `removeViewFlowPart`) and `addView`.
+
+## Problem and goal
+
+The reads report a dynamic view's written flow as a tree: chains with ordered segments, flows with statements, alternatives and tries with ordered parts. The writes stop short of three edits a caller needs.
+
+- A chain `a -> b -> c` can be read, patched hop by hop and moved or removed as a whole, but no write creates one, and a hop cannot be added to or removed from an existing chain. Authored step objects always become single steps.
+- A branch of an alternative or a handler of a try can be inserted, retitled and removed, but not moved: reordering branches or carrying a `catch` to another `try` means removing and re-authoring the part, which loses its comments and exact text and repeats every check by hand.
+- `addView` writes a dynamic view without steps. A caller creating a view with its flow needs several calls, and a failure after the first leaves a view the caller did not want.
+
+The goal is a set of addressed writes for these three edits, checked as the released writers check authored content, with the same behaviour in the SDK, the standalone CLI and `apply`, and no change to released operations other than the additions listed in INV-7.
+
+## Scope
+
+**In scope.**
+- Creating a chain statement at a statement boundary, as its own operation and as an authored statement inside every structured authoring input: the statements of a new flow and of a new part, and the initial flow of a new dynamic view. (US-1, US-2)
+- Inserting one hop into an existing chain at any hop boundary. (US-3)
+- Removing one hop of an existing chain while keeping the chain continuous. (US-4)
+- Moving one branch of an alternative to a branch boundary of the same or another alternative of the same view, and moving one `catch` or `finally` to another `try` of the same view that has no handler of that keyword. (US-5, US-6)
+- Creating a dynamic view with an initial authored flow in one atomic write. (US-7)
+- The same operations in the standalone CLI and in `apply`. (US-8)
+- The guides, the changelog and the grammar coverage matrix rows `StepSeries`, `SubflowStep` (and its `when` / `if` / `else` row), `AltSteps`, `TryBlock`, `CatchBlock`, `FinallyBlock` and `DynamicView`. (US-8)
+
+**Out of scope.**
+- Reordering the parts of one `try` and moving a `try` primary: the grammar fixes `try → catch → finally`, and the primary moves with its `try` through the released `moveViewStep`.
+- Changing a part's keyword (`if` to `else`, `catch` to `finally`) or a flow's keyword.
+- Moving parts or chains between views.
+- Patching a hop's endpoints or direction in place: still rejected by `updateViewStep`. The new hop writes rebind one endpoint of one neighbour only as US-3 and US-4 define.
+- Removing a whole chain, a single step or a flow: the released `removeViewStep` keeps that role.
+- Changes to the released operations, their inputs, outputs or error fields other than INV-7.
+
+**Deliberately deferred.** None.
+
+## Terms
+
+- **Hop** — one segment of a chain, as the read reports it: hop `i` goes from the target of hop `i-1` (for hop 0, from the chain's written source) to its own written target. A chain of `n` hops has `n ≥ 2`.
+- **Hop boundary** — an integer `at` with `0 ≤ at ≤ n`: the position before hop `at`, or after the last hop when `at = n`.
+- **Effective direction** — the direction LikeC4 computes for a hop: forward, or returning (read as `direction: 'backward'` with a forward written connector).
+- **Contribution** — whether a step or hop is present in the computed view (`inModel` / computed presence as the read reports it), taking every ancestor into account.
+- **Authored statement** — one element of a `statements` list or of `addView`'s `steps`: a step object, a chain object or a flow object (US-2).
+- **Surviving hop** — a hop of the edited chain that the write neither inserts nor removes.
+
+## Scenarios and acceptance
+
+### US-1 · Create a chain statement · lc4m-15.70
+
+The caller creates a chain at a statement boundary of a dynamic view by giving a chain object `{ segments }` and an optional boundary `path`. `segments` has at least two elements. The first gives `source` and `target`; every later one gives `target` only; its source is the previous target. Each segment accepts the optional step fields the released step writes accept for a hop (`kind` with `kindForm`, `title`, `description`, `technology`, `notes`, `notation`, `navigateTo`, `color`, `line`, `head`, `tail`). No segment takes `direction`: the first connector is always written forward, and the effective direction of every later hop is the one LikeC4 computes.
+
+The boundary follows `addViewStep`: `path` is a statement boundary in any written body (root, flow body, part body); without `path` the chain goes right after the last top-level step statement; a view without a body gets one.
+
+**Acceptance.**
+- After the write the view reads back one new chain statement at the requested position with exactly the requested hops: source, targets, and every given field, each hop with the effective direction LikeC4 computes; every other statement keeps its source text.
+- Each hop is checked as an authored step at its place, with the effective direction it will have: endpoints resolve in the view's document scope (written reference or canonical imported identity, as the released step writes accept them); a parent and its descendant are rejected; an undeclared kind, a `navigateTo` that is not a dynamic view, an invalid style value and an unrepresentable text are rejected; a hop that would be returning with a kind is rejected on its `kind`, as a backward step with a kind is.
+- The chain must contribute on its own, as each new flow and part of `addViewFlow` must: a chain LikeC4 would drop is rejected on the chain field (`chain` for the operation, the statement's field inside a flow or `addView` input).
+- A malformed chain object (not an object, `segments` not an array, fewer than two segments, an unknown field, `source` on a later segment, `direction` anywhere) is rejected before any check of the view, on the field of the defect.
+- Errors name the field of the defect: `chain.segments[i].<field>` for the operation, `<statements path>.segments[i].<field>` inside a flow or `addView` input (US-2, US-7); the batch and the standalone command add their usual prefixes (US-8).
+
+### US-2 · Chains inside authored flows · lc4m-15.70
+
+Wherever an authored statement is accepted — `statements` of a flow and of every part given to `addViewFlow`, the `statements` of `addViewFlowPart`, and `addView`'s `steps` (US-7) — a chain object is accepted next to step objects and flow objects. An authored statement is a flow object when it has `keyword`, a chain object when it has `segments`, otherwise a step object; an object carrying keys of two kinds is rejected on its own field.
+
+**Acceptance.** A chain inside a new flow is written as a chain statement at its position and checked by US-1 with the effective context of that position: its contribution counts toward the contribution the released flow writes require of each new flow and part. The released checks of the surrounding flow input (shape, keywords, parallel nesting, contribution of each flow and part) are unchanged.
+
+### US-3 · Insert one hop into a chain · lc4m-15.70
+
+The caller addresses a chain statement (`{ path, text? }`, `text` being the exact statement text as read) and gives a hop boundary `at` and a segment object.
+
+- At `at = 0` the segment gives `source` and `target`: the new hop goes from `source` to `target` and becomes the chain's first hop.
+- At `0 < at ≤ n` the segment gives `target` only: the new hop goes from the target of hop `at-1` to `target`.
+- In both cases, when a hop follows the new one (old hop `at` for `at < n`), it now starts at the new hop's target; its own target and fields stay. This is the only endpoint the write rebinds. At `at = 0` the chain's previous written source is replaced; a caller keeping it gives it as the segment's `target`.
+
+**Acceptance.**
+- The chain reads back with `n+1` hops in the requested order; the new hop carries the given fields; every other hop keeps its fields and written text, except the rebound source of the following hop, which appears only as the previous hop's target in the chain's written form.
+- The new hop and the rebound following hop are checked as authored hops at the chain's place (US-1 checks, with their final endpoints and effective directions).
+- INV-3 holds for every surviving hop, the rebound one included.
+- An address that does not select a chain (a single step, a flow, a part, a boundary) is rejected on the address; `at` outside `0..n` or not an integer is rejected on `at`; `source` given at `at > 0` or missing at `at = 0` is rejected on `segment.source`; a malformed segment is rejected as in US-1, on `segment.<field>`.
+
+### US-4 · Remove one hop of a chain · lc4m-15.70
+
+The caller addresses one hop of a chain (`{ path, segment, text? }`, `text` being the exact hop text as read, as for `updateViewStep`). The chain stays continuous:
+
+- removing hop 0 (`a -> b` in `a -> b -> c`) makes the chain start at `b`;
+- removing a hop `x -> y` in the middle makes the next hop `y -> z` go from `x`, with its own target and fields;
+- removing the last hop removes the tail.
+
+When one hop remains, the statement is written as a single step with that hop's endpoints and fields; it is written forward, so INV-3 rejects the write if that hop was returning.
+
+**Acceptance.**
+- The chain (or the single step) reads back with the remaining hops in order, each with its fields; every remaining hop's written text is kept except the endpoint the write rebinds or the source the new first hop writes.
+- The rebound hop is checked as an authored hop with its final endpoints (US-1 checks); INV-3 holds for every surviving hop.
+- A hop of a single step cannot be addressed: a single step is removed with `removeViewStep`. An address without `segment`, a `segment` outside the chain, a stale `text` and an address of something other than a chain are rejected on their fields, as for `updateViewStep`.
+- The statement never disappears, so the write performs no flow cleanup and reports none.
+
+### US-5 · Move a branch of an alternative · lc4m-15.71
+
+The caller addresses one branch (`if`, `when` or `else`) of an alternative (`{ path, text? }`, `text` being the part's exact keyword-to-brace text as read) and gives a destination `to`: a branch boundary of any alternative of the same view — the alternative's address followed by an index from `0` to its number of branches. Both addresses are read before the edit.
+
+**Acceptance.**
+- The branch reads back at the destination with its keyword, title, body and the comments attached to it, byte for byte; the source and destination alternatives keep every other branch and their comments. Moving to either boundary adjacent to the branch in its own alternative changes nothing and reports no changed file.
+- A destination inside the moved branch (an alternative nested in it), a destination that is not a branch boundary (a statement boundary, a try, a step), and a source that is not a branch of an alternative (a misplaced loose branch, which the released `moveViewStep` repairs; a try part; a statement) are rejected on `to` or `from` respectively.
+- INV-4 and INV-5 hold. An alternative left with no written branch is removed and reported in `implicitFlowRemovals` with the cleanup rules of the released removals, which may remove an emptied parent in turn; a source alternative that would keep written branches but lose its contribution is rejected on `from`.
+
+### US-6 · Move a handler to another try · lc4m-15.71
+
+The caller addresses a `catch` or `finally` part (`{ path, text? }`) and gives as `to` the address of another `try` of the same view that has no handler of that keyword. The handler is placed by the grammar's order: a `catch` before an existing `finally`, a `finally` last.
+
+**Acceptance.**
+- The handler reads back in the destination `try` with its keyword, title, body and attached comments; the source `try` keeps its primary and its other handler.
+- A destination that already has a handler of that keyword, a destination that is not a `try` (a branch boundary, a statement, a part), the handler's own `try`, and a source that is not a handler (a primary, a branch, a statement) are rejected on `to` or `from` respectively.
+- INV-4 and INV-5 hold. A handler whose content contributed and whose destination `try` would not let it contribute (a destination primary that does not contribute) is rejected on `to`.
+
+### US-7 · Create a dynamic view with its initial flow · lc4m-15.80
+
+`addView` accepts `steps` for a dynamic view: an array of authored statements (US-2) written in the given order into the new view's body.
+
+**Acceptance.**
+- The result reads as the result of `addView` without `steps` followed by appending each statement, in order, at the end of the root body with the released single-statement writers (`addViewStep` for a step, the US-1 chain write for a chain, `addViewFlow` for a flow): the same statement tree, fields, computed presence and placement relative to the view's other content.
+- Every statement is checked as that writer checks it at its position, in the new view's document scope and with the view's other creation fields. Any rejection leaves every loaded file unchanged and names `steps[i]` followed by the field path inside the statement (`steps[1].parts[0].statements[2].segments[1].kind`).
+- `steps: []` for a dynamic view is the same as omitting `steps`. `steps` given for an element or deployment view, `[]` included, is rejected on `steps`; a non-array `steps` is rejected on `steps`.
+- An unnamed view cannot be dynamic (released rule); `steps` is therefore only reachable with an id.
+
+### US-8 · Transports, guides and matrix · lc4m-15.70, lc4m-15.71, lc4m-15.80
+
+**Acceptance.**
+- Every new operation and the new `addView` field behave identically in the SDK, in `apply` (`mutations.json`) and in the standalone CLI: same inputs, same written text, same result fields, same rejections with the transport's field prefix (`mutations[i].` in a batch, the flag name in the standalone command), and a rejected batch changes no file.
+- The standalone commands are named by the operation in kebab-case, as every generated command is, and print the result in text and `--json` forms like the released flow and step commands.
+- The guides document each new operation with its inputs, effects and rejections; the changelog lists them under the task ids; the coverage matrix rows of Scope describe the new support, and `npm run lint` passes the matrix check.
+
+## Architecture overview
+
+### Load-bearing decisions
+
+| # | Decision | Why |
+|---|---|---|
+| D-1 | One authored-statement contract (step, chain, flow) shared by every structured authoring input (Q1, Q6). | A flow built at once and one built call by call are equivalent; one set of checks. |
+| D-2 | Chain hop writes are addressed edits of one statement: insertion at a hop boundary rebinds only the following hop's source; removal rebinds only the next hop's source or the first source (Q2, Q3). | Keeps continuity, which the grammar requires, without regenerating the chain. |
+| D-3 | Surviving hops keep contribution and effective direction (Q4, INV-3). | An addressed edit must not change the role of untouched steps in the diagram. |
+| D-4 | A part move keeps the part's role; placement inside a `try` follows the fixed order; primaries move only with their `try` (Q5). | The grammar fixes `try → catch → finally`; branch order is free. |
+| D-5 | `addView` with `steps` is one atomic write equivalent to creation plus sequential appends (Q6). | The caller never sees a half-created view. |
+
+### Component boundaries
+
+The work stays inside the library's view-write component: input shape checks of authored statements, the addressing of statements, hops and parts, the generation of step, chain and flow text, the presence and authored-step checks, and the edit-and-restore discipline every write uses. The read component is unchanged: it already reports chains, hops, parts, effective direction and presence. The batch and CLI transports gain the new operations through their existing operation table.
+
+### Data flow
+
+Each write: input shape check → selection of the addressed statement, hop or part in the current written tree → planned text edit → apply in memory → re-read of the view → presence, direction and authored-content checks against the pre-edit read → reference check of the changed files → keep, or restore the pre-edit text and throw `InvalidWriteError` with the field.
+
+### Key invariants
+
+- **INV-1 · Atomicity.** A rejected write changes no loaded file; a rejected batch writes nothing. (all US)
+- **INV-2 · Authored checks.** Every hop, step and flow the write creates or rebinds is checked as the released writers check authored content at its final place: references, parent/descendant, kinds (none on a backward or returning hop), `navigateTo`, styles, text forms, parallel nesting, contribution of each new flow, part and chain. (US-1, US-2, US-3, US-4, US-7)
+- **INV-3 · Surviving hops.** After a hop insertion or removal, every surviving hop of the edited chain, the rebound one included, has the same contribution and the same effective direction it had before; otherwise the write is rejected on `at` (insertion) or `segment` (removal). (US-3, US-4)
+- **INV-4 · Presence through a move.** A moved part's steps and hops that contributed before contribute after; otherwise the write is rejected on `to`. Content that starts to contribute because of the move is checked as authored content (INV-2), rejected on `to`. (US-5, US-6)
+- **INV-5 · Source after a move.** A source container that keeps written content must keep its contribution; otherwise the write is rejected on `from`. A container left without content follows the released cleanup and is reported in `implicitFlowRemovals` with pre-edit paths. (US-5, US-6)
+- **INV-6 · Preservation.** Text outside the edited statement, part or hop is kept byte for byte, comments included; a moved part keeps its own text and attached comments byte for byte apart from re-indentation to its new depth. (US-1, US-2, US-3, US-4, US-5, US-6, US-7)
+- **INV-7 · Released contract.** Released operations keep their inputs, outputs and errors except these additions: a chain object is accepted where authored statements are accepted (`addViewFlow`, `addViewFlowPart`); `addView` accepts `steps`. Before this change a chain object was rejected there; nothing that was accepted changes meaning. (US-2, US-7)
+- **INV-8 · References.** A write is rejected when it would change what an existing reference links to, as every released view write is. (all US)
+
+### Integration points and contracts
+
+| Consumer | Contract | Change |
+|---|---|---|
+| SDK callers | new operations; new `addView` field; chain objects in authored statements | additive |
+| `mutations.json` | new `op` values and `addView.steps` | additive |
+| Standalone CLI | new commands; `add-view --steps` | additive |
+| Readers (`getView`, `listViews`, CLI reads) | unchanged shapes | none |
+
+### Significant non-functional constraints
+
+No new dependency. LikeC4 1.60.0 remains the grammar and the semantics source. Performance follows the released writes: one re-read of the edited document per write.
+
+### Rejected alternatives
+
+- Chain creation only through a dedicated call (Q1 B): leaves chains impossible inside new flows.
+- Hop insertion only at the end, removal only at the ends (Q2 B, Q3 B): forces regenerating the chain for the common edit.
+- Accepting a changed direction or contribution of a surviving hop (Q4 B): silently changes untouched steps.
+- Reordering only within one alternative (Q5 B): no way to carry a handler.
+- `flow` as the `addView` field name (Q6 B): `steps` is the vocabulary of the dynamic view reads.
+
+## API surface (collected from the code)
+
+| Operation | Inputs | Result | Status |
+|---|---|---|---|
+| `addViewChain` | view id, chain `{ segments }`, optional boundary `path` | `{ changedFiles }` | new |
+| `addViewChainSegment` | view id, chain address `{ path, text? }`, `at`, segment | `{ changedFiles }` | new |
+| `removeViewChainSegment` | view id, hop address `{ path, segment, text? }` | `{ changedFiles }` | new |
+| `moveViewFlowPart` | view id, part address `from { path, text? }`, destination `to` | `{ changedFiles, implicitFlowRemovals? }` | new |
+| `addView` | `steps` for a dynamic view | unchanged | extended |
+| `addViewFlow`, `addViewFlowPart` | chain objects in `statements` | unchanged | extended |
+| `addViewStep`, `updateViewStep`, `moveViewStep`, `removeViewStep`, `addViewParallel`, `updateViewFlow`, `updateViewFlowPart`, `removeViewFlowPart` | — | — | unchanged |
+
+## Data, entities, migrations
+
+No persisted data. The DSL is the only state; the written forms are the grammar's `StepSeries`, `Step`, `SubflowStep`, `AltSteps`, `TryBlock`, `CatchBlock`, `FinallyBlock` and `DynamicView`.
+
+## Constraints
+
+- Security and visibility: a library write over loaded files; no new access path. A non-editable file is rejected as by every released write.
+- Observability: rejections carry a field and a reason; results carry changed files and, for moves, cleanup entries.
+
+## Edge cases, failures, concurrency
+
+- A chain inside a context that does not contribute (an empty primary's handler): INV-3 compares before and after, so a non-contributing chain may stay non-contributing; new and rebound hops are still checked as authored content (INV-2).
+- A chain with a recovered syntax error in the view's file: the released rule applies — the view's own file must parse after the write; other files may carry errors.
+- A hop insertion or removal that changes which earlier pair a later hop returns to (LikeC4 computes returning hops from the pairs before them): caught by INV-3 on every surviving hop.
+- A hop insertion creating a self-loop hop (`x -> x`): accepted or rejected exactly as an authored single step `x -> x` is.
+- A move of a branch into an alternative nested inside a sibling branch of the same alternative: legal; into the moved branch itself: rejected (US-5).
+- A move whose destination is inside a part that the move itself removes by cleanup: rejected on `to` (the destination would not survive).
+- A part whose text contains a line comment at the end of its closing line: the comment belongs to the part and moves with it.
+- `addView` with `steps` whose statement references the view's own id in `navigateTo`: resolves as `addViewStep` would after creation.
+- Concurrency: none; the library is single-threaded over in-memory documents.
+
+## Success criteria
+
+- **SC-001** Each new operation and each extended input has at least one passing test per transport (SDK, `apply`, standalone CLI) showing the same written text and the same result.
+- **SC-002** Every rejection named in US-1, US-2, US-3, US-4, US-5, US-6 and US-7 has a test asserting its field in the SDK, and the batch and standalone field forms are covered for at least one rejection per operation.
+- **SC-003** For every write in the tests, the re-read view of the result reports the expected tree, and the computed view (LikeC4 1.60.0) reports the expected steps and directions.
+- **SC-004** A rejected write in a test leaves every loaded file's text identical to the input.
+- **SC-005** `npm run lint` passes, including the coverage matrix check, and the full unit suite is green on the final commit.
+- **SC-006** The final mutation run on the product diff leaves no survivor without a verdict (gap closed, accepted with an individual reason, or left open with its reason in the report).
+
+## Clarifications
+
+- Q1 → A: one `{ segments }` contract in `addViewChain`, `addViewFlow`, `addViewFlowPart` and `addView`'s initial flow; at least two segments; the first gives `source` and `target`, the rest `target`; no `direction`, the first connector forward.
+- Q2 → A: insertion at any boundary `0..n`; at `0` a new `source`; elsewhere the source is the previous hop's target; the following hop starts at the inserted target; every new and rebound hop is checked.
+- Q3 → A: removal of any hop; first → chain starts at its target; middle `x→y` → next `y→z` becomes `x→z` with its fields; last → tail removed; one remaining hop → single `Step` if Q4 holds; a single step is removed by `removeViewStep`.
+- Q4 → A: rejection on the operation's field when any surviving hop, the rebound neighbour included, changes contribution or effective direction; the rebinding Q2/Q3 allow is checked separately.
+- Q5 → A: `if`/`when`/`else` to any branch boundary of the same or another `alt` of the same view, keeping role, title, body and comments; `catch`/`finally` to another `try` without that handler; order fixed; primary moves with `try` via `moveViewStep`; pre-edit addresses; source losing remaining effective contribution → `from`; invalid activation or loss of contribution at the destination → `to`.
+- Q6 → A: `addView({ type: 'dynamic', …, steps })` with steps, chains and flows in order; same authored-statement contract; `[]` equals omission; an explicit array for element/deployment rejected on `steps`; equivalent to creation plus sequential appends; atomic with `steps[i].…`; available in SDK, CLI and apply.
+- Coordinator decisions: Skein lc4m-66.
+
+**Testing.** One repository. Unit tests through Progon (`progon likec4-mutator unit`, narrow `progon likec4-mutator unit -- <file>`) on the test VMs; build `npm run build`; `npm run lint` checks sources, `tests/types` and the coverage matrix. Mutation: StrykerJS through `progon likec4-mutator mutation --background` on the final product diff. Integration, e2e, smoke and artifact contract are not provided for this project. The test plan targets unit tests of the SDK, `apply` and the standalone CLI, plus the matrix check.
+
+## Open questions
+
+None.
+
+## Decomposition preview
+
+1. Authored-statement contract: chain objects in the shape checks and in flow text generation (US-1, US-2).
+2. Chain creation operation (US-1).
+3. Hop insertion and removal with the surviving-hop invariant (US-3, US-4).
+4. Part move for branches and handlers with presence and cleanup (US-5, US-6).
+5. `addView` with `steps` (US-7).
+6. Transports, guides, changelog, coverage matrix (US-8).
+
+## Known residuals
+
+None.
+
+## FOR-PLAN backlog
+
+None.
