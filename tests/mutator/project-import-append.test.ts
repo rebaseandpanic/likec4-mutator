@@ -197,7 +197,7 @@ it('row 8 checks membership, then syntax, then reference bindings', async () => 
   let error: unknown;
   try { app.addImport({ project: 'p', name: 'b', into }); } catch (cause) { error = cause; }
   expect(error).toBeInstanceOf(InvalidWriteError);
-  expect(error).toMatchObject({ field: 'into', detail: expect.stringContaining('edited file would not parse') });
+  expect(error).toMatchObject({ field: 'into', cause: { code: 'INVALID_EDIT_SYNTAX' } });
   expect((error as InvalidWriteError).related).toBeUndefined();
   expect(app.serialize()).toEqual(source);
 });

@@ -90,11 +90,14 @@ async function refuseThroughSurfaces(
     expect(result.files).toEqual(files);
     expect(result.output).toEqual({ 'sentinel.txt': 'keep' });
     if (syntax) {
-      expect(result.stderr).toContain('edited file would not parse');
+      expect(result.stderr).toMatch(/^  app\/nested\/model\.c4:\d+:\d+: \S/m);
       expect(result.stderr).not.toContain('[app]');
     }
   }
-  if (syntax) expect((problem as InvalidWriteError).related).toBeUndefined();
+  if (syntax) {
+    expect((problem as InvalidWriteError).cause).toMatchObject({ code: 'INVALID_EDIT_SYNTAX' });
+    expect((problem as InvalidWriteError).related).toBeUndefined();
+  }
 }
 
 it('row 10 reports the same refusal fields through the SDK, apply and standalone command', async () => {

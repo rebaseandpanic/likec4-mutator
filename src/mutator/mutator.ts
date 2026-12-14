@@ -9634,7 +9634,9 @@ function parallelRemovalPaths(ledger: readonly ImplicitFlowRemoval[]): number[][
  * it as an {@link InvalidWriteError} on the input that addresses the edited
  * text (see {@link refusedOn}); the other writes keep it as a plain `Error`.
  */
-class EditRefusedError extends Error {}
+class EditRefusedError extends Error {
+  readonly code = 'INVALID_EDIT_SYNTAX';
+}
 
 /**
  * The selector that finds `view` again after an edit that keeps the order of
@@ -9652,7 +9654,8 @@ function refusedOn<T>(field: string, write: () => T): T {
     return write();
   } catch (err) {
     if (err instanceof EditRefusedError) {
-      throw new InvalidWriteError(field, `the write was refused because the edited file would not parse — ${err.message}`);
+      throw new InvalidWriteError(field, `the write was refused because the edited file would not parse — ${err.message}`,
+        undefined, { cause: err });
     }
     throw err;
   }

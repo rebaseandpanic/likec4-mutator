@@ -64,8 +64,8 @@ export class InvalidWriteError extends Error {
    */
   declare readonly related?: readonly RelatedConstruct[];
 
-  constructor(field: string, detail: string, related?: readonly RelatedConstruct[]) {
-    super(`Invalid ${field}: ${detail}`);
+  constructor(field: string, detail: string, related?: readonly RelatedConstruct[], options?: ErrorOptions) {
+    super(`Invalid ${field}: ${detail}`, options);
     this.name = 'InvalidWriteError';
     this.field = field;
     this.detail = detail;
