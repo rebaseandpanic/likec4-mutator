@@ -254,7 +254,7 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
     const caught = tryPart('catch', 'start -> finish { navigateTo later }');
     const second = tryPart('try', 'finish -> start');
     const view = (body: string) => 'views {\n  dynamic view flow {\n' + body + '  }\n}\n';
-    const declarations = SPEC + 'model { start = service finish = service }\n'
+    const declarations = SPEC + 'model { start = service finish = service spare = service }\n'
       + 'views { dynamic view later { finish -> start } }\n';
     const before: Record<string, string> = {
       [file]: view(primary + caught + second),
@@ -290,6 +290,16 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
           ]);
       }
     }
+    const model = 'reader/model.c4';
+    const changed = after[file].replace(caught, caught.replace('finish', 'spare'));
+    const refs = await linkedCatalogueReferences({ [file]: changed, [model]: after[model] }, {
+      declarationLocations: true,
+      configuredProjects: [{ root: 'reader', config: reader, members: [file, model] }],
+    });
+    expect(refs.filter((ref) => ref.file === file && ref.text === 'spare')).toMatchObject([
+      { role: 'step-endpoint', offset: changed.indexOf('spare'), target: { model: 'spare' },
+        declaration: { file: model, offset: after[model].indexOf('spare = service') } },
+    ]);
   });
 
   it('carries the intended references past same-spelling and differently bound neighbours in two projects', async () => {
