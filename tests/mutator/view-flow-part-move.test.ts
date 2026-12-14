@@ -261,7 +261,7 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
       'app/model.c4': declarations,
       'reader/model.c4': '// independent declarations\n' + declarations,
     };
-    const after = { ...before, [file]: view(primary + second + caught) };
+    const after: Record<string, string> = { ...before, [file]: view(primary + second + caught) };
     const app = { name: 'app' };
     const reader = { name: 'reader', include: { paths: ['../app/shared'] } };
     const configs = {
