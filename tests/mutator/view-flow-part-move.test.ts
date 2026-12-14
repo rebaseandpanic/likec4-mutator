@@ -278,14 +278,15 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
       for (const source of [before, m.serialize()]) {
         const offset = source[file].indexOf(caught);
         const refs = await linkedCatalogueReferences({ [file]: source[file], [model]: source[model] }, {
-          declarationLocations: true,
+          declarationLocations: true, viewDeclarationLocations: true,
           configuredProjects: [{ root: config.name, config, members: [file, model] }],
         });
         expect(refs.filter((ref) => ref.file === file && ref.offset >= offset && ref.offset < offset + caught.length))
           .toMatchObject([
             ...['start', 'finish'].map((name) => ({ role: 'step-endpoint', text: name, offset: offset + caught.indexOf(name),
               target: { model: name }, declaration: { file: model, offset: source[model].indexOf(`${name} = service`) } })),
-            { role: 'navigate-to', text: 'later', offset: offset + caught.indexOf('later'), target: { view: 'later' } },
+            { role: 'navigate-to', text: 'later', offset: offset + caught.indexOf('later'), target: { view: 'later' },
+              declaration: { file: model, offset: source[model].indexOf('dynamic view later') } },
           ]);
       }
     }
@@ -323,30 +324,31 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
     ]);
     const expectedRefs = (text: string) => Array.from(text.matchAll(/\b(a|b|c|d|q|later|next)\b/g), ({ 0: spelling, index }) => ({
       text: spelling, offset: index,
-      ...((spelling === 'later' || spelling === 'next') ? { role: 'navigate-to', target: { view: spelling } }
+      ...((spelling === 'later' || spelling === 'next') ? { role: 'navigate-to', target: { view: spelling },
+        declaration: { file: targetViews, offset: before[targetViews].indexOf(`dynamic view ${spelling}`) } }
         : { role: 'step-endpoint', target: { model: spelling },
           declaration: { file: declaration, offset: SPEC.length + MODEL.indexOf(spelling + ' = service') } }),
     }));
     for (const project of ['app', 'reader']) {
       const config = project === 'reader' ? { name: project, include: { paths: ['../app'] } } : { name: project };
+      const configuredProjects = [{ root: project, config, members: [declaration, targetViews, file] }];
       for (const source of [before, after]) {
         const refs = await linkedCatalogueReferences(source, {
-          declarationLocations: true,
-          configuredProjects: [{ root: project, config, members: [declaration, targetViews, file] }],
+          declarationLocations: true, viewDeclarationLocations: true, configuredProjects,
         });
         expect(refs.filter((ref) => ref.file === file)).toMatchObject(expectedRefs(source[file]));
+        const kinds = await linkedKindReferences(source, { configuredProjects, declarationLocations: true });
+        expect(kinds.filter((ref) => ref.file === file && ref.kindType === 'relationship')).toMatchObject(
+          Array.from(source[file].matchAll(/([.\[])(http|rpc)\b/g), ({ 2: name, index }) => ({
+            target: name, offset: index + 1, place: { construct: 'connector', context: 'step' },
+            declaration: { file: declaration, offset: SPEC.indexOf(`relationship ${name}`) },
+          })),
+        );
+        const views = await parsedViews(source, undefined, configuredProjects);
+        expect(views.filter(({ view }) => ['later', 'next'].includes(view.id)).map(({ file }) => file))
+          .toEqual([targetViews, targetViews]);
       }
     }
-    for (const source of [before, after]) {
-      expect((await linkedKindReferences(source, { projects: ['app'] })).filter((ref) => ref.file === file)).toMatchObject(
-        Array.from(source[file].matchAll(/\b(http|rpc)\b/g), ({ 0: name, index }) => ({
-          target: name, offset: index, place: { construct: 'connector', context: 'step' },
-        })),
-      );
-    }
-    expect((SPEC.match(/\brelationship (?:http|rpc)\b/g) ?? [])).toEqual(['relationship http', 'relationship rpc']);
-    expect((await parsedViews(after)).filter(({ view }) => ['later', 'next'].includes(view.id)).map(({ file }) => file))
-      .toEqual([targetViews, targetViews]);
   });
 });
 
