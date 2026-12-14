@@ -305,6 +305,13 @@ deployment {
       'global {\n  predicateGroup pg {\n    include cloud.api, cloud.db\n  }\n  dynamicPredicateGroup dg {\n    include cloud.api, cloud.db\n  }\n}\n' +
       'views {\n  view v of cloud {\n    include cloud.api, cloud.db\n  }\n}\n',
   },
+  /** Two-target lists in a view style rule, a views-block shared style, a global style and a style group (lc4m-64 row 43) */
+  targets: {
+    'model.c4':
+      'specification {\n  element e\n}\nmodel {\n  cloud = e {\n    api = e\n    db = e\n  }\n}\n' +
+      'global {\n  style gs cloud.api, cloud.db {\n    color red\n  }\n  styleGroup sg {\n    style cloud {\n      color red\n    }\n    style cloud.api, cloud.db {\n      color green\n    }\n  }\n}\n' +
+      'views {\n  style cloud.api, cloud.db {\n    color amber\n  }\n  view v of cloud {\n    include *\n    style cloud.api, cloud.db {\n      color blue\n    }\n  }\n}\n',
+  },
 } as const satisfies Record<string, string | Record<string, string>>;
 
 type Model = keyof typeof MODELS;
@@ -1775,6 +1782,70 @@ const CASES: Case[] = [
     call: (m) => m.removeGlobalRuleItem('predicateGroup', 'pg', { index: 0, item: { index: 1, text: 'cloud.db' } }),
     expected: itemChange('predicateGroup pg {\n    include cloud.api, cloud.db', 'predicateGroup pg {\n    include cloud.api'),
   },
+  // lc4m-64 row 43: the target commands print `<op>: done` (no `output`: `apply` prints no line of its own).
+  {
+    model: 'targets',
+    args: ['add-view-rule-target', '--id', 'v', '--rule', '{"index":1}', '--target', 'cloud', '--before', '{"index":1,"text":"cloud.db"}'],
+    mutation: { op: 'addViewRuleTarget', id: 'v', rule: { index: 1 }, target: 'cloud', before: { index: 1, text: 'cloud.db' } },
+    call: (m) => m.addViewRuleTarget('v', { index: 1 }, 'cloud', { before: { index: 1, text: 'cloud.db' } }),
+    expected: itemChange('style cloud.api, cloud.db {\n      color blue', 'style cloud.api, cloud, cloud.db {\n      color blue'),
+  },
+  {
+    model: 'targets',
+    args: ['update-view-rule-target', '--id', 'v', '--address', '{"index":1,"target":{"index":1,"text":"cloud.db"}}', '--target', 'cloud.*'],
+    mutation: { op: 'updateViewRuleTarget', id: 'v', address: { index: 1, target: { index: 1, text: 'cloud.db' } }, target: 'cloud.*' },
+    call: (m) => m.updateViewRuleTarget('v', { index: 1, target: { index: 1, text: 'cloud.db' } }, 'cloud.*'),
+    expected: itemChange('style cloud.api, cloud.db {\n      color blue', 'style cloud.api, cloud.* {\n      color blue'),
+  },
+  {
+    model: 'targets',
+    args: ['remove-view-rule-target', '--id', 'v', '--address', '{"index":1,"target":{"index":0,"text":"cloud.api"}}'],
+    mutation: { op: 'removeViewRuleTarget', id: 'v', address: { index: 1, target: { index: 0, text: 'cloud.api' } } },
+    call: (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 0, text: 'cloud.api' } }),
+    expected: itemChange('style cloud.api, cloud.db {\n      color blue', 'style cloud.db {\n      color blue'),
+  },
+  {
+    model: 'targets',
+    args: ['add-views-block-style-target', '--block', '{"file":"model.c4","index":0}', '--style', '{"index":0}', '--target', 'cloud'],
+    mutation: { op: 'addViewsBlockStyleTarget', block: { file: 'model.c4', index: 0 }, style: { index: 0 }, target: 'cloud' },
+    call: (m) => m.addViewsBlockStyleTarget({ file: 'model.c4', index: 0 }, { index: 0 }, 'cloud'),
+    expected: itemChange('style cloud.api, cloud.db {\n    color amber', 'style cloud.api, cloud.db, cloud {\n    color amber'),
+  },
+  {
+    model: 'targets',
+    args: ['update-views-block-style-target', '--block', '{"file":"model.c4","index":0}', '--address', '{"index":0,"target":{"index":0}}', '--target', 'cloud'],
+    mutation: { op: 'updateViewsBlockStyleTarget', block: { file: 'model.c4', index: 0 }, address: { index: 0, target: { index: 0 } }, target: 'cloud' },
+    call: (m) => m.updateViewsBlockStyleTarget({ file: 'model.c4', index: 0 }, { index: 0, target: { index: 0 } }, 'cloud'),
+    expected: itemChange('style cloud.api, cloud.db {\n    color amber', 'style cloud, cloud.db {\n    color amber'),
+  },
+  {
+    model: 'targets',
+    args: ['remove-views-block-style-target', '--block', '{"file":"model.c4","index":0}', '--address', '{"index":0,"target":{"index":1,"text":"cloud.db"}}'],
+    mutation: { op: 'removeViewsBlockStyleTarget', block: { file: 'model.c4', index: 0 }, address: { index: 0, target: { index: 1, text: 'cloud.db' } } },
+    call: (m) => m.removeViewsBlockStyleTarget({ file: 'model.c4', index: 0 }, { index: 0, target: { index: 1, text: 'cloud.db' } }),
+    expected: itemChange('style cloud.api, cloud.db {\n    color amber', 'style cloud.api {\n    color amber'),
+  },
+  {
+    model: 'targets',
+    args: ['add-global-target', '--type', 'style', '--name', 'gs', '--at', '{}', '--target', 'cloud'],
+    mutation: { op: 'addGlobalTarget', type: 'style', name: 'gs', at: {}, target: 'cloud' },
+    call: (m) => m.addGlobalTarget('style', 'gs', {}, 'cloud'),
+    expected: itemChange('style gs cloud.api, cloud.db {', 'style gs cloud.api, cloud.db, cloud {'),
+  },
+  {
+    model: 'targets',
+    args: ['update-global-target', '--type', 'styleGroup', '--name', 'sg', '--address', '{"index":1,"target":{"index":0}}', '--target', 'cloud'],
+    mutation: { op: 'updateGlobalTarget', type: 'styleGroup', name: 'sg', address: { index: 1, target: { index: 0 } }, target: 'cloud' },
+    call: (m) => m.updateGlobalTarget('styleGroup', 'sg', { index: 1, target: { index: 0 } }, 'cloud'),
+    expected: itemChange('style cloud.api, cloud.db {\n      color green', 'style cloud, cloud.db {\n      color green'),
+  },
+  {
+    model: 'targets',
+    args: ['remove-global-target', '--type', 'style', '--name', 'gs', '--address', '{"target":{"index":1}}'],
+    mutation: { op: 'removeGlobalTarget', type: 'style', name: 'gs', address: { target: { index: 1 } } },
+    call: (m) => m.removeGlobalTarget('style', 'gs', { target: { index: 1 } }),
+    expected: itemChange('style gs cloud.api, cloud.db {', 'style gs cloud.api {'),
+  },
   {
     model: 'groups',
     args: ['rename-global', '--type', 'predicateGroup', '--name', 'pg', '--new-name', 'main'],
@@ -3243,6 +3314,70 @@ const REJECTIONS: Rejection[] = [
     mutation: { op: 'removeGlobalRuleItem', type: 'predicateGroup', name: 'pg', address: { index: 0, item: { index: 1, text: 'cloud.api' } } },
     field: 'address.item.text',
     flag: 'address.item.text',
+  },
+  // lc4m-64 row 43: a stale guard of a nested target address, and a malformed `at`, named by their nested flags.
+  {
+    model: 'targets',
+    args: ['add-view-rule-target', '--id', 'v', '--rule', '{"index":1}', '--target', 'cloud', '--before', '{"index":0,"text":"cloud.db"}'],
+    mutation: { op: 'addViewRuleTarget', id: 'v', rule: { index: 1 }, target: 'cloud', before: { index: 0, text: 'cloud.db' } },
+    field: 'before.text',
+    flag: 'before.text',
+  },
+  {
+    model: 'targets',
+    args: ['remove-view-rule-target', '--id', 'v', '--address', '{"index":1,"target":{"index":1,"text":"cloud.api"}}'],
+    mutation: { op: 'removeViewRuleTarget', id: 'v', address: { index: 1, target: { index: 1, text: 'cloud.api' } } },
+    field: 'address.target.text',
+    flag: 'address.target.text',
+  },
+  {
+    model: 'targets',
+    args: ['add-views-block-style-target', '--block', '{"file":"model.c4","index":0}', '--style', '{"index":0}', '--target', 'cloud', '--before', '{"index":1,"text":"cloud.api"}'],
+    mutation: { op: 'addViewsBlockStyleTarget', block: { file: 'model.c4', index: 0 }, style: { index: 0 }, target: 'cloud', before: { index: 1, text: 'cloud.api' } },
+    field: 'before.text',
+    flag: 'before.text',
+  },
+  {
+    model: 'targets',
+    args: ['update-views-block-style-target', '--block', '{"file":"model.c4","index":0}', '--address', '{"index":0,"target":{"index":0,"text":"cloud.db"}}', '--target', 'cloud'],
+    mutation: { op: 'updateViewsBlockStyleTarget', block: { file: 'model.c4', index: 0 }, address: { index: 0, target: { index: 0, text: 'cloud.db' } }, target: 'cloud' },
+    field: 'address.target.text',
+    flag: 'address.target.text',
+  },
+  {
+    model: 'targets',
+    args: ['remove-global-target', '--type', 'style', '--name', 'gs', '--address', '{"target":{"index":2}}'],
+    mutation: { op: 'removeGlobalTarget', type: 'style', name: 'gs', address: { target: { index: 2 } } },
+    field: 'address.target.index',
+    flag: 'address.target.index',
+  },
+  {
+    model: 'targets',
+    args: ['update-view-rule-target', '--id', 'v', '--address', '{"index":1,"target":{"index":0,"text":"cloud.db"}}', '--target', 'cloud'],
+    mutation: { op: 'updateViewRuleTarget', id: 'v', address: { index: 1, target: { index: 0, text: 'cloud.db' } }, target: 'cloud' },
+    field: 'address.target.text',
+    flag: 'address.target.text',
+  },
+  {
+    model: 'targets',
+    args: ['remove-views-block-style-target', '--block', '{"file":"model.c4","index":0}', '--address', '{"index":0,"target":{"index":1,"text":"cloud.api"}}'],
+    mutation: { op: 'removeViewsBlockStyleTarget', block: { file: 'model.c4', index: 0 }, address: { index: 0, target: { index: 1, text: 'cloud.api' } } },
+    field: 'address.target.text',
+    flag: 'address.target.text',
+  },
+  {
+    model: 'targets',
+    args: ['add-global-target', '--type', 'styleGroup', '--name', 'sg', '--at', '{"text":"style cloud"}', '--target', 'cloud.db'],
+    mutation: { op: 'addGlobalTarget', type: 'styleGroup', name: 'sg', at: { text: 'style cloud' }, target: 'cloud.db' },
+    field: 'at.index',
+    flag: 'at.index',
+  },
+  {
+    model: 'targets',
+    args: ['update-global-target', '--type', 'style', '--name', 'gs', '--address', '{"target":{"index":0,"text":"cloud.db"}}', '--target', 'cloud'],
+    mutation: { op: 'updateGlobalTarget', type: 'style', name: 'gs', address: { target: { index: 0, text: 'cloud.db' } }, target: 'cloud' },
+    field: 'address.target.text',
+    flag: 'address.target.text',
   },
   {
     model: 'groups',
