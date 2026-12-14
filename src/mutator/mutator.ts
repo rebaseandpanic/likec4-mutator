@@ -135,8 +135,12 @@ import { importBindings, readImportDeclarations, type ImportDeclaration } from '
 import { LibraryIconIndex, type LibraryIcon, type LibraryIconUse } from '../query/icon-index.js';
 import { addLibraryIconEdit, removeLibraryIconEdit, type AddLibraryIconOptions, type LibraryIconBlock, type RemoveLibraryIconSelector } from './icon-ops.js';
 import { matchesSourceAddress, type SourceAddress } from '../workspace/source-address.js';
-import { addImportEdits, appendImportEdits, checkAddImportIntoShape, removeImportEdits, type AddImportOptions, type RemoveImportSelector } from './import-ops.js';
-import { appendReferenceViolation, type ProjectReferenceGeneration } from './import-references.js';
+import {
+  addImportEdits, appendImportEdits, checkAddImportIntoShape, checkImportPatchShape, checkImportSelectorShape,
+  importDeclarationText, removeImportEdits, updateImportEdits,
+  type AddImportOptions, type ImportPatch, type RemoveImportSelector, type UpdateImportSelector,
+} from './import-ops.js';
+import { appendReferenceViolation, extendApplicabilityViolation, replacementReferenceViolation, type ProjectReferenceGeneration } from './import-references.js';
 import { elementPlacementField, readElementTextPlacement, type TextInput } from './text-values.js';
 import {
   addElementEdit,
@@ -367,7 +371,7 @@ import {
   type UpdateKindPatch,
   type UpdateTagPatch,
 } from './specification-ops.js';
-import { commentRanges, isDeclarableName, isInheritedColorName, isLibraryIconName, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
+import { commentRanges, isDeclarableName, isInheritedColorName, isLibraryIconName, isSingleImport, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
 import {
   authoredExtendDocument,
   checkExtendAddress,
@@ -992,13 +996,7 @@ export class LikeC4Mutator {
       throw new InvalidWriteError('address', 'supply an address or a provider/name selector');
     }
     if (!byAddress && typeof selector?.project !== 'string') throw new InvalidWriteError('project', 'supply the written provider ID');
-    const entries = this.listImports().flatMap(declaration => declaration.items.map(item => ({ declaration, item })));
-    const matches = entries.filter(({ declaration, item }) => byAddress
-      ? selector.address && matchesSourceAddress(selector.address, item.address)
-      : declaration.project === selector.project && item.name === selector.name && (selector.file === undefined || declaration.file === selector.file));
-    if (matches.length !== 1) throw new InvalidWriteError(field, 'the selector must identify one current import occurrence');
-    const { declaration, item } = matches[0]!;
-    this.requireEditable(declaration.file, byAddress ? 'address' : 'file');
+    const { declaration, item, entries } = this.selectImportOccurrence(selector, byAddress);
     const { file } = declaration;
     const doc = this.document(file);
     const edits = removeImportEdits(doc, declaration, item);
@@ -1016,6 +1014,94 @@ export class LikeC4Mutator {
       }
     } : undefined;
     return { changedFiles: refusedOn(field, () => this.applyEditGroups(new Map([[file, edits]]), field, undefined, verify)) };
+  }
+
+  /**
+   * Change one import's provider or root, selected by its address or written provider/name/file.
+   * An empty or identical patch leaves the file revision intact. A changed name requires an
+   * unused occurrence. A provider change preserves the full relative paths of bound references
+   * and the recipients of unchanged relationship extensions. Refusals identify the selector,
+   * patch or violating patch field, with source locations for reference and extension conflicts.
+   */
+  updateImport(selector: UpdateImportSelector, patch: ImportPatch): { changedFiles: string[] } {
+    checkImportSelectorShape(selector);
+    const checked = checkImportPatchShape(patch);
+    const byAddress = selector.address !== undefined;
+    const field = byAddress ? 'address' : 'name';
+    const selected = this.boundProject;
+    if (!selected) throw new InvalidWriteError(field, 'bind a workspace project before editing imports');
+    const { declaration, item, entries } = this.selectImportOccurrence(selector, byAddress);
+    const project = checked.project ?? declaration.project;
+    const name = checked.name ?? item.name;
+    const projectChanged = project !== declaration.project;
+    const nameChanged = name !== item.name;
+    if (!projectChanged && !nameChanged) return { changedFiles: [] };
+
+    const provider = this.projectIndexes?.get(project);
+    if (projectChanged && (!provider || project === selected.id ||
+        !isSingleImport(importDeclarationText(project, 'x', declaration.form), project, 'x'))) {
+      throw new InvalidWriteError('patch.project', 'select another loaded provider project that can be written as an import');
+    }
+    const refField = nameChanged ? 'patch.name' : 'patch.project';
+    if (project === selected.id || !isDeclarableName(name) || !provider?.rootDeclaration(name)) {
+      throw new InvalidWriteError(refField, `'${name}' is not a unique model root of '${project}'`);
+    }
+    const { file } = declaration;
+    const doc = this.document(file);
+    if (entries.some(entry => entry.item !== item && entry.declaration.file === file && entry.item.name === name)) {
+      throw new InvalidWriteError(refField, `an import named '${name}' is already written in '${file}'`);
+    }
+    if (nameChanged && new DocumentReferenceResolver(doc.ast, this.workspace).localName(name)) {
+      throw new InvalidWriteError('patch.name', `'${name}' is already a visible local name in '${file}'`);
+    }
+    const edits = updateImportEdits(doc, declaration, item, {
+      ...(projectChanged && { project }), ...(nameChanged && { name }),
+    }, field);
+    const expected = `@${project}.${name}`;
+    let replaced: ReferenceLocation | undefined;
+    const verify: VerifyReferenceGeneration = (_snapshot, catalogue, documents) => {
+      const items = readImportDeclarations(documents.get(file)!, file, selected.id)
+        .flatMap(candidate => candidate.items).filter(candidate => candidate.name === name);
+      const entry = items.length === 1 && catalogue.uniqueWithin(file, 'import-item', items[0]!.range);
+      if (!entry || !entry.target || !('model' in entry.target) || entry.target.model !== expected) {
+        throw new InvalidWriteError(refField, `the written import does not resolve to '${expected}'`);
+      }
+      replaced = entry;
+    };
+    const verification: ProjectEditVerification = {
+      each: () => {},
+      complete: () => {},
+      selectedComparison: (documents, before, after, carry) => {
+        if (!replaced) throw new Error('Internal error: import replacement was not verified');
+        const violation = replacementReferenceViolation(before, after, carry, {
+          selected: { file, range: item.range }, replaced,
+          from: `@${declaration.project}.${item.name}`, to: expected, nameChanged,
+        });
+        if (violation) throw projectReferenceError(selected.id, refField, violation.entry, 'would change its binding');
+        if (!nameChanged) {
+          const block = extendApplicabilityViolation(before, after, documents, carry);
+          if (block) {
+            throw new InvalidWriteError('patch.project', 'would change the recipients of a relationship extension',
+              [{ ...authoredRelationshipLocation(block), project: selected.id }]);
+          }
+        }
+      },
+    };
+    return { changedFiles: refusedOn(field, () =>
+      this.applyEditGroups(new Map([[file, edits]]), field, undefined, verify, undefined, undefined, verification)) };
+  }
+
+  private selectImportOccurrence(selector: RemoveImportSelector, byAddress: boolean) {
+    const entries = this.listImports().flatMap(declaration => declaration.items.map(item => ({ declaration, item })));
+    const matches = entries.filter(({ declaration, item }) => byAddress
+      ? selector.address && matchesSourceAddress(selector.address, item.address)
+      : declaration.project === selector.project && item.name === selector.name && (selector.file === undefined || declaration.file === selector.file));
+    if (matches.length !== 1) {
+      throw new InvalidWriteError(byAddress ? 'address' : 'name', 'the selector must identify one current import occurrence');
+    }
+    const { declaration, item } = matches[0]!;
+    this.requireEditable(declaration.file, byAddress ? 'address' : 'file');
+    return { declaration, item, entries };
   }
 
   // ---------------------------------------------------------------------------

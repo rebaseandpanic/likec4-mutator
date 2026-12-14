@@ -12,7 +12,10 @@
 import { checkRelationshipPlacements, DECLARATION_FORMS, type DeclarationForm, type ElementStyle, type RelationshipPlacements, type RelationshipStyle } from './mutator/codegen.js';
 import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
 import type { ElementStylePatch, RelationshipStylePatch } from './mutator/style-ops.js';
-import { checkAddImportIntoShape, checkSourceAddressShape, type AddImportOptions, type RemoveImportSelector } from './mutator/import-ops.js';
+import {
+  checkAddImportIntoShape, checkImportPatchShape, checkImportSelectorShape, checkSourceAddressShape,
+  type AddImportOptions, type ImportPatch, type RemoveImportSelector, type UpdateImportSelector,
+} from './mutator/import-ops.js';
 import type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
 import type { SourceAddress } from './workspace/source-address.js';
 import {
@@ -934,6 +937,7 @@ export type UpdateDeploymentExtendMutation = { op: 'updateDeploymentExtend' } & 
 
 export type Mutation =
   | ({ op: 'addImport' } & AddImportOptions)
+  | ({ op: 'updateImport'; patch: ImportPatch } & UpdateImportSelector)
   | ({ op: 'removeImport' } & RemoveImportSelector)
   | ({ op: 'addLibraryIcon' } & AddLibraryIconOptions)
   | ({ op: 'removeLibraryIcon' } & RemoveLibraryIconSelector)
@@ -1773,6 +1777,7 @@ const extendPatchFields = { tags: tagList, links: json, metadata: json };
  */
 export const MUTATION_FIELDS = {
   addImport: { project: reqStr, name: reqStr, file: str, form: str, into: json },
+  updateImport: { project: str, name: str, file: str, address: json, patch: reqJson },
   removeImport: { project: str, name: str, file: str, address: json },
   addLibraryIcon: { name: reqStr, file: str },
   removeLibraryIcon: { name: str, file: str, address: json },
@@ -2159,6 +2164,13 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'addLibraryIcon':
       requireString(m, 'name', path);
       optionalString(m, 'file', path);
+      return;
+    case 'updateImport':
+      formChecks('updateImport', path, () => {
+        const selector: unknown = m;
+        checkImportSelectorShape(selector);
+        checkImportPatchShape(m.patch);
+      });
       return;
     case 'removeImport':
     case 'removeLibraryIcon':

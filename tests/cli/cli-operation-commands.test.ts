@@ -141,14 +141,17 @@ const transportIcon = 'likec4lib {\n  icons {\n    tech:parity-mark\n  }\n}\n';
 const transportConfigs = {
   'consumer/likec4.config.json': '{name:"consumer"}',
   'provider/likec4.config.json': '{name:"provider"}',
+  'replacement/likec4.config.json': '{name:"replacement"}',
 };
 const transportProviders = {
   ...transportConfigs,
   'provider/model.c4': 'specification { element service }\nmodel { providerRoot = service }\n',
+  'replacement/model.c4': 'specification { element service }\nmodel { providerRoot = service }\n',
 };
 const transportProjects = [
   { root: 'consumer', config: { name: 'consumer' }, members: ['consumer/model.c4'] },
   { root: 'provider', config: { name: 'provider' }, members: ['provider/model.c4'] },
+  { root: 'replacement', config: { name: 'replacement' }, members: ['replacement/model.c4'] },
 ];
 const authoredElementOne = '  extend app {\n    #first\n  }\n';
 const authoredElementTwo = '  extend app {\n    #second\n  }\n';
@@ -1255,6 +1258,15 @@ const CASES: Case[] = [
     call: m => m.addImport({ project: 'provider', name: 'providerRoot', file: transportFile }),
     output: ["  addImport: imported 'providerRoot' from 'provider'"],
     expected: { file: transportFile, edit: () => transportModel + transportImport },
+  },
+  {
+    model: 'transportImport',
+    args: ['update-import', '--project', 'consumer', '--provider', 'provider', '--name', 'providerRoot', '--file', transportFile,
+      '--patch', '{"project":"replacement"}'],
+    mutation: { op: 'updateImport', project: 'provider', name: 'providerRoot', file: transportFile, patch: { project: 'replacement' } },
+    call: m => m.updateImport({ project: 'provider', name: 'providerRoot', file: transportFile }, { project: 'replacement' }),
+    output: ["  updateImport: updated an import in 'consumer/model.c4'"],
+    expected: { file: transportFile, edit: () => "import providerRoot from 'replacement'\n" + transportModel },
   },
   {
     model: 'transportImport',
@@ -3266,6 +3278,12 @@ const REJECTIONS: Rejection[] = [
     args: ['add-import', '--project', 'consumer', '--provider', 'missing', '--name', 'providerRoot'],
     mutation: { op: 'addImport', project: 'missing', name: 'providerRoot' },
     field: 'project', flag: 'provider',
+  },
+  {
+    model: 'transportImport',
+    args: ['update-import', '--project', 'consumer', '--provider', 'provider', '--name', 'providerRoot', '--patch', '{"project":"missing"}'],
+    mutation: { op: 'updateImport', project: 'provider', name: 'providerRoot', patch: { project: 'missing' } },
+    field: 'patch.project', flag: 'patch.project',
   },
   {
     model: 'transportImport',

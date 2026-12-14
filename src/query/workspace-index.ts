@@ -550,6 +550,10 @@ export class WorkspaceIndex {
     return (this.roots.get(name)?.length ?? 0) > 1;
   }
 
+  hasRoot(name: string): boolean {
+    return this.roots.has(name);
+  }
+
   /** Project scope for synchronous import verification, where MapScope selects a duplicate root. */
   forImportVerification(): WorkspaceIndex {
     const documents = this.specificationDocuments.map(({ doc: { file, ast } }) => file === undefined ? ast : { file, ast });
@@ -801,6 +805,11 @@ export class DocumentReferenceResolver {
     this.models = ast.models ?? [];
     this.modelScopes = (ast.models ?? []).map((m) => computeLocalScope(m.elements ?? [], null).scope);
     this.resolver = new EndpointResolver(workspace, ast, uniqueAcross(this.modelScopes));
+  }
+
+  /** A visible local name from the file or project scope. */
+  localName(name: string): boolean {
+    return this.resolver.hasDocumentName(name) || this.workspace.hasRoot(name);
   }
 
   /**
@@ -1181,6 +1190,10 @@ class EndpointResolver {
   /** A parentless name in the document scope, then LikeC4's project scope. */
   resolveProjectName(name: string): string | undefined {
     return this.documentScope.get(name)?.fqn ?? this.workspace.projectScopeReference(this.document, name);
+  }
+
+  hasDocumentName(name: string): boolean {
+    return this.documentScope.has(name);
   }
 
   private resolveName(name: string, chain: ScopeFrame[]): ScopedElement | undefined {

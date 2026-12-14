@@ -78,6 +78,10 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
   switch (mutation.op) {
     case 'addImport':
       return done(mutator.addImport(mutation), [`  addImport: imported '${mutation.name}' from '${mutation.project}'`]);
+    case 'updateImport': {
+      const result = mutator.updateImport(mutation, mutation.patch);
+      return done(result, result.changedFiles.map(file => `  updateImport: updated an import in '${file}'`));
+    }
     case 'removeImport': {
       const result = mutator.removeImport(mutation);
       return done(result, [`  removeImport: removed an import from '${result.changedFiles[0]}'`]);

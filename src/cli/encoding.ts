@@ -341,7 +341,7 @@ export function normalizeWriteFileSelectors(mutation: Mutation, separator: strin
   if ('id' in normalized && typeof normalized.id === 'object' && normalized.id !== null && 'occurrence' in normalized.id) {
     normalized.id = { ...normalized.id, file: canonical(normalized.id.file) };
   }
-  if ((normalized.op === 'removeImport' || normalized.op === 'removeLibraryIcon' ||
+  if ((normalized.op === 'removeImport' || normalized.op === 'updateImport' || normalized.op === 'removeLibraryIcon' ||
        normalized.op === 'updateDeploymentRelationship' || normalized.op === 'removeDeploymentRelationship') && normalized.address) {
     normalized.address = { ...normalized.address, file: canonical(normalized.address.file) };
   }
@@ -420,7 +420,7 @@ function viewIdentityDetail(error: ViewIdentityError): string {
 export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, extendPlacement = false): string {
   if (error instanceof ViewIdentityError) return viewIdentityDetail(error);
   const selected = error instanceof AuthoredExtendError || extendPlacement || AUTHORED_EXTEND_OPERATIONS.has(op);
-  if (!selected && op !== 'removeLibraryIcon' && op !== 'updateDeploymentNode' && op !== 'renameDeploymentNode' &&
+  if (!selected && op !== 'removeLibraryIcon' && op !== 'updateImport' && op !== 'updateDeploymentNode' && op !== 'renameDeploymentNode' &&
       op !== 'moveDeploymentNode' && op !== 'renameDeploymentInstance' && op !== 'moveDeploymentInstance') return error.detail;
   const detail = error instanceof AuthoredExtendError ? '[' + error.reason + '] ' + error.detail : error.detail;
   const locations = [...(error.related ?? []), ...(selected && error instanceof ReferencedRemovalError ? error.references : [])];
