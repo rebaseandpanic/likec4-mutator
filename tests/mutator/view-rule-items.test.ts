@@ -41,6 +41,9 @@ describe('list edits of a compact item list keep the rule keyword apart (C1)', (
   it('removing the first item after a comment that touches the keyword', () => {
     const source = documentWith('include/* own */a,b');
     expect(applied(source, removeListItemEdit(layoutOf(source), 0))).toBe(documentWith('include b'));
+    // The next item's own comment stays and separates it from the keyword; the kept text has no token.
+    const commented = documentWith('include/* own */a,/* to b */ b');
+    expect(applied(commented, removeListItemEdit(layoutOf(commented), 0))).toBe(documentWith('include/* to b */ b'));
   });
 
   it('adding before the first item after a comment that touches the keyword', () => {
@@ -51,6 +54,9 @@ describe('list edits of a compact item list keep the rule keyword apart (C1)', (
   it('adding a named item before a wildcard that touches the keyword', () => {
     const source = documentWith('include*');
     expect(applied(source, addListItemEdit(layoutOf(source), 'x', 0))).toBe(documentWith('include x, *'));
+    // A comment before the rule keyword is no comment of the first item: the item goes after the keyword.
+    const keep = documentWith('/* keep */ include*');
+    expect(applied(keep, addListItemEdit(layoutOf(keep), 'x', 0))).toBe(documentWith('/* keep */ include x, *'));
   });
 
   it('a list written with a space keeps its spacing (control)', () => {
@@ -261,6 +267,10 @@ describe('item writes in every container (row 1)', SLOW, () => {
     const both = LikeC4Mutator.fromFiles(file('include*'));
     both.updateViewRuleItem('v', { index: 0, item: { index: 0 } }, { expression: 's', where: 'kind is service', with: { title: 'S' } });
     expect(both.serialize()).toEqual(file("include s where kind is service with { title 'S' }"));
+    // A `where` that touches the replaced expression on its right stays apart from it.
+    const where = LikeC4Mutator.fromFiles(file('include *where kind is service'));
+    expect(where.updateViewRuleItem('v', { index: 0, item: { index: 0 } }, { expression: 's' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(where.serialize()).toEqual(file('include s where kind is service'));
   });
 
   it('a replaced expression keeps the item where and with', () => {
@@ -268,6 +278,10 @@ describe('item writes in every container (row 1)', SLOW, () => {
     const m = LikeC4Mutator.fromFiles(containers(c, "s where kind is service with { title 'S' }, q"));
     updateAt(m, c, 0, { expression: 't' });
     expect(m.serialize()).toEqual(containers(c, "t where kind is service with { title 'S' }, q"));
+    // Whitespace around the expression is not written.
+    const spaced = LikeC4Mutator.fromFiles(containers(c, "s where kind is service with { title 'S' }, q"));
+    updateAt(spaced, c, 0, { expression: ' t ' });
+    expect(spaced.serialize()).toEqual(containers(c, "t where kind is service with { title 'S' }, q"));
   });
 
   it('a write into a nested group leaves the top-level rules as written', () => {
@@ -286,6 +300,15 @@ describe('item writes in every container (row 1)', SLOW, () => {
     const multi = LikeC4Mutator.fromFiles(containers(c, '\n      s,\n      q'));
     addTo(multi, c, 't', 0);
     expect(multi.serialize()).toEqual(containers(c, '\n      t, s,\n      q'));
+    // Whitespace around the item is not written.
+    const spaced = LikeC4Mutator.fromFiles(containers(c, 's, q'));
+    addTo(spaced, c, '  t  ', 0);
+    expect(spaced.serialize()).toEqual(containers(c, 't, s, q'));
+    // Before a middle item the separator copies the line break after the comma before it, not the one after the
+    // authored trailing comma.
+    const middle = LikeC4Mutator.fromFiles(containers(c, '\n      s,\n      q,'));
+    addTo(middle, c, 't', 1);
+    expect(middle.serialize()).toEqual(containers(c, '\n      s,\n      t,\n      q,'));
   });
 
   describe('an unnamed view is addressed by file and occurrence', () => {
@@ -492,6 +515,36 @@ describe('addresses (row 4)', () => {
     ['a global rule text, update', (m: LikeC4Mutator) => m.updateGlobalRuleItem('predicateGroup', 'pg', { index: 0, text: 'include t', item: { index: 0 } }, { expression: 't' }), 'address.text'],
     ['a global rule index, remove', (m: LikeC4Mutator) => m.removeGlobalRuleItem('predicateGroup', 'pg', { index: 9, item: { index: 0 } }), 'address.index'],
     ['a global rule text, remove', (m: LikeC4Mutator) => m.removeGlobalRuleItem('predicateGroup', 'pg', { index: 0, text: 'include t', item: { index: 0 } }), 'address.text'],
+    // A value that is not an object is rejected on its own field.
+    ['an address that is null', (m: LikeC4Mutator) => m.removeViewRuleItem('v', null as never), 'address'],
+    ['an item address that is a number', (m: LikeC4Mutator) => m.removeViewRuleItem('v', { index: 0, item: 5 } as never), 'address.item'],
+    ['a rule address that is a number', (m: LikeC4Mutator) => m.addViewRuleItem('v', 5 as never, 't'), 'rule'],
+    ['a patch that is null', (m: LikeC4Mutator) => m.updateViewRuleItem('v', { index: 0, item: { index: 0 } }, null as never), 'patch'],
+    ['a with patch that is a string', (m: LikeC4Mutator) => m.updateViewRuleItem('v', { index: 0, item: { index: 0 } }, { with: 'x' } as never), 'patch.with'],
+    // A missing item address.
+    ['an address without its item', (m: LikeC4Mutator) => m.removeViewRuleItem('v', { index: 0 } as never), 'address.item'],
+    // A value JSON cannot write is still an input error.
+    ['an item that is a symbol', (m: LikeC4Mutator) => m.addViewRuleItem('v', { index: 0 }, Symbol('s') as never), 'item'],
+    // The input form is checked before the view or the definition is selected.
+    ['an item index that is not an integer, before the view', (m: LikeC4Mutator) => m.removeViewRuleItem('nope', { index: 0, item: { index: 1.5 } }), 'address.item.index'],
+    ['an item text that is not a string, before the view', (m: LikeC4Mutator) => m.removeViewRuleItem('nope', { index: 0, item: { index: 0, text: 1 } } as never), 'address.item.text'],
+    ['a rule text that is not a string, before the view', (m: LikeC4Mutator) => m.addViewRuleItem('nope', { index: 0, text: 1 } as never, 't'), 'rule.text'],
+    ['a global rule address without its index, before the definition', (m: LikeC4Mutator) => m.removeGlobalRuleItem('predicateGroup', 'nope', { item: { index: 0 } } as never), 'address.index'],
+    ['a global rule text that is not a string, before the definition', (m: LikeC4Mutator) => m.removeGlobalRuleItem('predicateGroup', 'nope', { index: 0, text: 1, item: { index: 0 } } as never), 'address.text'],
+    ['an item that is not a string, before the view', (m: LikeC4Mutator) => m.addViewRuleItem('nope', { index: 0 }, 1 as never), 'item'],
+    ['an expression that is not a string, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { expression: 1 } as never), 'patch.expression'],
+    ['a where path that is not a list, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { where: { at: 0, remove: true } } as never), 'patch.where.at'],
+    ['a where remove with an unknown key, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { where: { at: [0], remove: true, foo: 1 } } as never), 'patch.where'],
+    ['a where remove that is not true, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { where: { at: [0], remove: false } } as never), 'patch.where'],
+    ['a where leaf patch without operator and value, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { where: { at: [0] } }), 'patch.where'],
+    ['a where leaf operator out of its form, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { where: { at: [0], operator: 'xor' } } as never), 'patch.where.operator'],
+    ['a where leaf operator null is a well-formed input: the view decides', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { where: { at: [0], operator: null } }), 'id'],
+    ['a with title that is not a text, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { with: { title: 1 } } as never), 'patch.with.title'],
+    ['a with navigateTo that is not a string, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { with: { navigateTo: 1 } } as never), 'patch.with.navigateTo'],
+    ['a with multiple that is not a boolean, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { with: { multiple: 'x' } } as never), 'patch.with.multiple'],
+    ['a with style of undefined fields only, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { with: { style: { color: undefined } } }), 'patch.with.style'],
+    ['a with style color that is not a string, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { with: { style: { color: 1 } } } as never), 'patch.with.style.color'],
+    ['a with style multiple that is not a boolean, before the view', (m: LikeC4Mutator) => m.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { with: { style: { multiple: 'x' } } } as never), 'patch.with.style.multiple'],
   ] as const)('%s', (_, write, field) => {
     const m = LikeC4Mutator.fromFiles(containers(undefined));
     expectRejectedOn(m, field, () => write(m));
@@ -645,10 +698,14 @@ b'
 }
 `;
   const RULE = 'include s, q';
-  const OPS: Array<[string, (m: LikeC4Mutator) => unknown, (text: string) => string]> = [
-    ['add', (m) => m.addViewRuleItem('v', { index: 1 }, 't'), (text) => text.replace("      ''' }\n", "      ''' }, t\n")],
-    ['replace', (m) => m.updateViewRuleItem('v', { index: 1, item: { index: 0 } }, { expression: 't' }), (text) => text.replace(RULE, 'include t, q')],
-    ['remove', (m) => m.removeViewRuleItem('v', { index: 1, item: { index: 0 } }), (text) => text.replace(RULE, 'include q')],
+  /** Each write with the field it is refused on in a file that would not parse after it. */
+  const OPS: Array<[string, (m: LikeC4Mutator) => unknown, (text: string) => string, string]> = [
+    ['add', (m) => m.addViewRuleItem('v', { index: 1 }, 't'), (text) => text.replace("      ''' }\n", "      ''' }, t\n"), 'item'],
+    ['replace', (m) => m.updateViewRuleItem('v', { index: 1, item: { index: 0 } }, { expression: 't' }), (text) => text.replace(RULE, 'include t, q'), 'patch.expression'],
+    ['remove', (m) => m.removeViewRuleItem('v', { index: 1, item: { index: 0 } }), (text) => text.replace(RULE, 'include q'), 'address'],
+    // The field of a refused where-only and with-only patch
+    ['where', (m) => m.updateViewRuleItem('v', { index: 1, item: { index: 0 } }, { where: 'kind is service' }), (text) => text.replace(RULE, 'include s where kind is service, q'), 'patch.where'],
+    ['with', (m) => m.updateViewRuleItem('v', { index: 1, item: { index: 0 } }, { with: { title: 'T' } }), (text) => text.replace(RULE, "include s with { title 'T' }, q"), 'patch.with'],
   ];
   const FORMS: Array<[string, (text: string) => string]> = [
     ['LF', (text) => text],
@@ -665,16 +722,25 @@ b'
   });
 
   describe.each(FORMS)('%s', (_, form) => {
-    it.each(OPS)('%s keeps line endings, the BOM and the multi-line literals of other rules', (__, write, change) => {
+    it.each(OPS)('%s keeps line endings, the BOM and the multi-line literals of other rules', (__, write, change, field) => {
       const m = LikeC4Mutator.fromFiles({ 'm.c4': form(LITERALS) });
       expect(write(m)).toEqual({ changedFiles: ['m.c4'] });
       expect(m.serialize()).toEqual({ 'm.c4': form(change(LITERALS)) });
+      // A stray `}` at the end: the edited file would not parse, so the write is refused on the input that writes the text.
+      const broken = LikeC4Mutator.fromFiles({ 'm.c4': form(`${LITERALS}}\n`) });
+      expectRejectedOn(broken, field, () => write(broken));
     });
 
     it('a no-op changes nothing', () => {
       const m = LikeC4Mutator.fromFiles({ 'm.c4': form(LITERALS) });
       expect(m.updateViewRuleItem('v', { index: 1, item: { index: 0 } }, { expression: 's' })).toEqual({ changedFiles: [] });
       expect(m.serialize()).toEqual({ 'm.c4': form(LITERALS) });
+      // Nothing is written, so a file that does not parse refuses nothing: the same expression, the same condition.
+      const broken = { 'm.c4': form(`${LITERALS.replace(RULE, 'include s where kind is service, q')}}\n`) };
+      const same = LikeC4Mutator.fromFiles(broken);
+      expect(same.updateViewRuleItem('v', { index: 1, item: { index: 0 } }, { expression: 's' })).toEqual({ changedFiles: [] });
+      expect(same.updateViewRuleItem('v', { index: 1, item: { index: 0 } }, { where: 'kind is service' })).toEqual({ changedFiles: [] });
+      expect(same.serialize()).toEqual(broken);
     });
   });
 });
