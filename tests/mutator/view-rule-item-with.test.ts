@@ -204,6 +204,10 @@ describe('a patch merges the style by field and keeps order, separators and comm
       title: 'keep',
       style: { color: 'red', shape: 'queue', border: 'dashed' },
     });
+    // A rewritten value keeps the authored colon and semicolon around it.
+    expectWritten("s with { color: green; title 'keep' }", { style: { color: 'red' } }, "s with { color: red; title 'keep' }", { title: 'keep', style: { color: 'red' } });
+    // A body whose every property is replaced keeps its multi-line form and indent.
+    expectWritten("s with {\n      title 'a'\n    }", { title: null, technology: 'T' }, "s with {\n      technology 'T'\n    }", { technology: 'T' });
   });
 });
 
@@ -218,6 +222,10 @@ describe('repeated assignments, summary and icon (row 24)', () => {
 
   it('null removes both, and no earlier one takes effect', () => {
     expectWritten("s with { title 'a' title 'b' technology 'T' }", { title: null }, "s with { technology 'T' }", { technology: 'T' });
+    // A property added by the same patch goes after the last one that stays.
+    expectWritten("s with { title 'a' technology 'T' }", { title: null, style: { color: 'red' } }, "s with { technology 'T' color red }", { technology: 'T', style: { color: 'red' } });
+    // The removed property's line comment stays.
+    expectWritten("s with {\n      title 'a' // keep\n      technology 'T'\n    }", { title: null }, "s with {\n      // keep\n      technology 'T'\n    }", { technology: 'T' });
   });
 
   it.each([
@@ -262,12 +270,23 @@ describe('repeated assignments, summary and icon (row 24)', () => {
 describe('the with wrapper (row 25)', () => {
   it('a value on an item without with creates the wrapper after the where', () => {
     expectWritten('s where kind is service', { title: 'A' }, "s where kind is service with { title 'A' }", { title: 'A' });
+    // A new wrapper with a multi-line value takes the multi-line form at the item's indent.
+    expectWritten(
+      's',
+      { title: 'T', description: 'l1\nl2' },
+      "s with {\n      title 'T'\n      description '''\n        l1\n        l2\n      '''\n    }",
+      { title: 'T', description: { md: 'l1\nl2' } },
+    );
   });
 
   it('a null of an absent field changes nothing and creates no wrapper', () => {
     const m = LikeC4Mutator.fromFiles(at('s'));
     expect(patchWith(m, { title: null, style: { color: null } })).toEqual({ changedFiles: [] });
     expect(m.serialize()).toEqual(at('s'));
+    // An empty authored body is not removed either.
+    const empty = LikeC4Mutator.fromFiles(at('s with { }'));
+    expect(patchWith(empty, { title: null })).toEqual({ changedFiles: [] });
+    expect(empty.serialize()).toEqual(at('s with { }'));
   });
 
   it('removing the last property removes the whole wrapper', () => {
@@ -279,6 +298,8 @@ describe('the with wrapper (row 25)', () => {
 describe('the text forms (row 25)', () => {
   it('a one-line value keeps the one-line form', () => {
     expectWritten("s with { description 'a' }", { description: 'b' }, "s with { description 'b' }", { description: { txt: 'b' } });
+    // An authored Markdown literal keeps its form.
+    expectWritten("s with { description '''\n      a\n    ''' }", { description: 'b' }, "s with { description '''\n      b\n    ''' }", { description: { md: 'b' } });
   });
 
   it('a value with a line break moves to the released multi-line form', async () => {
@@ -288,6 +309,8 @@ describe('the text forms (row 25)', () => {
 
   it('{ md } is Markdown', () => {
     expectWritten("s with { description 'a' }", { description: { md: '**b**' } }, "s with { description '''\n      **b**\n    ''' }", { description: { md: '**b**' } });
+    // A non-empty Markdown title is written.
+    expectWritten("s with { title 'a' }", { title: { md: '**T**' } }, "s with { title '''\n      **T**\n    ''' }", { title: '**T**' });
   });
 
   it('{ txt } with a line break is rejected on its field', () => {
@@ -313,9 +336,14 @@ describe('the text forms (row 25)', () => {
   });
 
   it.each(['title', 'technology', 'notation'] as const)('an empty { md } %s over an authored value is rejected and the value stays', (name) => {
-    const m = LikeC4Mutator.fromFiles(at(`s with { ${name} 'Old' }`));
-    expectRejectedOn(m, `patch.with.${name}`, () => patchWith(m, { [name]: { md: '' } } as WithPatch));
-    expect(readWith(m)).toEqual({ [name]: 'Old' });
+    // A blank one too, and on a relation item, where no empty-notation check of an element stands in.
+    for (const subject of ['s', 's -> q']) {
+      for (const md of ['', '   ']) {
+        const m = LikeC4Mutator.fromFiles(at(`${subject} with { ${name} 'Old' }`));
+        expectRejectedOn(m, `patch.with.${name}`, () => patchWith(m, { [name]: { md } } as WithPatch));
+        expect(readWith(m)).toEqual({ [name]: 'Old' });
+      }
+    }
   });
 
   it('an empty element notation is rejected', () => {
@@ -336,6 +364,12 @@ describe('fields that do not apply, and values checked as in a new rule (row 26)
     ['a navigateTo of an element view on a relation', 's -> q', { navigateTo: 'other' }, 'patch.with.navigateTo'],
     ['an undeclared color', 's', { style: { color: 'nocolor' } }, 'patch.with.style.color'],
     ['an unknown icon', 's', { style: { icon: 'tech:no-such-icon' } }, 'patch.with.style.icon'],
+    // A value written into an authored body is rejected on its field.
+    ['an undeclared color over an authored one', 's with { color green }', { style: { color: 'nocolor' } }, 'patch.with.style.color'],
+    ['an undeclared color beside an authored property', "s with { title 'x' }", { style: { color: 'nocolor' } }, 'patch.with.style.color'],
+    // A value LikeC4 would read otherwise is rejected before it is written.
+    ['a navigateTo that is not a view id', 's', { navigateTo: 'other color red' }, 'patch.with.navigateTo'],
+    ['an empty style value', 's', { style: { color: '' } }, 'patch.with.style.color'],
   ] as const)('%s', (_, item, patch, field) => {
     const m = LikeC4Mutator.fromFiles(at(item));
     expectRejectedOn(m, field, () => patchWith(m, patch as WithPatch));
