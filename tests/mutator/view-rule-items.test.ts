@@ -251,6 +251,18 @@ describe('item writes in every container (row 1)', SLOW, () => {
     });
   });
 
+  it('a replaced expression that touches the rule keyword stays apart from it (review W2-C3)', () => {
+    const file = (rule: string): Files => ({
+      'm.c4': `specification {\n  element service\n}\nmodel {\n  s = service\n  q = service\n}\nviews {\n  view v {\n    ${rule}\n  }\n}\n`,
+    });
+    const m = LikeC4Mutator.fromFiles(file('include*'));
+    expect(m.updateViewRuleItem('v', { index: 0, item: { index: 0 } }, { expression: 's' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()).toEqual(file('include s'));
+    const both = LikeC4Mutator.fromFiles(file('include*'));
+    both.updateViewRuleItem('v', { index: 0, item: { index: 0 } }, { expression: 's', where: 'kind is service', with: { title: 'S' } });
+    expect(both.serialize()).toEqual(file("include s where kind is service with { title 'S' }"));
+  });
+
   it('a replaced expression keeps the item where and with', () => {
     const c = CONTAINER_CASES[0]!;
     const m = LikeC4Mutator.fromFiles(containers(c, "s where kind is service with { title 'S' }, q"));

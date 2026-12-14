@@ -11,7 +11,7 @@ import type { IncludeViewType, ParsedAstNode, ViewRuleKeyword } from '../parser/
 import type { ViewAstNode, ViewRuleEntry } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
-import { addListItemEdit, listLayout, removeListItemEdit } from './list-edits.js';
+import { addListItemEdit, listLayout, removeListItemEdit, separatedEdit } from './list-edits.js';
 import type { RuleItemPatch, RulePartAddress } from './rule-specs.js';
 import { applyEdits, type TextEdit } from './text-edit.js';
 import { itemAt } from './view-address.js';
@@ -147,6 +147,9 @@ export function updateItemEdits(rule: ViewRuleEntry & { kind: ViewRuleKeyword },
   const oldClass = classOf(subject);
 
   let expressionEdit: TextEdit | undefined;
+  /** Where the written expression starts in the edit's text, after a separating space, and its length */
+  let expressionLead = 0;
+  let expressionLength = 0;
   let finalClass = oldClass;
   if (patch.expression !== undefined) {
     const probe = ruleItemProbe(rule.kind, patch.expression, place.type);
@@ -161,7 +164,10 @@ export function updateItemEdits(rule: ViewRuleEntry & { kind: ViewRuleKeyword },
     // The same expression is no change: the kept parts are not re-judged and its references stay guarded.
     const text = patch.expression.trim();
     if (text !== fullText.slice(subjectRange.offset, subjectRange.end)) {
-      expressionEdit = { offset: subjectRange.offset, end: subjectRange.end, newText: text };
+      // A space where the expression would join a neighbouring token (`include*` → `include a`).
+      expressionEdit = separatedEdit(fullText, { offset: subjectRange.offset, end: subjectRange.end, newText: text });
+      expressionLead = expressionEdit.newText.indexOf(text);
+      expressionLength = text.length;
     }
   }
 
@@ -182,7 +188,7 @@ export function updateItemEdits(rule: ViewRuleEntry & { kind: ViewRuleKeyword },
   const written: WrittenRange[] = [...(wherePlan?.writtenRanges ?? [])];
   if (expressionEdit) {
     const at = landing(local, whereCount);
-    written.push({ offset: at, end: at + expressionEdit.newText.length, field: 'patch.expression' });
+    written.push({ offset: at + expressionLead, end: at + expressionLead + expressionLength, field: 'patch.expression' });
   }
   const withBase = whereCount + (expressionEdit ? 1 : 0);
   for (const range of withPlan?.writtenRanges ?? []) {

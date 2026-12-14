@@ -237,6 +237,15 @@ function separated(tokens: readonly IToken[], edit: TextEdit): TextEdit {
 }
 
 /**
+ * `edit` of the document `fullText` with one space where its text would
+ * join a neighbouring token (`include*` with `*` replaced by `a`), as the
+ * list edits separate theirs.
+ */
+export function separatedEdit(fullText: string, edit: TextEdit): TextEdit {
+  return separated(lex(fullText).tokens, edit);
+}
+
+/**
  * The re-tokenize post-condition: the candidate document holds, in order,
  * every visible token of the document outside the edited range and the
  * tokens of the written text at its place — so no kept item, comma, rule
