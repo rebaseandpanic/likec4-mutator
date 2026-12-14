@@ -415,6 +415,23 @@ describe('the end of a line comment in an item list (row 3)', () => {
     removeAt(m, C, 1);
     await expectSound(m, ['s']);
   });
+  // An item or an expression that holds a line comment is not one item: it is rejected on its field before any edit,
+  // so no written comment can take the separator or the next item into it (review W2-R1b).
+  const PG = CONTAINER_CASES.find((c) => c.slot === 'PG_INCLUDE')!;
+  it.each([
+    ['an add before the first item', C, 'item', (m: LikeC4Mutator, text: string) => addTo(m, C, text, 0)],
+    ['an add at the end', C, 'item', (m: LikeC4Mutator, text: string) => addTo(m, C, text)],
+    ['a replace of the first item', C, 'patch.expression', (m: LikeC4Mutator, text: string) => updateAt(m, C, 0, { expression: text })],
+    ['a global add before the first item', PG, 'item', (m: LikeC4Mutator, text: string) => addTo(m, PG, text, 0)],
+    ['a global replace of the first item', PG, 'patch.expression', (m: LikeC4Mutator, text: string) => updateAt(m, PG, 0, { expression: text })],
+  ] as const)('%s by a text that ends in a line comment is rejected, nothing written', (_, c, field, write) => {
+    for (const text of ['t // note', 't // note\n', 't // s, q']) {
+      const m = LikeC4Mutator.fromFiles(containers(c, 's, q'));
+      expectRejectedOn(m, field, () => write(m, text));
+      expect(m.serialize()).toEqual(containers(c, 's, q'));
+      expect(readItems(m, c)).toEqual(['s', 'q']);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
