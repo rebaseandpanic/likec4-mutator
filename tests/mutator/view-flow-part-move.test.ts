@@ -192,6 +192,28 @@ describe('contribution and activation of a moved chain (row 43)', SLOW, () => {
 });
 
 describe('source layout and comment ownership (row 44)', () => {
+  it('keeps opener whitespace when the first inline branch touches its neighbour', () => {
+    const source = '    alt {   when { a -> b }else { b -> c } }\n';
+    const destination = alt(branch('when', 'Stay', 'c -> d'));
+    const m = LikeC4Mutator.fromFiles(files(source + destination));
+    m.moveViewFlowPart('flow', { path: [0, 0] }, [1, 1]);
+    assertWritten(m, files('    alt {   else { b -> c } }\n'
+      + alt(branch('when', 'Stay', 'c -> d') + '      when { a -> b }\n')));
+  });
+
+  it('takes all trailing whitespace of a later inline handler before the next handler', () => {
+    const before = '    try { a -> b } catch { b -> c } \t  finally { c -> a }\n    try { d -> q }\n';
+    const m = LikeC4Mutator.fromFiles(files(before));
+    m.moveViewFlowPart('flow', { path: [0, 1] }, [1]);
+    assertWritten(m, files('    try { a -> b } finally { c -> a }\n    try { d -> q }\n    catch { b -> c }\n'));
+  });
+
+  it('retains CRLF and trailing spaces after cutting an inline handler at line end', () => {
+    const m = LikeC4Mutator.fromFiles(files('    try { a -> b } catch { b -> c }  \n    try { d -> q }\n', '\r\n'));
+    m.moveViewFlowPart('flow', { path: [0, 1] }, [1]);
+    assertWritten(m, files('    try { a -> b }  \n    try { d -> q }\n    catch { b -> c }\n', '\r\n'));
+  });
+
   it('takes the leading separator when a later inline handler has no trailing space', () => {
     const before = "    try { a -> b }  catch { b -> c }finally { c -> a }\n    try { d -> q }\n";
     const m = LikeC4Mutator.fromFiles(files(before));
