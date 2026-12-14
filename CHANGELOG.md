@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Create dynamic chains with `addViewChain` and inside authored flow bodies. Insert and remove individual hops with `addViewChainSegment` and `removeViewChainSegment` through the SDK, CLI and batch. Hop edits keep the surrounding text, surviving bindings, and the surviving hops' computed directions. [Writing chains](docs/guides/dynamic-view-steps.md#writing-chains) (lc4m-15.70, lc4m-66.2.3.1, lc4m-66.2.3.2, lc4m-66.2.3.3, lc4m-66.2.3.5, lc4m-66.2.3.6)
+- Create a dynamic view and its initial steps, chains and flows in one atomic `addView` call, CLI `add-view --steps` command or batch operation. [Adding views](docs/guides/views.md#adding-views) (lc4m-15.80, lc4m-66.2.3.4, lc4m-66.2.3.5, lc4m-66.2.3.6)
+
 ## [0.23.0] - 2026-12-14
 
 ### Added

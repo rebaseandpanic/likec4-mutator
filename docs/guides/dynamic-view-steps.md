@@ -35,7 +35,7 @@ In a step or a nested flow write, `source` and `target` accept those canonical i
 | `alt` | `title?`, `parts`. Each branch has `keyword` (`if`, `when` or `else`), `title?` and `statements`. Branch keywords can repeat in written order. |
 | `try` | `title?`, primary `statements`, `catch?`, `finally?`. Each handler object takes `title?` and `statements`. The parent field supplies its keyword. |
 
-A child in `statements` is a [`ViewStepSpec`](#writing-steps) with `source`, `target` and any supported optional step fields, or another flow with `keyword`. `kind` on a step names a relationship kind. The schema checks unknown and incompatible fields at every depth. Each new flow and part must contribute to the computed view. A `try` needs a contributing primary body. It accepts at most one catch and one finally, in that order. A secondary flow between two parallel blocks allows legal nesting such as `par → opt → parallel`. A write that creates new direct parallel nesting is rejected.
+A child in `statements` is a [step](#writing-steps), a [chain](#writing-chains) or another flow with `keyword`. `kind` on a step names a relationship kind. The schema checks unknown and incompatible fields at every depth. Each new flow and part must contribute to the computed view. A `try` needs a contributing primary body. It accepts at most one catch and one finally, in that order. A secondary flow between two parallel blocks allows legal nesting such as `par → opt → parallel`. A write that creates new direct parallel nesting is rejected.
 
 `addViewFlowPart(id, path, part)` accepts `{ keyword, title?, statements }`. An `if`, `when` or `else` uses the index of a branch boundary in an alternative. A `catch` or `finally` uses the address of the try. A catch is inserted before an existing finally. An existing handler of the same keyword rejects the edit.
 
@@ -54,6 +54,26 @@ mutator.updateViewFlowPart('checkout', { path: [0, 1] }, { title: 'Declined' });
 `updateViewFlow(id, address, patch)` selects a flow statement. `updateViewFlowPart(id, address, patch)` selects a branch or try part. A try statement's `title` belongs to its primary part. Pass `{ path, text? }` with the exact written text for a guarded change. A mismatched guard rejects on `text` in the library. The add and update operations return `{ changedFiles }`. An update with no change returns an empty array.
 
 Flow and part titles are plain strings. They round-trip through the DSL with quotes, backslashes and representable line breaks. Omit `patch.title` to preserve the source, pass `null` to clear it, or pass `""` to write an empty title. The written tree retains an empty title and LikeC4's computed model omits it. An unpaired Unicode surrogate such as JSON `"\ud800"`, or another title that cannot round-trip, rejects on `flow.title`, `part.title` or `patch.title`.
+
+## Writing chains
+
+`addViewChain(id, { segments }, { path? })` inserts one chain statement in a named dynamic view. Give at least two segments. Every segment has a `target`, and the first also has a `source`. Each later segment starts at the previous target. Optional fields are those of a [step](#writing-steps), including `kind`, `kindForm`, text and style. Leave `direction` out. The connectors are written forward and LikeC4 computes which hops return.
+
+`path` is a zero-based statement boundary within the root, a flow or a part body. Omit it to append after the last top-level statement, before a trailing `autoLayout`. A bodyless view gets a body. A chain must contribute on its own, and any existing content that the insertion activates must pass the authored checks.
+
+In `addViewFlow`, `addViewFlowPart` and `addView({ steps })`, an authored statement can be a step, a chain or a flow, at any depth permitted by the grammar. An object with `keyword` is a flow. Otherwise `segments` selects a chain. Other objects are checked as steps. Mixing incompatible keys is rejected at the field of the unsupported key. The surrounding flow's contribution and placement checks still apply.
+
+### Inserting a hop
+
+`addViewChainSegment(id, { path, text? }, at, segment)` addresses a chain, optionally guarded by its exact statement text. The boundary `at` is an integer from zero through the number of hops. At zero, give `source` and `target`; the new hop replaces the old first source. At later boundaries, give `target` and the new hop starts at the previous target. If a hop follows, its source becomes the new target and its written connector, target and body stay in place.
+
+### Removing a hop
+
+`removeViewChainSegment(id, { path, segment, text? })` selects a zero-based hop. The optional guard is the exact hop text from `getView`. Removing hop zero keeps its target token as the new source. Removing a middle hop reconnects the surrounding hops through the previous target. Removing the tail shortens the statement. A chain reduced to one hop becomes a forward single step, keeping that hop's authored fields.
+
+Both writes require a chain that LikeC4 would keep on its own. They also require the direction and contribution of each surviving hop to stay the same. For example, inserting a hop to `x` at boundary 1 of `a -> b -> c -> b -> a` would make `c -> b` forward, so it is rejected. Removing the first hop of `a -> b -> a` would turn the remaining returning hop into a forward step, so it is also rejected. A returning hop may reverse a different earlier pair if its direction and contribution stay the same.
+
+The three writes return `{ changedFiles }`. A rejected edit leaves the loaded files unchanged. The table below lists the field names in the SDK, batch and CLI.
 
 ## Writing steps
 
@@ -219,6 +239,34 @@ The standalone JSON result is `{"operation":"addViewFlow","result":{"changedFile
 
 On this result, `removeViewStep('checkout', { path: [1, 1, 0] })` removes the cleanup step and the finally it empties. The result contains `removedParallelBlocks: []` and `implicitFlowRemovals: [{ kind: 'finally', view: 'checkout', path: [1, 1] }]`. An explicit `removeViewFlowPart('checkout', { path: [1, 1] })` removes that same finally directly, so it does not add an implicit removal entry.
 
+On the same starting model, the following sequence writes `web -> api -> web` as the second statement, appends a hop to `cache`, then removes that hop.
+
+```typescript
+mutator.addViewChain('checkout', { segments: [{ source: 'web', target: 'api' }, { target: 'web' }] }, { path: [1] });
+mutator.addViewChainSegment('checkout', { path: [1] }, 2, { target: 'cache' });
+mutator.removeViewChainSegment('checkout', { path: [1], segment: 2 });
+```
+
+Put the same operations in `mutations.json` to apply them as one batch.
+
+```json
+{
+  "mutations": [
+    { "op": "addViewChain", "id": "checkout", "path": [1], "chain": { "segments": [{ "source": "web", "target": "api" }, { "target": "web" }] } },
+    { "op": "addViewChainSegment", "id": "checkout", "address": { "path": [1] }, "at": 2, "segment": { "target": "cache" } },
+    { "op": "removeViewChainSegment", "id": "checkout", "address": { "path": [1], "segment": 2 } }
+  ]
+}
+```
+
+```bash
+npx likec4-mutator add-view-chain --dir ./c4 --id checkout --path '[1]' --chain '{"segments":[{"source":"web","target":"api"},{"target":"web"}]}'
+npx likec4-mutator add-view-chain-segment --dir ./c4 --id checkout --address '{"path":[1]}' --at 2 --segment '{"target":"cache"}'
+npx likec4-mutator remove-view-chain-segment --dir ./c4 --id checkout --address '{"path":[1],"segment":2}'
+```
+
+Standalone text prints `addViewChain: done`, `addViewChainSegment: done` or `removeViewChainSegment: done`. With `--json`, the result is `{"operation":"addViewChain","result":{"changedFiles":["model.c4"]}}`, with the corresponding operation name for the other two commands. The batch prints its summary.
+
 ## Error fields
 
 The library throws `InvalidWriteError` with a `field`. Batch errors add the zero-based mutation index once. A standalone error uses the JSON flag and retains the nested path.
@@ -232,8 +280,21 @@ The library throws `InvalidWriteError` with a `field`. Batch errors add the zero
 | Well-formed move path that does not resolve, or loss of contribution at that endpoint | `from` or `to` | `mutations[i].from` or `mutations[i].to` | `--from` or `--to` |
 | Well-formed step removal address that does not resolve, or a removal that would strand the source | `address` | `mutations[i].address` | `--address` |
 | Illegal selected grouping statement | `statements[0]` | `mutations[i].statements[0]` | `--statements[0]` |
+| Unknown, unnamed or non-dynamic view for a chain write | `id` | `mutations[i].id` | `--id` |
+| Chain shape or invalid authored hop | `chain`, `chain.segments`, or its nested field such as `chain.segments[1].kind` | `mutations[i].chain.segments[1].kind` | `--chain.segments[1].kind` |
+| Invalid statement boundary | `path` or `path[k]` | `mutations[i].path` or `mutations[i].path[k]` | `--path` or `--path[k]` |
+| Chain dropped by LikeC4 or malformed address object | `address` | `mutations[i].address` | `--address` |
+| Bad path or stale chain or hop guard | `path`, `text` | `mutations[i].address.path`, `mutations[i].address.text` | `--address.path`, `--address.text` |
+| Segment key on a hop insertion address | `address.segment` | `mutations[i].address.segment` | `--address.segment` |
+| Invalid hop boundary, invalid rebound or activated hop, or changed surviving direction or contribution on insertion | `at` | `mutations[i].at` | `--at` |
+| Invalid inserted hop | `segment` or `segment.<field>` | `mutations[i].segment.<field>` | `--segment.<field>` |
+| Invalid hop selection, invalid rebound or activated hop, or changed surviving direction or contribution on removal | `segment` | `mutations[i].address.segment` | `--address.segment` |
+| Created chain that fails contribution or activates invalid content | `chain`, or the nested statement field | `mutations[i].chain` or the nested statement field | `--chain` or the nested statement field |
+| Invalid initial flow | `steps` or `steps[i]…` | `mutations[i].steps` or `mutations[i].steps[j]…` | `--steps` or `--steps[j]…` |
 
 A rejected edit preserves the loaded source. A rejected batch exits with status 1 and emits the error on stderr. Its earlier operations produce no file changes or success output in either destination mode.
+
+The SDK resolves the view before checking the chain. The batch and standalone command check input shape before loading any source. For an unknown id with an empty `segments` array, the SDK reports `id`, the batch `mutations[i].chain.segments`, and the command `--chain.segments`. Read-only files or syntax errors that prevent a write are reported on `chain` for creation, on `id` for a read-only insertion (`at` for a failed edit), and on `address` for removal.
 
 ## Migrating to 0.15.0
 

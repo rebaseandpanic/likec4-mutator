@@ -356,6 +356,8 @@ More than one match fails with the path of the mutation's `source` and lists eve
 
 ### addView
 
+`steps` is an optional array of [authored steps, chains and flows](dynamic-view-steps.md#writing-chains) for `type: "dynamic"`. The statements are checked and appended in their given order before a trailing layout directive. A shape error names `mutations[i].steps` or a nested field such as `mutations[i].steps[0].segments`. A rejected statement rolls back the creation and rejects the entire batch.
+
 Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `op`, `id`, `type`; `target`, `extends`, `title`, `description`, `tags` (an array of declared tags), `links` (an array of `{ url, label? }`), `variant` (`"diagram"` or `"sequence"`, dynamic views only), `includes`, `autoLayout` (a string, or `null` for none), `file` and `folder` (a string, or `null` for a block without folder) are optional, with the meaning and checks of the library's `addView` (see [Adding views](views.md#adding-views)).
 
 ```json
@@ -399,12 +401,17 @@ Every view write of the library is an op with the same fields as its arguments â
 | `updateViewFlow`, `updateViewFlowPart` | `address` (`path` and optional exact `text`), `patch` (`title` can be omitted, a plain string, or `null` to clear it) |
 | `removeViewFlowPart` | `address` (`path` and optional exact `text` of a branch, catch or finally) |
 | `addViewStep` | `step` `{ source, target, direction?, kind?, kindForm?, title?, description?, technology?, notes?, notation?, navigateTo?, color?, line?, head?, tail? }`, `path` |
+| `addViewChain` | Required `chain: { segments }` and optional statement boundary `path` |
+| `addViewChainSegment` | Required `address: { path, text? }`, numeric hop boundary `at` and `segment` with a `target` and, at boundary zero, a `source` |
+| `removeViewChainSegment` | Required `address: { path, segment, text? }` with the hop index and optional exact hop text |
 | `updateViewStep` | `address` `{ path, segment?, text? }`, `patch` (the step fields; `null` removes `kind`, `title`, a body string, `navigateTo` or a style field) |
 | `moveViewStep` | `from` (a whole statement address), `to` (a pre-edit statement boundary, or an alternative branch boundary for a misplaced branch) |
 | `removeViewStep` | `address` |
 | `addViewParallel` | `path`, `statements` (top-level paths), `steps`; at least one of the last two |
 
 Flow mutations use the same nested shapes as the library. A stale retitle guard is reported as `mutations[i].address.text`. A title or payload problem identifies its own field, for example `mutations[i].flow.parts[0].statements[1].source`.
+
+For chain operations, a nested address defect uses fields such as `mutations[i].address.path` or `mutations[i].address.segment`. A rejected inserted hop uses `mutations[i].segment.<field>`. Direction or contribution changes reject on `mutations[i].at` or `mutations[i].address.segment`. The three chain operations add no lines before the batch summary. [Chain operations and error fields](dynamic-view-steps.md#writing-chains)
 
 Later mutations address the tree produced by the preceding mutations. Moving a branch from `[0]` to the alternative boundary at `[1, 0]` places the branch at `[0, 0]`. A later patch can address the branch's first step at `[0, 0, 0]`. A stale move guard identifies `mutations[i].from.text`. The index of a malformed component is retained, for example `mutations[i].from.path[1]`, `mutations[i].to[1]` or `mutations[i].address.path[1]`. A destination that suppresses a previously computed step rejects on `mutations[i].to`. [Shared flow example](dynamic-view-steps.md#edit-the-same-flow-from-the-library-json-or-cli) Â· [Error fields](dynamic-view-steps.md#error-fields)
 

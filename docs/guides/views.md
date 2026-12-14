@@ -100,6 +100,8 @@ View writes are allowed while other loaded files have syntax errors. Every view 
 
 ### Adding views
 
+A named dynamic view can take `steps`, an array of [authored steps, chains and flows](dynamic-view-steps.md#writing-chains). The result is the same as creating the view, then appending each statement in order after its properties and before a trailing `autoLayout`. A statement can use `navigateTo` with the new view's own id. An empty array works like omission. A non-array or `steps` on an element or deployment view rejects on `steps`. A rejected statement names its field, such as `steps[1].segments[0].target`, and rolls back the whole creation. A named creation returns `undefined`.
+
 `addView(opts)` adds a view: `id` (`null` for an unnamed element view, below), `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `tags`, `links`, `variant` (a dynamic view's `diagram` or `sequence`), `includes`, `autoLayout`, `file` and `folder`. `tags`, `links` and `variant` are written and checked as [`updateView`](#updating-views) writes them: declared tags only, first in the body; link URLs in a LikeC4 URI form, with an optional label, after the title and description; `variant` only on a dynamic view. Every field is checked before anything is written; `order` and `routing` are set afterwards with `updateView`.
 
 Pass `target` as a visible written reference such as `platform.api` or its canonical imported identity `@catalogue.platform.api`. The library writes the spelling visible in the destination file and uses that element's scope to check `includes`.

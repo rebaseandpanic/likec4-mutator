@@ -94,7 +94,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `addRelationship` | `add-relationship` |
 | `updateRelationship` | `update-relationship` |
 | `removeRelationship` | `remove-relationship` |
-| `addView` | `add-view` |
+| `addView` | `add-view` (optional `--steps <json>` for dynamic views) |
 | `updateView` | `update-view` |
 | `renameView` | `rename-view` |
 | `moveView` | `move-view` |
@@ -139,6 +139,9 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `updateViewFlowPart` | `update-view-flow-part` |
 | `removeViewFlowPart` | `remove-view-flow-part` |
 | `addViewStep` | `add-view-step` |
+| `addViewChain` | `add-view-chain --chain <json> [--path <json>]` |
+| `addViewChainSegment` | `add-view-chain-segment --address <json> --at <number> --segment <json>` |
+| `removeViewChainSegment` | `remove-view-chain-segment --address <json>` |
 | `updateViewStep` | `update-view-step` |
 | `moveViewStep` | `move-view-step` |
 | `removeViewStep` | `remove-view-step` |
@@ -206,6 +209,10 @@ Error: --type: [incompatible-conversion] view 'v' cannot be converted from an el
 `move-view --id runtime --file ops.c4 --folder Team` moves a view's declaration to another loaded editable file of the project; `--view-address '{"file":"views.c4","occurrence":1}'` selects an unnamed view instead of `--id`, and `--unset-folder` passes `null` for a block without folder. Text mode prints `moveView: done`, and for an unnamed view one more line `address: <file> #<occurrence>`, its address after the move; `--json` prints `{"operation": "moveView", "result": {"changedFiles": [...]}}`, with `address` for an unnamed view. Refusals land on the flag of the input they concern ([Rejected writes](write-behavior.md#rejected-writes), the `moveView` row), the selector and the source before the destination: a malformed `--view-address` on it (or its `.file` / `.occurrence`), an address whose file is not loaded on `--view-address.file`, and one past the unnamed views of its file on `--view-address.occurrence`; a view `--id` names nowhere or more than once, a view in a read-only file, or one holding text the parser could not recover, on `--id` (`--view-address` for an addressed view); a line break in the folder on `--folder`; a destination that is not loaded, read-only or the view's own file, a relative `icon` or `link` in the moved text, and every binding refusal on `--file`. [Moving views to another file](views.md#moving-views-to-another-file)
 
 `add-view` takes the creation fields `--tags`, `--links <json>` and, for a dynamic view, `--variant diagram` or `--variant sequence`, with the checks of `update-view`: `add-view --id checkout --type dynamic --tags critical --links '[{"url":"https://example.com","label":"Docs"}]' --variant sequence`. An undeclared tag is refused on `--tags[i]`, an invalid URL on `--links[i].url`, a variant on a non-dynamic view or outside the two values on `--variant`, with nothing written.
+
+Use `add-view --id checkout --type dynamic --steps <json>` to create a view with ordered step, chain and flow objects. Its text result is `addView: done` and its JSON result is `{"operation":"addView","result":null}`. Invalid initial input names `--steps` or the nested field, such as `--steps[0].segments[1].target`.
+
+The chain commands use the dynamic view `--id`. Pass chain specifications and addresses as JSON, and pass the boundary `--at` as an integer. Standalone text prints `addViewChain: done`, `addViewChainSegment: done` or `removeViewChainSegment: done`. With `--json`, the envelope has the corresponding `operation` and a `result` containing `changedFiles`. Rejections name the JSON flag and its nested field where applicable. [Chain examples and error fields](dynamic-view-steps.md#writing-chains)
 
 Use `add-relationship-extend --kind-form dot` to create a logical extension with `.kind` or merge its contributions into an eligible block. `--kind-form bracket` uses the default connector for creation. An existing block keeps its connector. [Creating blocks](model.md#creating-blocks)
 
