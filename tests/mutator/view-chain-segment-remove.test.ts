@@ -105,65 +105,75 @@ describe('physical references of surviving hops (row 30)', SLOW, () => {
     }
   });
 
-  it('keeps the first target token and its project binding when the chain becomes a step', async () => {
+  it('keeps the first target token when a chain becomes a step and proves both shared bindings', async () => {
     const app = 'app/model.c4';
     const reader = 'reader/model.c4';
-    const view = 'app/shared/flow.c4';
+    const view = 'app/flow.c4';
+    const shared = 'shared/flow.c4';
     const alpha = 'alpha/model.c4';
     const external = 'specification { element service }\nmodel { remote = service { api = service } }\n';
     const chain = "a -> b 'old' { navigateTo later } .http remote.api 'keep'";
     const kept = "b .http remote.api 'keep'";
-    const line = 'views { dynamic view flow { ' + chain + ' } }\n';
+    const written = (id: string, body: string) => `import remote from 'alpha'\nviews { dynamic view ${id} { ${body} } }\n`;
     const definitions = MODEL + 'views {\n' + OTHER + '}\n';
     const input = {
       [app]: definitions, [reader]: '// independent reader declarations\n' + definitions,
-      [view]: "import remote from 'alpha'\n" + line, [alpha]: external,
+      [view]: written('flow', chain), [shared]: written('sharedFlow', chain), [alpha]: external,
     };
-    const appConfig = { name: 'app' };
-    const readerConfig = { name: 'reader', include: { paths: ['../app/shared'] } };
+    const appConfig = { name: 'app', include: { paths: ['../shared'] } };
+    const readerConfig = { name: 'reader', include: { paths: ['../shared'] } };
     const providerConfig = { name: 'alpha' };
     const configs = {
       'app/likec4.config.json': JSON.stringify(appConfig), 'alpha/likec4.config.json': JSON.stringify(providerConfig),
       'reader/likec4.config.json': JSON.stringify(readerConfig),
     };
     const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: input, configs });
-    for (const project of ['app', 'reader']) expect(selected(workspace.bind(project), [0]).type).toBe('chain');
+    for (const project of ['app', 'reader']) {
+      expect(workspace.select(project).files).toContain(shared);
+      expect(workspace.select(project).editableFiles).not.toContain(shared);
+      expect(workspace.bind(project).getView('sharedFlow')?.steps).toMatchObject([{ type: 'chain', path: [0] }]);
+    }
     const m = workspace.bind('app');
+    rejects(m, 'address', () => m.removeViewChainSegment('sharedFlow', { path: [0], segment: 0 }));
     m.removeViewChainSegment('flow', { path: [0], segment: 0 });
-    const after = { ...input, [view]: input[view].replace(chain, kept) };
+    const after = { ...input, [view]: written('flow', kept) };
     expect(m.serialize()).toEqual(after);
-    const reloaded = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: after, configs });
-    for (const [config, model] of [[appConfig, app], [readerConfig, reader]] as const) {
-      expect(selected(reloaded.bind(config.name), [0])).toMatchObject({ type: 'step', path: [0], step: {
+    const step = { type: 'step', path: [0], step: {
         source: { text: 'b', target: 'b' }, target: { text: 'remote.api', target: '@alpha.remote.api' },
         direction: 'forward', kind: { name: 'http', form: 'dot' }, title: 'keep',
-      } });
+    } };
+    expect(selected(m, [0])).toMatchObject(step);
+    // Reopen the authored result as shared input. Shared input is read-only in both projections.
+    const sharedAfter = { ...after, [shared]: written('sharedFlow', kept) };
+    const reloaded = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: sharedAfter, configs });
+    for (const [config, model] of [[appConfig, app], [readerConfig, reader]] as const) {
+      expect(reloaded.bind(config.name).getView('sharedFlow')?.steps).toMatchObject([step]);
       const configuredProjects = [
-        { root: config.name, config, members: [view, model] },
+        { root: config.name, config, members: [shared, model] },
         { root: providerConfig.name, config: providerConfig, members: [alpha] },
       ];
-      for (const [source, body] of [[input, chain], [after, kept]] as const) {
-        const files = { [model]: source[model], [view]: source[view], [alpha]: source[alpha] };
+      for (const [source, body] of [[input, chain], [sharedAfter, kept]] as const) {
+        const files = { [model]: source[model], [shared]: source[shared], [alpha]: source[alpha] };
         const refs = await linkedCatalogueReferences(files, { configuredProjects, declarationLocations: true, viewDeclarationLocations: true });
-        const start = source[view].indexOf(body);
+        const start = source[shared].indexOf(body);
         const physical = (name: string) => ({ file: model, offset: source[model].indexOf(`${name} = service`) });
-        expect(refs.filter((ref) => ref.file === view && ref.offset >= start)).toMatchObject([
+        expect(refs.filter((ref) => ref.file === shared && ref.offset >= start)).toMatchObject([
           ...(body === chain ? [{ text: 'a', offset: start, declaration: physical('a') }] : []),
           { text: 'b', offset: start + body.indexOf('b '), declaration: physical('b') },
           ...(body === chain ? [{ text: 'later', role: 'navigate-to', offset: start + body.indexOf('later'),
             declaration: { file: model, offset: source[model].indexOf('dynamic view later') } }] : []),
           { text: 'remote.api', offset: start + body.indexOf('remote.api'), declaration: { file: alpha, offset: external.indexOf('api = service') } },
         ]);
-        expect((await linkedKindReferences(files, { configuredProjects, declarationLocations: true })).filter((ref) => ref.file === view))
+        expect((await linkedKindReferences(files, { configuredProjects, declarationLocations: true })).filter((ref) => ref.file === shared))
           .toMatchObject([{ target: 'http', offset: start + body.indexOf('http'), place: { construct: 'connector', context: 'step' },
             declaration: { file: model, offset: source[model].indexOf('relationship http') + 'relationship '.length } }]);
       }
-      const rebound = after[view].replace(kept, "d .http remote.api 'keep'");
-      const refs = await linkedCatalogueReferences({ [model]: after[model], [view]: rebound, [alpha]: external }, {
+      const rebound = written('sharedFlow', "d .http remote.api 'keep'");
+      const refs = await linkedCatalogueReferences({ [model]: after[model], [shared]: rebound, [alpha]: external }, {
         configuredProjects, declarationLocations: true,
       });
-      expect(refs.filter((ref) => ref.file === view && ref.role === 'step-endpoint')).toMatchObject([
-        { text: 'd', offset: after[view].indexOf(kept), declaration: { file: model, offset: after[model].indexOf('d = service') } },
+      expect(refs.filter((ref) => ref.file === shared && ref.role === 'step-endpoint')).toMatchObject([
+        { text: 'd', offset: sharedAfter[shared].indexOf(kept), declaration: { file: model, offset: after[model].indexOf('d = service') } },
         { text: 'remote.api', declaration: { file: alpha, offset: external.indexOf('api = service') } },
       ]);
     }
