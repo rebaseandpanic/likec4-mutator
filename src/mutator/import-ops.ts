@@ -1,4 +1,5 @@
 import { sep } from 'node:path';
+import { GrammarUtils, type CstNode } from 'langium';
 import { isSingleImport } from '../parser/grammar.js';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
@@ -14,6 +15,7 @@ export interface AddImportOptions {
   name: string;
   file?: string;
   form?: 'single' | 'list';
+  into?: SourceAddress;
 }
 
 export type RemoveImportSelector =
@@ -169,10 +171,15 @@ export function addImportEdits(doc: ParsedDocument, declarations: readonly Impor
     return [{ offset: end, end, newText: `${separator}${snippet}\n` }];
   }
 
+  return appendToBracedList(doc, list, name, 'file');
+}
+
+function appendToBracedList(doc: ParsedDocument, list: ImportDeclaration, name: string, field: string): TextEdit[] {
+  const { fullText } = doc;
   const last = list.items.at(-1)!;
   const tokens = separators(fullText, list);
   const close = tokens.find(token => token.text === '}');
-  if (!close) throw new InvalidWriteError('file', 'the import list has no recovered closing brace');
+  if (!close) throw new InvalidWriteError(field, 'the import list has no recovered closing brace');
   const afterLast = tokens.filter(token => token.offset >= last.range.end && token.offset < close.offset);
   const terminator = afterLast.find(token => token.text === ';');
   if (terminator) return [{ offset: terminator.offset, end: terminator.offset, newText: `, ${name}` }];
@@ -187,6 +194,25 @@ export function addImportEdits(doc: ParsedDocument, declarations: readonly Impor
     edits.push({ offset: close.offset, end: close.offset, newText: `${space}${name}${trailingComma ? ',' : ''} ` });
   }
   return edits;
+}
+
+function importCst(doc: ParsedDocument, declaration: ImportDeclaration): CstNode | undefined {
+  const imports: readonly { $cstNode?: CstNode }[] = doc.ast.imports ?? [];
+  return imports.map(node => node.$cstNode).find(cst => cst?.offset === declaration.range.offset && cst.end === declaration.range.end);
+}
+
+export function appendImportEdits(doc: ParsedDocument, declaration: ImportDeclaration, name: string, field: string): TextEdit[] {
+  const from = GrammarUtils.findNodeForKeyword(importCst(doc, declaration), 'from');
+  const last = declaration.items.at(-1);
+  if (!from || !last || last.range.end > from.offset ||
+      doc.errors.some(error => error.offset >= declaration.range.offset && error.offset < declaration.range.end)) {
+    throw new InvalidWriteError(field, 'the import list was not completely recovered');
+  }
+  if (declaration.form === 'list') return appendToBracedList(doc, declaration, name, field);
+  const terminator = separators(doc.fullText, declaration).find(token =>
+    token.text === ';' && token.offset >= last.range.end && token.offset < from.offset);
+  const offset = terminator?.offset ?? last.range.end;
+  return [{ offset, end: offset, newText: `, ${name}` }];
 }
 
 export function removeImportEdits(doc: ParsedDocument, declaration: ImportDeclaration, item: ImportItem): TextEdit[] {

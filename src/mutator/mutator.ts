@@ -134,9 +134,9 @@ import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.j
 import { importBindings, readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
 import { LibraryIconIndex, type LibraryIcon, type LibraryIconUse } from '../query/icon-index.js';
 import { addLibraryIconEdit, removeLibraryIconEdit, type AddLibraryIconOptions, type LibraryIconBlock, type RemoveLibraryIconSelector } from './icon-ops.js';
-import { matchesSourceAddress } from '../workspace/source-address.js';
-import { addImportEdits, removeImportEdits, type AddImportOptions, type RemoveImportSelector } from './import-ops.js';
-import type { ProjectReferenceGeneration } from './import-references.js';
+import { matchesSourceAddress, type SourceAddress } from '../workspace/source-address.js';
+import { addImportEdits, appendImportEdits, checkAddImportIntoShape, removeImportEdits, type AddImportOptions, type RemoveImportSelector } from './import-ops.js';
+import { appendReferenceViolation, type ProjectReferenceGeneration } from './import-references.js';
 import { elementPlacementField, readElementTextPlacement, type TextInput } from './text-values.js';
 import {
   addElementEdit,
@@ -909,8 +909,15 @@ export class LikeC4Mutator {
       readImportDeclarations(doc, file, project, { issuer, version: this.revisions.get(file) ?? 0 }, this.projectIndexes));
   }
 
-  /** Import one provider root into an editable source file of the selected project. */
+  /**
+   * Import one provider root into an editable source file. With `into`,
+   * append to the declaration containing that current import address.
+   * `project` must match its provider, `file` must agree when given, and
+   * `form` is refused. A stale address, invalid edited file or changed
+   * reference binding is refused on `into`.
+   */
   addImport(options: AddImportOptions): { changedFiles: string[] } {
+    if (options?.into !== undefined) return this.appendAddressedImport(options, options.into);
     const { file } = chooseBlockPlacement('model', this.editableDocuments(), options?.file);
     const provider = this.projectIndexes?.get(options?.project);
     if (!provider || options.project === this.boundProject?.id) throw new InvalidWriteError('project', 'select another loaded provider project');
@@ -933,6 +940,47 @@ export class LikeC4Mutator {
       }
     }));
     return { changedFiles };
+  }
+
+  private appendAddressedImport(options: AddImportOptions, into: SourceAddress): { changedFiles: string[] } {
+    checkAddImportIntoShape(options);
+    const selected = this.boundProject;
+    if (!selected) throw new InvalidWriteError('into', 'bind a workspace project before editing imports');
+    const declarations = this.listImports();
+    const matches = declarations.flatMap(declaration =>
+      declaration.items.filter(item => matchesSourceAddress(into, item.address)).map(() => declaration));
+    if (matches.length !== 1) throw new InvalidWriteError('into', 'the address must identify one current import occurrence');
+    const declaration = matches[0]!;
+    const { file } = declaration;
+    this.requireEditable(file, 'into');
+    const { project, name } = options;
+    if (project !== declaration.project) throw new InvalidWriteError('project', 'must match the addressed declaration provider');
+    const provider = this.projectIndexes?.get(project);
+    if (!provider || project === selected.id) throw new InvalidWriteError('project', 'select another loaded provider project');
+    if (!isDeclarableName(name) || !provider.rootDeclaration(name)) {
+      throw new InvalidWriteError('name', `'${name}' is not a unique model root of '${project}'`);
+    }
+    if (declarations.some(candidate => candidate.file === file && candidate.items.some(item => item.name === name))) {
+      throw new InvalidWriteError('name', `an import named '${name}' is already written in '${file}'`);
+    }
+    const doc = this.document(file);
+    const edits = appendImportEdits(doc, declaration, name, 'into');
+    const expected = `@${project}.${name}`;
+    const verify: VerifyReferenceGeneration = (snapshot, catalogue, documents, workspace) => {
+      const items = readImportDeclarations(documents.get(file)!, file, selected.id)
+        .flatMap(candidate => candidate.items).filter(item => item.name === name);
+      const added = items.length === 1 && catalogue.uniqueWithin(file, 'import-item', items[0]!.range);
+      if (!added || !added.target || !('model' in added.target) || added.target.model !== expected) {
+        throw new InvalidWriteError('name', `the written import does not resolve to '${expected}'`);
+      }
+      const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace };
+      const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]));
+      const violation = appendReferenceViolation(before, { snapshot, catalogue, workspace }, carry, added);
+      if (violation) throw projectReferenceError(selected.id, 'into', violation.entry, 'would change its binding');
+    };
+    const verification = { each: () => {}, complete: () => {} };
+    return { changedFiles: refusedOn('into', () =>
+      this.applyEditGroups(new Map([[file, edits]]), 'into', undefined, verify, undefined, undefined, verification)) };
   }
 
   /** Remove one import occurrence by source address or by its unique written provider/name/file. */

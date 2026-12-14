@@ -345,6 +345,9 @@ export function normalizeWriteFileSelectors(mutation: Mutation, separator: strin
        normalized.op === 'updateDeploymentRelationship' || normalized.op === 'removeDeploymentRelationship') && normalized.address) {
     normalized.address = { ...normalized.address, file: canonical(normalized.address.file) };
   }
+  if (normalized.op === 'addImport' && normalized.into) {
+    normalized.into = { ...normalized.into, file: canonical(normalized.into.file) };
+  }
   return normalized;
 }
 
