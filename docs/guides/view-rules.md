@@ -139,7 +139,7 @@ mutator.removeViewRuleItem('appView', { index: 0, item: { index: 0 } });
     - `patch.where.operator`, `patch.where.value`, `patch.where.position` — a value out of its form, or an undeclared name in a `value`.
     - A `source.` / `target.` leaf in an element predicate is rejected on the field that writes it.
   - The `with` patch:
-    - `patch.with` — an empty patch, or a `with` patch at a place that takes no `with`, even for a field;
+    - `patch.with` — an empty patch, or a `with` patch that writes a value at a place that takes no `with`; a patch of `null`s only is accepted there and removes those properties (`exclude a with { title 'T' }` patched with `{ title: null }` is `exclude a`);
     - `patch.with.<field>` — an unknown field, a field of the other class, or a value LikeC4 would not keep;
     - `patch.with.style` — a style that is not a non-empty object;
     - `patch.with.style.<field>` — an unknown style field, a style field of the other class, or an undeclared color or icon.
