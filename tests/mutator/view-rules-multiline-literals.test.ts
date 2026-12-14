@@ -47,6 +47,8 @@ function literals(eol: Eol): Record<string, string> {
     INNER: `Inner${other}   title`,
     NOTES: `note one${eol}  note two`,
     NOTATION: `Line one${eol}  two`,
+    // Both line endings in one literal, whatever the file's (review W4-W2).
+    MIXED: 'Mixed\r\n  one\n   two',
   };
 }
 
@@ -133,18 +135,18 @@ describe('row 48: moveViewRule keeps the bytes of every multi-line literal', SLO
       await expectValidLikeC4(expected);
     });
 
-    const COMPACT = `    include *\n    group '@INNER@' {\n      include b\n    }\n    group 'h' { include c }\n    group 'e' { }\n`;
+    const COMPACT = `    include *\n    group '@MIXED@' {\n      include b\n    }\n    group 'h' { include c }\n    group 'e' { }\n`;
     it.each([
-      ['a compact group', [2, 1], `    include *\n    group 'h' {\n      include c\n      group '@INNER@' {\n        include b\n      }\n    }\n    group 'e' { }\n`],
-      ['an empty group', [3, 0], `    include *\n    group 'h' { include c }\n    group 'e' {\n      group '@INNER@' {\n        include b\n      }\n    }\n`],
+      ['a compact group', [2, 1], `    include *\n    group 'h' {\n      include c\n      group '@MIXED@' {\n        include b\n      }\n    }\n    group 'e' { }\n`],
+      ['an empty group', [3, 0], `    include *\n    group 'h' { include c }\n    group 'e' {\n      group '@MIXED@' {\n        include b\n      }\n    }\n`],
     ])('into %s, whose body the insertion lays out on lines', async (_, to, body) => {
       const before = view(COMPACT, eol);
       const m = LikeC4Mutator.fromFiles(before);
       expect(m.moveViewRule('v', { index: 1 }, to)).toEqual({ changedFiles: ['m.c4'] });
       const text = m.serialize()['m.c4']!;
       // (1) the structural lines end in the file's line ending; (2) the literal keeps its own bytes.
-      expectStructuralEol(text, eol, ['INNER']);
-      expect(text).toContain(`'${literals(eol).INNER!}'`);
+      expectStructuralEol(text, eol, ['MIXED']);
+      expect(text).toContain(`'${literals(eol).MIXED!}'`);
       expect(m.serialize()).toEqual(view(body, eol));
       expect(await groupTitles(m.serialize())).toEqual(await groupTitles(before));
       await expectValidLikeC4(m.serialize());
