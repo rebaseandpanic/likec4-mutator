@@ -3053,6 +3053,31 @@ const rejectedChainPart: ViewAuthoredFlowPartSpec = { keyword: 'when', statement
 const unsupportedHop: ViewChainSpec = { segments: [CHAIN.segments[0], { target: 'ext', kind: 'unknown' }] };
 const lateInitialSteps = [peer, authoredFlow, unsupportedHop];
 const emptyChain = { segments: [] };
+
+describe('decoding chain mutations before workspace writes', () => {
+  const insertion = { op: 'addViewChainSegment', id: 'flow', address: { path: [0] }, at: 1, segment: { target: 'ext' } };
+
+  it.each([
+    [{ ...insertion, address: undefined }, 'address', 'required a chain address { path, text? } is missing'],
+    [{ ...insertion, address: { path: [0], extra: true } }, 'address.extra', "unknown field 'extra' for a chain address; expected one of path, text"],
+    [{ ...insertion, address: {} }, 'address.path', 'required path is missing'],
+    [{ ...insertion, address: { path: [0], text: 7 } }, 'address.text', 'expected a string, got a number'],
+    [{ ...insertion, at: -1 }, 'at', 'expected a non-negative integer'],
+    [{ ...insertion, at: 0 }, 'segment.source', 'expected a string'],
+    [{ ...insertion, segment: { source: 'db', target: 'ext' } }, 'segment.source', 'unknown field'],
+    [{ op: 'addViewChain', id: 'flow', chain: CHAIN, path: [] }, 'path', 'expected a path'],
+  ])('reports the exact field %s when decoding %j', (mutation, field, detail) => {
+    expect(() => parseMutationsFile({ mutations: [mutation] })).toThrow(expect.objectContaining({
+      name: MutationsFileError.name, path: `mutations[0].${field}`, detail: expect.stringContaining(detail),
+    }));
+  });
+
+  it('accepts a text guard and a source at the first hop boundary', () => {
+    const mutation = { ...insertion, address: { path: [0], text: CHAIN_LINE.trim() }, at: 0, segment: { source: 'db', target: 'ext' } };
+    expect(parseMutationsFile({ mutations: [mutation] }).mutations).toEqual([mutation]);
+  });
+});
+
 const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('moveViewFlowPart', 'structuredFlow', { from: { path: [2, 8] }, to: [2, 0] },
     flowArgs('move-view-flow-part', ['--from', { path: [2, 8] }], ['--to', [2, 0]]), 'from',
@@ -3084,6 +3109,9 @@ const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('addViewChainSegment', 'chainWrite', { address: absentFlowAddress, at: 1, segment: hopInput },
     flowArgs('add-view-chain-segment', ['--address', absentFlowAddress], ['--at', 1], ['--segment', hopInput]), 'address.path',
     (m) => m.addViewChainSegment('flow', absentFlowAddress, 1, hopInput), 'path'),
+  exactFailure('addViewChainSegment', 'chainWrite', { address: { path: [0], text: 'old chain' }, at: 1, segment: hopInput },
+    flowArgs('add-view-chain-segment', ['--address', { path: [0], text: 'old chain' }], ['--at', 1], ['--segment', hopInput]), 'address.text',
+    (m) => m.addViewChainSegment('flow', { path: [0], text: 'old chain' }, 1, hopInput), 'text'),
   exactFailure('addViewChainSegment', 'chainCycle', { address: { path: [0] }, at: 1, segment: { target: 'x' } },
     flowArgs('add-view-chain-segment', ['--address', { path: [0] }], ['--at', 1], ['--segment', { target: 'x' }]), 'at',
     (m) => m.addViewChainSegment('flow', { path: [0] }, 1, { target: 'x' })),
