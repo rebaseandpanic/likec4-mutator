@@ -114,7 +114,7 @@ it.each([false, true])('row 30 checks membership then syntax then references (ad
     const selector = useAddress ? selected(app) : { project: 'p', name: 'remote', file: a };
     refusal(app, selector, { name: 'keep' }, 'patch.name');
     const error = refusal(app, selector, { project: 'q' }, useAddress ? 'address' : 'name');
-    expect(error.detail).toContain('edited file would not parse');
+    expect(error.cause).toMatchObject({ code: 'INVALID_EDIT_SYNTAX' });
     expect(error.related).toBeUndefined();
   }
 });

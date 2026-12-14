@@ -66,7 +66,7 @@ async function reject(
   expect(app.serialize()).toEqual(before);
   if (expected && 'related' in expected) expect((error as InvalidWriteError).related).toMatchObject([expected.related]);
   if (expected && 'syntax' in expected) {
-    expect((error as InvalidWriteError).detail).toContain('edited file would not parse');
+    expect((error as InvalidWriteError).cause).toMatchObject({ code: 'INVALID_EDIT_SYNTAX' });
     expect((error as InvalidWriteError).related).toBeUndefined();
   }
   const [batch, cli] = await Promise.all([
@@ -84,7 +84,7 @@ async function reject(
       expect(result.stderr.split('\n')).toContain('  [' + project + '] ' + file + ':' + line + ':' + column);
     }
     if (expected && 'syntax' in expected) {
-      expect(result.stderr).toContain('edited file would not parse');
+      expect(result.stderr).toMatch(/^  app\/nested\/a\.c4:\d+:\d+: \S/m);
       expect(result.stderr).not.toContain('[app]');
     }
   }
