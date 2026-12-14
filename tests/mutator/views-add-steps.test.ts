@@ -63,6 +63,13 @@ describe('initial dynamic view flow (row 35)', () => {
 });
 
 describe('input compatibility and shape (row 36)', () => {
+  it('explains why an element view cannot contain an initial flow', () => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    expect(() => m.addView({ ...basic, type: 'element', steps: [STEP] } as AddViewOpts))
+      .toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'steps', detail: 'only a dynamic view can have initial steps' }));
+    expect(m.serialize()).toEqual(FILES);
+  });
+
   it('treats an empty initial flow like omitted steps', () => {
     const withEmpty = LikeC4Mutator.fromFiles(FILES);
     expect(withEmpty.addView({ ...basic, steps: [] })).toBeUndefined();
