@@ -127,6 +127,11 @@ const flowModel = (body: string) => [
 const CHAIN_LINE = "    app -> db 'Start' -> ext 'Keep'\n";
 const CHAIN_CYCLE = '    a -> b -> c -> b -> a\n';
 const cycleModel = (body: string) => flowModel(body).replace('db = system ext = system', 'db = system ext = system a = system b = system c = system x = system');
+const MOVE_BRANCH_ONE = "      when 'One' { app -> db }\n";
+const MOVE_BRANCH_TWO = "      when 'Two' { db -> ext }\n";
+const MOVE_TARGET = "      when 'Target' { ext -> app }\n";
+const alternative = (...branches: string[]) => '    alt {\n' + branches.join('') + '    }\n';
+const MOVE_CLEANUP = alternative(MOVE_BRANCH_ONE) + alternative(MOVE_BRANCH_TWO) + alternative(MOVE_TARGET);
 
 /** The models of the cases, by name: a fixture directory, or files given here. */
 const transportFile = 'consumer/model.c4';
@@ -176,6 +181,7 @@ const MODELS = {
   chainWrite: { 'model.c4': flowModel(CHAIN_LINE + FLOW_ROOT) },
   chainCycle: { 'model.c4': cycleModel(CHAIN_CYCLE) },
   chainReturn: { 'model.c4': cycleModel('    a -> b -> a\n') },
+  movedBranches: { 'model.c4': flowModel(MOVE_CLEANUP) },
   mixedFlowLedger: { 'model.c4': MIXED_FLOW_MODEL },
   handlerCascade: {
     'model.c4': HANDLER_PREFIX + '  removed = system\n' + HANDLER_PRIMARY +
@@ -970,8 +976,26 @@ const hopAddress = { path: [0], segment: 0 };
 const chainChange = (before: string, after: string, view = 'flow', result?: object | null): NonNullable<Case['expected']> => ({
   file: 'model.c4', edit: (source) => source.replace(before, after), view, result,
 });
+const cleanupMove = (path: number[]) => '  moveViewFlowPart: removed the emptied alt at ' + JSON.stringify(path) + " in view 'flow'";
 
 const FLOW_CASES: Case[] = [
+  {
+    model: 'structuredFlow',
+    args: flowArgs('move-view-flow-part', ['--from', branchAddress], ['--to', [2, 2]]),
+    mutation: { op: 'moveViewFlowPart', id: 'flow', from: branchAddress, to: [2, 2] },
+    call: (m) => m.moveViewFlowPart('flow', branchAddress, [2, 2]),
+    expected: chainChange(FLOW_ALT, "    alt {\n      else { }\n      when 'Existing' { db -> ext }\n    }\n"),
+  },
+  {
+    model: 'movedBranches',
+    args: flowArgs('move-view-flow-part', ['--from', { path: [1, 0] }], ['--to', [2, 1]]),
+    mutation: { op: 'moveViewFlowPart', id: 'flow', from: { path: [1, 0] }, to: [2, 1] },
+    call: (m) => m.moveViewFlowPart('flow', { path: [1, 0] }, [2, 1]),
+    output: [cleanupMove([1])],
+    expected: chainChange(MOVE_CLEANUP, alternative(MOVE_BRANCH_ONE) + alternative(MOVE_TARGET, MOVE_BRANCH_TWO), 'flow', {
+      changedFiles: ['model.c4'], implicitFlowRemovals: [{ kind: 'alt', path: [1], view: 'flow' }],
+    }),
+  },
   {
     model: 'structuredFlow',
     args: flowArgs('add-view-chain', ['--path', [0]], ['--chain', CHAIN]),
@@ -2067,7 +2091,7 @@ describe('row 8: each generated command writes what apply writes for the same mu
         for (const result of [command, apply]) {
           expect(LikeC4Mutator.fromFiles(result.files).getView(id)?.steps).toEqual(view?.steps);
         }
-        expect(apply.stdout).toBe('Applied 1 mutation(s) successfully\n');
+        expect(apply.stdout).toBe([...(c.output ?? []), 'Applied 1 mutation(s) successfully', ''].join('\n'));
       }
     }
     if (transportModels.includes(c.model)) {
@@ -2978,6 +3002,15 @@ const unsupportedHop: ViewChainSpec = { segments: [CHAIN.segments[0], { target: 
 const lateInitialSteps = [peer, authoredFlow, unsupportedHop];
 const emptyChain = { segments: [] };
 const FLOW_REJECTIONS: Rejection[] = [
+  exactFailure('moveViewFlowPart', 'structuredFlow', { from: { path: [2, 8] }, to: [2, 0] },
+    flowArgs('move-view-flow-part', ['--from', { path: [2, 8] }], ['--to', [2, 0]]), 'from',
+    (m) => m.moveViewFlowPart('flow', { path: [2, 8] }, [2, 0])),
+  exactFailure('moveViewFlowPart', 'structuredFlow', { from: branchAddress, to: [2, 9] },
+    flowArgs('move-view-flow-part', ['--from', branchAddress], ['--to', [2, 9]]), 'to',
+    (m) => m.moveViewFlowPart('flow', branchAddress, [2, 9])),
+  exactFailure('moveViewFlowPart', 'structuredFlow', { from: staleBranch, to: [2, 2] },
+    flowArgs('move-view-flow-part', ['--from', staleBranch], ['--to', [2, 2]]), 'from.text',
+    (m) => m.moveViewFlowPart('flow', staleBranch, [2, 2]), 'text'),
   exactFailure('addViewChain', 'structuredFlow', { chain: MISSING_CHAIN },
     flowArgs('add-view-chain', ['--chain', MISSING_CHAIN]), 'chain.segments[1].target',
     (m) => m.addViewChain('flow', MISSING_CHAIN)),
@@ -3615,6 +3648,7 @@ describe('strict flow rejection across direct, batch and standalone operations',
     ['add-view-chain-segment', ['--address', '--at', '--segment']],
     ['remove-view-chain-segment', ['--address']],
     ['add-view', ['--steps']],
+    ['move-view-flow-part', ['--from', '--to']],
   ] as const)('lists the authored input flags for %s', async (command, flags) => {
     const result = await run([command, '--help']);
     expect(result.code).toBe(0);
@@ -3702,6 +3736,10 @@ describe('strict flow rejection across direct, batch and standalone operations',
         args: ['add-view', '--id', 'initialized', '--type', 'dynamic', '--steps', 'null'] },
       { mutation: { op: 'addView', id: 'initialized', type: 'element', steps: [] }, field: 'steps',
         args: ['add-view', '--id', 'initialized', '--type', 'element', '--steps', '[]'] },
+      { mutation: { op: 'moveViewFlowPart', from: malformedPartPath, to: [2, 1] }, field: 'from.path[1]',
+        args: flowArgs('move-view-flow-part', ['--from', malformedPartPath], ['--to', [2, 1]]) },
+      { mutation: { op: 'moveViewFlowPart', from: branchAddress, to: malformedDestination }, field: 'to[1]',
+        args: flowArgs('move-view-flow-part', ['--from', branchAddress], ['--to', malformedDestination]) },
     ];
     const malformed = [
       [{ op: 'addViewFlow', path: malformedDestination, flow: authoredFlow }, 'path[1]'],
@@ -3787,6 +3825,38 @@ describe('strict flow rejection across direct, batch and standalone operations',
       expect(JSON.parse(result.stdout)).toEqual({ operation: op, result: { changedFiles: [] } });
       expect(result.files).toEqual(input);
     }
+  });
+});
+
+describe('moving flow parts through the CLI and apply (rows 48–49)', SLOW, () => {
+  it('prints cleanup before the batch summary in mutation order', async () => {
+    const result = await runApply('movedBranches', [
+      { op: 'moveViewFlowPart', id: 'flow', from: { path: [1, 0] }, to: [2, 1] },
+      { op: 'moveViewFlowPart', id: 'flow', from: { path: [0, 0] }, to: [1, 2] },
+    ]);
+    const expected = { 'model.c4': flowModel(alternative(MOVE_TARGET, MOVE_BRANCH_TWO, MOVE_BRANCH_ONE)) };
+    expect(result).toEqual({ files: expected, code: 0, stderr: '',
+      stdout: [cleanupMove([1]), cleanupMove([0]), 'Applied 2 mutation(s) successfully', ''].join('\n') });
+    expect(LikeC4Mutator.fromFiles(result.files).getView('flow')?.steps).toMatchObject([
+      { keyword: 'alt', flow: { parts: [{ title: 'Target' }, { title: 'Two' }, { title: 'One' }] } },
+    ]);
+  });
+
+  it('reports an adjacent-boundary move as a no-op in every channel', async () => {
+    const source = modelFiles('structuredFlow');
+    const m = LikeC4Mutator.fromFiles(source);
+    const from = branchAddress;
+    const to = [2, 1];
+    expect(m.moveViewFlowPart('flow', from, to)).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual(source);
+    const args = flowArgs('move-view-flow-part', ['--from', from], ['--to', to]);
+    const apply = await runApply('structuredFlow', { op: 'moveViewFlowPart', id: 'flow', from, to });
+    const standalone = await runCommand('structuredFlow', args);
+    const json = await runCommand('structuredFlow', [...args, '--json']);
+    expect(apply).toEqual({ code: 0, stderr: '', stdout: 'Applied 1 mutation(s) successfully\n', files: source });
+    expect(standalone).toEqual({ code: 0, stderr: '', stdout: 'moveViewFlowPart: done\n', files: source });
+    expect(json).toMatchObject({ code: 0, stderr: '', files: source });
+    expect(JSON.parse(json.stdout)).toEqual({ operation: 'moveViewFlowPart', result: { changedFiles: [] } });
   });
 });
 
