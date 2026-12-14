@@ -248,6 +248,49 @@ describe('source layout and comment ownership (row 44)', () => {
 });
 
 describe('reference pairing uses the written span of a handler (row 45)', SLOW, () => {
+  it('keeps distinct physical bindings of a moved catch in the two projects sharing its file', async () => {
+    const file = 'app/shared/flow.c4';
+    const primary = tryPart('try', 'start -> finish');
+    const caught = tryPart('catch', 'start -> finish { navigateTo later }');
+    const second = tryPart('try', 'finish -> start');
+    const view = (body: string) => 'views {\n  dynamic view flow {\n' + body + '  }\n}\n';
+    const declarations = SPEC + 'model { start = service finish = service }\n'
+      + 'views { dynamic view later { finish -> start } }\n';
+    const before = {
+      [file]: view(primary + caught + second),
+      'app/model.c4': declarations,
+      'reader/model.c4': '// independent declarations\n' + declarations,
+    };
+    const after = { ...before, [file]: view(primary + second + caught) };
+    const app = { name: 'app' };
+    const reader = { name: 'reader', include: { paths: ['../app/shared'] } };
+    const configs = {
+      'app/likec4.config.json': JSON.stringify(app),
+      'reader/likec4.config.json': JSON.stringify(reader),
+    };
+    const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: before, configs });
+    const m = workspace.bind('app');
+    expect(m.moveViewFlowPart('flow', { path: [0, 1] }, [1])).toEqual({ changedFiles: [file] });
+    expect(m.serialize()).toEqual(after);
+
+    for (const config of [app, reader]) {
+      const model = `${config.name}/model.c4`;
+      for (const source of [before, m.serialize()]) {
+        const offset = source[file].indexOf(caught);
+        const refs = await linkedCatalogueReferences({ [file]: source[file], [model]: source[model] }, {
+          declarationLocations: true,
+          configuredProjects: [{ root: config.name, config, members: [file, model] }],
+        });
+        expect(refs.filter((ref) => ref.file === file && ref.offset >= offset && ref.offset < offset + caught.length))
+          .toMatchObject([
+            ...['start', 'finish'].map((name) => ({ role: 'step-endpoint', text: name, offset: offset + caught.indexOf(name),
+              target: { model: name }, declaration: { file: model, offset: source[model].indexOf(`${name} = service`) } })),
+            { role: 'navigate-to', text: 'later', offset: offset + caught.indexOf('later'), target: { view: 'later' } },
+          ]);
+      }
+    }
+  });
+
   it('carries the intended references past same-spelling and differently bound neighbours in two projects', async () => {
     const declaration = 'app/model.c4';
     const targetViews = 'app/other-views.c4';
