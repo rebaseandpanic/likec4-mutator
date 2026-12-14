@@ -919,7 +919,7 @@ interface Case {
    */
   output?: string[];
   /** Independent source and result expectations. */
-  expected?: { file: string; edit: (source: string) => string; result?: object | null; view?: string };
+  expected?: { file: string; edit: (source: string) => string; result?: object | null; view?: string; steps?: object[] };
 }
 
 const authoredAddress = { file: 'ext.c4', occurrence: 2 };
@@ -973,6 +973,35 @@ const chainPart: ViewAuthoredFlowPartSpec = { keyword: 'when', title: 'Added', s
 const initialSteps = [peer, CHAIN, authoredFlow];
 const hopInput = { target: 'app.api', title: 'Added' };
 const hopAddress = { path: [0], segment: 0 };
+const hopRead = (source: string, target: string, title?: string) => ({
+  source: { target: source }, target: { target }, arrow: '->', direction: 'forward', ...(title !== undefined && { title }),
+});
+const stepRead = (path: number[], source: string, target: string, title?: string) => ({
+  type: 'step', path, step: hopRead(source, target, title),
+});
+const chainRead = (path: number[], ...hops: Array<ReturnType<typeof hopRead>>) => ({
+  type: 'chain', path, segments: hops.map((hop, segment) => ({ ...hop, segment })),
+});
+const basicChainRead = (path: number[]) => chainRead(path, hopRead('app', 'db'), hopRead('db', 'ext'));
+const partRead = (keyword: string, path: number[], statements: object[], title?: string) => ({
+  keyword, path, statements, ...(title !== undefined && { title }),
+});
+const blockRead = (keyword: string, path: number[], statements: object[], parts: object[] = [], title?: string) => ({
+  type: 'opaque', keyword, path, flow: { keyword, path, statements, parts, ...(title !== undefined && { title }) },
+});
+const originalRead = (index: number) => stepRead([index], 'app', 'db', 'Original');
+const structuredRead = (start: number, alternatives?: object[]) => [
+  originalRead(start),
+  blockRead('opt', [start + 1], [stepRead([start + 1, 0], 'app', 'db')], [], 'Choice'),
+  blockRead('alt', [start + 2], [], alternatives ?? [
+    partRead('when', [start + 2, 0], [stepRead([start + 2, 0, 0], 'db', 'ext')], 'Existing'),
+    partRead('else', [start + 2, 1], []),
+  ]),
+  blockRead('try', [start + 3], [], [
+    partRead('try', [start + 3, 0], [stepRead([start + 3, 0, 0], 'app', 'db')], 'Primary'),
+    partRead('finally', [start + 3, 1], [stepRead([start + 3, 1, 0], 'db', 'app')], 'Close'),
+  ]),
+];
 const chainChange = (before: string, after: string, view = 'flow', result?: object | null): NonNullable<Case['expected']> => ({
   file: 'model.c4', edit: (source) => source.replace(before, after), view, result,
 });
@@ -1001,44 +1030,54 @@ const FLOW_CASES: Case[] = [
     args: flowArgs('add-view-chain', ['--path', [0]], ['--chain', CHAIN]),
     mutation: { op: 'addViewChain', id: 'flow', chain: CHAIN, path: [0] },
     call: (m) => m.addViewChain('flow', CHAIN, { path: [0] }),
-    expected: chainChange(FLOW_ROOT, '    app -> db -> ext\n' + FLOW_ROOT),
+    expected: { ...chainChange(FLOW_ROOT, '    app -> db -> ext\n' + FLOW_ROOT), steps: [basicChainRead([0]), ...structuredRead(1)] },
   },
   {
     model: 'structuredFlow',
     args: flowArgs('add-view-flow', ['--path', [0]], ['--flow', chainFlow]),
     mutation: { op: 'addViewFlow', id: 'flow', path: [0], flow: chainFlow },
     call: (m) => m.addViewFlow('flow', [0], chainFlow),
-    expected: chainChange(FLOW_ROOT, '    alt {\n      when {\n        app -> db -> ext\n      }\n    }\n' + FLOW_ROOT),
+    expected: { ...chainChange(FLOW_ROOT, '    alt {\n      when {\n        app -> db -> ext\n      }\n    }\n' + FLOW_ROOT),
+      steps: [blockRead('alt', [0], [], [partRead('when', [0, 0], [basicChainRead([0, 0, 0])])]), ...structuredRead(1)] },
   },
   {
     model: 'structuredFlow',
     args: flowArgs('add-view-flow-part', ['--path', [2, 1]], ['--part', chainPart]),
     mutation: { op: 'addViewFlowPart', id: 'flow', path: [2, 1], part: chainPart },
     call: (m) => m.addViewFlowPart('flow', [2, 1], chainPart),
-    expected: chainChange('      else { }\n', "      when 'Added' {\n        app -> db -> ext\n      }\n      else { }\n"),
+    expected: { ...chainChange('      else { }\n', "      when 'Added' {\n        app -> db -> ext\n      }\n      else { }\n"),
+      steps: structuredRead(0, [
+        partRead('when', [2, 0], [stepRead([2, 0, 0], 'db', 'ext')], 'Existing'),
+        partRead('when', [2, 1], [basicChainRead([2, 1, 0])], 'Added'),
+        partRead('else', [2, 2], []),
+      ]) },
   },
   {
     model: 'chainWrite',
     args: flowArgs('add-view-chain-segment', ['--address', { path: [0] }], ['--at', 2], ['--segment', hopInput]),
     mutation: { op: 'addViewChainSegment', id: 'flow', address: { path: [0] }, at: 2, segment: hopInput },
     call: (m) => m.addViewChainSegment('flow', { path: [0] }, 2, hopInput),
-    expected: chainChange(CHAIN_LINE, CHAIN_LINE.trimEnd() + " -> app.api 'Added'\n"),
+    expected: { ...chainChange(CHAIN_LINE, CHAIN_LINE.trimEnd() + " -> app.api 'Added'\n"),
+      steps: [chainRead([0], hopRead('app', 'db', 'Start'), hopRead('db', 'ext', 'Keep'), hopRead('ext', 'app.api', 'Added')), originalRead(1)] },
   },
   {
     model: 'chainWrite',
     args: flowArgs('remove-view-chain-segment', ['--address', hopAddress]),
     mutation: { op: 'removeViewChainSegment', id: 'flow', address: hopAddress },
     call: (m) => m.removeViewChainSegment('flow', hopAddress),
-    expected: chainChange(CHAIN_LINE, "    db -> ext 'Keep'\n"),
+    expected: { ...chainChange(CHAIN_LINE, "    db -> ext 'Keep'\n"), steps: [stepRead([0], 'db', 'ext', 'Keep'), originalRead(1)] },
   },
   {
     model: 'structuredFlow',
     args: ['add-view', '--id', 'initialized', '--type', 'dynamic', ...select('--steps', initialSteps)],
     mutation: { op: 'addView', id: 'initialized', type: 'dynamic', steps: initialSteps },
     call: (m) => m.addView({ id: 'initialized', type: 'dynamic', steps: initialSteps }),
-    expected: chainChange(FLOW_FINALLY + '  }\n', FLOW_FINALLY + '  }\n  dynamic view initialized {\n'
+    expected: { ...chainChange(FLOW_FINALLY + '  }\n', FLOW_FINALLY + '  }\n  dynamic view initialized {\n'
       + "    ext -> app\n    app -> db -> ext\n    loop 'Retry' {\n      opt {\n        ext -> app\n      }\n    }\n"
-      + '    autoLayout TopBottom\n  }\n', 'initialized', null),
+      + '    autoLayout TopBottom\n  }\n', 'initialized', null), steps: [
+        stepRead([0], 'ext', 'app'), basicChainRead([1]),
+        blockRead('loop', [2], [blockRead('opt', [2, 0], [stepRead([2, 0, 0], 'ext', 'app')])], [], 'Retry'),
+      ] },
   },
   {
     model: 'structuredFlow',
@@ -2086,10 +2125,9 @@ describe('row 8: each generated command writes what apply writes for the same mu
       expect(command.files).toEqual(expected);
       if (c.expected.view) {
         const id = c.expected.view;
-        const view = LikeC4Mutator.fromFiles(expected).getView(id);
-        expect(view).toMatchObject({ type: 'dynamic', steps: expect.any(Array) });
+        const steps = c.expected.steps ?? LikeC4Mutator.fromFiles(expected).getView(id)?.steps;
         for (const result of [command, apply]) {
-          expect(LikeC4Mutator.fromFiles(result.files).getView(id)?.steps).toEqual(view?.steps);
+          expect(LikeC4Mutator.fromFiles(result.files).getView(id)).toMatchObject({ type: 'dynamic', steps });
         }
         expect(apply.stdout).toBe([...(c.output ?? []), 'Applied 1 mutation(s) successfully', ''].join('\n'));
       }
@@ -2948,7 +2986,15 @@ describe('row 10: with --json a generated command prints only {"operation", "res
     if (c.expected) expect(result).toEqual(c.expected.result === undefined ? { changedFiles: [c.expected.file] } : c.expected.result);
     // The library call with the same arguments writes the same files.
     expect(command.files).toEqual({ ...before, ...library.serialize() });
-    expect(command.files).toEqual((await applyOf(c)).files);
+    const apply = await applyOf(c);
+    expect(command.files).toEqual(apply.files);
+    if (c.expected?.view && c.expected.steps) {
+      const { file, edit, view, steps } = c.expected;
+      expect(command.files).toEqual({ ...before, [file]: edit(before[file]!) });
+      for (const actual of [LikeC4Mutator.fromFiles(command.files), LikeC4Mutator.fromFiles(apply.files), library]) {
+        expect(actual.getView(view)).toMatchObject({ type: 'dynamic', steps });
+      }
+    }
     if (configured) await expectValidLikeC4(dslSources(command.files), { configuredProjects: transportProjects });
   });
 });
