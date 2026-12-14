@@ -328,12 +328,27 @@ describe('the scopes of a failure (row 9)', () => {
       const m = LikeC4Mutator.fromFiles({ 'm.c4': source });
       expectRejectedOn(m, 'patch.with', () => updateItem(m, place, 0, { with: { title: 'x' } }));
       expectRejectedOn(m, 'patch.with', () => updateItem(m, place, 0, { with: { style: { color: 'red' } } }));
+      // A value beside a null still writes a value.
+      expectRejectedOn(m, 'patch.with', () => updateItem(m, place, 0, { with: { title: 'x', description: null } }));
+      expectRejectedOn(m, 'patch.with', () => updateItem(m, place, 0, { with: { style: { color: 'red', shape: null } } }));
     });
 
     it('a null-only patch is accepted and removes the property', () => {
       const m = LikeC4Mutator.fromFiles({ 'm.c4': source });
       expect(updateItem(m, place, 0, { with: { title: null } })).toEqual({ changedFiles: ['m.c4'] });
       expect(m.serialize()['m.c4']).toBe(withItems(PLACES, place, bare));
+      // A null of an absent field changes nothing and does not judge the kept with.
+      const absent = LikeC4Mutator.fromFiles({ 'm.c4': source });
+      expect(updateItem(absent, place, 0, { with: { description: null } })).toEqual({ changedFiles: [] });
+      expect(absent.serialize()['m.c4']).toBe(source);
+      // The forbidden with stays after the removal, still not judged.
+      const twoProps = withItems(PLACES, place, `${bare} with { title 'T' color red }`);
+      const field = LikeC4Mutator.fromFiles({ 'm.c4': twoProps });
+      expect(updateItem(field, place, 0, { with: { title: null } })).toEqual({ changedFiles: ['m.c4'] });
+      expect(field.serialize()['m.c4']).toBe(withItems(PLACES, place, `${bare} with { color red }`));
+      const style = LikeC4Mutator.fromFiles({ 'm.c4': twoProps });
+      expect(updateItem(style, place, 0, { with: { style: { color: null } } })).toEqual({ changedFiles: ['m.c4'] });
+      expect(style.serialize()['m.c4']).toBe(withItems(PLACES, place, `${bare} with { title 'T' }`));
     });
 
     it('an add of the forbidden with is rejected on item', () => {
@@ -354,6 +369,10 @@ describe('the scopes of a failure (row 9)', () => {
     const m = LikeC4Mutator.fromFiles({ 'm.c4': PLACES });
     expectRejectedOn(m, 'item', () => addItem(m, FLOW, 'app.api -> app.db'));
     expectRejectedOn(m, 'patch.expression', () => updateItem(m, FLOW, 0, { expression: 'app.api -> app.db' }));
+    // An authored relation predicate is not re-judged by a with patch that keeps the expression.
+    const authored = LikeC4Mutator.fromFiles({ 'm.c4': withItems(PLACES, FLOW, 'app.api -> app.db') });
+    expect(updateItem(authored, FLOW, 0, { with: { title: 'x' } })).toEqual({ changedFiles: ['m.c4'] });
+    expect(authored.serialize()['m.c4']).toBe(withItems(PLACES, FLOW, "app.api -> app.db with { title 'x' }"));
   });
 
   describe('a duplicate icon', () => {
@@ -376,6 +395,10 @@ describe('the scopes of a failure (row 9)', () => {
       const m = LikeC4Mutator.fromFiles({ 'm.c4': withItems(PLACES, MAIN, TWICE) });
       updateItem(m, MAIN, 0, { with: { style: { color: 'red' } } });
       expect(m.serialize()['m.c4']).toBe(withItems(PLACES, MAIN, 'app.api with { icon tech:react icon https://example.com/b.svg color red }'));
+      // An expression change writes no icon: the duplicate stays.
+      const expression = LikeC4Mutator.fromFiles({ 'm.c4': withItems(PLACES, MAIN, TWICE) });
+      updateItem(expression, MAIN, 0, { expression: 'app.db' });
+      expect(expression.serialize()['m.c4']).toBe(withItems(PLACES, MAIN, 'app.db with { icon tech:react icon https://example.com/b.svg }'));
     });
   });
 });
@@ -421,6 +444,10 @@ views {
     const m = LikeC4Mutator.fromFiles(at('a with { shape cylinder }'));
     patchV(m, { expression: 'a -> b', with: { style: { shape: null, line: 'dotted' } } });
     expect(m.serialize()).toEqual(at('a -> b with { line dotted }'));
+    // A new relation condition is checked after the final expression.
+    const where = LikeC4Mutator.fromFiles(at('a with { shape cylinder }'));
+    patchV(where, { expression: 'a -> b', where: 'source.kind is service', with: { style: { shape: null, line: 'dotted' } } });
+    expect(where.serialize()).toEqual(at('a -> b where source.kind is service with { line dotted }'));
   });
 
   it.each([
@@ -430,6 +457,8 @@ views {
     ['a written relation field on the final element', RELATION, { expression: 'a', where: null, with: { style: { line: 'dotted' } } }, 'patch.with.style.line'],
     ['a written element field on the final relation', 'a with { shape cylinder }', { expression: 'a -> b', with: { style: { shape: 'cylinder' } } }, 'patch.with.style.shape'],
     ['a null of a field of neither class', 'a with { shape cylinder }', { with: { style: { line: null } } }, 'patch.with.style.line'],
+    ['an unresolved expression with a new where', 'a', { expression: 'nope', where: 'kind is service' }, 'patch.expression'],
+    ['a kept kind leaf of a relation item with a with, a with field written after it', "a -> b where kind is queue with { title 'T' }", { expression: 'a', with: { description: 'D' } }, 'patch.expression'],
   ] as const)('%s is rejected on its field', (_, item, patch, field) => {
     const m = LikeC4Mutator.fromFiles(at(item));
     expectRejectedOn(m, field, () => patchV(m, patch as RuleItemPatch));
@@ -447,12 +476,23 @@ views {
     const m = LikeC4Mutator.fromFiles(at('a with { color nocolor }'));
     expect(patchV(m, { expression: 'a', with: { title: 'A' } })).toEqual({ changedFiles: ['m.c4'] });
     expect(m.serialize()).toEqual(at("a with { color nocolor title 'A' }"));
+    // A changed expression re-judges the kept with.
+    const changed = LikeC4Mutator.fromFiles(at('a with { color nocolor }'));
+    expectRejectedOn(changed, 'patch.expression', () => patchV(changed, { expression: 'b' }));
   });
 
   it('a patch without an expression change does not re-judge the kept parts', () => {
     const m = LikeC4Mutator.fromFiles(at('a with { color nocolor }'));
     patchV(m, { with: { title: 'A' } });
     expect(m.serialize()).toEqual(at("a with { color nocolor title 'A' }"));
+    // A kept undeclared kind before the written with.
+    const kind = LikeC4Mutator.fromFiles(at('a where kind is nokind'));
+    patchV(kind, { with: { title: 'A' } });
+    expect(kind.serialize()).toEqual(at("a where kind is nokind with { title 'A' }"));
+    // A kept property as long as the separator before the property written after it.
+    const multiline = LikeC4Mutator.fromFiles(at('a with {\n      color x\n    }'));
+    patchV(multiline, { with: { title: 'A' } });
+    expect(multiline.serialize()).toEqual(at("a with {\n      color x\n      title 'A'\n    }"));
   });
 });
 
