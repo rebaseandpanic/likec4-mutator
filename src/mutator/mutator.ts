@@ -300,6 +300,7 @@ import {
   validateStepTransfer,
   writtenStep,
   type ImplicitFlowRemoval,
+  type StepInsertion,
   type ViewStepPatch,
   type ViewStepSpec,
 } from './step-ops.js';
@@ -315,10 +316,12 @@ import {
   flowPartInsertionEdits,
   renderViewFlow,
   renderViewFlowPart,
-  type ViewFlowPartSpec,
-  type ViewFlowSpec,
+  type AuthoredChainLocation,
+  type ViewAuthoredFlowPartSpec,
+  type ViewAuthoredFlowSpec,
   type ViewFlowTitlePatch,
 } from './flow-ops.js';
+import { checkViewChain, checkViewChainSpec, renderViewChain, type ViewChainSpec } from './chain-ops.js';
 import { blockInsertEdit, chooseBlockPlacement, viewsBlockByFolder, viewsFolder, type BlockPlacement } from './block-placement.js';
 import {
   addGlobalRuleEdits,
@@ -5383,22 +5386,22 @@ export class LikeC4Mutator {
     return { changedFiles: [placement.file] };
   }
 
-  /** Create a contributing flow at a written statement boundary of a dynamic view. */
-  addViewFlow(id: ViewSelector, path: number[], flow: ViewFlowSpec): ViewWriteResult {
+  /** Create a contributing flow of steps, chains and nested flows at a written statement boundary. */
+  addViewFlow(id: ViewSelector, path: number[], flow: ViewAuthoredFlowSpec): ViewWriteResult {
     const view = this.selectDynamicView(id);
     checkFlowPath(path, 'path');
     checkViewFlowSpec(flow);
     const insertion = stepInsertion(view, path, 'path', 'written');
-    const file = this.viewFile(view);
-    const doc = this.document(file);
+    const doc = this.document(this.viewFile(view));
+    const chains: AuthoredChainLocation[] = [];
     const render = renderViewFlow({
-      view, resolver: this.viewResolver(), workspace: this.workspace, eol: lineEndingOf(doc.fullText),
+      view, resolver: this.viewResolver(), workspace: this.workspace, eol: lineEndingOf(doc.fullText), chains,
     }, flow, 'flow', insertion.container?.keyword);
-    return this.writeFlowInsertion(view, path, insertStepEdits(doc, view, insertion, render), 'flow');
+    return this.insertAuthoredStatement(view, render, insertion, path, 'flow', 'flow', chains);
   }
 
-  /** Insert an alternative branch at its boundary or add a handler to the addressed try. */
-  addViewFlowPart(id: ViewSelector, path: number[], part: ViewFlowPartSpec): ViewWriteResult {
+  /** Insert an alternative branch or try handler containing steps, chains and nested flows. */
+  addViewFlowPart(id: ViewSelector, path: number[], part: ViewAuthoredFlowPartSpec): ViewWriteResult {
     const view = this.selectDynamicView(id);
     checkFlowPath(path, 'path');
     checkViewFlowPartSpec(part);
@@ -5418,10 +5421,11 @@ export class LikeC4Mutator {
       index = boundary.index;
     }
     const doc = this.document(this.viewFile(view));
+    const chains: AuthoredChainLocation[] = [];
     const render = renderViewFlowPart({
-      view, resolver: this.viewResolver(), workspace: this.workspace, eol: lineEndingOf(doc.fullText),
+      view, resolver: this.viewResolver(), workspace: this.workspace, eol: lineEndingOf(doc.fullText), chains,
     }, part);
-    return this.writeFlowInsertion(view, [...parent.path, index], flowPartInsertionEdits(doc, parent, index, render), 'part');
+    return this.writeFlowInsertion(view, [...parent.path, index], flowPartInsertionEdits(doc, parent, index, render), 'part', 'part', chains);
   }
 
   /** Set or clear a flow title. For a try, the title belongs to its primary part. */
@@ -5453,9 +5457,18 @@ export class LikeC4Mutator {
     return { changedFiles: [file] };
   }
 
+  private insertAuthoredStatement(
+    view: ViewDeclaration, render: (indent: string) => string, insertion: StepInsertion, path: number[],
+    field: string, kind: 'step' | 'chain' | 'flow', chains: readonly AuthoredChainLocation[] = [],
+  ): ViewWriteResult {
+    const doc = this.document(this.viewFile(view));
+    return this.writeFlowInsertion(view, path, insertStepEdits(doc, view, insertion, render), field, kind, chains);
+  }
+
   /** Validate placement in the staged source and any existing leaf activated by the insertion. */
   private writeFlowInsertion(
-    view: ViewDeclaration, path: number[], edits: TextEdit[], field: 'flow' | 'part' | 'step',
+    view: ViewDeclaration, path: number[], edits: TextEdit[], field: string, kind: 'step' | 'chain' | 'flow' | 'part',
+    chains: readonly AuthoredChainLocation[],
   ): ViewWriteResult {
     const file = this.viewFile(view);
     const before = this.viewResolver();
@@ -5463,13 +5476,21 @@ export class LikeC4Mutator {
       const updated = this.selectDynamicView(view.id!);
       const resolver = this.viewResolver();
       const presence = resolver.stepContribution(updated);
-      const inserted = field === 'part'
+      const inserted = kind === 'part'
         ? stepPartAt(updated, { path }, field)
         : stepAt(updated, { path }, field, 'written').statement;
-      if (field !== 'step' && !presence.effective(inserted)) {
+      let activationField = field;
+      for (const chain of chains) {
+        const entry = stepAt(updated, { path: [...path, ...chain.path] }, chain.field, 'written').statement;
+        if (entry.form !== 'chain' || !presence.intrinsic(entry)) {
+          throw new InvalidWriteError(chain.field, 'the authored chain does not contribute');
+        }
+        if (activationField === field && presence.effective(entry)) activationField = chain.field;
+      }
+      if ((kind === 'flow' || kind === 'part') && !presence.effective(inserted)) {
         throw new InvalidWriteError(field, 'the authored flow or part does not contribute in this body');
       }
-      this.validateActivatedViewSteps(view, before, field, (entry) => pathIncludingInsertion(entry.path, path));
+      this.validateActivatedViewSteps(view, before, activationField, (entry) => pathIncludingInsertion(entry.path, path));
       return {};
     });
     return { changedFiles: [file] };
@@ -5531,9 +5552,38 @@ export class LikeC4Mutator {
     const path = opts.path ?? [view.steps.length];
     const insertion = stepInsertion(view, opts.path, 'path', 'written');
     const fields = checkViewStep(view, step, this.viewResolver(), this.workspace, 'step');
-    const file = this.viewFile(view);
-    const doc = this.document(file);
-    return this.writeFlowInsertion(view, path, insertStepEdits(doc, view, insertion, stepText(fields, lineEndingOf(doc.fullText))), 'step');
+    const doc = this.document(this.viewFile(view));
+    return this.insertAuthoredStatement(view, stepText(fields, lineEndingOf(doc.fullText)), insertion, path, 'step', 'step');
+  }
+
+  /**
+   * Add one chain to a named dynamic view. Give two or more `segments`, with
+   * `source` on the first and `target` on every segment. Later sources are the
+   * preceding targets. Step fields are optional and LikeC4 computes direction.
+   *
+   * `opts.path` selects a written statement boundary, including in a flow or
+   * part. By default the chain follows the last top-level statement. A view
+   * declared without a body gets one.
+   *
+   * Rejected with no changes: an invalid selector (`id` or its nested field),
+   * options (`opts` or its nested field), or boundary (`path`, `path[i]`);
+   * malformed input or an invalid hop (`chain`, `chain.segments` or the
+   * offending nested field); a chain that cannot contribute or would activate
+   * invalid content, or a rejected file write (`chain`).
+   *
+   * @returns `{ changedFiles }` containing the view's file.
+   */
+  addViewChain(id: ViewSelector, chain: ViewChainSpec, opts: { path?: number[] } = {}): ViewWriteResult {
+    const view = this.selectDynamicView(id);
+    checkStepOptions(opts);
+    if (opts.path !== undefined) checkFlowPath(opts.path, 'path');
+    checkViewChainSpec(chain, 'chain');
+    const path = opts.path ?? [view.steps.length];
+    const insertion = stepInsertion(view, opts.path, 'path', 'written');
+    const hops = checkViewChain(view, chain, this.viewResolver(), this.workspace, 'chain');
+    const doc = this.document(this.viewFile(view));
+    const render = renderViewChain(hops, lineEndingOf(doc.fullText));
+    return this.insertAuthoredStatement(view, render, insertion, path, 'chain', 'chain', [{ path: [], field: 'chain' }]);
   }
 
   /**

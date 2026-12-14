@@ -28,10 +28,11 @@ import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js'
 import type { DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
+import { checkViewChainSpec, type ViewChainSpec } from './mutator/chain-ops.js';
 import { checkViewSelector } from './mutator/view-address.js';
 import {
   checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkStructuredStep, checkViewFlowPartSpec, checkViewFlowSpec,
-  type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
+  type ViewAuthoredFlowPartSpec, type ViewAuthoredFlowSpec, type ViewFlowTitlePatch,
 } from './mutator/flow-ops.js';
 import type {
   GlobalRuleItemAddress,
@@ -463,14 +464,14 @@ export interface AddViewFlowMutation {
   op: 'addViewFlow';
   id: ViewSelector;
   path: number[];
-  flow: ViewFlowSpec;
+  flow: ViewAuthoredFlowSpec;
 }
 
 export interface AddViewFlowPartMutation {
   op: 'addViewFlowPart';
   id: ViewSelector;
   path: number[];
-  part: ViewFlowPartSpec;
+  part: ViewAuthoredFlowPartSpec;
 }
 
 export interface UpdateViewFlowMutation {
@@ -497,6 +498,13 @@ export interface AddViewStepMutation {
   op: 'addViewStep';
   id: ViewSelector;
   step: ViewStepSpec;
+  path?: number[];
+}
+
+export interface AddViewChainMutation {
+  op: 'addViewChain';
+  id: ViewSelector;
+  chain: ViewChainSpec;
   path?: number[];
 }
 
@@ -989,6 +997,7 @@ export type Mutation =
   | UpdateViewFlowPartMutation
   | RemoveViewFlowPartMutation
   | AddViewStepMutation
+  | AddViewChainMutation
   | UpdateViewStepMutation
   | MoveViewStepMutation
   | RemoveViewStepMutation
@@ -2058,6 +2067,7 @@ export const MUTATION_FIELDS = {
   updateViewFlowPart: { id: reqView, address: reqJson, patch: reqJson },
   removeViewFlowPart: { id: reqView, address: reqJson },
   addViewStep: { id: reqView, step: reqJson, path: json },
+  addViewChain: { id: reqView, chain: reqJson, path: json },
   updateViewStep: { id: reqView, address: reqJson, patch: reqJson },
   moveViewStep: { id: reqView, from: reqJson, to: reqJson },
   removeViewStep: { id: reqView, address: reqJson },
@@ -2661,6 +2671,10 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'addViewStep':
       formChecks(m.op, path, () => checkStructuredStep(m.step, 'step'));
+      pathAt(m, 'path', path, false);
+      return;
+    case 'addViewChain':
+      formChecks(m.op, path, () => checkViewChainSpec(m.chain, 'chain'));
       pathAt(m, 'path', path, false);
       return;
     case 'updateViewStep':

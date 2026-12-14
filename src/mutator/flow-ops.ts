@@ -5,7 +5,7 @@ import type { ViewDeclaration, ViewStepBlockPart, ViewStepStatementEntry } from 
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
-import { checkViewChainSpec, type ViewChainSpec } from './chain-ops.js';
+import { checkViewChain, checkViewChainSpec, renderViewChain, type ViewChainSpec } from './chain-ops.js';
 import { generateFlowBlock } from './codegen.js';
 import { getNodeIndent } from './indent.js';
 import { attachedStepStart, checkViewStep, stepText, type ViewStepSpec } from './step-ops.js';
@@ -158,11 +158,11 @@ export function checkAuthoredStatement(value: unknown, field: string, ancestors:
   else checkStructuredStep(statement, field);
 }
 
-export function checkViewFlowSpec(value: unknown): asserts value is ViewFlowSpec {
+export function checkViewFlowSpec(value: unknown): asserts value is ViewAuthoredFlowSpec {
   checkFlow(value, 'flow', new Set());
 }
 
-export function checkViewFlowPartSpec(value: unknown): asserts value is ViewFlowPartSpec {
+export function checkViewFlowPartSpec(value: unknown): asserts value is ViewAuthoredFlowPartSpec {
   checkPart(value, 'part', [...BRANCHES, ...HANDLERS], new Set());
 }
 
@@ -210,10 +210,13 @@ function checkKeyword(keyword: unknown, allowed: readonly string[], field: strin
 function checkBody(value: Record<string, unknown>, field: string, ancestors: ReadonlySet<object>): void {
   checkTitle(value.title, `${field}.title`);
   for (const [index, child] of list(value.statements, `${field}.statements`).entries()) {
-    const at = `${field}.statements[${index}]`;
-    if ('keyword' in record(child, at)) checkFlow(child, at, ancestors);
-    else checkStructuredStep(child, at);
+    checkAuthoredStatement(child, `${field}.statements[${index}]`, ancestors);
   }
+}
+
+export interface AuthoredChainLocation {
+  path: number[];
+  field: string;
 }
 
 interface AuthorContext {
@@ -221,43 +224,50 @@ interface AuthorContext {
   resolver: ViewReferenceResolver;
   workspace: WorkspaceIndex;
   eol: LineEnding;
+  chains: AuthoredChainLocation[];
 }
 
 type Renderer = (indent: string) => string;
 
-function renderBody(ctx: AuthorContext, keyword: string, body: ViewFlowBodySpec, field: string): Renderer {
+function renderBody(ctx: AuthorContext, keyword: string, body: ViewAuthoredFlowBodySpec, field: string, path: number[]): Renderer {
   if (body.statements.length === 0) throw new InvalidWriteError(`${field}.statements`, 'a new body must contribute a step');
   const title = body.title === undefined ? undefined : formatFlowTitle(body.title, keyword, `${field}.title`);
   const children = body.statements.map((child, index) => {
     const at = `${field}.statements[${index}]`;
-    return 'keyword' in child
-      ? renderViewFlow(ctx, child, at, keyword)
-      : stepText(checkViewStep(ctx.view, child, ctx.resolver, ctx.workspace, at), ctx.eol);
+    const childPath = [...path, index];
+    if ('keyword' in child) return renderViewFlow(ctx, child, at, keyword, childPath);
+    if ('segments' in child) {
+      const hops = checkViewChain(ctx.view, child, ctx.resolver, ctx.workspace, at);
+      ctx.chains.push({ path: childPath, field: at });
+      return renderViewChain(hops, ctx.eol);
+    }
+    return stepText(checkViewStep(ctx.view, child, ctx.resolver, ctx.workspace, at), ctx.eol);
   });
   return (indent) => generateFlowBlock(keyword, title, children, indent, ctx.eol);
 }
 
-export function renderViewFlow(ctx: AuthorContext, flow: ViewFlowSpec, field: string, parent?: string): Renderer {
+export function renderViewFlow(ctx: AuthorContext, flow: ViewAuthoredFlowSpec, field: string, parent?: string, path: number[] = []): Renderer {
   if (isParallel(flow.keyword) && isParallel(parent)) {
     throw new InvalidWriteError(`${field}.keyword`, 'Nested parallel blocks are not allowed');
   }
   if (flow.keyword === 'alt') {
     if (flow.parts.length === 0) throw new InvalidWriteError(`${field}.parts`, 'an alternative needs a contributing branch');
     const title = flow.title === undefined ? undefined : formatFlowTitle(flow.title, 'alt', `${field}.title`);
-    const children = flow.parts.map((branch, i) => renderBody(ctx, branch.keyword, branch, `${field}.parts[${i}]`));
+    const children = flow.parts.map((branch, i) => renderBody(ctx, branch.keyword, branch, `${field}.parts[${i}]`, [...path, i]));
     return (indent) => generateFlowBlock('alt', title, children, indent, ctx.eol);
   }
-  const body = renderBody(ctx, flow.keyword, flow, field);
-  if (flow.keyword !== 'try') return body;
-  const handlers = HANDLERS.flatMap((keyword) => {
+  if (flow.keyword !== 'try') return renderBody(ctx, flow.keyword, flow, field, path);
+  const body = renderBody(ctx, flow.keyword, flow, field, [...path, 0]);
+  const handlers: Renderer[] = [];
+  for (const keyword of HANDLERS) {
     const part = flow[keyword];
-    return part ? [renderBody(ctx, keyword, part, `${field}.${keyword}`)] : [];
-  });
+    if (part) handlers.push(renderBody(ctx, keyword, part, `${field}.${keyword}`, [...path, handlers.length + 1]));
+  }
   return (indent) => [body(indent), ...handlers.map((render) => render(indent).slice(indent.length))].join(' ');
 }
 
-export function renderViewFlowPart(ctx: AuthorContext, part: ViewFlowPartSpec): Renderer {
-  return renderBody(ctx, part.keyword, part, 'part');
+export function renderViewFlowPart(ctx: AuthorContext, part: ViewAuthoredFlowPartSpec): Renderer {
+  return renderBody(ctx, part.keyword, part, 'part', []);
 }
 
 function isParallel(keyword: string | undefined): boolean {
