@@ -102,7 +102,8 @@ describe('element references written by item writes (row 27)', SLOW, () => {
     const after = m.serialize();
     expect(from(after, 'views {')).toBe('views {\n  view v {\n    include other, app.api\n  }\n}\n');
     await expectValidLikeC4(after);
-    expect(await linkedAs(after, 'app.api')).toEqual(await linkedAs(single('views {\n  view v {\n    include other, app.api\n  }\n}\n'), 'app.api'));
+    // Exactly the one written item, linked to the element (review W2-W3: an empty result does not pass).
+    expect(await linkedAs(after, 'app.api')).toEqual([['predicate-item', 'app.api', { model: 'app.api' }]]);
   });
 
   it('renameElement rewrites the written item', async () => {
@@ -512,7 +513,8 @@ describe('the re-resolution guard with the replaced and removed references (row 
     const now = await linkedCatalogueReferences(after, { globalReferences: true });
     const kept = was.filter((r) => r.text !== gone).map(key);
     expect(now.filter((r) => r.text !== added).map(key).sort()).toEqual(kept.sort());
-    if (added !== undefined) expect(now.filter((r) => r.text === added).map((r) => r.target)).not.toContain(null);
+    // The written reference itself: one predicate item linked to its element (review W2-W3: an empty result does not pass).
+    if (added !== undefined) expect(now.filter((r) => r.text === added).map((r) => [r.role, r.text, r.target])).toEqual([['predicate-item', added, { model: added }]]);
   }
 
   it('updateGlobalRuleItem replaces the expression of an item with a reference', async () => {
