@@ -191,8 +191,17 @@ describe('authored check of each changed hop (row 24)', SLOW, () => {
     const control = LikeC4Mutator.fromFiles(top('a -> b -> x'));
     control.addViewStep('flow', { source: 'x', target: 'x' });
     m.addViewChainSegment('flow', { path: [0] }, 2, { target: 'x' });
-    expect(control.getView('flow')!.steps?.[1]).toMatchObject({ step: { source: { target: 'x' }, target: { target: 'x' } } });
-    expect(reads(m, [0]).segments.at(-1)).toMatchObject({ source: { target: 'x' }, target: { target: 'x' } });
+    expect(control.serialize()).toEqual(files('    a -> b -> x\n    x -> x\n'));
+    expect(m.serialize()).toEqual(top('a -> b -> x -> x'));
+    const hop = (source: string, target: string) => ({ source: { target: source }, target: { target }, direction: 'forward' });
+    const existing = [{ ...hop('a', 'b'), segment: 0 }, { ...hop('b', 'x'), segment: 1 }];
+    const loop = hop('x', 'x');
+    expect(control.getView('flow')!.steps).toMatchObject([
+      { type: 'chain', path: [0], segments: existing }, { type: 'step', path: [1], step: loop },
+    ]);
+    expect(m.getView('flow')!.steps).toMatchObject([
+      { type: 'chain', path: [0], segments: [...existing, { ...loop, segment: 2 }] },
+    ]);
   });
 });
 
