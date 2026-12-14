@@ -256,7 +256,7 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
     const view = (body: string) => 'views {\n  dynamic view flow {\n' + body + '  }\n}\n';
     const declarations = SPEC + 'model { start = service finish = service }\n'
       + 'views { dynamic view later { finish -> start } }\n';
-    const before = {
+    const before: Record<string, string> = {
       [file]: view(primary + caught + second),
       'app/model.c4': declarations,
       'reader/model.c4': '// independent declarations\n' + declarations,
