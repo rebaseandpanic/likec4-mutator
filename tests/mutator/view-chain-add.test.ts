@@ -118,7 +118,7 @@ describe('written and canonical endpoint bindings (row 9)', SLOW, () => {
   const view = 'app/views.c4';
   const definitions = 'app/model.c4';
   const provider = 'provider/model.c4';
-  const ownView = "import remote from 'provider'\nviews {\n  dynamic view flow {\n    b -> a { navigateTo later }\n  }\n}\n";
+  const ownView = "import remote from 'provider'\nviews {\n  dynamic view flow {\n    b .http a { navigateTo later }\n  }\n}\n";
   const appModel = SPEC + MODEL + 'views {\n' + OTHER_VIEWS + '}\n';
   const remoteModel = 'specification { element service }\nmodel { remote = service { api = service } }\n';
   const files: Files = { [view]: ownView, [definitions]: appModel, [provider]: remoteModel };
@@ -136,7 +136,7 @@ describe('written and canonical endpoint bindings (row 9)', SLOW, () => {
       { target: 'c', kind: 'http', kindForm: 'dot' },
     ] };
     const insert = '    a -[http]-> remote.api {\n      navigateTo later\n    } .http c\n';
-    const existing = '    b -> a { navigateTo later }\n';
+    const existing = '    b .http a { navigateTo later }\n';
     const start = ownView.indexOf(existing);
     expect(m.addViewChain('flow', spec, { path: [0] })).toEqual({ changedFiles: [view] });
     const after: Files = { ...files, [view]: ownView.replace(existing, insert + existing) };
@@ -156,20 +156,21 @@ describe('written and canonical endpoint bindings (row 9)', SLOW, () => {
         { root: 'provider', config: { name: 'provider' }, members: [provider] },
       ];
       const refs = async (source: Files) => (await linkedCatalogueReferences(source, {
-        configuredProjects, declarationLocations: true,
+        configuredProjects, declarationLocations: true, viewDeclarationLocations: true,
       })).filter((ref) => ref.file === view && (ref.role === 'step-endpoint' || ref.role === 'navigate-to'))
         .map(({ offset, role, text, target, declaration }) => ({ offset, role, text, target, declaration }));
+      const later = { file: definitions, offset: appModel.indexOf('dynamic view later') };
       const beforeRefs = await refs(files);
       expect(beforeRefs).toMatchObject([
-        { offset: start + existing.indexOf('b ->'), declaration: { file: definitions, offset: appModel.indexOf('b = service') } },
+        { offset: start + existing.indexOf('b .'), declaration: { file: definitions, offset: appModel.indexOf('b = service') } },
         { offset: start + existing.indexOf('a {'), declaration: { file: definitions, offset: appModel.indexOf('a = service') } },
-        { offset: start + existing.indexOf('later'), target: { view: 'later' } },
+        { offset: start + existing.indexOf('later'), target: { view: 'later' }, declaration: later },
       ]);
       const created = (await refs(after)).filter(({ offset }) => offset < start + insert.length);
       expect(created).toMatchObject([
         { offset: start + insert.indexOf('a -['), declaration: { file: definitions, offset: appModel.indexOf('a = service') } },
         { offset: start + insert.indexOf('remote.api'), declaration: { file: provider, offset: remoteModel.indexOf('api = service') } },
-        { offset: start + insert.indexOf('later'), target: { view: 'later' } },
+        { offset: start + insert.indexOf('later'), target: { view: 'later' }, declaration: later },
         { offset: start + insert.indexOf('c\n'), declaration: { file: definitions, offset: appModel.indexOf('c = service') } },
       ]);
       const stepRefs = (await refs(separateMutator.serialize())).slice(0, 5);
@@ -177,15 +178,29 @@ describe('written and canonical endpoint bindings (row 9)', SLOW, () => {
         [stepRefs[0]!, stepRefs[1]!, stepRefs[2]!, stepRefs[4]!].map(({ offset: _offset, ...ref }) => ref),
       );
       expect((await refs(after)).slice(created.length)).toEqual(beforeRefs.map((ref) => ({ ...ref, offset: ref.offset + insert.length })));
-      expect((await parsedViews({ [definitions]: after[definitions]! })).filter(({ view }) => view.id === 'later'))
-        .toMatchObject([{ file: definitions }]);
+      const steps = separateMutator.serialize();
+      for (const input of [files, after, steps]) {
+        expect((await parsedViews(input, undefined, configuredProjects)).filter(({ view }) => view.id === 'later'))
+          .toMatchObject([{ file: definitions }]);
+      }
+      const kinds = async (input: Files) => (await linkedKindReferences(input, {
+        configuredProjects, declarationLocations: true,
+      })).filter((ref) => ref.file === view && ref.kindType === 'relationship').map(({ offset, target, place, declaration }) => ({
+        offset, target, place, declaration, prefix: input[view]![offset - 1],
+      }));
+      const http = { target: 'http', place: { construct: 'connector', context: 'step' },
+        declaration: { file: definitions, offset: appModel.indexOf('relationship http') } };
+      const priorKinds = await kinds(files);
+      expect(priorKinds).toEqual([{ ...http, offset: start + existing.indexOf('http'), prefix: '.' }]);
+      const writtenKinds = await kinds(after);
+      expect(writtenKinds).toEqual([
+        { ...http, offset: start + insert.indexOf('http'), prefix: '[' },
+        { ...http, offset: start + insert.lastIndexOf('http'), prefix: '.' },
+        ...priorKinds.map((kind) => ({ ...kind, offset: kind.offset + insert.length })),
+      ]);
+      expect(writtenKinds.map(({ offset: _offset, ...kind }) => kind))
+        .toEqual((await kinds(steps)).map(({ offset: _offset, ...kind }) => kind));
     }
-    expect(Object.values(files).join('\n').match(/\brelationship http\b/g)).toHaveLength(1);
-    const kinds = await linkedKindReferences(after, { projects: ['app', 'provider'] });
-    expect(kinds.filter((ref) => ref.file === view && ref.kindType === 'relationship')).toMatchObject([
-      { offset: start + insert.indexOf('http'), target: 'http', place: { construct: 'connector', context: 'step' } },
-      { offset: start + insert.lastIndexOf('http'), target: 'http', place: { construct: 'connector', context: 'step' } },
-    ]);
   });
 });
 

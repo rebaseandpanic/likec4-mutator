@@ -935,8 +935,10 @@ interface ViewsBlockNode extends AstNode {
  * declared without a body is not among them (LikeC4 builds no view from it);
  * neither is a view LikeC4 drops while parsing.
  */
-export async function parsedViews(files: Record<string, string>, project?: LikeC4ProjectOptions): Promise<ParsedViewEntry[]> {
-  const { services, documents } = await buildWorkspace(files, project);
+export async function parsedViews(
+  files: Record<string, string>, project?: LikeC4ProjectOptions, configuredProjects?: readonly ConfiguredProjectFixture[],
+): Promise<ParsedViewEntry[]> {
+  const { services, documents } = await buildWorkspace(files, project, undefined, configuredProjects);
   const modelParser = services.likec4.ModelParser as unknown as {
     parse(doc: LangiumDocument): { c4Views: LikeC4ParsedView[] };
     forDocument(doc: LangiumDocument): LikeC4DocumentParser;
@@ -1673,6 +1675,7 @@ export async function linkedCatalogueReferences(
     configuredProjects?: readonly ConfiguredProjectFixture[];
     globalReferences?: boolean;
     declarationLocations?: boolean;
+    viewDeclarationLocations?: boolean;
     importLocations?: boolean;
     deploymentPathLocations?: boolean;
     strictDeploymentPathLocations?: boolean;
@@ -1751,7 +1754,7 @@ export async function nativeLogicalProjects(files: Record<string, string>, proje
 function catalogueEntries(
   services: Awaited<ReturnType<typeof buildWorkspace>>['services'],
   documents: LangiumDocument[],
-  options: { globalReferences?: boolean; declarationLocations?: boolean; importLocations?: boolean; deploymentPathLocations?: boolean; strictDeploymentPathLocations?: boolean; libraryIconReferences?: boolean } = {},
+  options: { globalReferences?: boolean; declarationLocations?: boolean; viewDeclarationLocations?: boolean; importLocations?: boolean; deploymentPathLocations?: boolean; strictDeploymentPathLocations?: boolean; libraryIconReferences?: boolean } = {},
 ): Array<{ reference: LinkedCatalogueReference; node: AstNode }> {
   const fqnIndex = services.likec4.FqnIndex;
   const fqn = (node: AstNode): string => fqnIndex.resolve(node as Parameters<typeof fqnIndex.resolve>[0]);
@@ -1854,7 +1857,8 @@ function catalogueEntries(
             }
             throw new Error(`linkedCatalogueReferences: no role for a ${node.$type} in ${node.$container?.$type}`);
           };
-          report(node.$cstNode!, node, role, viewTarget((node as AstNode & { view: LinkedRef }).view));
+          const view = (node as AstNode & { view: LinkedRef }).view;
+          report(node.$cstNode!, node, role, viewTarget(view), options.viewDeclarationLocations ? view.ref : undefined);
           break;
         }
         case 'Imported': {
@@ -1954,6 +1958,7 @@ export interface LinkedKindReference {
   kindType: LinkedKindType;
   /** The declared name LikeC4's linker bound it to; `null` when unresolved */
   target: string | null;
+  declaration?: { file: string; offset: number };
   place: LinkedKindPlace;
   /**
    * The view type the place is written in: `views` for a style rule of a
@@ -2098,9 +2103,9 @@ function kindNegated(holder: AstNode): boolean {
  */
 export async function linkedKindReferences(
   files: Record<string, string>,
-  options: { projects?: readonly string[] } = {},
+  options: { projects?: readonly string[]; configuredProjects?: readonly ConfiguredProjectFixture[]; declarationLocations?: boolean } = {},
 ): Promise<LinkedKindReference[]> {
-  const { services, documents } = await buildWorkspace(files, undefined, options.projects);
+  const { services, documents } = await buildWorkspace(files, undefined, options.projects, options.configuredProjects);
   const reflection = services.shared.AstReflection;
   const result: LinkedKindReference[] = [];
   for (const document of documents) {
@@ -2114,6 +2119,7 @@ export async function linkedKindReferences(
         // A kind reference names one kind; langium 4 types a reference as single or multi.
         if (!isReference(info.reference)) throw new Error(`kind reference at ${file}:${written.offset} is not a single reference`);
         const target = info.reference.ref as (AstNode & { name?: string }) | undefined;
+        const declaration = options.declarationLocations ? target?.$cstNode : undefined;
         found.push({
           file,
           offset: written.offset,
@@ -2121,6 +2127,7 @@ export async function linkedKindReferences(
           text: written.text,
           kindType,
           target: target?.name ?? null,
+          ...(declaration && target && { declaration: { file: fileName(AstUtils.getDocument(target)), offset: declaration.offset } }),
           place: kindPlace(info.container),
           viewType: kindViewType(info.container),
           negated: kindNegated(info.container),
