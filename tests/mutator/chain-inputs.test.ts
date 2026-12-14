@@ -10,16 +10,16 @@ const first = { source: 'a', target: 'b' };
 const later = { target: 'c' };
 const chain = { segments: [first, later] };
 
-function expectField(check: () => void, field: string): void {
-  expect(check).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field }));
+function expectField(check: () => void, field: string, detail?: string): void {
+  expect(check).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field, ...(detail !== undefined && { detail }) }));
 }
 
 describe('chain input shape (row 1)', () => {
   it.each([
     ['non-object chain', null, 'chain'],
     ['extra chain field', { ...chain, extra: true }, 'chain.extra'],
-    ['non-array segments', { segments: {} }, 'chain.segments'],
-    ['only one segment', { segments: [first] }, 'chain.segments'],
+    ['non-array segments', { segments: {} }, 'chain.segments', 'expected an array'],
+    ['only one segment', { segments: [first] }, 'chain.segments', 'expected at least two segments'],
     ['non-object segment', { segments: [first, []] }, 'chain.segments[1]'],
     ['missing later target', { segments: [first, {}] }, 'chain.segments[1].target'],
     ['empty target', { segments: [first, { target: '' }] }, 'chain.segments[1].target'],
@@ -30,8 +30,8 @@ describe('chain input shape (row 1)', () => {
     ['explicit later direction', { segments: [first, { ...later, direction: 'backward' }] }, 'chain.segments[1].direction'],
     ['unknown segment field', { segments: [first, { ...later, extra: true }] }, 'chain.segments[1].extra'],
     ['invalid nested step field', { segments: [first, { ...later, notes: false }] }, 'chain.segments[1].notes'],
-  ] as const)('rejects %s', (_name, value, field) => {
-    expectField(() => checkViewChainSpec(value, 'chain'), field);
+  ] as const)('rejects %s', (_name, value, field, detail) => {
+    expectField(() => checkViewChainSpec(value, 'chain'), field, detail);
   });
 
   it.each([
@@ -91,17 +91,17 @@ views { dynamic view d { } }
 describe('chain and hop address shape (row 3)', () => {
   it.each([
     ['non-object address', [], 'address'],
-    ['missing path', {}, 'path'],
-    ['non-array path', { path: 0 }, 'path'],
-    ['empty path', { path: [] }, 'path'],
-    ['negative index', { path: [0, -1] }, 'path'],
-    ['fractional index', { path: [1.5] }, 'path'],
-    ['non-string text guard', { path: [0], text: 1 }, 'text'],
+    ['missing path', {}, 'path', 'expected a nonempty path'],
+    ['non-array path', { path: 0 }, 'path', 'expected a nonempty path'],
+    ['empty path', { path: [] }, 'path', 'expected a nonempty path'],
+    ['negative index', { path: [0, -1] }, 'path', 'expected non-negative integers'],
+    ['fractional index', { path: [1.5] }, 'path', 'expected non-negative integers'],
+    ['non-string text guard', { path: [0], text: 1 }, 'text', 'expected a string'],
     ['unknown key', { path: [0], extra: true }, 'address.extra'],
-  ] as const)('reports the field for %s', (_name, address, field) => {
-    expectField(() => checkChainAddress(address), field);
+  ] as const)('reports the field for %s', (_name, address, field, detail) => {
+    expectField(() => checkChainAddress(address), field, detail);
     const hopAddress = Array.isArray(address) ? address : { segment: 0, ...address };
-    expectField(() => checkHopAddress(hopAddress), field);
+    expectField(() => checkHopAddress(hopAddress), field, detail);
   });
 
   it('rejects a segment key in an insertion address', () => {
@@ -114,7 +114,7 @@ describe('chain and hop address shape (row 3)', () => {
     ['fractional', { path: [0], segment: 1.5 }],
     ['non-numeric', { path: [0], segment: '1' }],
   ] as const)('rejects a %s removal segment', (_name, address) => {
-    expectField(() => checkHopAddress(address), 'segment');
+    expectField(() => checkHopAddress(address), 'segment', 'expected a non-negative integer');
   });
 
   it('accepts a nested path and a string text guard for either address', () => {
