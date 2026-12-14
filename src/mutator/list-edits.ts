@@ -7,9 +7,11 @@
  * - the changed part is the item and the one comma that separates it from
  *   its neighbour: the comma after it, or, for the last item, the comma
  *   before it;
- * - a comment belongs to the item it precedes, and a comment between an
- *   item and the comma after it belongs to that item; a comment after the
- *   last item that no comma follows belongs to no item and is kept;
+ * - a comment belongs to the item it precedes: every comment after the
+ *   first comma that follows an item, past empty positions too, belongs to
+ *   the next item; a comment between an item and the comma after it
+ *   belongs to that item; a comment after the last item that no comma
+ *   follows belongs to no item and is kept;
  * - an authored trailing comma stays one; an authored empty position (two
  *   commas with nothing between) is kept, except at the list boundary,
  *   where removing the first or the last item takes the empty positions up
@@ -116,12 +118,20 @@ function commaBefore(layout: ListLayout, i: number): number | undefined {
   return layout.commas.filter((comma) => comma >= from && comma < layout.items[i]!.offset).at(-1);
 }
 
-/** Where item `i` starts with its comments: the first comment after the comma before it (after the head for the first item), else the item. */
+/**
+ * Where item `i` starts with its comments: the first comment after the
+ * first comma that follows the previous item, past empty positions too
+ * (after the head for the first item), else the item.
+ */
 export function ownStart(layout: ListLayout, i: number): number {
   const item = layout.items[i]!;
-  const before = commaBefore(layout, i);
-  const from = before === undefined ? layout.headEnd : before + 1;
+  const from = i === 0 ? layout.headEnd : commaAfter(layout, i - 1)! + 1;
   return layout.comments.find((comment) => comment.offset >= from && comment.end <= item.offset)?.offset ?? item.offset;
+}
+
+/** The text of the parts of `[from, to)` that the edit keeps — the given comments or commas, each with the whitespace up to the next token. */
+function keptParts(text: string, offsets: ReadonlyArray<{ offset: number; end: number }>): string {
+  return offsets.map((part) => text.slice(part.offset, nextToken(text, part.end))).join('');
 }
 
 /** Where item `i` ends with its comments: the last comment before the comma after it, else the item. */
@@ -158,11 +168,12 @@ function nextToken(text: string, offset: number): number {
 
 /**
  * The edit that removes item `i` with its own comments and one comma: the
- * first item up to the start of the next one (with the empty positions
- * between), the last item from the end of the previous one (with the empty
- * positions between; an authored trailing comma stays), a middle item with
- * the comma after it and the whitespace up to the next token.  The caller
- * rejects the removal of the only item.
+ * first item up to the next one, with the commas between and keeping the
+ * next item's own comments; the last item from the end of the previous one
+ * (with the empty positions between; an authored trailing comma stays); a
+ * middle item from its own start with the comma after it and the
+ * whitespace up to the next token, keeping the empty positions between its
+ * own comments and it.  The caller rejects the removal of the only item.
  */
 export function removeListItemEdit(layout: ListLayout, i: number): TextEdit {
   const count = layout.items.length;
@@ -171,11 +182,16 @@ export function removeListItemEdit(layout: ListLayout, i: number): TextEdit {
   const { fullText, comments } = layout;
   let edit: TextEdit;
   if (i === 0) {
-    edit = { offset: ownStart(layout, 0), end: ownStart(layout, 1), newText: '' };
+    const next = layout.items[1]!.offset;
+    const start = ownStart(layout, 1);
+    edit = { offset: ownStart(layout, 0), end: next, newText: keptParts(fullText, comments.filter((c) => c.offset >= start && c.end <= next)) };
   } else if (i === count - 1) {
     edit = { offset: boundaryAfter(fullText, ownEnd(layout, i - 1), comments), end: ownEnd(layout, i), newText: '' };
   } else {
-    edit = { offset: ownStart(layout, i), end: nextToken(fullText, commaAfter(layout, i)! + 1), newText: '' };
+    const start = ownStart(layout, i);
+    const item = layout.items[i]!.offset;
+    const empty = layout.commas.filter((comma) => comma >= start && comma < item).map((comma) => ({ offset: comma, end: comma + 1 }));
+    edit = { offset: start, end: nextToken(fullText, commaAfter(layout, i)! + 1), newText: keptParts(fullText, empty) };
   }
   return verified(layout, edit);
 }

@@ -377,6 +377,11 @@ model {
     ['without the last target an authored trailing comma stays', '    style a, b,', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 1 } }), '    style a,'],
     ['a trailing comma after a line comment stays a token', '    style a // to a\n      ,, b,', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 1 } }), '    style a // to a\n      ,'],
     ['an add after a line comment stays a token', '    style a // to a\n      ,', (m) => m.addViewRuleTarget('v', { index: 1 }, 'c'), '    style a // to a\n      , c,'],
+    // A comment after the first comma that follows a target belongs to the next target, past an empty position too.
+    ['without the first target the comment of the next one past an empty position stays', '    style a, /* to b */ , b', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 0 } }), '    style /* to b */ b'],
+    ['without the first target the line comment of the next one past an empty position stays', '    style a,\n      // to b\n      ,\n      b', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 0 } }), '    style // to b\n      b'],
+    ['without a middle target its comment past an empty position goes and the empty position stays', '    style a, /* to b */ , b, c', (m) => m.removeViewRuleTarget('v', { index: 1, target: { index: 1, text: 'b' } }), '    style a, , c'],
+    ['an add before a target goes before its comment past an empty position', '    style a, /* to b */ , b', (m) => m.addViewRuleTarget('v', { index: 1 }, 'x', { before: { index: 1, text: 'b' } }), '    style a, x, /* to b */ , b'],
   ];
 
   it.each(CASES)('%s', async (_, style, write, written) => {
