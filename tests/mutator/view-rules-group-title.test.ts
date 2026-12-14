@@ -40,11 +40,6 @@ function file(body: string, eol: Eol, title = ''): Files {
   return { 'm.c4': `${MODEL}views {\n  view v {\n${body}  }\n}\n`.replaceAll('\n', eol).replace('TITLE', title) };
 }
 
-/** The literal of `title` as US-6 writes it: `\` and `'` escaped, everything else as given. */
-function literal(title: string): string {
-  return title.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
-}
-
 const BEFORE = "    include *\n    group 'old' {\n      include a\n    }\n";
 const GROUPED = "    include *\n    group 'TITLE' {\n      include a\n    }\n";
 const NESTED = "    include *\n    group 'outer' {\n      group 'TITLE' {\n        include a\n      }\n    }\n";
@@ -66,24 +61,25 @@ async function shownTitle(files: Files, path: number[]): Promise<string> {
 // ----- row 46 ---------------------------------------------------------------
 
 describe('row 46: a group title with a line break is written as one literal and read as LikeC4 shows it', SLOW, () => {
-  // The title as given, and as LikeC4 shows it (US-6).
-  const TITLES: Array<[string, string]> = [
-    ['a\nb', 'a b'],
-    ['a\n  b', 'a   b'],
-    ['  a\n  b', 'a b'],
-    ['a\r\n  b', 'a\r   b'],
-    ["it's\\\nhere", "it's\\ here"],
+  // The title as given, the content of its literal as written (US-6: `\` and `'` escaped, everything else as given),
+  // and the title LikeC4 shows.
+  const TITLES: Array<[string, string, string]> = [
+    ['a\nb', 'a\nb', 'a b'],
+    ['a\n  b', 'a\n  b', 'a   b'],
+    ['  a\n  b', '  a\n  b', 'a b'],
+    ['a\r\n  b', 'a\r\n  b', 'a\r   b'],
+    ["it's\\\nhere", "it\\'s\\\\\nhere", "it's\\ here"],
   ];
 
   describe.each(['\n', '\r\n'] as const)('in a file with %j line breaks', (eol) => {
-    it.each(TITLES)('addViewRule writes %j', async (title, shown) => {
+    it.each(TITLES)('addViewRule writes %j', async (title, written, shown) => {
       const m = LikeC4Mutator.fromFiles(file(PLAIN, eol));
       expect(m.addViewRule('v', group(title))).toEqual({ changedFiles: ['m.c4'] });
-      const expected = file(GROUPED, eol, literal(title));
+      const expected = file(GROUPED, eol, written);
       expect(m.serialize()).toEqual(expected);
       const rule = m.getView('v')!.rules[1]!;
       expect(rule.title).toBe(shown);
-      expect(rule.text).toBe(`group '${literal(title)}' {${eol}      include a${eol}    }`);
+      expect(rule.text).toBe(`group '${written}' {${eol}      include a${eol}    }`);
       expect(await shownTitle(expected, [0])).toBe(shown);
       await expectValidLikeC4(expected);
     });
@@ -95,10 +91,10 @@ describe('row 46: a group title with a line break is written as one literal and 
     ];
 
     it.each(PATHS)('%s writes the literal as given', async (_, write, body, path) => {
-      for (const [title, shown] of [TITLES[1]!, TITLES[3]!]) {
+      for (const [title, written, shown] of [TITLES[1]!, TITLES[3]!]) {
         const m = LikeC4Mutator.fromFiles(file(BEFORE, eol));
         expect(write(m, title)).toEqual({ changedFiles: ['m.c4'] });
-        const expected = file(body, eol, literal(title));
+        const expected = file(body, eol, written);
         expect(m.serialize()).toEqual(expected);
         expect(await shownTitle(expected, path)).toBe(shown);
         await expectValidLikeC4(expected);

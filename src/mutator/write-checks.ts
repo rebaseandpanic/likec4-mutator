@@ -1294,11 +1294,6 @@ const SPEC_KINDS: readonly string[] = ['include', 'exclude', 'style', 'group', '
 /** The values of `rank`. */
 const RANK_VALUES: readonly string[] = ['same', 'min', 'max', 'source', 'sink'];
 
-/** Whether `value` holds a line break. */
-function hasLineBreak(value: string): boolean {
-  return /[\r\n]/.test(value);
-}
-
 /**
  * The admissibility check of a rule of any kind written at `place`
  * (FR-002, D186): what LikeC4 1.60.0 would report as an error or drop
@@ -1331,7 +1326,9 @@ function hasLineBreak(value: string): boolean {
  *     `max`, `source`, `sink`;
  *  6. a global reference — a name (one `Id` token) that resolves to a
  *     definition of the type the place accepts (GR);
- *  7. notation uses MarkdownOrString and group titles use a single-line string;
+ *  7. a style `notation` is a `TextInput` (MarkdownOrString); a group
+ *     `title` is a string, line breaks allowed: it is written as one
+ *     literal with exactly the given content (lc4m-64 US-6);
  *  8. a group's rules — each checked as a rule of a group, recursively.
  *
  * @param field - The error field of the rule (`rule`, `mutations[i].rule`, `rules[2]`); failures name `<field>.<property>`,
@@ -1363,10 +1360,6 @@ export function checkRuleSpec(
   const string = (key: string, value: unknown): string => {
     if (typeof value !== 'string') throw new InvalidWriteError(at(key), `${quote(value)} is not a string`);
     return value;
-  };
-  const singleLine = (key: string, value: unknown): void => {
-    if (value === undefined) return;
-    if (hasLineBreak(string(key, value))) throw new InvalidWriteError(at(key), `${quote(value)} holds a line break; expected one line`);
   };
 
   switch (spec.kind) {
@@ -1668,10 +1661,6 @@ export function checkRulePatch(
     if (value === undefined || (nullable && value === null)) return value as null | undefined;
     if (typeof value !== 'string') throw new InvalidWriteError(`${field}.${key}`, `${quote(value)} is not a string${nullable ? ' or null' : ''}`);
     return value;
-  };
-  const singleLine = (key: string): void => {
-    const value = string(key, true);
-    if (typeof value === 'string' && hasLineBreak(value)) throw new InvalidWriteError(`${field}.${key}`, `${quote(value)} holds a line break; expected one line`);
   };
   switch (rule.kind) {
     case 'style': {
