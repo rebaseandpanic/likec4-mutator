@@ -18,7 +18,8 @@ function filesWith(body: string, eol: '\n' | '\r\n' = '\n'): Record<string, stri
   return {
     [FILE]: [
       'specification {', '  element service', '  relationship http', '}',
-      'model {', '  a = service', '  b = service', '  c = service', '  d = service', '}',
+      'model {', '  a = service', '  b = service', '  c = service', '  d = service',
+      '  p = service { child = service }', '  q = service', '}',
       'views {', '  dynamic view flow {', body, '  }', '  dynamic view later { a -> b }', '}', '',
     ].join(eol),
   };
@@ -158,6 +159,23 @@ describe('LikeC4 direction at a written path (row 5)', SLOW, () => {
     const directions = children((await observeDynamicFlow(active, 'flow')).parsed[0], 'series').map(parsedDirection);
     expect(directions).toEqual(['forward', 'forward', 'backward', 'backward']);
     expect(chainHopsAt(view, resolver, [0, 1, 0])).toEqual(directions);
+  });
+});
+
+describe('intrinsic chain contribution (T002)', SLOW, () => {
+  it.each([
+    { name: 'an unresolved later endpoint', chain: 'a -> b -> missing', hops: [] },
+    { name: 'a backward first connector', chain: 'a <- b -> c', hops: [] },
+    { name: 'a parent and its descendant', chain: 'p -> p.child -> q', hops: [['p', 'p.child'], ['p.child', 'q']] },
+    { name: 'ordinary endpoints', chain: 'a -> b -> c', hops: [['a', 'b'], ['b', 'c']] },
+  ])('agrees with LikeC4 for $name', async ({ chain, hops }) => {
+    const files = filesWith(`${INDENT}c -> d\n${INDENT}${chain}`);
+    const { view, resolver } = readContext(files);
+    const statement = view.steps[1]!;
+    expect(statement.form).toBe('chain');
+    const computed = (await computedViews(files)).flow!.steps.map(({ source, target }) => [source, target]);
+    expect(computed).toEqual([['c', 'd'], ...hops]);
+    expect(resolver.stepContribution(view).intrinsic(statement)).toBe(computed.length > 1);
   });
 });
 
