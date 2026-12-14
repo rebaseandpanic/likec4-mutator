@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { LikeC4Mutator, type ViewChainSpec, type ViewStepInfo } from '../../src/index.js';
-import { chainHopsAt, checkSurvivingHops, checkViewChain, renderViewChain } from '../../src/mutator/chain-ops.js';
+import { LikeC4Mutator, type ViewChainSegmentSpec, type ViewChainSpec, type ViewStepInfo } from '../../src/index.js';
+import { chainHopsAt, checkSurvivingHops, checkViewChain, checkViewChainSpec, renderViewChain } from '../../src/mutator/chain-ops.js';
 import { generateChainHop } from '../../src/mutator/codegen.js';
 import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
@@ -35,6 +35,29 @@ function readContext(files: Record<string, string>) {
 }
 
 describe('chain rendering (row 4)', SLOW, () => {
+  it('writes and reads hop properties that object spread would omit', () => {
+    class FirstHop {
+      #title = 'Read through a getter';
+      get source() { return 'a'; }
+      get target() { return 'b'; }
+      get title() { return this.#title; }
+    }
+    const later = Object.defineProperties({}, {
+      target: { value: 'c' },
+      title: { value: 'Read a non-enumerable title' },
+    }) as ViewChainSegmentSpec;
+    const chain: ViewChainSpec = { segments: [new FirstHop(), later] };
+    const { view, resolver, workspace } = readContext(filesWith(`${INDENT}a -> b`));
+    checkViewChainSpec(chain, 'chain');
+    const text = renderViewChain(checkViewChain(view, chain, resolver, workspace, 'chain'), '\n')(INDENT);
+    expect(text).toBe("    a -> b 'Read through a getter' -> c 'Read a non-enumerable title'");
+    const read = LikeC4Mutator.fromFiles(filesWith(text)).getView('flow')!.steps![0];
+    expect(read).toMatchObject({ type: 'chain', segments: [
+      { source: { target: 'a' }, target: { target: 'b' }, title: 'Read through a getter' },
+      { source: { target: 'b' }, target: { target: 'c' }, title: 'Read a non-enumerable title' },
+    ] });
+  });
+
   it.each([['LF', '\n'], ['CRLF', '\r\n']] as const)('writes and reads all hop fields with %s', async (_name, eol) => {
     const plain = generateChainHop({ indent: INDENT, target: 'b', kindForm: 'dot', title: 'Calls', notes: '' }, eol);
     expect(plain).toBe(" -> b 'Calls'");

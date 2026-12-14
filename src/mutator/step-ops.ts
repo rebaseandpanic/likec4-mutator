@@ -81,12 +81,33 @@ export function checkViewStep(
   field: string,
   patched?: ReadonlySet<string>,
 ): Omit<GenerateStepOpts, 'indent'> {
+  return checkStepFields(view, { step, patched }, resolver, workspace, field);
+}
+
+type StepCheckInput =
+  | { step: ViewStepSpec; patched?: ReadonlySet<string> }
+  | { step: Omit<ViewStepSpec, 'source' | 'direction'>; source: string; direction: 'forward' };
+
+/** Check a newly authored forward hop against its final source. */
+export function checkForwardViewHop(
+  view: ViewDeclaration, step: Omit<ViewStepSpec, 'source' | 'direction'>, source: string,
+  resolver: ViewReferenceResolver, workspace: WorkspaceIndex, field: string,
+): Omit<GenerateStepOpts, 'indent'> {
+  return checkStepFields(view, { step, source, direction: 'forward' }, resolver, workspace, field);
+}
+
+function checkStepFields(
+  view: ViewDeclaration, input: StepCheckInput, resolver: ViewReferenceResolver, workspace: WorkspaceIndex, field: string,
+): Omit<GenerateStepOpts, 'indent'> {
+  const { step } = input;
+  const patched = 'patched' in input ? input.patched : undefined;
   const checks = (key: string): boolean => patched === undefined || patched.has(key);
   if (typeof step !== 'object' || step === null) {
     throw new InvalidWriteError(field, `expected a step { source, target, ... }, got ${JSON.stringify(step)}`);
   }
+  const sourceText = (): string => 'source' in input ? input.source : input.step.source;
   const endpoint = (key: 'source' | 'target'): { fqn: string; spelling: string } | undefined => {
-    const text = step[key];
+    const text = key === 'source' ? sourceText() : step.target;
     if (!checks('source') && !checks('target')) return undefined;
     if (checks(key)) checkReferenceInput(text, `${field}.${key}`);
     const resolved = resolver.resolveElementInput(view, text);
@@ -103,13 +124,14 @@ export function checkViewStep(
   if (source && target && (isDescendant(source.fqn, target.fqn) || isDescendant(target.fqn, source.fqn))) {
     throw new InvalidWriteError(
       `${field}.target`,
-      `'${step.target}' (${target.fqn}) and '${step.source}' (${source.fqn}) are a parent and its descendant; LikeC4 rejects such a step (Invalid parent-child relationship)`,
+      `'${step.target}' (${target.fqn}) and '${sourceText()}' (${source.fqn}) are a parent and its descendant; LikeC4 rejects such a step (Invalid parent-child relationship)`,
     );
   }
 
-  const direction = step.direction ?? 'forward';
+  const requestedDirection = 'direction' in input ? input.direction : input.step.direction;
+  const direction = requestedDirection ?? 'forward';
   if (direction !== 'forward' && direction !== 'backward') {
-    throw new InvalidWriteError(`${field}.direction`, `${JSON.stringify(step.direction)} is not a direction: expected forward or backward`);
+    throw new InvalidWriteError(`${field}.direction`, `${JSON.stringify(requestedDirection)} is not a direction: expected forward or backward`);
   }
   const kindForm = step.kindForm ?? 'bracket';
   if (kindForm !== 'bracket' && kindForm !== 'dot') {
@@ -148,7 +170,7 @@ export function checkViewStep(
   checkStyle(Object.fromEntries(Object.entries(style).filter(([key]) => checks(key))), 'relationship', workspace, field);
 
   return {
-    source: source?.spelling ?? step.source,
+    source: source?.spelling ?? sourceText(),
     target: target?.spelling ?? step.target,
     direction,
     ...(step.kind !== undefined && { kind: step.kind, kindForm }),

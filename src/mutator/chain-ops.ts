@@ -5,7 +5,7 @@ import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { generateChainHop, generateStep, type GenerateStepOpts } from './codegen.js';
 import { FIRST_CHAIN_SEGMENT_KEYS, LATER_CHAIN_SEGMENT_KEYS, checkStructuredStepInput, fields, record } from './flow-ops.js';
-import { checkViewStep, type ViewStepSpec } from './step-ops.js';
+import { checkForwardViewHop, type ViewStepSpec } from './step-ops.js';
 import type { LineEnding } from './text-edit.js';
 import { InvalidWriteError } from './write-checks.js';
 
@@ -74,11 +74,11 @@ export function checkViewChain(
   view: ViewDeclaration, chain: ViewChainSpec, resolver: ViewReferenceResolver, workspace: WorkspaceIndex, field: string,
 ): [CheckedHop, ...CheckedHop[]] {
   const [first, ...later] = chain.segments;
-  const checked = checkViewStep(view, { ...first, direction: 'forward' }, resolver, workspace, `${field}.segments[0]`);
+  const checked = checkForwardViewHop(view, first, first.source, resolver, workspace, `${field}.segments[0]`);
   const hops: [CheckedHop, ...CheckedHop[]] = [checked];
   let source = checked.target;
   for (const [index, hop] of later.entries()) {
-    const next = checkViewStep(view, { ...hop, source, direction: 'forward' }, resolver, workspace, `${field}.segments[${index + 1}]`);
+    const next = checkForwardViewHop(view, hop, source, resolver, workspace, `${field}.segments[${index + 1}]`);
     hops.push(next);
     source = next.target;
   }
