@@ -3083,6 +3083,12 @@ it('requires a move destination when decoding a part move', () => {
     .toThrow(expect.objectContaining({ name: MutationsFileError.name, path: 'mutations[0].to', detail: 'required path is missing' }));
 });
 
+it('checks a supplied segment even for whole-step removal', () => {
+  expect(() => parseMutationsFile({ mutations: [{ op: 'removeViewStep', id: 'flow', address: { path: [0], segment: -1 } }] }))
+    .toThrow(expect.objectContaining({ name: MutationsFileError.name, path: 'mutations[0].address.segment',
+      detail: 'expected a non-negative integer, got -1' }));
+});
+
 const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('moveViewFlowPart', 'structuredFlow', { from: { path: [2, 8] }, to: [2, 0] },
     flowArgs('move-view-flow-part', ['--from', { path: [2, 8] }], ['--to', [2, 0]]), 'from',
@@ -3175,6 +3181,9 @@ const FLOW_REJECTIONS: Rejection[] = [
   exactFailure('removeViewStep', 'structuredFlow', { address: malformedStepAddress },
     flowArgs('remove-view-step', ['--address', malformedStepAddress]), 'address.path[1]',
     (m) => m.removeViewStep('flow', malformedStepAddress)),
+  exactFailure('removeViewStep', 'structuredFlow', { address: { path: [0], text: 'old step' } },
+    flowArgs('remove-view-step', ['--address', { path: [0], text: 'old step' }]), 'address.text',
+    (m) => m.removeViewStep('flow', { path: [0], text: 'old step' }), 'text'),
   exactFailure('addViewParallel', 'structuredLoose', { statements: [[0]], steps: [peer] },
     flowArgs('add-view-parallel', ['--statements', [[0]]], ['--steps', [peer]]), 'statements[0]',
     (m) => m.addViewParallel('flow', { statements: [[0]], steps: [peer] })),
