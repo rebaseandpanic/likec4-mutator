@@ -429,7 +429,7 @@ export function declarationText(fullText: string, offset: number, end: number, i
  * start inside a multi-line token of LikeC4's lexer (a multi-line string),
  * which are part of its value and are kept as written (`verbatim`).
  */
-function carriedLines(fullText: string, from: number, to: number, indent: string): Pick<DeclarationText, 'text' | 'verbatim' | 'lines'> {
+export function carriedLines(fullText: string, from: number, to: number, indent: string): Pick<DeclarationText, 'text' | 'verbatim' | 'lines'> {
   const strings = multiLineTokenRanges(fullText);
   const verbatim: number[] = [];
   const lines: TextRange[] = [];

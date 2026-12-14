@@ -5,7 +5,7 @@ import type { ParsedDocument } from '../parser/types.js';
 import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry, ViewsBlockEntry, ViewsBlockNode } from '../query/view-index.js';
 import type { TextEdit } from './text-edit.js';
 import type { GenerateViewOpts, ViewDeclarationOpts } from './codegen.js';
-import { elementStyleEntries, escapeString, formatLinkUrl, formatTag, generateViewInFile, type ElementStyle } from './codegen.js';
+import { elementStyleEntries, escapeGroupTitle, escapeString, formatLinkUrl, formatTag, generateViewInFile, type ElementStyle } from './codegen.js';
 import { GrammarUtils, type CstNode as LangiumCstNode } from 'langium';
 import type { ViewRulePatch } from './rule-specs.js';
 import { buildMergeStyleEdits } from './style-ops.js';
@@ -13,10 +13,10 @@ import { blockInsertEdit, type BlockPlacement } from './block-placement.js';
 import { BodyInsertions } from './body-layout.js';
 import { buildRemovalEdit, planBodyLinkReplacement, buildReplaceTagsInPlaceEdit, removalEditsForRanges, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
-import { declarationText, indented } from './rename-ops.js';
+import { carriedLines, declarationText, indented, renderMovedDeclaration } from './rename-ops.js';
 import { readViewOrder } from '../query/view-query.js';
 import { InvalidWriteError } from './write-checks.js';
-import { lineEndingOf } from './text-edit.js';
+import { lineEndingOf, type LineEnding } from './text-edit.js';
 import { formatNotation, formatViewText, type TextInput } from './text-values.js';
 
 export type { GenerateViewOpts };
@@ -370,20 +370,24 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
  * starting at `before` when given; otherwise after the last body item, or
  * before it when that item is an `autoLayout` rule (LikeC4 reads every rule
  * wherever it stands; the layout stays last).  A declaration without a body
- * gets one.
+ * gets one.  Every structural line is written with the file's line ending
+ * and the edits keep their line endings, so the line breaks of a
+ * multi-line literal of the rule stay as given (US-6).
  *
- * @param rule - The rule's lines for an indentation, without the final line break
+ * @param rule - The rule's lines for an indentation, without the final
+ *   line break, with the file's line ending
  */
 export function addViewRuleEdits(doc: ParsedDocument, view: ViewDeclaration, rule: (indent: string) => string, before?: number): TextEdit[] {
   const { fullText } = doc;
+  const eol = lineEndingOf(fullText);
   const indent = getNodeIndent(view.node, fullText);
   if (!view.body) {
     const end = view.node.$cstNode?.end;
     if (end === undefined) throw new Error(`internal: view '${view.id}' has no CST node`);
-    return [{ offset: end, end, newText: ` {\n${rule(`${indent}  `)}\n${indent}}` }];
+    return [{ offset: end, end, newText: ` {${eol}${rule(`${indent}  `)}${eol}${indent}}`, preserveLineEndings: true }];
   }
-  const inserts = BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, indent);
-  const line = `${rule(inserts.innerIndent)}\n`;
+  const inserts = BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, indent, eol);
+  const line = `${rule(inserts.innerIndent)}${eol}`;
   let anchor = before;
   if (anchor === undefined) {
     const items = [...view.rules.map((r) => ({ node: r.node, layout: r.kind === 'autoLayout' })), ...view.steps.map((s) => ({ node: s.node, layout: false }))];
@@ -397,19 +401,24 @@ export function addViewRuleEdits(doc: ParsedDocument, view: ViewDeclaration, rul
 
 /**
  * The edits that write a rule into the group `group` (after its props):
- * before its rule starting at `before` when given, else at its end.
+ * before its rule starting at `before` when given, else at its end.  The
+ * lines are written with the file's line ending, as {@link addViewRuleEdits}
+ * writes them.
  *
- * @param rule - The rule's lines for an indentation, without the final line break
+ * @param rule - The rule's lines for an indentation, without the final
+ *   line break, with the file's line ending
  */
 export function addGroupRuleEdits(doc: ParsedDocument, group: ViewRuleEntry, rule: (indent: string) => string, before?: number): TextEdit[] {
   const { fullText } = doc;
+  const eol = lineEndingOf(fullText);
   const inserts = BodyInsertions.forRuleContainer(
     group.node as Parameters<typeof BodyInsertions.forRuleContainer>[0],
     group.members.map((m) => m.node) as Parameters<typeof BodyInsertions.forRuleContainer>[1],
     fullText,
     getNodeIndent(group.node, fullText),
+    eol,
   );
-  const line = `${rule(inserts.innerIndent)}\n`;
+  const line = `${rule(inserts.innerIndent)}${eol}`;
   if (before === undefined) inserts.append(line);
   else inserts.before(before, line);
   return inserts.apply([]);
@@ -418,15 +427,16 @@ export function addGroupRuleEdits(doc: ParsedDocument, group: ViewRuleEntry, rul
 /**
  * The edit that replaces the rule `node` with a rule written at its place:
  * its first line where the old rule starts, the next ones at the
- * indentation of the old rule's line.
+ * indentation of the old rule's line.  The edit keeps its line endings.
  *
- * @param rule - The rule's lines for an indentation, without the final line break
+ * @param rule - The rule's lines for an indentation, without the final
+ *   line break, with the file's line ending
  */
 export function replaceViewRuleEdit(doc: ParsedDocument, node: ViewAstNode, rule: (indent: string) => string): TextEdit {
   const cst = node.$cstNode;
   if (!cst) throw new Error('internal: rule without a CST node');
   const indent = getNodeIndent(node, doc.fullText);
-  return { offset: cst.offset, end: cst.end, newText: rule(indent).slice(indent.length) };
+  return { offset: cst.offset, end: cst.end, newText: rule(indent).slice(indent.length), preserveLineEndings: true };
 }
 
 /** The edit that removes the rule `node` with the lines it fills (a trailing comma is part of the rule). */
@@ -531,11 +541,12 @@ export function updateViewRuleEdits(doc: ParsedDocument, rule: ViewRuleEntry, pa
         const title = propertyNode(node, 'title');
         if (patch.title === null) {
           if (title) edits.push(removeToken(fullText, title));
-        } else if (title) {
-          edits.push(...replace(title, `'${escapeString(patch.title)}'`));
         } else {
+          // The literal's line breaks are written as given (US-6).
+          const literal = `'${escapeGroupTitle(patch.title)}'`;
           const keyword = leafToken(cst, 'group')!;
-          edits.push({ offset: keyword.end, end: keyword.end, newText: ` '${escapeString(patch.title)}'` });
+          const at = title ?? { offset: keyword.end, end: keyword.end };
+          edits.push({ offset: at.offset, end: at.end, newText: title ? literal : ` ${literal}`, preserveLineEndings: true });
         }
       }
       const inserts = BodyInsertions.forRuleContainer(
@@ -582,10 +593,14 @@ export function updateViewRuleEdits(doc: ParsedDocument, rule: ViewRuleEntry, pa
 
 /**
  * The edits that move the rule `rule` of `view` to a boundary (P19,
- * resolved against the pre-move rules): its text — lines re-indented to the
- * destination — goes before the rule `before`, or at the end of the
- * destination container (a group, else the view's top level) when there is
- * none, and its old lines go.
+ * resolved against the pre-move rules): its text — the range of its CST
+ * node, comments outside it left in place — goes before the rule `before`,
+ * or at the end of the destination container (a group, else the view's top
+ * level) when there is none, and its old lines go (`buildRemovalEdit`).
+ * The structural lines are re-indented to the destination and written with
+ * the file's line ending; a line that starts inside a multi-line literal
+ * (a group title, `notes`, `notation`) is carried byte for byte with its
+ * own line break (US-6).
  */
 export function moveViewRuleEdits(
   doc: ParsedDocument,
@@ -596,24 +611,18 @@ export function moveViewRuleEdits(
   const { fullText } = doc;
   const cst = rule.node.$cstNode;
   if (!cst || !view.body) throw new Error('internal: a rule to move without a CST node');
-  const ownIndent = getNodeIndent(rule.node, fullText);
-  const text = fullText
-    .slice(cst.offset, cst.end)
-    .split(/\r?\n/)
-    .map((line, i) => (i === 0 ? line : line.startsWith(ownIndent) ? line.slice(ownIndent.length) : line.trimStart()))
-    .join('\n');
+  const eol: LineEnding = lineEndingOf(fullText);
+  const declaration = { ...carriedLines(fullText, cst.offset, cst.end, getNodeIndent(rule.node, fullText)), offset: cst.offset, end: cst.end };
   const inserts = destination.group
     ? BodyInsertions.forRuleContainer(
         destination.group.node as Parameters<typeof BodyInsertions.forRuleContainer>[0],
         destination.group.members.map((m) => m.node) as Parameters<typeof BodyInsertions.forRuleContainer>[1],
         fullText,
         getNodeIndent(destination.group.node, fullText),
+        eol,
       )
-    : BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, getNodeIndent(view.node, fullText));
-  const lines = `${text
-    .split('\n')
-    .map((line) => (line === '' ? '' : inserts.innerIndent + line))
-    .join('\n')}\n`;
+    : BodyInsertions.forViewBody(view.body as Parameters<typeof BodyInsertions.forViewBody>[0], fullText, getNodeIndent(view.node, fullText), eol);
+  const lines = `${renderMovedDeclaration(declaration, inserts.innerIndent, eol, fullText).text}${eol}`;
   const anchor = destination.before?.node.$cstNode?.offset;
   if (anchor === undefined) inserts.append(lines);
   else inserts.before(anchor, lines);

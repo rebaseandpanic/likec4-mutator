@@ -767,30 +767,36 @@ export function generateViewRule(indent: string, rule: { kind: 'include' | 'excl
  * - `rank [value] { <targets> }`;
  * - `includeAncestors true|false`;
  * - `global predicate|style <name>`.
- * Targets and expressions are written as given (checked before writing);
- * Group titles use ordinary single-line strings.
+ * Targets and expressions are written as given (checked before writing).
+ * A group title is one literal written by {@link escapeGroupTitle}: with a
+ * line break, its line breaks and tabs are written as given and are not
+ * converted to `eol`.
+ *
+ * @param eol - The line ending of every structural line break; the text
+ *   needs no line-ending conversion afterwards
  */
-export function generateRule(indent: string, spec: ViewRuleSpec, step = '  '): string {
+export function generateRule(indent: string, spec: ViewRuleSpec, step = '  ', eol: LineEnding = '\n'): string {
   const inner = indent + step;
+  const ending = (text: string): string => (eol === '\n' ? text : text.replace(/(?<!\r)\n/g, eol));
   switch (spec.kind) {
     case 'include':
     case 'exclude':
-      return generateViewRule(indent, spec);
+      return ending(generateViewRule(indent, spec));
     case 'style': {
       const lines = [
         ...elementStyleEntries(spec.style ?? {}).map(([key, value]) => `${inner}${key} ${value}`),
         ...(spec.notation !== undefined ? [`${inner}notation ${formatNotation(spec.notation, { indent: inner })}`] : []),
       ];
-      return [`${indent}style ${spec.targets} {`, ...lines, `${indent}}`].join('\n');
+      return ending([`${indent}style ${spec.targets} {`, ...lines, `${indent}}`].join('\n'));
     }
     case 'group': {
       const props = elementStyleEntries({ color: spec.color, border: spec.border, opacity: spec.opacity } as ElementStyle);
       const lines = [
         ...props.map(([key, value]) => `${inner}${key} ${value}`),
-        ...(spec.rules ?? []).map((rule) => generateRule(inner, rule, step)),
+        ...(spec.rules ?? []).map((rule) => generateRule(inner, rule, step, eol)),
       ];
-      const head = spec.title === undefined ? 'group {' : `group '${escapeString(spec.title)}' {`;
-      return [`${indent}${head}`, ...lines, `${indent}}`].join('\n');
+      const head = spec.title === undefined ? 'group {' : `group '${escapeGroupTitle(spec.title)}' {`;
+      return [`${indent}${head}`, ...lines, `${indent}}`].join(eol);
     }
     case 'rank':
       return `${indent}rank ${spec.value === undefined ? '' : `${spec.value} `}{ ${spec.targets} }`;
@@ -923,6 +929,18 @@ const LINE_BREAK = /\r\n|\r|\n/;
  */
 export function escapeString(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r\n|[\r\n\t]/g, ' ');
+}
+
+/**
+ * Escape a group title for a LikeC4 single-quoted string (US-6): `\` and
+ * `'` are escaped as {@link escapeString} escapes them.  A title with a line
+ * break keeps its line breaks (`\n`, `\r\n`, `\r`) and tabs exactly as
+ * given, on every line; a title without one is written by
+ * {@link escapeString}, a tab as a space.
+ */
+export function escapeGroupTitle(s: string): string {
+  if (!LINE_BREAK.test(s)) return escapeString(s);
+  return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
 /** Encode an existing decoded string as one ordinary LikeC4 literal. */

@@ -4,7 +4,9 @@
 
 ## Line endings
 
-Text the library writes into a file uses that file's line ending — the one of its first line break (`\r\n` or `\n`; `\n` when the file has none).  Text kept from the file is never changed, so a file that already mixes line endings stays mixed.
+Text the library writes into a file uses that file's line ending — the one of its first line break (`\r\n` or `\n`; `\n` when the file has none).  Text kept from the file is never changed, so a file that already mixes line endings stays mixed.  The one exception is the content of a multi-line `group` title, written with exactly the given line breaks ([Multi-line group titles](view-rules.md#multi-line-group-titles)).
+
+Multi-line literals — a group `title`, `notes`, `notation` — keep their bytes under `moveViewRule` and under `moveView` into another file, LF to CRLF and CRLF to LF included.  `updateView({ folder })` into another block of the same file keeps the lines of a literal but writes its LF and CRLF line breaks with the file's line ending, as released; a lone CR stays.
 
 ## Replacing links
 

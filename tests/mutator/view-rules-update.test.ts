@@ -470,7 +470,10 @@ views {
 
   it('group and rank patches with invalid values', () => {
     const mutator = LikeC4Mutator.fromFiles(FILES);
-    expectRejected(mutator, 'patch.title', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'a\nb' }));
+    // A group title may hold a line break (lc4m-64 US-6): the patch is accepted and the literal is written as given.
+    const titled = LikeC4Mutator.fromFiles(FILES);
+    expect(titled.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'a\nb' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(titled.serialize()['m.c4']).toContain("'a\nb'");
     expectRejected(mutator, 'patch.opacity', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', opacity: '200%' }));
     expectRejected(mutator, 'patch.value', () => mutator.updateViewRule('v', { index: 3 }, { kind: 'rank', value: 'top' as never }));
     expectRejected(mutator, 'patch.color', () => mutator.updateViewRule('v', { index: 2 }, { kind: 'group', color: 42 as never }));

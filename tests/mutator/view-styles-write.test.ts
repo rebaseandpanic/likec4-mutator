@@ -756,10 +756,12 @@ describe('rule checks (row 17)', () => {
     await expectValidViewWrite(mutator, CHECK_FILES);
   });
 
-  it('rejects multiline ordinary notation and a multiline group title', () => {
+  it('rejects multiline ordinary notation and accepts a multiline group title', () => {
     const mutator = LikeC4Mutator.fromFiles(CHECK_FILES);
     expectRejected(mutator, 'rule.notation', () => mutator.addViewRule('ev', style('a', { notation: { txt: 'one\ntwo' } })));
-    expectRejected(mutator, 'rule.title', () => mutator.addViewRule('ev', { kind: 'group', title: 'one\ntwo' }));
+    // A group title may hold a line break (lc4m-64 US-6): the write is accepted and the literal is written as given.
+    expect(mutator.addViewRule('ev', { kind: 'group', title: 'one\ntwo' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(mutator.serialize()['m.c4']).toContain("group 'one\ntwo' {");
     expectRejected(mutator, 'rule.title', () => mutator.addViewRule('ev', { kind: 'group', title: { md: 'Group' } as never }));
   });
 

@@ -4264,7 +4264,11 @@ export class LikeC4Mutator {
    * view's top level after the last item of the body — before it when that
    * item is an `autoLayout` rule; in a dynamic view after the last step.  A
    * declaration without a body gets one.  The rule is written one construct
-   * per line, nested rules one level deeper.
+   * per line, nested rules one level deeper, with the file's line ending.
+   * A `group` title with a line break is written as one literal with exactly
+   * the given content (lc4m-64 US-6): its `\n` / `\r\n` and tabs as given,
+   * continuation lines not re-indented; a title without one is written as
+   * one line, a tab as a space.
    *
    * The rule must be one LikeC4 applies at that place, as
    * `checkRuleSpec` checks it (FR-002): a kind the container holds (no
@@ -4276,8 +4280,8 @@ export class LikeC4Mutator {
    * of element expressions resolving in the view (nodes and instances in a
    * deployment view, where `element.kind` / `element.tag` are rejected);
    * valid style values; `rank same` targets with one written parent; global
-   * references to a definition of the right type; single-line notation and
-   * title.
+   * references to a definition of the right type; single-line notation; a
+   * `group` title that is a string (line breaks allowed).
    *
    * @returns `{ changedFiles }`: the view's file
    * @throws {InvalidWriteError} on `id`, `before.*`, `into.*` or `rule.*`
@@ -4289,7 +4293,7 @@ export class LikeC4Mutator {
     this.checkRule(view, rule, at.group !== undefined);
     const file = this.viewFile(view);
     const doc = this.document(file);
-    const lines = (indent: string): string => generateRule(indent, rule);
+    const lines = (indent: string): string => generateRule(indent, rule, '  ', lineEndingOf(doc.fullText));
     const anchor = at.before?.node.$cstNode?.offset;
     const edits = at.group ? addGroupRuleEdits(doc, at.group, lines, anchor) : addViewRuleEdits(doc, view, lines, anchor);
     this.writeViewEdits(file, edits, new Set(), ruleField(rule));
@@ -4301,7 +4305,9 @@ export class LikeC4Mutator {
    * {@link updateView} selects it) — of any kind,
    * `autoLayout` included, at any depth — with a rule of any kind
    * {@link addViewRule} takes, checked as it checks it for the container of
-   * the replaced rule.  A group goes with its nested rules.
+   * the replaced rule, and written as it writes it (a `group` title with a
+   * line break as one literal with exactly the given content, lc4m-64
+   * US-6).  A group goes with its nested rules.
    *
    * @returns `{ changedFiles }`: the view's file
    * @throws {InvalidWriteError} on `id`, `address.*` or `rule.*`
@@ -4311,7 +4317,8 @@ export class LikeC4Mutator {
     const old = ruleAt(view, address, 'address');
     this.checkRule(view, rule, old.parent !== undefined);
     const file = this.viewFile(view);
-    const edit = replaceViewRuleEdit(this.document(file), old.node, (indent) => generateRule(indent, rule));
+    const doc = this.document(file);
+    const edit = replaceViewRuleEdit(doc, old.node, (indent) => generateRule(indent, rule, '  ', lineEndingOf(doc.fullText)));
     this.writeViewEdits(file, [edit], new Set([old.node]), ruleField(rule));
     return { changedFiles: [file] };
   }
@@ -4323,7 +4330,9 @@ export class LikeC4Mutator {
    *   removes the field; removing the last one leaves `{ }`), `notation`
    *   replaced (`null` removes it);
    * - `group` — `title`, `color`, `border`, `opacity` replaced (`null`
-   *   removes; a new prop goes before the group's rules);
+   *   removes; a new prop goes before the group's rules); a `title` with a
+   *   line break is written as one literal with exactly the given content
+   *   (lc4m-64 US-6), as {@link addViewRule} writes it;
    * - `rank` — `value` replaced (`null` removes it: LikeC4 then uses
    *   `same`), `targets` replaced;
    * - `includeAncestors` — `value`;
@@ -4333,8 +4342,8 @@ export class LikeC4Mutator {
    * An `include` / `exclude` rule is replaced with {@link replaceViewRule},
    * an `autoLayout` written with {@link updateView}.  Each patched value is
    * checked as {@link addViewRule} checks it: targets and the `rank same`
-   * parent of the patched rank, style values, single-line notation and
-   * title, global names of the right type.
+   * parent of the patched rank, style values, single-line notation, a
+   * string `title`, global names of the right type.
    *
    * @returns `{ changedFiles }`: the view's file
    * @throws {InvalidWriteError} on `id`, `address.*` or `patch.*`
@@ -4373,8 +4382,12 @@ export class LikeC4Mutator {
    * the top-level rule `i` (`[n]` after the last one), `[i, j]` before rule
    * `j` of the group at `i` (`[i, n]` at its end), and so on at any depth.
    * Moving a rule right before or right after itself changes nothing
-   * (`changedFiles: []`).  The rule's text moves as written, its lines
-   * re-indented to the destination.
+   * (`changedFiles: []`).  The rule's text — the range of its node,
+   * comments outside it left in place — moves as written: its structural
+   * lines are re-indented to the destination with the file's line ending,
+   * and every multi-line literal of the rule and its nested rules (`title`,
+   * `notes`, `notation`) keeps its bytes, line breaks included (lc4m-64
+   * US-6).
    *
    * @returns `{ changedFiles }`
    * @throws {InvalidWriteError} on `id`, `from.*`, or `to` — not a boundary,
@@ -4761,7 +4774,8 @@ export class LikeC4Mutator {
     }
     const predicate = rule as ViewRuleSpec;
     checkRuleSpec(predicate, place, this.viewResolver(), this.workspace, 'rule');
-    const edit = replaceViewRuleEdit(this.document(file), old.node, (indent) => generateRule(indent, predicate));
+    const doc = this.document(file);
+    const edit = replaceViewRuleEdit(doc, old.node, (indent) => generateRule(indent, predicate, '  ', lineEndingOf(doc.fullText)));
     this.writeViewEdits(file, [edit], new Set([old.node]), ruleField(predicate));
     return { changedFiles: [file] };
   }

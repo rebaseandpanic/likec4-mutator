@@ -175,12 +175,16 @@ export class BodyInsertions {
    * @param container - The `ViewRuleGroup`, `ModelViews` or global group node
    * @param members   - Its rules (a group's rules, a block's styles and views, a global group's predicates or styles)
    * @param indent    - Leading whitespace of the container's line
+   * @param lineEnding - The file's line ending, for snippets that carry a
+   *   multi-line literal: the structural lines are written with it and the
+   *   edits keep their line endings; without it, as {@link forBody}
    */
   static forRuleContainer(
     container: { $cstNode?: CstNodeLike },
     members: ReadonlyArray<{ $cstNode?: CstNodeLike }>,
     fullText: string,
     indent: string,
+    lineEnding?: LineEnding,
   ): BodyInsertions {
     const cst = container.$cstNode;
     const open = cst && firstToken(cst, '{');
@@ -195,7 +199,7 @@ export class BodyInsertions {
       close: findClosingBraceOffset(cst),
       indent,
       ...(firstChild !== undefined && { firstChild }),
-    });
+    }, lineEnding);
   }
 
   /** Indentation of the block's own lines (owner's indentation + one level). */

@@ -1388,7 +1388,8 @@ export function checkRuleSpec(
       if (spec.notation !== undefined) formatNotation(spec.notation, { indent: '' }, at('notation'));
       return;
     case 'group': {
-      singleLine('title', spec.title);
+      // A group title may hold line breaks (US-6): it is written as one literal with exactly the given content.
+      if (spec.title !== undefined) string('title', spec.title);
       checkGroupProps(spec, workspace, field);
       if (spec.rules !== undefined && !Array.isArray(spec.rules)) {
         throw new InvalidWriteError(at('rules'), `${quote(spec.rules)} is not a list of rules`);
@@ -1689,8 +1690,8 @@ export function checkRulePatch(
       return;
     }
     case 'group': {
-      singleLine('title');
-      for (const key of ['color', 'border', 'opacity']) string(key, true);
+      // A group title may hold line breaks (US-6).
+      for (const key of ['title', 'color', 'border', 'opacity']) string(key, true);
       const set: Record<string, unknown> = {};
       for (const key of ['color', 'border', 'opacity'] as const) if (typeof p[key] === 'string') set[key] = p[key];
       checkGroupProps(set, workspace, field);
