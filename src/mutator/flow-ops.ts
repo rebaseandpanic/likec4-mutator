@@ -158,6 +158,15 @@ export function checkAuthoredStatement(value: unknown, field: string, ancestors:
   else checkStructuredStep(statement, field);
 }
 
+/** An optional initial flow on a dynamic view, checked before creation. */
+export function checkInitialViewSteps(value: unknown, type: unknown): asserts value is ViewAuthoredStatement[] | undefined {
+  if (value === undefined) return;
+  if (type !== 'dynamic') throw new InvalidWriteError('steps', 'only a dynamic view can have initial steps');
+  for (const [index, statement] of list(value, 'steps').entries()) {
+    checkAuthoredStatement(statement, `steps[${index}]`, new Set());
+  }
+}
+
 export function checkViewFlowSpec(value: unknown): asserts value is ViewAuthoredFlowSpec {
   checkFlow(value, 'flow', new Set());
 }

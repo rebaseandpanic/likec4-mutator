@@ -24,6 +24,13 @@ export function viewCreateContract(mutator: LikeC4Mutator) {
   const none: ViewAddress = mutator.addView({ id: 'other', type: 'element' }).address;
   // @ts-expect-error Only an element view can be unnamed.
   mutator.addView({ id: null, type: 'dynamic' });
+  mutator.addView({ id: 'flow', type: 'dynamic', steps: [
+    { source: 'a', target: 'b' },
+    { segments: [{ source: 'a', target: 'b' }, { target: 'c' }] },
+    { keyword: 'opt', statements: [{ source: 'a', target: 'b' }] },
+  ] });
+  // @ts-expect-error Unnamed views have no initial steps.
+  mutator.addView({ id: null, type: 'element', steps: [] });
   // @ts-expect-error The id is required: an unnamed view is asked for by null.
   mutator.addView({ type: 'element' });
   return [named, occurrence, none];

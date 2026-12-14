@@ -34,8 +34,8 @@ import {
 } from './mutator/chain-ops.js';
 import { checkViewSelector } from './mutator/view-address.js';
 import {
-  checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkStructuredStep, checkViewFlowPartSpec, checkViewFlowSpec,
-  type ViewAuthoredFlowPartSpec, type ViewAuthoredFlowSpec, type ViewFlowTitlePatch,
+  checkFlowAddress, checkFlowPath, checkFlowTitlePatch, checkInitialViewSteps, checkStructuredStep, checkViewFlowPartSpec, checkViewFlowSpec,
+  type ViewAuthoredFlowPartSpec, type ViewAuthoredFlowSpec, type ViewAuthoredStatement, type ViewFlowTitlePatch,
 } from './mutator/flow-ops.js';
 import type {
   GlobalRuleItemAddress,
@@ -159,6 +159,8 @@ export interface AddViewMutation {
   links?: LinkSpec[];
   /** A dynamic view's display variant */
   variant?: 'diagram' | 'sequence';
+  /** Initial statements of a new dynamic view. */
+  steps?: ViewAuthoredStatement[];
   /** The loaded file the view is written to */
   file?: string;
   /** The folder of the `views` block the view goes into; `null` or `''`: a block without folder */
@@ -1933,6 +1935,7 @@ export const MUTATION_FIELDS = {
     target: str,
     title: text,
     includes: json,
+    steps: json,
     autoLayout: nullStr,
     description: text,
     extends: str,
@@ -2436,6 +2439,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkNewViewVariant(m.variant, m.type);
         checkAutoLayout(m.autoLayout as string | null | undefined);
         checkViewsFolder(m.folder);
+        checkInitialViewSteps(m.steps, m.type);
       });
       return;
     case 'updateView':

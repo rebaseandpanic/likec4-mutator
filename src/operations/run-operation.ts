@@ -146,10 +146,11 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         ...(m.file !== undefined && { file: m.file }),
         ...(m.folder !== undefined && { folder: m.folder }),
       };
-      if (m.id !== null) return done(mutator.addView({ id: m.id, type: m.type, ...fields }));
+      const steps = m.steps === undefined ? {} : { steps: m.steps };
+      if (m.id !== null) return done(mutator.addView({ id: m.id, type: m.type, ...fields, ...steps }));
       // `validateMutation` refuses `null` with another type, and the library
       // refuses it again on `id`, so the type is passed as given.
-      const created = mutator.addView({ id: null, type: m.type as 'element', ...fields });
+      const created = mutator.addView({ id: null, type: m.type as 'element', ...fields, ...steps });
       return done(created, [], [], [addressLine(created.address)]);
     }
     case 'updateView': {

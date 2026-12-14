@@ -311,6 +311,7 @@ import {
   checkFlowAddress,
   checkFlowPath,
   checkFlowTitlePatch,
+  checkInitialViewSteps,
   checkStepOptions,
   checkParallelOptions,
   checkStructuredStep,
@@ -322,6 +323,7 @@ import {
   type AuthoredChainLocation,
   type ViewAuthoredFlowPartSpec,
   type ViewAuthoredFlowSpec,
+  type ViewAuthoredStatement,
   type ViewFlowTitlePatch,
 } from './flow-ops.js';
 import {
@@ -485,6 +487,8 @@ export type AddViewOpts = Omit<GenerateViewOpts, 'indent'> & {
   links?: Array<{ url: string; label?: string }>;
   /** A dynamic view's display variant */
   variant?: 'diagram' | 'sequence';
+  /** The initial authored steps, chains and flows of a dynamic view, in order. */
+  steps?: ViewAuthoredStatement[];
   file?: string;
   /**
    * The folder of the block the view goes into (D180): the first `views`
@@ -500,7 +504,7 @@ export type AddViewOpts = Omit<GenerateViewOpts, 'indent'> & {
  * explicit request for a view without a name — and `type` `'element'`, the
  * only view type the grammar allows without a name.
  */
-export type AddUnnamedViewOpts = Omit<AddViewOpts, 'id' | 'type'> & { id: null; type: 'element' };
+export type AddUnnamedViewOpts = Omit<AddViewOpts, 'id' | 'type' | 'steps'> & { id: null; type: 'element' };
 
 /** Result of {@link LikeC4Mutator.addView} for an unnamed element view. */
 export interface AddUnnamedViewResult {
@@ -3483,6 +3487,14 @@ export class LikeC4Mutator {
    * description, before the rules.  Every field is checked before anything
    * is written.
    *
+   * A named dynamic view accepts `steps`, an array of steps, chains and
+   * flows. The result equals creating the view and appending each statement
+   * in order, before a trailing `autoLayout`. Each statement is checked in
+   * the new view's scope, so `navigateTo` can name the new view. A non-array
+   * or steps on another view type is rejected on `steps`. A statement
+   * error names `steps[i]` and its nested field, and rolls back the whole
+   * creation. An empty array has the same effect as omitting it.
+   *
    * A view reference that did not resolve before (a `navigateTo` or
    * `extends` naming `id`) resolving afterwards is not a change.
    *
@@ -3554,7 +3566,10 @@ export class LikeC4Mutator {
       checkViewRule({ kind: 'include', expression }, place, resolver, this.workspace, { kind: field, expression: field });
     });
 
-    const { file: _file, folder: _folder, ...view } = opts;
+    const steps = 'steps' in opts ? opts.steps : undefined;
+    checkInitialViewSteps(steps, opts.type);
+    const { file: _file, folder: _folder, steps: _steps, ...view } = opts as
+      AddViewOpts | (AddUnnamedViewOpts & { steps?: never });
     const edit = addViewEdit(
       doc,
       placement,
@@ -3581,6 +3596,15 @@ export class LikeC4Mutator {
         { field: 'id', action: 'adding the view' },
       );
       if (address) return { address };
+      if (id !== null && steps) {
+        for (const [index, statement] of steps.entries()) {
+          const dynamic = this.selectDynamicView(id);
+          const field = `steps[${index}]`;
+          if ('keyword' in statement) this.writeAuthoredStatement(dynamic, { kind: 'flow', statement }, undefined, field);
+          else if ('segments' in statement) this.writeAuthoredStatement(dynamic, { kind: 'chain', statement }, undefined, field);
+          else this.writeAuthoredStatement(dynamic, { kind: 'step', statement }, undefined, field);
+        }
+      }
     } catch (err) {
       this.restore(snapshot);
       throw err;
@@ -5398,13 +5422,7 @@ export class LikeC4Mutator {
     const view = this.selectDynamicView(id);
     checkFlowPath(path, 'path');
     checkViewFlowSpec(flow);
-    const insertion = stepInsertion(view, path, 'path', 'written');
-    const doc = this.document(this.viewFile(view));
-    const chains: AuthoredChainLocation[] = [];
-    const render = renderViewFlow({
-      view, resolver: this.viewResolver(), workspace: this.workspace, eol: lineEndingOf(doc.fullText), chains,
-    }, flow, 'flow', insertion.container?.keyword);
-    return this.insertAuthoredStatement(view, render, insertion, path, 'flow', 'flow', chains);
+    return this.writeAuthoredStatement(view, { kind: 'flow', statement: flow }, path, 'flow');
   }
 
   /** Insert an alternative branch or try handler containing steps, chains and nested flows. */
@@ -5470,6 +5488,31 @@ export class LikeC4Mutator {
   ): ViewWriteResult {
     const doc = this.document(this.viewFile(view));
     return this.writeFlowInsertion(view, path, insertStepEdits(doc, view, insertion, render), field, kind, chains);
+  }
+
+  private writeAuthoredStatement(
+    view: ViewDeclaration,
+    authored: { kind: 'step'; statement: ViewStepSpec } | { kind: 'chain'; statement: ViewChainSpec } |
+      { kind: 'flow'; statement: ViewAuthoredFlowSpec },
+    path: number[] | undefined, field: string,
+  ): ViewWriteResult {
+    const insertion = stepInsertion(view, path, 'path', 'written');
+    const resolver = this.viewResolver();
+    const doc = this.document(this.viewFile(view));
+    const eol = lineEndingOf(doc.fullText);
+    const chains: AuthoredChainLocation[] = [];
+    let render: (indent: string) => string;
+    if (authored.kind === 'flow') {
+      render = renderViewFlow({ view, resolver, workspace: this.workspace, eol, chains },
+        authored.statement, field, insertion.container?.keyword);
+    } else if (authored.kind === 'chain') {
+      const hops = checkViewChain(view, authored.statement, resolver, this.workspace, field);
+      chains.push({ path: [], field });
+      render = renderViewChain(hops, eol);
+    } else {
+      render = stepText(checkViewStep(view, authored.statement, resolver, this.workspace, field), eol);
+    }
+    return this.insertAuthoredStatement(view, render, insertion, path ?? [view.steps.length], field, authored.kind, chains);
   }
 
   /** Validate placement in the staged source and any existing leaf activated by the insertion. */
@@ -5556,11 +5599,7 @@ export class LikeC4Mutator {
     const view = this.selectDynamicView(id);
     checkStepOptions(opts);
     checkStructuredStep(step, 'step');
-    const path = opts.path ?? [view.steps.length];
-    const insertion = stepInsertion(view, opts.path, 'path', 'written');
-    const fields = checkViewStep(view, step, this.viewResolver(), this.workspace, 'step');
-    const doc = this.document(this.viewFile(view));
-    return this.insertAuthoredStatement(view, stepText(fields, lineEndingOf(doc.fullText)), insertion, path, 'step', 'step');
+    return this.writeAuthoredStatement(view, { kind: 'step', statement: step }, opts.path, 'step');
   }
 
   /**
@@ -5585,12 +5624,7 @@ export class LikeC4Mutator {
     checkStepOptions(opts);
     if (opts.path !== undefined) checkFlowPath(opts.path, 'path');
     checkViewChainSpec(chain, 'chain');
-    const path = opts.path ?? [view.steps.length];
-    const insertion = stepInsertion(view, opts.path, 'path', 'written');
-    const hops = checkViewChain(view, chain, this.viewResolver(), this.workspace, 'chain');
-    const doc = this.document(this.viewFile(view));
-    const render = renderViewChain(hops, lineEndingOf(doc.fullText));
-    return this.insertAuthoredStatement(view, render, insertion, path, 'chain', 'chain', [{ path: [], field: 'chain' }]);
+    return this.writeAuthoredStatement(view, { kind: 'chain', statement: chain }, opts.path, 'chain');
   }
 
   /**
