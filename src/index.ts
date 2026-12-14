@@ -101,6 +101,10 @@ export type {
 export { LikeC4Mutator } from './mutator/mutator.js';
 export type { GlobalRuleAddress, GlobalStylePatch, GlobalStyleSpec } from './mutator/global-ops.js';
 export type { ViewFlowBodySpec, ViewFlowBranchSpec, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch } from './mutator/flow-ops.js';
+export type { ViewAuthoredStatement, ViewAuthoredFlowBodySpec, ViewAuthoredFlowPartSpec, ViewAuthoredFlowSpec } from './mutator/flow-ops.js';
+export type {
+  ViewChainAddress, ViewChainFirstSegmentSpec, ViewChainSegmentAddress, ViewChainSegmentSpec, ViewChainSpec,
+} from './mutator/chain-ops.js';
 export type { ProjectValidationOptions, ValidationRecord } from './validation/likec4-check.js';
 export {
   AuthoredExtendError,

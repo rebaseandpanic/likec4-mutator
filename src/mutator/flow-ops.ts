@@ -5,6 +5,7 @@ import type { ViewDeclaration, ViewStepBlockPart, ViewStepStatementEntry } from 
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
+import { checkViewChainSpec, type ViewChainSpec } from './chain-ops.js';
 import { generateFlowBlock } from './codegen.js';
 import { getNodeIndent } from './indent.js';
 import { attachedStepStart, checkViewStep, stepText, type ViewStepSpec } from './step-ops.js';
@@ -31,18 +32,32 @@ export type ViewFlowSpec =
   | { keyword: 'alt'; title?: string; parts: ViewFlowBranchSpec[] }
   | (ViewFlowBodySpec & { keyword: 'try'; catch?: ViewFlowBodySpec; finally?: ViewFlowBodySpec });
 
+export type ViewAuthoredStatement = ViewStepSpec | ViewChainSpec | ViewAuthoredFlowSpec;
+
+export interface ViewAuthoredFlowBodySpec {
+  title?: string;
+  statements: ViewAuthoredStatement[];
+}
+
+export type ViewAuthoredFlowPartSpec = ViewAuthoredFlowBodySpec & { keyword: BranchKeyword | HandlerKeyword };
+
+export type ViewAuthoredFlowSpec =
+  | (ViewAuthoredFlowBodySpec & { keyword: (typeof ORDINARY)[number] })
+  | { keyword: 'alt'; title?: string; parts: Array<ViewAuthoredFlowBodySpec & { keyword: BranchKeyword }> }
+  | (ViewAuthoredFlowBodySpec & { keyword: 'try'; catch?: ViewAuthoredFlowBodySpec; finally?: ViewAuthoredFlowBodySpec });
+
 export interface ViewFlowTitlePatch {
   title?: string | null;
 }
 
-function record(value: unknown, field: string): Record<string, unknown> {
+export function record(value: unknown, field: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new InvalidWriteError(field, 'expected an object');
   }
   return value as Record<string, unknown>;
 }
 
-function fields(value: object, keys: readonly string[], field: string): void {
+export function fields(value: object, keys: readonly string[], field: string): void {
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== 'string' || !keys.includes(key)) {
       throw new InvalidWriteError(`${field}.${String(key)}`, 'unsupported field');
@@ -65,12 +80,12 @@ export function checkFlowPath(value: unknown, field: string): asserts value is n
   }
 }
 
-export function checkFlowAddress(value: unknown): asserts value is ViewFlowAddress {
-  const address = record(value, 'address');
-  fields(address, ['path', 'text'], 'address');
-  checkFlowPath(address.path, 'address.path');
+export function checkFlowAddress(value: unknown, field = 'address'): asserts value is ViewFlowAddress {
+  const address = record(value, field);
+  fields(address, ['path', 'text'], field);
+  checkFlowPath(address.path, `${field}.path`);
   if (address.text !== undefined && typeof address.text !== 'string') {
-    throw new InvalidWriteError('address.text', 'expected a string');
+    throw new InvalidWriteError(`${field}.text`, 'expected a string');
   }
 }
 
@@ -96,13 +111,22 @@ export function checkFlowTitlePatch(value: unknown): asserts value is ViewFlowTi
 
 const STEP_TEXT = ['title', 'description', 'technology', 'notes', 'notation'] as const;
 const STEP_STRINGS = ['kind', 'navigateTo', 'color', 'line', 'head', 'tail'] as const;
+const STEP_ENDPOINTS = ['source', 'target'] as const;
 const STEP_KEYS = ['source', 'target', 'direction', 'kindForm', ...STEP_TEXT, ...STEP_STRINGS] as const;
+export const FIRST_CHAIN_SEGMENT_KEYS = STEP_KEYS.filter((key) => key !== 'direction');
+export const LATER_CHAIN_SEGMENT_KEYS = FIRST_CHAIN_SEGMENT_KEYS.filter((key) => key !== 'source');
 
 /** Validate an authored step or patch before the scope-dependent write checks. */
 export function checkStructuredStep(value: unknown, field: string, patch = false): void {
+  checkStructuredStepInput(value, field, STEP_KEYS, STEP_ENDPOINTS, patch);
+}
+
+export function checkStructuredStepInput(
+  value: unknown, field: string, allowedKeys: readonly string[], endpoints: readonly ('source' | 'target')[], patch = false,
+): void {
   const step = record(value, field);
-  fields(step, STEP_KEYS, field);
-  for (const key of ['source', 'target'] as const) {
+  fields(step, allowedKeys, field);
+  for (const key of endpoints) {
     if ((!patch || step[key] !== undefined) && (typeof step[key] !== 'string' || (!patch && step[key] === ''))) {
       throw new InvalidWriteError(`${field}.${key}`, 'expected a string');
     }
@@ -125,6 +149,13 @@ export function checkStructuredStep(value: unknown, field: string, patch = false
     const value = step[key];
     if (value !== undefined && !(patch && value === null)) readTextInput(value, `${field}.${key}`);
   }
+}
+
+export function checkAuthoredStatement(value: unknown, field: string, ancestors: ReadonlySet<object>): void {
+  const statement = record(value, field);
+  if ('keyword' in statement) checkFlow(statement, field, ancestors);
+  else if ('segments' in statement) checkViewChainSpec(statement, field);
+  else checkStructuredStep(statement, field);
 }
 
 export function checkViewFlowSpec(value: unknown): asserts value is ViewFlowSpec {
