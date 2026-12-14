@@ -135,60 +135,70 @@ describe('atomic creation and initial reference bindings (row 37)', SLOW, () => 
     ]);
   });
 
-  it('refuses a shared declaration that would unset a reader binding and accepts an unused name', async () => {
-    const file = 'app/shared/flow.c4';
+  it('refuses creation in read-only shared input and preserves the reader binding on owned creation', async () => {
+    const file = 'shared/flow.c4';
+    const owned = 'app/flow.c4';
     const appModel = 'app/model.c4';
     const readerModel = 'reader/model.c4';
     const files = {
       [file]: FILES[FILE],
+      [owned]: 'views {\n}\n',
       [appModel]: MODEL,
       [readerModel]: MODEL + 'views {\n  dynamic view created { b -> c }\n'
         + '  dynamic view linked { d -> a { navigateTo created } }\n}\n',
     };
-    const appConfig = { name: 'app' };
-    const readerConfig = { name: 'reader', include: { paths: ['../app/shared'] } };
+    const appConfig = { name: 'app', include: { paths: ['../shared'] } };
+    const readerConfig = { name: 'reader', include: { paths: ['../shared'] } };
     const configs = {
       'app/likec4.config.json': JSON.stringify(appConfig), 'reader/likec4.config.json': JSON.stringify(readerConfig),
     };
     const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
     const m = workspace.bind('app');
     const asReader = workspace.bind('reader');
+    expect(m.getView('existing')).toMatchObject({ file });
     expect(asReader.getView('existing')).toMatchObject({ file });
     expect(asReader.getView('created')).toMatchObject({ file: readerModel });
+    for (const config of [appConfig, readerConfig]) expect(workspace.select(config.name).editableFiles).not.toContain(file);
     const original = m.serialize();
     const views = m.listViews();
     expect(() => m.addView({ ...basic, file, steps: [STEP] })).toThrow(expect.objectContaining({
-      name: InvalidWriteError.name, field: 'id', message: expect.stringContaining("in project 'reader'"),
+      name: InvalidWriteError.name, field: 'file',
     }));
     expect(m.serialize()).toEqual(original);
     expect(m.listViews()).toEqual(views);
     expect(m.getView('created')).toBeNull();
 
-    const add = 'added';
-    m.addView({ ...basic, file, id: add, steps: [{ source: 'b', target: 'c', navigateTo: add }] });
-    const expected = { ...original, [file]: BEFORE + '  dynamic view added {\n    b -> c {\n'
-      + '      navigateTo added\n    }\n    autoLayout TopBottom\n  }\n}\n' };
+    m.addView({ ...basic, file: owned, steps: [{ source: 'b', target: 'c', navigateTo: basic.id }] });
+    const expected = { ...original, [owned]: 'views {\n  dynamic view created {\n    b -> c {\n'
+      + '      navigateTo created\n    }\n    autoLayout TopBottom\n  }\n}\n' };
     expect(m.serialize()).toEqual(expected);
-    expect(m.getView(add)?.steps).toMatchObject([{ type: 'step', path: [0], step: {
-      source: { target: 'b' }, target: { target: 'c' }, body: { navigateTo: { target: add } },
+    expect(m.getView(basic.id)?.steps).toMatchObject([{ type: 'step', path: [0], step: {
+      source: { target: 'b' }, target: { target: 'c' }, body: { navigateTo: { target: basic.id } },
     } }]);
+    const reloaded = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: m.serialize(), configs });
+    expect(reloaded.bind('reader').getView('created')).toEqual(asReader.getView('created'));
     for (const [config, model] of [[appConfig, appModel], [readerConfig, readerModel]] as const) {
-      const configuredProjects = [{ root: config.name, config, members: [model, file] }];
-      const refs = (source: Record<string, string>) => linkedCatalogueReferences({ [model]: source[model]!, [file]: source[file]! }, {
-        configuredProjects, declarationLocations: true, viewDeclarationLocations: true,
-      });
+      const members = workspace.select(config.name).files;
+      const configuredProjects = [{ root: config.name, config, members }];
+      const refs = (source: Record<string, string>) => linkedCatalogueReferences(
+        Object.fromEntries(members.map((name) => [name, source[name]!])),
+        { configuredProjects, declarationLocations: true, viewDeclarationLocations: true },
+      );
       const before = await refs(original);
       const after = await refs(m.serialize());
-      const start = expected[file].indexOf('dynamic view added');
-      expect(after.filter((ref) => ref.file !== file || ref.offset < start)).toEqual(before);
-      if (config.name === 'reader') expect(before.filter((ref) => ref.role === 'navigate-to')).toMatchObject([
-        { file: model, target: { view: 'created' }, declaration: { file: model, offset: files[model].indexOf('dynamic view created') } },
-      ]);
-      expect(after.filter((ref) => ref.file === file && ref.offset >= start)).toMatchObject([
-        { text: 'b', declaration: { file: model, offset: MODEL.indexOf('b = service') } },
-        { text: 'c', declaration: { file: model, offset: MODEL.indexOf('c = service') } },
-        { text: add, role: 'navigate-to', target: { view: add }, declaration: { file, offset: start } },
-      ]);
+      expect(after.filter((ref) => ref.file !== owned)).toEqual(before);
+      if (config.name === 'reader') {
+        expect(before.filter((ref) => ref.role === 'navigate-to')).toMatchObject([
+          { file: model, target: { view: 'created' }, declaration: { file: model, offset: files[model].indexOf('dynamic view created') } },
+        ]);
+      } else {
+        expect(after.filter((ref) => ref.file === owned)).toMatchObject([
+          { text: 'b', declaration: { file: model, offset: MODEL.indexOf('b = service') } },
+          { text: 'c', declaration: { file: model, offset: MODEL.indexOf('c = service') } },
+          { text: 'created', role: 'navigate-to', target: { view: 'created' },
+            declaration: { file: owned, offset: expected[owned].indexOf('dynamic view created') } },
+        ]);
+      }
     }
   });
 });
