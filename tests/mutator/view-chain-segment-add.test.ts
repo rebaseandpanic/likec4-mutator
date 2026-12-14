@@ -214,27 +214,36 @@ describe('physical references during hop insertion (row 25)', SLOW, () => {
     expect(reads(m, [0]).segments.map(({ target }) => target.target)).toEqual(at === 0 ? ['x', 'b', 'c'] : ['b', 'c', 'x']);
     for (const project of ['app', 'reader']) {
       const config = project === 'reader' ? { name: project, include: { paths: ['../app'] } } : { name: project };
+      const configuredProjects = [{ root: project, config, members: [view, declaration] }];
       const refs = async (input: Record<string, string>) => (await linkedCatalogueReferences(input, {
-        configuredProjects: [{ root: project, config, members: [view, declaration] }], declarationLocations: true,
+        configuredProjects, declarationLocations: true, viewDeclarationLocations: true,
       })).filter((ref) => ref.file === view).map(({ offset, text, declaration, target }) => ({ offset, text, declaration, target }));
       const prior = await refs(sources);
-      expect(prior.map(({ text, target }) => [text, target])).toEqual([
-        ['a', { model: 'a' }], ['b', { model: 'b' }], ['later', { view: 'later' }], ['c', { model: 'c' }],
+      const physical = (name: string) => ({ file: declaration, offset: MODEL.indexOf(`${name} = service`) });
+      const endpoint = (name: string, offset: number) => ({ text: name, offset, target: { model: name }, declaration: physical(name) });
+      expect(prior).toEqual([
+        endpoint('a', sources[view].indexOf(old)), endpoint('b', sources[view].indexOf('b {')),
+        { text: 'later', offset: sources[view].indexOf('later'), target: { view: 'later' },
+          declaration: { file: declaration, offset: sources[declaration].indexOf('dynamic view later') } },
+        endpoint('c', sources[view].indexOf('c }')),
       ]);
       const shift = at === 0 ? 'd -> x'.length - 'a'.length : 0;
       const current = await refs(after);
       const untouched = (at === 0 ? prior.slice(1) : prior).map((ref) => ({ ...ref, offset: ref.offset + shift }));
       expect(at === 0 ? current.slice(2) : current.slice(0, -1)).toEqual(untouched);
-      expect(current.find(({ text }) => text === 'x')).toMatchObject({ target: { model: 'x' },
-        declaration: { file: declaration, offset: MODEL.indexOf('x = service') } });
+      expect(current.find(({ text }) => text === 'x')).toEqual(endpoint('x', after[view].indexOf(at === 0 ? 'x -[' : 'x }')));
+      if (at === 0) expect(current[0]).toEqual(endpoint('d', after[view].indexOf(next)));
+      for (const input of [sources, after]) {
+        expect((await parsedViews(input, undefined, configuredProjects)).filter(({ view }) => view.id === 'later'))
+          .toMatchObject([{ file: declaration }]);
+        const kindRefs = (await linkedKindReferences(input, { configuredProjects, declarationLocations: true }))
+          .filter((ref) => ref.file === view && ref.kindType === 'relationship');
+        expect(kindRefs).toMatchObject(['[http]', '.http'].map((written) => ({
+          offset: input[view].indexOf(written) + 1, target: 'http', place: { construct: 'connector', context: 'step' },
+          declaration: { file: declaration, offset: MODEL.indexOf('relationship http') },
+        })));
+      }
     }
-    expect((await parsedViews({ [declaration]: sources[declaration] })).filter(({ view }) => view.id === 'later'))
-      .toMatchObject([{ file: declaration }]);
-    expect(MODEL.match(/\brelationship http\b/g)).toHaveLength(1);
-    const kindRefs = (await linkedKindReferences(after, { projects: ['app'] })).filter((ref) => ref.target === 'http');
-    expect(kindRefs.map(({ offset, place }) => [offset, place])).toEqual(
-      [after[view].indexOf('http'), after[view].lastIndexOf('http')].map((offset) => [offset, { construct: 'connector', context: 'step' }]),
-    );
   });
 });
 
