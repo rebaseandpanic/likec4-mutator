@@ -248,40 +248,48 @@ describe('source layout and comment ownership (row 44)', () => {
 });
 
 describe('reference pairing uses the written span of a handler (row 45)', SLOW, () => {
-  it('keeps distinct physical bindings of a moved catch in the two projects sharing its file', async () => {
-    const file = 'app/shared/flow.c4';
+  it('preserves the catch spelling and its distinct physical bindings in both shared projections', async () => {
+    const file = 'app/flow.c4';
+    const shared = 'shared/flow.c4';
     const primary = tryPart('try', 'start -> finish');
     const caught = tryPart('catch', 'start -> finish { navigateTo later }');
     const second = tryPart('try', 'finish -> start');
-    const view = (body: string) => 'views {\n  dynamic view flow {\n' + body + '  }\n}\n';
+    const view = (id: string, body: string) => `views {\n  dynamic view ${id} {\n${body}  }\n}\n`;
     const declarations = SPEC + 'model { start = service finish = service spare = service }\n'
       + 'views { dynamic view later { finish -> start } }\n';
     const before: Record<string, string> = {
-      [file]: view(primary + caught + second),
+      [file]: view('flow', primary + caught + second),
+      [shared]: view('sharedFlow', primary + caught + second),
       'app/model.c4': declarations,
       'reader/model.c4': '// independent declarations\n' + declarations,
     };
-    const after: Record<string, string> = { ...before, [file]: view(primary + second + caught) };
-    const app = { name: 'app' };
-    const reader = { name: 'reader', include: { paths: ['../app/shared'] } };
+    const after = { ...before, [file]: view('flow', primary + second + caught) };
+    const app = { name: 'app', include: { paths: ['../shared'] } };
+    const reader = { name: 'reader', include: { paths: ['../shared'] } };
     const configs = {
       'app/likec4.config.json': JSON.stringify(app),
       'reader/likec4.config.json': JSON.stringify(reader),
     };
     const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: before, configs });
     const m = workspace.bind('app');
+    for (const config of [app, reader]) {
+      const projection = workspace.bind(config.name);
+      expect(projection.getView('sharedFlow')).toMatchObject({ file: shared });
+      reject(projection, 'id', () => projection.moveViewFlowPart('sharedFlow', { path: [0, 1] }, [1]));
+    }
     expect(m.moveViewFlowPart('flow', { path: [0, 1] }, [1])).toEqual({ changedFiles: [file] });
     expect(m.serialize()).toEqual(after);
 
+    const sharedAfter: Record<string, string> = { ...after, [shared]: view('sharedFlow', primary + second + caught) };
     for (const config of [app, reader]) {
       const model = `${config.name}/model.c4`;
-      for (const source of [before, m.serialize()]) {
-        const offset = source[file].indexOf(caught);
-        const refs = await linkedCatalogueReferences({ [file]: source[file], [model]: source[model] }, {
+      for (const source of [before, sharedAfter]) {
+        const offset = source[shared].indexOf(caught);
+        const refs = await linkedCatalogueReferences({ [shared]: source[shared], [model]: source[model] }, {
           declarationLocations: true, viewDeclarationLocations: true,
-          configuredProjects: [{ root: config.name, config, members: [file, model] }],
+          configuredProjects: [{ root: config.name, config, members: [shared, model] }],
         });
-        expect(refs.filter((ref) => ref.file === file && ref.offset >= offset && ref.offset < offset + caught.length))
+        expect(refs.filter((ref) => ref.file === shared && ref.offset >= offset && ref.offset < offset + caught.length))
           .toMatchObject([
             ...['start', 'finish'].map((name) => ({ role: 'step-endpoint', text: name, offset: offset + caught.indexOf(name),
               target: { model: name }, declaration: { file: model, offset: source[model].indexOf(`${name} = service`) } })),
@@ -291,14 +299,14 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
       }
     }
     const model = 'reader/model.c4';
-    const changed = after[file].replace(caught, caught.replace('finish', 'spare'));
-    const refs = await linkedCatalogueReferences({ [file]: changed, [model]: after[model] }, {
+    const changed = sharedAfter[shared].replace(caught, caught.replace('finish', 'spare'));
+    const refs = await linkedCatalogueReferences({ [shared]: changed, [model]: sharedAfter[model] }, {
       declarationLocations: true,
-      configuredProjects: [{ root: 'reader', config: reader, members: [file, model] }],
+      configuredProjects: [{ root: 'reader', config: reader, members: [shared, model] }],
     });
-    expect(refs.filter((ref) => ref.file === file && ref.text === 'spare')).toMatchObject([
+    expect(refs.filter((ref) => ref.file === shared && ref.text === 'spare')).toMatchObject([
       { role: 'step-endpoint', offset: changed.indexOf('spare'), target: { model: 'spare' },
-        declaration: { file: model, offset: after[model].indexOf('spare = service') } },
+        declaration: { file: model, offset: sharedAfter[model].indexOf('spare = service') } },
     ]);
   });
 
