@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LikeC4Mutator } from '../../src/index.js';
+import { InvalidWriteError, LikeC4Mutator } from '../../src/index.js';
 import { buildLikeC4Model } from '../helpers/likec4-model.js';
 
 const source = `specification {
@@ -63,9 +63,18 @@ describe('LikeC4Mutator.addView rejects an item that is not exactly one include 
     ['element', '* }\n  view other {\n  include *'],
     ['deployment', '* exclude app.api'],
     ['dynamic', "*\n  title 'x'"],
+    // A trailing comma parses as an item list with an empty last value.
+    ['element', 'app.api,'],
   ] as const)('%s view, item %j', (type, item) => {
     const m = LikeC4Mutator.fromFiles({ 'model.c4': source });
-    expect(() => m.addView({ id: 'v', type, target: type === 'element' ? 'app' : undefined, includes: [item] })).toThrow();
+    let error: unknown;
+    try {
+      m.addView({ id: 'v', type, target: type === 'element' ? 'app' : undefined, includes: [item] });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect((error as InvalidWriteError).field).toBe('includes[0]');
     expect(m.serialize()['model.c4']).toBe(source);
   });
 
