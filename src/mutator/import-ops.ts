@@ -130,10 +130,23 @@ export function checkImportSelectorShape(selector: unknown): asserts selector is
   checkSourceAddressShape(address, 'address', 'import');
 }
 
-export function checkImportPatchShape(patch: unknown): asserts patch is ImportPatch {
+/** Capture just the patch's own fields so the write uses the values checked here. */
+export function checkImportPatchShape(patch: unknown): ImportPatch {
   const value = requireObject(patch, 'patch', 'import patch object');
-  rejectUnknownFields(value, ['project', 'name'], 'patch', 'an import patch');
-  for (const [key, entry] of Object.entries(value)) requireString(entry, `patch.${key}`);
+  const fields: Array<keyof ImportPatch> = [];
+  for (const key of Reflect.ownKeys(value)) {
+    if (key !== 'project' && key !== 'name') {
+      throw new InvalidWriteError(`patch.${String(key)}`, 'unknown import patch field; expected project or name');
+    }
+    fields.push(key);
+  }
+  const checked: ImportPatch = Object.create(null);
+  for (const field of fields) {
+    const entry = value[field];
+    requireString(entry, `patch.${field}`);
+    checked[field] = entry;
+  }
+  return checked;
 }
 
 function separators(text: string, declaration: ImportDeclaration) {
