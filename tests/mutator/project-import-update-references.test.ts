@@ -269,10 +269,19 @@ it.each([false, true])('row 24 counts only effective contributions (declared tag
 });
 
 it('row 24 permits a contribution whose endpoints follow the replaced occurrence', async () => {
-  const files = { ...sources, [a]: sources[a] + 'model { client -> remote extend client -> remote { #active } }\n' };
+  const relation = '\nmodel { client -> remote }\n';
+  const files = {
+    ...sources, [a]: sources[a] + 'model { extend client -> remote { #active } }\n',
+    [b]: importP + relation, [c]: importQ + relation,
+  };
   const expected = { ...files, [a]: files[a].replace(importP, importQ) };
-  expect(await relationTags(files)).toEqual(['active']);
-  expect(await relationTags(expected)).toEqual(['active']);
+  const receivers = async (source: Record<string, string>) => {
+    const { app } = await nativeLogicalProjects(source, projects(source));
+    expect(app?.relations).toHaveLength(2);
+    return app!.relations.filter(relation => relation.tags?.includes('active')).map(({ file, offset }) => ({ file, offset }));
+  };
+  expect(await receivers(files)).toEqual([{ file: b, offset: files[b].indexOf('client -> remote') }]);
+  expect(await receivers(expected)).toEqual([{ file: c, offset: files[c].indexOf('client -> remote') }]);
   const block = (entry: Awaited<ReturnType<typeof native>>[number]) => entry.role === 'extend-relationship-endpoint' && entry.text === 'remote';
   expect((await native(files)).find(block)).toMatchObject({ declaration: { file: p } });
   expect((await native(expected)).find(block)).toMatchObject({ declaration: { file: q } });
