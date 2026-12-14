@@ -97,6 +97,8 @@ const Y = 'tag is #y';
 describe('the whole where (row 16)', () => {
   it('adds a where after the expression', () => {
     expectWritten('s', A, `s where ${A}`, tag('a'));
+    // A written `where` without a condition takes the condition after its keyword.
+    expectWritten('s where', A, `s where ${A}`, tag('a'));
   });
 
   it('adds a where after the expression and before the with', () => {
@@ -110,6 +112,10 @@ describe('the whole where (row 16)', () => {
   it('removes the condition with its keyword', () => {
     expectWritten(`s where ${A}`, null, 's', undefined);
     expectWritten(`s where ${A} with { title 'S' }`, null, "s with { title 'S' }", undefined);
+    // An item without a where: nothing to remove, nothing written.
+    const m = LikeC4Mutator.fromFiles(at('s'));
+    expect(patchWhere(m, null)).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual(at('s'));
   });
 
   it.each([`${A} and`, `${A}, b`, `${A} )`, ''])('rejects %j, which is not exactly one condition, on patch.where', (text) => {
@@ -129,6 +135,8 @@ describe('node edits by the read paths (row 17)', () => {
 
   it('replaces the operand of a not', () => {
     expectWritten(`s where not ${A}`, { at: [0], replace: B }, `s where not ${B}`, { not: tag('b') });
+    // The same in a relation predicate.
+    expectWritten(`s -> q where not ${A}`, { at: [0], replace: B }, `s -> q where not ${B}`, { not: tag('b') });
   });
 
   it('replaces an operand of a flat list with a same-operator list, and the next path addresses the shifted operand', () => {
@@ -153,6 +161,10 @@ describe('node edits by the read paths (row 17)', () => {
     expectWritten(`s where ${A} and ${B}`, { at: [1], add: X, operator: 'and', position: 'after' }, `s where ${A} and ${B} and ${X}`, {
       and: [tag('a'), tag('b'), tag('x')],
     });
+    // A comment between the operand and its connector stays with the operand.
+    expectWritten(`s where ${A} /* c */ and ${B}`, { at: [0], add: X, operator: 'and', position: 'after' }, `s where ${A} /* c */ and ${X} and ${B}`, {
+      and: [tag('a'), tag('x'), tag('b')],
+    });
   });
 
   it('adds with another operator as a new group of two', () => {
@@ -174,12 +186,18 @@ describe('written chains, connectors and comments (row 18)', () => {
     expect(readWhere(m)).toEqual({ or: [meta('a'), { and: [meta('b'), meta('c')] }] });
     expectWritten(item, { at: [1, 0], remove: true }, 's where metadata.a or metadata.c', { or: [meta('a'), meta('c')] });
     expectWritten(item, { at: [1, 1], remove: true }, 's where metadata.a or metadata.b', { or: [meta('a'), meta('b')] });
+    // An and chain as the left operand of an or: its connector, not the or.
+    expectWritten('s where metadata.a and metadata.b or metadata.c', { at: [0, 1], remove: true }, 's where metadata.a or metadata.c', {
+      or: [meta('a'), meta('c')],
+    });
   });
 
   it('takes the connector of the operand\'s own chain inside written parentheses', () => {
     const item = 's where (metadata.a and metadata.b) and metadata.c';
     expectWritten(item, { at: [1], remove: true }, 's where (metadata.a) and metadata.c', { and: [meta('a'), meta('c')] });
     expectWritten(item, { at: [0], remove: true }, 's where (metadata.b) and metadata.c', { and: [meta('b'), meta('c')] });
+    // The operand after the written group takes the connector outside it.
+    expectWritten(item, { at: [2], remove: true }, 's where (metadata.a and metadata.b)', { and: [meta('a'), meta('b')] });
   });
 
   it.each([
@@ -193,6 +211,9 @@ describe('written chains, connectors and comments (row 18)', () => {
 
   it('a comment before a removed first operand goes with it (review W2-C5)', () => {
     expectWritten('s where /* to a */ metadata.a and metadata.b', { at: [0], remove: true }, 's where metadata.b', meta('b'));
+    // A comment right against the operand goes too; one before `where` is not the operand's.
+    expectWritten('s where /* to a */metadata.a and metadata.b', { at: [0], remove: true }, 's where metadata.b', meta('b'));
+    expectWritten('s /* s */ where metadata.a and metadata.b', { at: [0], remove: true }, 's /* s */ where metadata.b', meta('b'));
     expectWritten('s where (/* to a */ metadata.a and metadata.b) and metadata.c', { at: [0], remove: true }, 's where (metadata.b) and metadata.c', {
       and: [meta('b'), meta('c')],
     });
@@ -200,6 +221,10 @@ describe('written chains, connectors and comments (row 18)', () => {
 
   it('takes a block comment before the removed connector with it', () => {
     expectWritten('s where (metadata.a /* to b */ and metadata.b) and metadata.c', { at: [1], remove: true }, 's where (metadata.a) and metadata.c', {
+      and: [meta('a'), meta('c')],
+    });
+    // The same in a chain of three written without parentheses.
+    expectWritten('s where metadata.a and metadata.b /* to b */ and metadata.c', { at: [1], remove: true }, 's where metadata.a and metadata.c', {
       and: [meta('a'), meta('c')],
     });
   });
@@ -228,16 +253,54 @@ describe('parentheses only where US-3 needs them (row 19)', () => {
     expectWritten(`s where not ${A}`, { at: [], add: C, operator: 'and', position: 'after' }, `s where (not ${A}) and ${C}`, {
       and: [{ not: tag('a') }, tag('c')],
     });
+    // A written not takes parentheses only when a connector follows it.
+    const ab = `s where ${A} and ${B}`;
+    expectWritten(ab, { at: [0], replace: `not ${X}` }, `s where (not ${X}) and ${B}`, { and: [{ not: tag('x') }, tag('b')] });
+    expectWritten(ab, { at: [1], replace: `not ${X}` }, `s where ${A} and not ${X}`, { and: [tag('a'), { not: tag('x') }] });
+    expectWritten(ab, { at: [0], add: `not ${X}`, operator: 'and', position: 'before' }, `s where (not ${X}) and ${A} and ${B}`, {
+      and: [{ not: tag('x') }, tag('a'), tag('b')],
+    });
+    expectWritten(ab, { at: [1], add: `not ${X}`, operator: 'or', position: 'after' }, `s where ${A} and (${B} or not ${X})`, {
+      and: [tag('a'), { or: [tag('b'), { not: tag('x') }] }],
+    });
+    expectWritten(`s where ${A}`, { at: [], add: `not ${X}`, operator: 'or', position: 'before' }, `s where (not ${X}) or ${A}`, {
+      or: [{ not: tag('x') }, tag('a')],
+    });
+    expectWritten('s where (metadata.a) and metadata.c', { at: [0], add: 'not metadata.x', operator: 'and', position: 'after' }, 's where (metadata.a and not metadata.x) and metadata.c', {
+      and: [meta('a'), { not: meta('x') }, meta('c')],
+    });
+    // A last-operand not that gets a following sibling; one that gets a sibling before it stays bare.
+    expectWritten(`s where ${B} and not ${A}`, { at: [1], add: C, operator: 'and', position: 'after' }, `s where ${B} and (not ${A}) and ${C}`, {
+      and: [tag('b'), { not: tag('a') }, tag('c')],
+    });
+    expectWritten(`s where ${B} and not ${A}`, { at: [1], add: X, operator: 'and', position: 'before' }, `s where ${B} and ${X} and not ${A}`, {
+      and: [tag('b'), tag('x'), { not: tag('a') }],
+    });
+    // A not in its own written parentheses keeps them for itself; the sibling goes outside.
+    expectWritten(`s where (not ${A}) and ${B}`, { at: [0], add: X, operator: 'and', position: 'after' }, `s where (not ${A}) and ${X} and ${B}`, {
+      and: [{ not: tag('a') }, tag('x'), tag('b')],
+    });
   });
 
   it('an or that becomes an operand of an and, inside written parentheses', () => {
     expectWritten(`s where (${A} and ${B}) and ${C}`, { at: [0], add: X, operator: 'or', position: 'after' }, `s where ((${A} or ${X}) and ${B}) and ${C}`, {
       and: [{ or: [tag('a'), tag('x')] }, tag('b'), tag('c')],
     });
+    // A root or gets parentheses for a new and group unless they are written already.
+    const tree: ViewWhereCondition = { and: [{ or: [tag('a'), tag('b')] }, tag('x')] };
+    expectWritten(`s where (${A} or ${B})`, { at: [], add: X, operator: 'and', position: 'after' }, `s where (${A} or ${B}) and ${X}`, tree);
+    expectWritten(`s where ${A} or ${B}`, { at: [], add: X, operator: 'and', position: 'after' }, `s where (${A} or ${B}) and ${X}`, tree);
   });
 
   it('a replacement or in an and place', () => {
     expectWritten(`s where ${A} and ${B}`, { at: [1], replace: `${X} or ${Y}` }, `s where ${A} and (${X} or ${Y})`, {
+      and: [tag('a'), { or: [tag('x'), tag('y')] }],
+    });
+    // A replacement in written parentheses of its own takes none; one that only starts with a pair does.
+    expectWritten(`s where ${A} and ${B}`, { at: [1], replace: `(${X} or ${Y})` }, `s where ${A} and (${X} or ${Y})`, {
+      and: [tag('a'), { or: [tag('x'), tag('y')] }],
+    });
+    expectWritten(`s where ${A} and ${B}`, { at: [1], replace: `(${X}) or ${Y}` }, `s where ${A} and ((${X}) or ${Y})`, {
       and: [tag('a'), { or: [tag('x'), tag('y')] }],
     });
   });
@@ -254,6 +317,8 @@ describe('parentheses only where US-3 needs them (row 19)', () => {
 
   it('the only survivor keeps its parentheses and those of the group', () => {
     expectWritten(`s where (${A} or ${B}) and ${C}`, { at: [0, 1], remove: true }, `s where (${A}) and ${C}`, { and: [tag('a'), tag('c')] });
+    // The survivor under a not reads as the not of it.
+    expectWritten(`s where not (${A} or ${B})`, { at: [0, 1], remove: true }, `s where not (${A})`, { not: tag('a') });
   });
 
   it.each([
@@ -287,6 +352,8 @@ describe('leaf patches (row 20)', () => {
     [{ value: false }, 's where metadata.k = false', { field: 'metadata', key: 'k', operator: '=', value: 'false' }],
     [{ value: 'false' }, "s where metadata.k = 'false'", { field: 'metadata', key: 'k', operator: '=', value: 'false' }],
     [{ value: null }, 's where metadata.k', meta('k')],
+    // A metadata value keeps a leading #.
+    [{ value: '#w' }, "s where metadata.k = '#w'", { field: 'metadata', key: 'k', operator: '=', value: '#w' }],
   ] as const)('patches a metadata comparison with %j', (leaf, after, tree) => {
     expectWritten("s where metadata.k = 'v'", { at: [], ...leaf } as WherePatch, after, tree as ViewWhereCondition);
   });
@@ -304,10 +371,16 @@ describe('leaf patches (row 20)', () => {
     expectWritten(`s where ${A}`, { at: [], operator: 'is not' }, 's where tag is not #a', tag('a', 'is not'));
     expectWritten(`s where ${A}`, { at: [], value: 'b' }, `s where ${B}`, tag('b'));
     expectWritten('s where tag is not #a', { at: [], operator: 'is', value: 'c' }, `s where ${C}`, tag('c'));
+    // One leading # of a tag name is the reference's own (formatTag).
+    expectWritten(`s where ${A}`, { at: [], value: '#b' }, `s where ${B}`, tag('b'));
   });
 
   it('adds a comparison to a key-only metadata leaf with both fields', () => {
     expectWritten('s where metadata.k', { at: [], operator: '=', value: 'v' }, "s where metadata.k = 'v'", { field: 'metadata', key: 'k', operator: '=', value: 'v' });
+    // value: null of a key-only leaf has no comparison to remove: nothing is written.
+    const m = LikeC4Mutator.fromFiles(at('s where metadata.k'));
+    expect(patchWhere(m, { at: [], value: null })).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual(at('s where metadata.k'));
   });
 
   it.each([
@@ -317,6 +390,7 @@ describe('leaf patches (row 20)', () => {
     [`s where ${A}`, { value: null }, 'patch.where.value'],
     [`s where ${A}`, { operator: null }, 'patch.where.operator'],
     [`s where ${A}`, {}, 'patch.where'],
+    ["s where metadata.k = 'v'", { operator: null }, 'patch.where.operator'],
   ] as const)('rejects %s with %j on %s', (item, leaf, field) => {
     expectRejected(item, { at: [], ...leaf } as WherePatch, field);
   });
@@ -332,6 +406,7 @@ describe('rejections of a node edit (row 21)', () => {
     ['removing the only operand of a not', `s where not ${A}`, { at: [0], remove: true }, 'patch.where.at'],
     ['a path that names no node', `s where ${A} and ${B}`, { at: [5], replace: C }, 'patch.where.at'],
     ['a path below a leaf', `s where ${A} and ${B}`, { at: [0, 0], replace: C }, 'patch.where.at'],
+    ['a path two levels below a leaf', `s where ${A} and ${B}`, { at: [0, 0, 0], replace: C }, 'patch.where.at'],
     ['a leaf patch of a list', `s where ${A} and ${B}`, { at: [], value: 'c' }, 'patch.where.at'],
     ['a leaf patch of a not', `s where not ${A}`, { at: [], operator: 'is' }, 'patch.where.at'],
     ['a replace that is not one condition', `s where ${A} and ${B}`, { at: [0], replace: `${C} and` }, 'patch.where.replace'],
@@ -341,6 +416,8 @@ describe('rejections of a node edit (row 21)', () => {
     ['an undeclared tag in an add', `s where ${A}`, { at: [], add: 'tag is #nope', operator: 'and', position: 'after' }, 'patch.where.add'],
     ['an undeclared tag in a value', `s where ${A}`, { at: [], value: 'nope' }, 'patch.where.value'],
     ['an undeclared kind in a value', 's where kind is service', { at: [], value: 'nokind' }, 'patch.where.value'],
+    ['a boolean value of a kind leaf', 's where kind is service', { at: [], value: true }, 'patch.where.value'],
+    ['a kind value that is not one name', 's where kind is service', { at: [], value: 'queue ' }, 'patch.where.value'],
     ['a source leaf in an element predicate', `s where ${A}`, { at: [], replace: 'source.tag is #a' }, 'patch.where.replace'],
     ['a target leaf added to an element predicate', `s where ${A}`, { at: [], add: 'target.kind is queue', operator: 'and', position: 'after' }, 'patch.where.add'],
   ] as const)('%s', (_, item, where, field) => {
