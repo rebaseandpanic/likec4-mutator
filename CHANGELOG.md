@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add, replace and remove one item of an `include` or `exclude` rule of a view, at any depth, or of a predicate group or dynamic predicate group, through the SDK (`addViewRuleItem`, `updateViewRuleItem`, `removeViewRuleItem`, `addGlobalRuleItem`, `updateGlobalRuleItem`, `removeGlobalRuleItem`), CLI (`add-view-rule-item`, …) or batch. Items are addressed by their read index; list edits keep the comments of the other items, an authored trailing comma and empty positions; every new item is checked as an item of a new rule at that place, and a container in a file that is not editable is rejected on `rule` / `name` or `address` before any other address. [Writing rule items](docs/guides/view-rules.md#writing-rule-items) (lc4m-15.65, lc4m-64.2.2.1, lc4m-64.2.2.2, lc4m-64.2.2.3, lc4m-64.2.3.3, lc4m-64.2.3.10)
+- Edit the `where` condition of a rule item through `updateViewRuleItem` / `updateGlobalRuleItem` with `patch.where`: set, replace or remove the whole condition, or replace, remove or add one node by the read's path, or patch a leaf's operator and value; one connector of the operand's own written group goes with a removed operand, and parentheses are added only where the meaning needs them. [Writing rule items](docs/guides/view-rules.md#writing-rule-items) (lc4m-15.66, lc4m-64.2.2.1, lc4m-64.2.2.2, lc4m-64.2.3.1, lc4m-64.2.3.3, lc4m-64.2.3.10)
+- Patch the `with { … }` properties of a rule item with `patch.with`: a value rewrites the effective assignment of a field, `null` removes every assignment, `style` merges per field, and the ` with { … }` wrapper is created and removed with its properties. [Writing rule items](docs/guides/view-rules.md#writing-rule-items) (lc4m-15.68, lc4m-64.2.2.1, lc4m-64.2.2.2, lc4m-64.2.3.2, lc4m-64.2.3.3, lc4m-64.2.3.10)
+
 ## [0.22.0] - 2026-12-13
 
 ### Added

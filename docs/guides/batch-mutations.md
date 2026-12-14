@@ -385,6 +385,9 @@ Every view write of the library is an op with the same fields as its arguments â
 | `updateViewRule` | `address`, `patch` (see [Writing rules](view-rules.md#writing-rules): `kind` and only the fields of that kind; `null` removes) |
 | `moveViewRule` | `from` `{ index?, path?, text? }`, `to` (a boundary path) |
 | `removeViewRule` | `address` |
+| `addViewRuleItem` | `rule` `{ index?, path?, text? }`, `item` (the text of one predicate item), `before` `{ index, text? }` (see [Writing rule items](view-rules.md#writing-rule-items)) |
+| `updateViewRuleItem` | `address` `{ index?, path?, text?, item: { index, text? } }`, `patch` `{ expression?, where?, with? }` |
+| `removeViewRuleItem` | `address` `{ index?, path?, text?, item: { index, text? } }` |
 | `renameView` | `newId`; `id` is a view id only (an unnamed view has none to rename); prints `  renameView: renamed '<id>' to '<newId>'` (see [Renaming views](views.md#renaming-views)) |
 | `moveView` | Required `file`; `folder` (a string, or `null` for a block without folder; omitted keeps the current block's folder); `id` is a view id or an unnamed view's address. For an unnamed view prints `address: <file> #<occurrence>`, its address after the move, which later steps use (see [Moving views to another file](views.md#moving-views-to-another-file)) |
 | `removeView` | `cascade` (boolean) |
@@ -401,6 +404,8 @@ Every view write of the library is an op with the same fields as its arguments â
 Flow mutations use the same nested shapes as the library. A stale retitle guard is reported as `mutations[i].address.text`. A title or payload problem identifies its own field, for example `mutations[i].flow.parts[0].statements[1].source`.
 
 Later mutations address the tree produced by the preceding mutations. Moving a branch from `[0]` to the alternative boundary at `[1, 0]` places the branch at `[0, 0]`. A later patch can address the branch's first step at `[0, 0, 0]`. A stale move guard identifies `mutations[i].from.text`. The index of a malformed component is retained, for example `mutations[i].from.path[1]`, `mutations[i].to[1]` or `mutations[i].address.path[1]`. A destination that suppresses a previously computed step rejects on `mutations[i].to`. [Shared flow example](dynamic-view-steps.md#edit-the-same-flow-from-the-library-json-or-cli) Â· [Error fields](dynamic-view-steps.md#error-fields)
+
+The item ops take every SDK argument as a field under its SDK name, and the SDK's `opts.before` as the top-level `before`: `{ "op": "addViewRuleItem", "id": "appView", "rule": { "index": 0 }, "item": "app.cache", "before": { "index": 1 } }`. A rejection names the same field path as the SDK under `mutations[i].`, a value inside a recognised `where` form on its own field (`mutations[i].patch.where.position`, `mutations[i].patch.where.operator`, `mutations[i].patch.where.value`) and a non-object `with` style on `mutations[i].patch.with.style`; only a shape that is none of the forms is rejected on `mutations[i].patch.where` or `mutations[i].patch.with`.
 
 The `views` block ops address a block instead of a view: `block` `{ file, index }` in place of `id` (see [View folders and views blocks](views.md#view-folders-and-views-blocks)):
 
@@ -422,6 +427,9 @@ The global ops name a definition by `name` (see [Global block](view-rules.md#glo
 | `addGlobalRule` | `type`, `name`, `rule`, `before` `{ index, text? }` |
 | `updateGlobalRule` | `type`, `name`, `address` `{ index, text? }`, `rule` (a whole predicate, or a `style` patch in a style group) |
 | `removeGlobalRule` | `type`, `name`, `address` |
+| `addGlobalRuleItem` | `type` (`predicateGroup` or `dynamicPredicateGroup`), `name`, `rule` `{ index, text? }`, `item`, `before` `{ index, text? }` |
+| `updateGlobalRuleItem` | `type`, `name`, `address` `{ index, text?, item: { index, text? } }`, `patch` `{ expression?, where?, with? }` |
+| `removeGlobalRuleItem` | `type`, `name`, `address` `{ index, text?, item: { index, text? } }` |
 | `renameGlobal` | `type`, `name`, `newName` |
 | `removeGlobal` | `type`, `name`, `cascade` (boolean) |
 

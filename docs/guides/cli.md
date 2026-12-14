@@ -104,6 +104,9 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `moveViewRule` | `move-view-rule` |
 | `replaceViewRule` | `replace-view-rule` |
 | `removeViewRule` | `remove-view-rule` |
+| `addViewRuleItem` | `add-view-rule-item` |
+| `updateViewRuleItem` | `update-view-rule-item` |
+| `removeViewRuleItem` | `remove-view-rule-item` |
 | `updateViewsBlock` | `update-views-block` |
 | `addViewsBlockStyle` | `add-views-block-style` |
 | `updateViewsBlockStyle` | `update-views-block-style` |
@@ -116,6 +119,9 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `addGlobalRule` | `add-global-rule` |
 | `updateGlobalRule` | `update-global-rule` |
 | `removeGlobalRule` | `remove-global-rule` |
+| `addGlobalRuleItem` | `add-global-rule-item` |
+| `updateGlobalRuleItem` | `update-global-rule-item` |
+| `removeGlobalRuleItem` | `remove-global-rule-item` |
 | `renameGlobal` | `rename-global` |
 | `removeGlobal` | `remove-global` |
 | `addViewFlow` | `add-view-flow` |
@@ -203,6 +209,16 @@ For logical relationships, pass a JSON object with `--identity`, for example `--
 Use `update-relationship --navigate-to checkout` to choose one uniquely declared dynamic view, or `--unset-navigate-to` to clear all authored navigation. `get-relationships --json` includes the written reference and its resolved target.
 
 Use `--address '{"file":"deploy/production east.c4","occurrence":2}'` on deployment relationship update and remove with the original endpoint and match flags. An ambiguity lists addresses and marks read-only candidates.
+
+The rule item commands take their object arguments as JSON: `--rule`, `--address`, `--before` and `--patch`; `--item` is the item's text, taken literally, and `--type` / `--name` name a global group. The view is `--id` or `--view-address`, as for the other view writes. [Writing rule items](view-rules.md#writing-rule-items)
+
+```bash
+likec4-mutator add-view-rule-item --dir ./c4 --id index --rule '{"index":0}' --item 'cloud.db' --before '{"index":1}'
+likec4-mutator update-view-rule-item --dir ./c4 --id index --address '{"index":0,"item":{"index":1}}' --patch '{"where":{"at":[],"add":"tag is #next","operator":"and","position":"after"}}'
+likec4-mutator remove-global-rule-item --dir ./c4 --type predicateGroup --name services --address '{"index":0,"item":{"index":0}}'
+```
+
+An error names a field inside a JSON flag as `--<flag>.<field>`, for example `Error: --address.item.index: …` or `Error: --patch.where.operator: …`. This is the CLI's text form of the nested field path (the same path the SDK reports as `address.item.index` and `apply` as `mutations[i].address.item.index`), not a flag: there is no `--address.item.index` option.
 
 Nested `TextInput` values go directly into their JSON flag, for example `--metadata '{"enabled":false,"owners":[{"md":"**Ops**"}]}'` or `--rule '{"kind":"style","targets":"*","style":{"sizing":"fixed"},"notation":{"md":"**Services**"}}'`. The ordinary scalar flags remain literal, including JSON-looking text. Tagged flags are available only on eligible scalar fields. A flag given twice takes its last value. A value that does not fit its encoding (invalid JSON, a wrong shape, `yes` for `true`), a missing required field, an unknown flag, or a field the library rejects fails the command with exit code 1, the reason on stderr and nothing written. A rejected field carries the detail `apply` gives, with the flag in place of the mutation path:
 

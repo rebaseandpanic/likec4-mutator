@@ -68,6 +68,82 @@ mutator.removeViewRule('appView', { path: [2, 0] });
 - **Patch** — `updateViewRule(id, address, patch)` changes a rule in place, its `patch.kind` the kind of the rule at the address: a `style`'s `targets` replaced, its `style` merged per field (`null` removes a field; removing the last one leaves `{ }`), its `notation` replaced (`null` removes it); a `group`'s `title`, `color`, `border`, `opacity` replaced (`null` removes; a new prop goes before the group's rules); a `rank`'s `value` replaced (`null` removes it: LikeC4 then uses `same`) and `targets` replaced; an `includeAncestors`'s `value`; a global reference's `name`. Every other byte of the rule — comments, separators such as `opacity: 40%;`, field order, `sizing` — is kept. Each patched value is checked as for `addViewRule`, the `rank same` parent check on the patched value and targets included; an `include` / `exclude` is replaced instead (`patch.kind`), an `autoLayout` written with `updateView`; a field of another kind is rejected on `patch.<field>`.
 - **Rejected**, with nothing changed: an `id` that names no view or a view declared more than once (`id`), an address miss (`id.file`, `id.occurrence`; an unnamed view is selected by its address, see [Views](views.md)); an address out of range, through a rule that is not a group, with `index` and `path` naming different rules, or with a `text` that does not match (`address.index`, `address.path`, `address.text`, likewise `before.*`, `into.*`); a kind the place does not take, `autoLayout` included (`rule.kind`, `rule.rules[i].kind` inside a group); the rule's values (`rule.expression`, `rule.targets`, `rule.style.<field>`, `rule.color` / `rule.border` / `rule.opacity`, `rule.value`, `rule.name`, `rule.notation`, `rule.title`).
 
+### Writing rule items
+
+`addViewRuleItem(id, rule, item, opts?)`, `updateViewRuleItem(id, address, patch)` and `removeViewRuleItem(id, address)` edit one item of an `include` or `exclude` rule in place and return `{ changedFiles }`; the rest of the rule and of the file keeps its bytes. The rule is addressed as for `replaceViewRule` (`{ index?, path?, text? }`, at any depth), an item by `item: { index, text? }` added to it: `index` is the 0-based position in the item list `getView` reports (`rules[i].items`), `text`, when given, must equal the item's text as read. A trailing comma and an empty position (`a,, b`) are not items and take no index. Two items of the same text are told apart by their index.
+
+- **Add** — `item` is the text of exactly one predicate item: an element or relation expression with an optional `where` and an optional `with`. It is written at the end of the rule, or before the item at `opts.before` (`{ index, text? }`).
+- **Update** — `patch` has at least one of `expression`, `where` and `with`:
+  - `expression` replaces the item's expression alone and keeps its `where` and `with`. It is exactly one expression, without `where` or `with`.
+  - `where` edits the condition (below).
+  - `with` patches the `with { … }` properties (below).
+- **Remove** — removes the item. The last item of a rule is not removed (`address.item`). Remove the rule with `removeViewRule`.
+
+List edits follow one rule:
+
+- The changed part is the item and one comma: the comma after it, or the comma before it for the last item.
+- A comment belongs to the item it precedes on the same or following lines. A comment between an item and the comma after it belongs to that item.
+- Removing an item takes its own comments and keeps every other item's comments. That includes a comment between the removed item and the next one when it precedes that next item:
+  - `a, b, /* to c */ c` without `b` is `a, /* to c */ c`;
+  - `a, /* to b */ b, c` without `b` is `a, c`.
+- An authored trailing comma stays a trailing comma:
+  - `a, b,` without `b` is `a,`;
+  - an add at the end writes before the trailing comma;
+  - replacing the last item keeps the trailing comma.
+- An authored empty position is kept: `a,, b, c` without `c` is `a,, b`.
+- At the list boundary, removing the first or last item also takes the empty positions next to it: `a,, b` without `a` is `b`, and without `b` is `a`.
+- No write creates a leading, doubled or new trailing comma.
+- A `//` comment keeps its line break, so the next comma, item or rule never ends up inside it.
+
+**`where`.** The condition tree and its paths are the read's (`items[i].where`): same-operator `and` / `or` chains are flattened as LikeC4 flattens them, across written parentheses too; `[]` is the root, `[i]` the operand `i` of the root list, `[0]` the operand of a `not`. `where` is one of:
+
+- `'kind is service'` — sets or replaces the whole condition with exactly one condition, written after the expression and before any `with`; `null` removes it with its keyword;
+- `{ at, replace }` — replaces the node at `at` (the root included) by one condition;
+- `{ at, remove: true }` — removes an operand of an `and` / `or` list with one connector of its innermost written group (the connector after it, or before it for the last operand), never one outside written parentheses: `(metadata.a and metadata.b) and metadata.c` without `b` is `(metadata.a) and metadata.c`. A comment between the operand and its connector goes with them; a comment before a surviving operand stays; a sole survivor keeps its parentheses and the group's. The root and the only operand of a `not` are not removed (`patch.where.at`): use `where: null`, or replace the `not` through its own path;
+- `{ at, add, operator, position }` — adds a condition `before` or `after` the node at `at`: with the operator of the node's list it joins the list; with the other operator the node and the new condition become a group of two;
+- `{ at, operator?, value? }` — patches a leaf: `operator` one of `=`, `!=`, `is`, `is not`; `value` a tag or kind name (without `#`) or a metadata value, a string written quoted or a boolean written bare (`false` and `'false'` differ). A value-only patch keeps an authored `==` / `!==`. A metadata `value: null` removes the comparison and keeps the key (not together with an `operator`); a key-only metadata leaf takes both fields; on a tag or kind leaf neither field is `null`.
+
+Parentheses are added only where the meaning needs them: around a `not` that gets a following sibling (`(not tag is #a) and tag is #c`), around an `or` that becomes an operand of an `and`, and around a replacement whose top-level operator binds looser than its place (`a and (x or y)`). Existing parentheses and operator spellings are kept, and an operand inside written parentheses that gains a neighbour is written inside them. A name a leaf patch writes is a reference as an authored one: `renameTag` / `renameKind` rewrite it and `removeTag` / `removeKind` reject while it is used, for element, deployment node and relationship kinds by their role.
+
+**`with`.** A `WithPatch` object of the fields `title`, `description`, `technology`, `notes`, `notation` (`TextInput`), `navigateTo` (a view id), `multiple` (a relation item; an element's `multiple` is a style field) and `style`, each a value or `null`. `style` merges per field: `color`, `shape`, `border`, `opacity`, `icon`, `iconColor`, `iconSize`, `iconPosition`, `multiple`, `size`, `padding`, `textSize`, `sizing` on an element item; `color`, `line`, `head`, `tail` on a relation item. A value rewrites the effective — last — assignment of its field and keeps its key, so `with { summary 'a' description 'b' }` patched with `description` rewrites `description 'b'` (an element's `summary` and `description` are one field); `null` removes every assignment of the field. `style.icon` leaves exactly one `icon`; a patch of other fields keeps an authored duplicate. A new property goes after the last one, in the body's one-line or multi-line form; a value on an item without `with` writes ` with { … }`; removing the last property removes the whole ` with { … }`; a `null` of an absent field changes nothing. A one-line literal stays one-line while its value fits, and a value with a line break moves to the multi-line Markdown form. Empty plain `title`, `description`, `notes` are written; an empty `{ md }` `title`, `technology` or `notation` and an empty element `notation` are rejected on their field, as LikeC4 would show another value.
+
+**Checks.** A new item, a new expression and every written value are checked as an item of a new rule of that kind at that place — references in the view's scope (a global group's in the global scope), declared kinds, tags, colors and icons, a `navigateTo` of the right view type, no `with` in an `exclude`, in a deployment view or on `*` / `element.kind` / `element.tag` in a dynamic view or a dynamic predicate group, no relation predicate there. Parts the write does not touch are not re-judged: an authored item a new write would reject stays as written beside an add, a replace or a remove. An expression change re-checks the kept `where` and `with` against the new expression class, on `patch.expression`; a field written for the wrong class is rejected on its own field. A write that changes nothing returns `changedFiles: []`. CRLF line endings, a BOM and the multi-line literals of other rules keep their bytes.
+
+**Order of the checks.** The input form first — as `apply` checks the whole batch before it reads a file — so a malformed input is rejected on its own field even in a file that is not editable; then the view (`id`) or global definition (`type`, `name`); then whether its file is editable, rejected on `rule` (`name` for a global group) for an add and on `address` for an update or remove; only then the rule and item addresses, their `text` guards and the values. In a read-only file a well-formed input with a stale guard or a bad value is therefore rejected on the container field.
+
+```typescript
+// appView: include app.api, app.db
+mutator.addViewRuleItem('appView', { index: 0 }, 'app.cache with { color amber }', { before: { index: 1 } });
+// include app.api, app.cache with { color amber }, app.db
+mutator.updateViewRuleItem('appView', { index: 0, item: { index: 1 } }, { expression: 'app.queue', where: 'tag is #next', with: { style: { color: null, shape: 'queue' } } });
+// include app.api, app.queue where tag is #next with { shape queue }, app.db
+mutator.updateViewRuleItem('appView', { index: 0, item: { index: 1, text: 'app.queue where tag is #next with { shape queue }' } }, { where: { at: [], add: 'kind is service', operator: 'and', position: 'after' } });
+// include app.api, app.queue where tag is #next and kind is service with { shape queue }, app.db
+mutator.removeViewRuleItem('appView', { index: 0, item: { index: 0 } });
+// include app.queue where tag is #next and kind is service with { shape queue }, app.db
+```
+
+- **Rejected**, with nothing changed:
+  - `id` as for `replaceViewRule` (`id`, `id.file`, `id.occurrence`).
+  - The rule address (`rule.index`, `rule.path`, `rule.text` for an add; `address.index`, `address.path`, `address.text` for an update or remove).
+  - A rule without items — `style`, `group`, `rank`, `autoLayout`, a global reference — is rejected on `rule` for an add and on `address` for an update or remove.
+  - The item address (`address.item.index`, `address.item.text`) and removing the last item (`address.item`).
+  - `before.index`, `before.text`.
+  - An item that is not exactly one item, or that the place does not accept (`item`).
+  - An empty patch (`patch`).
+  - An expression that is not exactly one expression or that carries `where` / `with` (`patch.expression`).
+  - The `where` forms:
+    - `patch.where` — a text that is not exactly one condition, or a shape that is none of the forms;
+    - `patch.where.at` — a path that names no node, a leaf patch of a node that is not a leaf, or removing the root or a `not`'s only operand;
+    - `patch.where.replace` / `patch.where.add` — a text that is not one condition, or an undeclared name;
+    - `patch.where.operator`, `patch.where.value`, `patch.where.position` — a value out of its form, or an undeclared name in a `value`.
+    - A `source.` / `target.` leaf in an element predicate is rejected on the field that writes it.
+  - The `with` patch:
+    - `patch.with` — an empty patch, or a `with` patch at a place that takes no `with`, even for a field;
+    - `patch.with.<field>` — an unknown field, a field of the other class, or a value LikeC4 would not keep;
+    - `patch.with.style` — a style that is not a non-empty object;
+    - `patch.with.style.<field>` — an unknown style field, a style field of the other class, or an undeclared color or icon.
+
 ## Reading globals
 
 `getGlobals()` returns the definitions of every `global { }` block in four lists — `predicateGroups`, `dynamicPredicateGroups`, `styles`, `styleGroups` — each in LikeC4 document order, then source order.  Each definition has its `name`, `file`, `sourceRange` and `declarationCount`:
@@ -124,3 +200,11 @@ mutator.updateGlobalStyle('accent', { style: { color: 'red', opacity: null } });
 ```
 
 - **Rejected**, with nothing changed: a name that is not one identifier or is already used in its namespace (`name`); an empty definition — a group without rules or a style without targets, which LikeC4 drops silently and whose references it ignores (`predicates`, `styles`, `targets`); a rule kind the group does not take — `exclude` in a dynamic predicate group, anything but `style` in a style group (`predicates[i].kind`, `styles[i].kind`); the values of a rule (`predicates[i].expression`, `styles[i].targets`, `styles[i].style.<field>`, …) or of a global style (`targets`, `style.<field>`, `notation`); a `file` that is not loaded (`file`).
+
+**Writing rule items.** The items of a predicate group's or a dynamic predicate group's rule are edited as those of a view rule ([Writing rule items](#writing-rule-items)), checked in the global scope: `addGlobalRuleItem(type, name, rule, item, opts?)` with `rule` `{ index, text? }` and `opts.before`, `updateGlobalRuleItem(type, name, address, patch)` and `removeGlobalRuleItem(type, name, address)` with `address` `{ index, text?, item: { index, text? } }`. A rule of a group has no `path`. `type` is `predicateGroup` or `dynamicPredicateGroup` (`style` and `styleGroup` are rejected on `type`); a name defined more than once is rejected on `name`; a definition in a file that is not editable is rejected on `name` for an add and on `address` for an update or remove, right after the definition is selected. A group's predicate may not name a deployment node, an instance or an element through an instance, whether a view uses the group or not. The rule address is rejected on `rule.index` / `rule.text` for an add and on `address.index` / `address.text` for an update or remove; the item, `before`, `patch` and `with` fields as for a view.
+
+```typescript
+mutator.addGlobalRuleItem('predicateGroup', 'services', { index: 0 }, 'app.cache');
+mutator.updateGlobalRuleItem('predicateGroup', 'services', { index: 0, item: { index: 1 } }, { where: 'tag is #next' });
+mutator.removeGlobalRuleItem('predicateGroup', 'services', { index: 0, item: { index: 0, text: 'app.*' } });
+```
