@@ -716,30 +716,10 @@ export function checkActivatedStep(
   workspace: WorkspaceIndex,
   field: string,
 ): void {
-  const endpoint = (node: ViewAstNode | undefined): string => resolveFqnRef(node?.modelElement);
   let previous: string | undefined;
   try {
     for (const { node } of statement.segments) {
-      const step = writtenStep(node);
-      const left = previous ?? endpoint(step.left);
-      const right = endpoint(step.right);
-      checkViewStep(view, {
-        source: step.backward ? right : left,
-        target: step.backward ? left : right,
-        direction: step.backward ? 'backward' : 'forward',
-        kind: step.kind,
-        kindForm: step.kindForm,
-        title: step.title,
-      }, resolver, workspace, field);
-      // Check every authored property occurrence, including values superseded later in the body.
-      const props = (node.custom as { props?: ViewAstNode[] } | undefined)?.props ?? [];
-      for (const prop of props) {
-        const values = activatedStepProperty(prop);
-        if (values) {
-          checkViewStep(view, { source: left, target: right, ...values }, resolver, workspace, field, new Set(Object.keys(values)));
-        }
-      }
-      previous = right;
+      previous = checkWrittenHop(view, previous, node, resolver, workspace, field);
     }
     if (statement.form === 'chain' && !resolver.stepContribution(view).intrinsic(statement)) {
       throw new InvalidWriteError(field, 'the written chain would not contribute to the computed view');
@@ -748,6 +728,33 @@ export function checkActivatedStep(
     if (error instanceof InvalidWriteError) throw new InvalidWriteError(field, error.detail);
     throw error;
   }
+}
+
+/** Check a written hop and return its resolved right endpoint for the next hop. */
+export function checkWrittenHop(
+  view: ViewDeclaration, sourceFqn: string | undefined, node: ViewAstNode, resolver: ViewReferenceResolver,
+  workspace: WorkspaceIndex, field: string,
+): string {
+  const step = writtenStep(node);
+  const left = sourceFqn ?? resolveFqnRef(step.left?.modelElement);
+  const right = resolveFqnRef(step.right?.modelElement);
+  checkViewStep(view, {
+    source: step.backward ? right : left,
+    target: step.backward ? left : right,
+    direction: step.backward ? 'backward' : 'forward',
+    kind: step.kind,
+    kindForm: step.kindForm,
+    title: step.title,
+  }, resolver, workspace, field);
+  // Check every authored property occurrence, including values superseded later in the body.
+  const props = (node.custom as { props?: ViewAstNode[] } | undefined)?.props ?? [];
+  for (const prop of props) {
+    const values = activatedStepProperty(prop);
+    if (values) {
+      checkViewStep(view, { source: left, target: right, ...values }, resolver, workspace, field, new Set(Object.keys(values)));
+    }
+  }
+  return right;
 }
 
 function activatedStepProperty(prop: ViewAstNode): Partial<ViewStepSpec> | undefined {

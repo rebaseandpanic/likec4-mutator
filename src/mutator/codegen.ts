@@ -871,17 +871,31 @@ export function formatStepText(
  */
 
 export function generateStep(opts: GenerateStepOpts, lineEnding: LineEnding = '\n'): string {
-  const { indent, source, target, direction = 'forward', kind, kindForm = 'bracket', style } = opts;
+  const { indent, source, target, direction = 'forward', kind } = opts;
   if (direction === 'backward' && kind) {
     throw new Error(`A backward step cannot have a relationship kind (got '${kind}'): LikeC4 has no connector for both`);
   }
-  let result: string;
-  if (direction === 'backward') result = `${indent}${target} <- ${source}`;
-  else if (!kind) result = `${indent}${source} -> ${target}`;
-  else if (kindForm === 'dot') result = `${indent}${source} .${kind} ${target}`;
-  else result = `${indent}${source} -[${kind}]-> ${target}`;
+  const endpoints = direction === 'backward' ? `${target} <- ${source}` : `${source}${chainHopTarget(opts)}`;
+  return indent + endpoints + stepTitleAndBody(opts, lineEnding);
+}
+
+type GenerateChainHopOpts = Omit<GenerateStepOpts, 'source' | 'direction'>;
+
+/** Append a written forward connector and its hop at the chain's statement indent. */
+export function generateChainHop(opts: GenerateChainHopOpts, lineEnding: LineEnding): string {
+  return chainHopTarget(opts) + stepTitleAndBody(opts, lineEnding);
+}
+
+function chainHopTarget({ target, kind, kindForm }: GenerateChainHopOpts): string {
+  const connector = kind ? (kindForm === 'dot' ? `.${kind}` : `-[${kind}]->`) : '->';
+  return ` ${connector} ${target}`;
+}
+
+function stepTitleAndBody(opts: GenerateChainHopOpts, lineEnding: LineEnding): string {
+  const { indent, style } = opts;
   const innerIndent = indent + '  ';
   const lines: string[] = [];
+  let result = '';
   for (const key of STEP_TEXT_FIELDS) {
     const value = opts[key];
     if (value === undefined || (value === '' && key !== 'title')) continue;

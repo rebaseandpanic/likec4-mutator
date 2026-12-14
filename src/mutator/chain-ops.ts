@@ -1,5 +1,12 @@
+import type { ViewStepInfo } from '../query/types.js';
+import type { ViewDeclaration } from '../query/view-index.js';
+import { buildViewSteps } from '../query/view-query.js';
+import type { ViewReferenceResolver } from '../query/view-resolver.js';
+import type { WorkspaceIndex } from '../query/workspace-index.js';
+import { generateChainHop, generateStep, type GenerateStepOpts } from './codegen.js';
 import { FIRST_CHAIN_SEGMENT_KEYS, LATER_CHAIN_SEGMENT_KEYS, checkStructuredStepInput, fields, record } from './flow-ops.js';
-import type { ViewStepSpec } from './step-ops.js';
+import { checkViewStep, type ViewStepSpec } from './step-ops.js';
+import type { LineEnding } from './text-edit.js';
 import { InvalidWriteError } from './write-checks.js';
 
 export type ViewChainFirstSegmentSpec = Omit<ViewStepSpec, 'direction'>;
@@ -59,4 +66,72 @@ export function checkChainAddress(value: unknown): asserts value is ViewChainAdd
 
 export function checkHopAddress(value: unknown): asserts value is ViewChainSegmentAddress {
   checkAddress(value, true);
+}
+
+type CheckedHop = Omit<GenerateStepOpts, 'indent'>;
+
+export function checkViewChain(
+  view: ViewDeclaration, chain: ViewChainSpec, resolver: ViewReferenceResolver, workspace: WorkspaceIndex, field: string,
+): [CheckedHop, ...CheckedHop[]] {
+  const [first, ...later] = chain.segments;
+  const checked = checkViewStep(view, { ...first, direction: 'forward' }, resolver, workspace, `${field}.segments[0]`);
+  const hops: [CheckedHop, ...CheckedHop[]] = [checked];
+  let source = checked.target;
+  for (const [index, hop] of later.entries()) {
+    const next = checkViewStep(view, { ...hop, source, direction: 'forward' }, resolver, workspace, `${field}.segments[${index + 1}]`);
+    hops.push(next);
+    source = next.target;
+  }
+  return hops;
+}
+
+export function renderViewChain([first, ...later]: readonly [CheckedHop, ...CheckedHop[]], eol: LineEnding): (indent: string) => string {
+  return (indent) => generateStep({ ...first, indent }, eol)
+    + later.map((hop) => generateChainHop({ ...hop, indent }, eol)).join('');
+}
+
+/** Read the written directions at a leaf, including in an inactive flow body. */
+export function chainHopsAt(view: ViewDeclaration, resolver: ViewReferenceResolver, path: readonly number[]): ViewStepInfo['direction'][] {
+  let statements = buildViewSteps(view, resolver);
+  for (let depth = 0; depth < path.length; depth++) {
+    const statement = statements[path[depth]!];
+    if (!statement) break;
+    if (depth === path.length - 1) {
+      if (statement.type === 'chain') return statement.segments.map((hop) => hop.direction);
+      if (statement.type === 'step') return [statement.step.direction];
+      break;
+    }
+    if (statement.type === 'parallel') {
+      statements = statement.statements;
+    } else if (statement.type === 'opaque' && statement.flow) {
+      const { parts, statements: body } = statement.flow;
+      if (parts.length === 0) {
+        statements = body;
+      } else {
+        const part = parts[path[++depth]!];
+        if (!part) break;
+        statements = part.statements;
+      }
+    } else {
+      break;
+    }
+  }
+  throw new InvalidWriteError('path', `${JSON.stringify(path)} does not address a step or chain`);
+}
+
+interface ChainHopState {
+  directions: readonly ViewStepInfo['direction'][];
+  effective: boolean;
+}
+
+/** Compare each surviving old hop to its position after the edit. */
+export function checkSurvivingHops(
+  before: ChainHopState, after: ChainHopState, map: (oldIndex: number) => number | undefined, field: string,
+): void {
+  for (const [index, direction] of before.directions.entries()) {
+    const next = map(index);
+    if (next === undefined) continue;
+    if (direction !== after.directions[next]) throw new InvalidWriteError(field, `hop ${index} would change direction`);
+    if (before.effective !== after.effective) throw new InvalidWriteError(field, `hop ${index} would change contribution`);
+  }
 }
