@@ -71,6 +71,24 @@ describe('written hop removals (row 29)', SLOW, () => {
 });
 
 describe('physical references of surviving hops (row 30)', SLOW, () => {
+  it('carries the kind declaration when it follows the changed chain in the same file', () => {
+    const withLateKind = (chain: string) => {
+      const input = root(chain);
+      return { ...input, [FILE]: input[FILE].replace(' relationship http', '') + 'specification { relationship http }\n' };
+    };
+    const m = LikeC4Mutator.fromFiles(withLateKind('a -> b .http c'));
+    expect(m.removeViewChainSegment('flow', { path: [0], segment: 0 })).toEqual({ changedFiles: [FILE] });
+    expect(m.serialize()).toEqual(withLateKind('b .http c'));
+    expect(hops(m, [0])).toMatchObject([{ kind: { name: 'http', form: 'dot' } }]);
+  });
+
+  it('retains an authored connector whose kind already has no declaration', () => {
+    const m = LikeC4Mutator.fromFiles(root('a -[unknown]-> b -> c'));
+    expect(m.removeViewChainSegment('flow', { path: [0], segment: 1 })).toEqual({ changedFiles: [FILE] });
+    expect(m.serialize()).toEqual(root('a -[unknown]-> b'));
+    expect(hops(m, [0])).toMatchObject([{ kind: { name: 'unknown', form: 'bracket' } }]);
+  });
+
   it.each([
     { segment: 0, next: 'b .rpc c { navigateTo later } -[http]-> d { navigateTo later }' },
     { segment: 1, next: 'a -[http]-> b { navigateTo later } -[http]-> d { navigateTo later }' },
@@ -181,6 +199,18 @@ describe('physical references of surviving hops (row 30)', SLOW, () => {
 });
 
 describe('removal preconditions and rejections (row 31)', SLOW, () => {
+  it('distinguishes a non-chain address from a written chain that cannot contribute', () => {
+    const before = files('    a -> b\n    a -> missing -> c\n');
+    const m = LikeC4Mutator.fromFiles(before);
+    expect(() => m.removeViewChainSegment('flow', { path: [0], segment: 0 })).toThrow(expect.objectContaining({
+      name: InvalidWriteError.name, field: 'path', detail: 'expected the address of a chain',
+    }));
+    expect(() => m.removeViewChainSegment('flow', { path: [1], segment: 0 })).toThrow(expect.objectContaining({
+      name: InvalidWriteError.name, field: 'address', detail: 'the chain does not contribute on its own',
+    }));
+    expect(m.serialize()).toEqual(before);
+  });
+
   it('preserves parsed direction across thinning, including a changed returning pair', async () => {
     const input = root('a -> b -> c -> a -> b -> a');
     const expected = root('b -> c -> a -> b -> a');
