@@ -252,6 +252,7 @@ export class ReferenceCatalogue {
     readonly documents: ReadonlyArray<{ file: string; ast: object }>,
     private readonly list: readonly CatalogueEntry[],
     private readonly places: PlaceResolver,
+    readonly project?: string,
   ) {}
 
   /**
@@ -529,7 +530,7 @@ export function buildReferenceCatalogue(
       return target.fqn;
     }
   });
-  return new ReferenceCatalogue(documents, list, places);
+  return new ReferenceCatalogue(documents, list, places, project);
 }
 
 function stepContainers(reference: StepReferenceOccurrence): ViewAstNode[] {

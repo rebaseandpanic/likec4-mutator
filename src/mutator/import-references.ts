@@ -1,13 +1,16 @@
-import { referencePath, type ReferenceCatalogue } from '../query/reference-catalogue.js';
+import { DeploymentIndex } from '../query/deployment-index.js';
+import { buildReferenceCatalogue, referencePath, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import {
   referenceLocationKey,
   sameReferenceLocation,
+  takeReferenceSnapshot,
   type CarryReferenceLocation,
   type ReferenceLocation,
   type ReferenceRecord,
   type ReferenceSnapshot,
 } from '../query/reference-snapshot.js';
 import { relationshipSite, type AuthoredRelationshipIndex, type AuthoredRelationshipMember } from '../query/relation-extends.js';
+import { ViewIndex } from '../query/view-index.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 
 export type ReferenceGeneration = { snapshot: ReferenceSnapshot; catalogue: ReferenceCatalogue };
@@ -30,6 +33,22 @@ function keepsBinding(old: ReferenceRecord, current: ReferenceRecord, carry: Car
     sameReferenceLocation(old.entry.importBinding, current.entry.importBinding, carry);
 }
 
+/** Resolve complete paths through the usual scopes, with native project-root precedence. */
+function nativeReferenceLookup({ workspace, catalogue }: ProjectReferenceGeneration) {
+  let byNode: ReadonlyMap<object, ReferenceRecord> | undefined;
+  return (reference: ReferenceRecord): ReferenceRecord => {
+    if (!byNode) {
+      const native = workspace.forImportVerification();
+      const documents = native.documents.map(({ file, ast }) => file === undefined ? ast : { file, ast });
+      const deployments = new DeploymentIndex(documents, native.fileKey);
+      const views = new ViewIndex(documents, native.fileKey);
+      const linked = buildReferenceCatalogue(native, deployments, views, catalogue.project);
+      byNode = new Map(takeReferenceSnapshot(linked, deployments).records.map(record => [record.entry.node, record]));
+    }
+    return byNode.get(reference.entry.node) ?? reference;
+  };
+}
+
 /** Include references the native linker binds even when the catalogue has no unique target. */
 export function nativelyLinked(generation: ProjectReferenceGeneration, record: ReferenceRecord): boolean {
   if (record.target || generation.catalogue.physicalTarget(record.entry).kind === 'ambiguous') return true;
@@ -40,17 +59,22 @@ export function nativelyLinked(generation: ProjectReferenceGeneration, record: R
 /** An append may activate an unresolved reference through the new occurrence. */
 export function appendReferenceViolation(
   before: ProjectReferenceGeneration,
-  after: ReferenceGeneration,
+  after: ProjectReferenceGeneration,
   carry: CarryReferenceLocation,
   added: ReferenceLocation,
 ): ReferenceRecord | undefined {
   const nextReference = carriedReferences(after.snapshot, carry);
+  const nativeBefore = nativeReferenceLookup(before);
+  const nativeAfter = nativeReferenceLookup(after);
   return before.snapshot.records.find(old => {
     const next = nextReference(old);
     if (!next) return true;
-    if (old.target) return !keepsBinding(old, next, carry);
-    if (nativelyLinked(before, old)) return next.target !== undefined || next.entry.importBinding !== undefined;
-    return next.target !== undefined && !sameReferenceLocation(added, next.entry.importBinding, unchangedLocation);
+    if (old.target && next.target) return !keepsBinding(old, next, carry);
+    const previous = nativeBefore(old);
+    const written = nativeAfter(next);
+    if (previous.target) return !keepsBinding(previous, written, carry);
+    if (nativelyLinked(before, old)) return written.target !== undefined || written.entry.importBinding !== undefined;
+    return written.target !== undefined && !sameReferenceLocation(added, written.entry.importBinding, unchangedLocation);
   });
 }
 
@@ -64,22 +88,27 @@ type ImportReplacement = {
 
 /** A provider change can retarget only references bound to the selected occurrence. */
 export function replacementReferenceViolation(
-  before: ReferenceGeneration,
-  after: ReferenceGeneration,
+  before: ProjectReferenceGeneration,
+  after: ProjectReferenceGeneration,
   carry: CarryReferenceLocation,
   { selected, replaced, from, to, nameChanged }: ImportReplacement,
 ): ReferenceRecord | undefined {
   const nextReference = carriedReferences(after.snapshot, carry);
+  const nativeBefore = nativeReferenceLookup(before);
+  const nativeAfter = nativeReferenceLookup(after);
   return before.snapshot.records.find(old => {
     if (old.entry.role === 'import-item' && sameReferenceLocation(selected, old.entry, unchangedLocation)) return false;
     const next = nextReference(old);
     if (!next) return true;
-    if (sameReferenceLocation(selected, old.entry.importBinding, unchangedLocation)) {
-      return nameChanged || !old.target || next.target?.key !== retargetedKey(old.target.key, from, to) ||
-        !sameReferenceLocation(replaced, next.entry.importBinding, unchangedLocation);
+    const useNativeScope = !old.target || !next.target;
+    const previous = useNativeScope ? nativeBefore(old) : old;
+    const written = useNativeScope ? nativeAfter(next) : next;
+    if (sameReferenceLocation(selected, previous.entry.importBinding, unchangedLocation)) {
+      return nameChanged || !previous.target || written.target?.key !== retargetedKey(previous.target.key, from, to) ||
+        !sameReferenceLocation(replaced, written.entry.importBinding, unchangedLocation);
     }
-    if (old.target) return !keepsBinding(old, next, carry);
-    return next.target !== undefined || next.entry.importBinding !== undefined;
+    if (previous.target) return !keepsBinding(previous, written, carry);
+    return written.target !== undefined || written.entry.importBinding !== undefined;
   });
 }
 

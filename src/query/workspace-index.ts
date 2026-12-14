@@ -550,6 +550,26 @@ export class WorkspaceIndex {
     return (this.roots.get(name)?.length ?? 0) > 1;
   }
 
+  /** Project scope for synchronous import verification, where MapScope selects a duplicate root. */
+  forImportVerification(): WorkspaceIndex {
+    const documents = this.specificationDocuments.map(({ doc: { file, ast } }) => file === undefined ? ast : { file, ast });
+    const index = new ImportVerificationIndex(documents, this.hasCustomLibraryIcon, this.fileKey);
+    index.providerIndexes = this.providerIndexes;
+    for (const { ast } of this.documents) {
+      const occurrences = this.importOccurrences.get(ast);
+      if (occurrences) index.importOccurrences.set(ast, occurrences);
+      const imports = this.importsByDocument.get(ast);
+      if (imports) index.importsByDocument.set(ast, imports);
+      const providers = this.importedProjects.get(ast);
+      if (providers) index.importedProjects.set(ast, providers);
+    }
+    return index;
+  }
+
+  protected projectScopeDeclaration(name: string): { file: string; range: SourceRange } | undefined {
+    return this.declarationNames.get(name);
+  }
+
   /** The provider source of a uniquely declared model root. */
   rootDeclaration(name: string): { file: string; range: SourceRange } | undefined {
     if (this.rootElement(name) === undefined) return undefined;
@@ -679,6 +699,17 @@ export class WorkspaceIndex {
     }
     this.uniqueDescendantsCache.set(parent, result);
     return result;
+  }
+}
+
+class ImportVerificationIndex extends WorkspaceIndex {
+  override rootReference(ast: WorkspaceDocumentAst, name: string): string | undefined {
+    return this.projectScopeReference(ast, name);
+  }
+
+  override declarationName(fqn: string, node?: object): { file: string; range: SourceRange } | undefined {
+    if (!node && this.hasDuplicateRoot(fqn)) return this.projectScopeDeclaration(fqn);
+    return super.declarationName(fqn, node);
   }
 }
 
