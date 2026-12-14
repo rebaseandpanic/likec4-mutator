@@ -99,6 +99,9 @@ describe('row 52: each field is set, replaced and removed in place, in grammar o
     const m = LikeC4Mutator.fromFiles(crlf(files(view('autoLayout LeftRight'))));
     m.updateViewRule('v', { index: 1 }, { kind: 'autoLayout', rankSep: 5, routing: 'ortho' });
     expect(m.serialize()).toEqual(crlf(files(view('autoLayout LeftRight 5 ortho'))));
+    // A written rankSep replaced in a CRLF file.
+    expect(m.updateViewRule('v', { index: 1 }, { kind: 'autoLayout', rankSep: 7 })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()).toEqual(crlf(files(view('autoLayout LeftRight 7 ortho'))));
   });
 });
 
@@ -111,6 +114,7 @@ describe('row 53: the rejections, with nothing changed', () => {
   it.each([
     ['direction null', 1, patch({ direction: null }), 'patch.direction'],
     ['a patch without a field', 1, patch({}), 'patch'],
+    ['a patch whose fields are all undefined', 1, patch({ direction: undefined, rankSep: undefined }), 'patch'],
     ['rankSep removed while nodeSep stays', 1, patch({ rankSep: null }), 'patch.rankSep'],
     ['nodeSep without a rankSep', 2, patch({ nodeSep: 10 }), 'patch.nodeSep'],
     ['rankSep -1', 1, patch({ rankSep: -1 }), 'patch.rankSep'],
@@ -262,6 +266,10 @@ describe('a patch that leaves the bytes as they are changes no file (review W4-C
     expect(m.updateViewRule('v', { index: 1 }, { kind: 'autoLayout', rankSep: 101 })).toEqual({ changedFiles: ['m.c4'] });
     expect(m.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'a\nc' })).toEqual({ changedFiles: ['m.c4'] });
     expect(m.serialize()['m.c4']).toContain("    autoLayout TopBottom 101\n    group 'a\nc' {\n");
+    // A one-line title keeps the released result: the file, even when it is written again.
+    expect(m.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'x' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'x' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()['m.c4']).toContain("    autoLayout TopBottom 101\n    group 'x' {\n");
   });
 });
 
@@ -280,6 +288,7 @@ describe('row 52: comments between the tokens stay where they are (review W4-W3)
     ['a rankSep on a line of its own removed', LINES, { kind: 'autoLayout', rankSep: null }, 'autoLayout TopBottom // dir\n // rank\n      ortho // routing', { direction: 'TopBottom', routing: 'ortho' }],
     ['a routing on a line of its own removed', LINES, { kind: 'autoLayout', routing: null }, 'autoLayout TopBottom // dir\n      100 // rank\n // routing', { direction: 'TopBottom', rankSep: 100 }],
     ['a routing inserted after a rankSep on a line of its own', 'autoLayout TopBottom // dir\n      100 // rank', { kind: 'autoLayout', routing: 'spline' }, 'autoLayout TopBottom // dir\n      100 spline // rank', { direction: 'TopBottom', rankSep: 100, routing: 'spline' }],
+    ['a nodeSep removed and a routing inserted, a block comment between the spacings', 'autoLayout TopBottom 100/*n*/ 50', { kind: 'autoLayout', nodeSep: null, routing: 'ortho' }, 'autoLayout TopBottom 100 ortho/*n*/', { direction: 'TopBottom', rankSep: 100, routing: 'ortho' }],
     ['a direction replaced between line comments', LINES, { kind: 'autoLayout', direction: 'LeftRight' }, 'autoLayout LeftRight // dir\n      100 // rank\n      ortho // routing', { direction: 'LeftRight', rankSep: 100, routing: 'ortho' }],
   ];
 
