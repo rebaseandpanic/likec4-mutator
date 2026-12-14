@@ -278,7 +278,28 @@ npx likec4-mutator remove-view-chain-segment --dir ./c4 --id checkout --address 
 
 Standalone text prints `addViewChain: done`, `addViewChainSegment: done` or `removeViewChainSegment: done`. With `--json`, the result is `{"operation":"addViewChain","result":{"changedFiles":["model.c4"]}}`, with the corresponding operation name for the other two commands. The batch prints its summary.
 
-Before moving a part, read the part and destination paths. For example, branch `[0, 0]` can move before branch 1 of the alternative at `[1]`. The SDK, batch and CLI express that move as follows.
+Start the move example with this `c4/model.c4`.
+
+```likec4
+specification { element service }
+model {
+  web = service
+  api = service
+  cache = service
+}
+views {
+  dynamic view checkout {
+    alt {
+      when 'Cache miss' { web -> api }
+    }
+    alt {
+      when 'Cache hit' { api -> cache }
+    }
+  }
+}
+```
+
+Read the part and destination paths before the move. Branch `[0, 0]` is the `Cache miss` branch. Destination `[1, 1]` is the boundary after `Cache hit` in the second alternative.
 
 ```typescript
 mutator.moveViewFlowPart('checkout', { path: [0, 0] }, [1, 1]);
