@@ -373,6 +373,13 @@ describe('authored chain statements inside flows and parts (rows 13–15)', SLOW
     rejects(m, 'part.statements[1].statements', () => m.addViewFlowPart('flow', [0, 1], {
       keyword: 'else', statements: [parallel, { keyword: 'loop', statements: [] }],
     }));
+    const emptyChild: ViewAuthoredFlowSpec = { keyword: 'par', statements: [statement, { keyword: 'loop', statements: [] }] };
+    rejects(m, 'flow.parts[0].statements[0].statements[1].statements', () => m.addViewFlow('flow', [1], {
+      keyword: 'alt', parts: [{ keyword: 'when', statements: [emptyChild] }],
+    }));
+    rejects(m, 'part.statements[0].statements[1].statements', () => m.addViewFlowPart('flow', [0, 1], {
+      keyword: 'else', statements: [emptyChild],
+    }));
     m.addViewFlowPart('flow', [0, 1], { keyword: 'else', statements: [parallel] });
     const leaf = (path: number[]) => 'segments' in statement ? { type: 'chain', path, segments: CALLS } : {
       type: 'step', path, step: { source: { target: 'a' }, target: { target: 'b' }, direction: 'forward' },
