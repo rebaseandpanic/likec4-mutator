@@ -156,7 +156,7 @@ describe('physical references of surviving hops (row 30)', SLOW, () => {
         ]);
         expect((await linkedKindReferences(files, { configuredProjects, declarationLocations: true })).filter((ref) => ref.file === view))
           .toMatchObject([{ target: 'http', offset: start + body.indexOf('http'), place: { construct: 'connector', context: 'step' },
-            declaration: { file: model, offset: source[model].indexOf('relationship http') } }]);
+            declaration: { file: model, offset: source[model].indexOf('relationship http') + 'relationship '.length } }]);
       }
       const rebound = after[view].replace(kept, "d .http remote.api 'keep'");
       const refs = await linkedCatalogueReferences({ [model]: after[model], [view]: rebound, [alpha]: external }, {
