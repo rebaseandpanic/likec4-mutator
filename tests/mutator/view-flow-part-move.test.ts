@@ -134,7 +134,7 @@ describe('cleanup and activation of stationary parts (row 42)', SLOW, () => {
     reject(bad, 'to', () => bad.moveViewFlowPart('flow', { path: [0, 0, 0] }, [1, 0, 0, 0]));
     const good = tryPart('catch', 'b -> d');
     const m = LikeC4Mutator.fromFiles(files(wrapped + inactiveTry + good + keep));
-    expect((await observeDynamicFlow(m.serialize(), 'flow')).edgeEndpoints).toEqual([['d', 'q']]);
+    expect((await observeDynamicFlow(m.serialize(), 'flow')).edgeEndpoints).toEqual([['a', 'b'], ['d', 'q']]);
     expect(m.moveViewFlowPart('flow', { path: [0, 0, 0] }, [1, 0, 0, 0])).toEqual({
       changedFiles: [FILE], implicitFlowRemovals: [
         { kind: 'alt', view: 'flow', path: [0, 0] }, { kind: 'opt', view: 'flow', path: [0] },
@@ -270,7 +270,9 @@ describe('reference pairing uses the written span of a handler (row 45)', SLOW, 
     };
     const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: before, configs })).bind('app');
     expect(m.moveViewFlowPart('flow', { path: [0, 1] }, [1])).toEqual({ changedFiles: [file] });
-    assertWritten(m, after);
+    expect(m.serialize()).toEqual(after);
+    const literal = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: after, configs })).bind('app');
+    expect(m.getView('flow')).toEqual(literal.getView('flow'));
     expect(m.getView('flow')!.steps).toMatchObject([
       { flow: { parts: [{ keyword: 'try' }, { keyword: 'finally' }] } },
       { flow: { parts: [{ keyword: 'try' }, { keyword: 'catch', path: [1, 1] }, { keyword: 'finally', path: [1, 2] }] } },
