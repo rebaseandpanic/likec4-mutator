@@ -98,7 +98,7 @@ The approach reuses the released dynamic-view write pipeline in `LikeC4Mutator` 
 | **Part move** (T008): source by `stepPartAt` with the form fields of `removeViewFlowPart` (`from` in place of `address`) and every resolution miss rethrown on `from`; destination by `stepBoundary` (branch) or a `try` statement address (handler), every miss on `to`; cleanup by `planFlowRemoval(view, { part }, …, 'from', { parent, entry: part })`; the part's text carried by a range-based transfer generalised from `stepTransfer`; placed relative to an anchor taken in the original tree (the next kept part or the body boundary), with the result path computed separately (`pathAfterFlowRemoval`, `keptBefore`); checked by `pairTransferredSteps` with ranges of one class on both sides (the part `span` before and after) and `validateActivatedViewSteps` on `to`. | Reuses `moveViewStep`'s transfer, cleanup, presence and activation checks (INV-4, INV-5, INV-9); a handler node's CST starts at its `try`, and an index counted after the cut selects the wrong original part. | Remove + re-author (loses comments, US-5 goal); a post-cut index; the node CST on one side of the pairing. |
 | **Own-line rule** (single definition, T008): a moved part always starts its own line. At the destination, when non-blank text other than a line comment follows the previous part's `}` on its line (`} finally {`, a statement), the insertion is `eol + indent + part` and the following text starts a new line at `indent`; otherwise the released `flowPartInsertionEdits` placement applies. At the source, an inline part is cut as its own range (trailing `//` included) plus only the horizontal whitespace on one side, keeping the original separator between the remaining neighbours; a `/* … */` between parts is never cut; the first inline branch has no previous part and is cut with the whitespace after it. | Spec Edge cases: a trailing `//` of the moved part must not comment out `finally`; neighbours keep their text (INV-6). | The released inline ` catch { … }` placement. |
 | **`addView` with `steps`** (T006): after the released checks and the creation edit, inside one snapshot, each statement is written by the private writer the single-statement operation uses (`insertAuthoredStatement`, factored out of `addViewStep`, `addViewChain`, `addViewFlow`) at the default boundary `[view.steps.length]`, with field `steps[i]`; any error restores the snapshot. Statement shapes are checked for all statements before the creation edit. | Byte equivalence with creation + sequential appends holds by construction (US-7, D-5). | One combined generated body (a second placement path). |
-| Допущение: `steps` is checked after the released creation-field checks (after `folder`): `steps` for a non-dynamic type or a non-array on `steps`, then each statement's shape on `steps[i]…`. | The spec does not order `steps` among the creation fields; appending keeps every released double-defect outcome. | Before `id`. |
+| Допущение: `steps` is checked after every released creation check — the field checks through `folder`, the file choice, `target` / `extends` resolution and the `includes` checks — immediately before the creation edit is rendered: `steps` for a non-dynamic type or a non-array on `steps`, then each statement's shape on `steps[i]…`. | The spec does not order `steps` among the creation checks; appending keeps every released double-defect outcome (a defective `includes` with defective `steps` → `includes[i]`). | Before `id`; right after `folder`. |
 | Допущение: a hop inserted inside a multi-line chain is written on the line of the previous hop (`generateChainHop` after its end). | The spec defines content, not layout. | Copying the following hop's line break. |
 | Допущение: phases and priorities — US-1, US-2, US-3, US-4 → P1; US-5, US-6, US-7 → P2; guides and matrix → polish. | The spec gives no priority. | — |
 | Static TS contracts (`tests/types/*.ts`) are not matrix rows: each is part of its task's `npm run lint` gate — `view-flow-contract.ts` in T001, `view-create-contract.ts` in T006, `tests/types/view-selector-contract.ts` (one `SelectingOp` entry per op) in T003, T004, T005, T008. | Decision of the lead (test-plan critique, finding 7): they compile, they do not run. | Matrix rows owned by a test task (two writers of one file). |
@@ -160,7 +160,7 @@ No new dependency.
 ### Phase US-5 / US-6 — part move
 
 ### T008 · `moveViewFlowPart`
-- Paths: `src/mutator/step-ops.ts` (range-based transfer, part-aware pairing), `src/mutator/flow-ops.ts` (`movedPartInsertionEdits`, own-line rule), `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`, `tests/types/view-selector-contract.ts`.
+- Paths: `src/mutator/step-ops.ts` (range-based transfer, part-aware pairing), `src/mutator/flow-ops.ts` (`movedPartInsertionEdits`, own-line rule), `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`, `src/query/types.ts` (`ViewFlowPartMoveResult`), `src/index.ts`, `tests/types/view-selector-contract.ts`.
 - Requirements: US-5, US-6, US-8, INV-1, INV-4, INV-5, INV-6, INV-8, INV-9, INV-10, SC-001, SC-002, SC-003, SC-007, ОСТ-2-4, ОСТ-2-5, ОСТ-3-3, ОСТ-3-4, ОСТ-3-6, ОСТ-3-7.
 - Gate (class): branch moves within and between alternatives, forward and backward through neighbours, handler moves both ways with and without the other handler; the first inline branch, `} finally {` layouts and a `/* … */` separator kept; references in both handlers with the same spelling at neighbours and in a shared file; comment ownership through cleanup; no-op moves; every `from` / `to` rejection, resolution misses on `from` / `to` in all transports; SC-001 with cleanup, without and no-op (text, JSON, `apply` line order); INV-1 standalone in both output modes.
 
@@ -173,16 +173,16 @@ No new dependency.
 
 | Stream | Repository | Group | Tasks in order | Group rationale |
 | --- | --- | --- | --- | --- |
-| likec4-mutator | likec4-mutator | G-chain-contract | T001, T002 | Foundation of every chain write: types and shapes, then chain text, hop checks and direction. G-chain-writes depends on it; G-part-move does not, and runs after it only because the groups share files in one checkout. |
+| likec4-mutator | likec4-mutator | G-chain-contract | T001, T002 | Foundation of every chain write: types and shapes, then chain text, hop checks and direction. G-chain-writes depends on it; G-part-move depends only on T001 (`checkFlowAddress(value, field)`). |
 | likec4-mutator | likec4-mutator | G-chain-writes | T003, T004, T005, T006, T007 | One mechanism: authoring and editing chains, and the initial flow of `addView`, which writes through the T003 chain and flow writers; T007 ships their guides and matrix rows. |
-| likec4-mutator | likec4-mutator | G-part-move | T008, T009 | One mechanism: the part move on the released transfer and cleanup machinery, then its guides and matrix rows. No dependency on the chain foundation. |
+| likec4-mutator | likec4-mutator | G-part-move | T008, T009 | One mechanism: the part move on the released transfer and cleanup machinery, then its guides and matrix rows. Depends on the foundation only through T001 (`checkFlowAddress(value, field)`, used with `from`). |
 
 ## Dependencies and build order
 
 - One stream; the groups run in the order above.
 - G-chain-contract: T002 waits for T001.
 - G-chain-writes: T003 waits for T001 and T002; T004 and T005 wait for T002; T006 waits for T001 and T003 (the private writers it composes); T007 waits for T003, T004, T005 and T006.
-- G-part-move: T008 has no edge; T009 waits for T008.
+- G-part-move: T008 waits for T001 (it calls `checkFlowAddress(value, 'from')`, whose field parameter T001 introduces); T009 waits for T008.
 - Shared files are edited in stream order, never in parallel:
   - `mutator.ts`, `mutations-file.ts`, `run-operation.ts`: T003, T004, T005, T006, T008;
   - `chain-ops.ts`: T001, T002, T004, T005;
@@ -245,7 +245,7 @@ Open after round 1 (no further plan critique):
 | INV-6 | T003, T004, T005, T006, T008 |
 | INV-7 | T001, T003, T006 |
 | INV-8 | T003, T004, T005, T006, T008 |
-| INV-9 | T003, T004, T005, T006, T008 |
+| INV-9 | T003, T004, T005, T008 (T006: activation of stationary content unreachable in a new view; its statements go through the T003 writers) |
 | INV-10 | T003, T004, T005, T008 |
 | Integration points, D-1…D-5 | T001 (D-1), T004/T005 (D-2, D-3), T008 (D-4), T006 (D-5) |
 | SC-001, SC-002 | T003, T004, T005, T006, T008 |
