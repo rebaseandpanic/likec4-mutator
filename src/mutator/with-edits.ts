@@ -26,7 +26,7 @@ import { isLikeC4Id } from '../parser/grammar.js';
 import { getServices } from '../parser/services.js';
 import type { ViewAstNode } from '../query/view-index.js';
 import type { WithPatch } from './rule-specs.js';
-import { InvalidWriteError, type TextRange } from './write-checks.js';
+import { checkStyle, InvalidWriteError, type TextRange } from './write-checks.js';
 
 /** The class of an item's expression: an element or a relation predicate. */
 export type ItemClass = 'element' | 'relation';
@@ -217,7 +217,8 @@ function textRule(field: TextField, key: string, relation: boolean): { rule: str
  *   a field that applied to neither class, a value LikeC4 drops on read
  *   (an empty element `notation`, an empty or blank `{ md }` for `title`,
  *   `technology` or `notation`, an empty style value, a `navigateTo` that
- *   is not a view id), a text the released `TextInput` rules reject
+ *   is not a view id), a style value that is not exactly one property of
+ *   its field, a text the released `TextInput` rules reject
  */
 export function planWithPatch(item: ViewAstNode, patch: WithPatch, context: WithPlanContext): WithPlan {
   const { fullText, oldClass, finalClass } = context;
@@ -303,6 +304,8 @@ export function planWithPatch(item: ViewAstNode, patch: WithPatch, context: With
     if (!(key in style)) continue;
     const value = style[key];
     patchField(`style.${key}`, value, (_, fieldPath) => {
+      // The value is exactly one property of its field (the released style check, its names left to the final item's check).
+      checkStyle({ [key]: value }, finalRelation ? 'relationship' : 'element', undefined, `${base}.style`);
       const entries = finalRelation
         ? relationshipStyleEntries({ [key]: value } as Parameters<typeof relationshipStyleEntries>[0])
         : elementStyleEntries({ [key]: value } as Parameters<typeof elementStyleEntries>[0]);

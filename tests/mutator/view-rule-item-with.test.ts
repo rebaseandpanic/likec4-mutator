@@ -341,6 +341,15 @@ describe('fields that do not apply, and values checked as in a new rule (row 26)
     expectRejectedOn(m, field, () => patchWith(m, patch as WithPatch));
   });
 
+  it.each([
+    ['alone', { style: { shape: 'cylinder color red' } }],
+    ['beside another field', { style: { color: 'blue', shape: 'cylinder color red' } }],
+  ] as const)('a style value that holds a further property is rejected on its own field, %s (review W2-C1)', (_, patch) => {
+    const m = LikeC4Mutator.fromFiles(at('s with { color green }'));
+    expectRejectedOn(m, 'patch.with.style.shape', () => patchWith(m, patch as WithPatch));
+    expect(readWith(m)).toEqual({ style: { color: 'green' } });
+  });
+
   it('a declared color is accepted', () => {
     expectWritten('s', { style: { color: 'brand' } }, 's with { color brand }', { style: { color: 'brand' } });
   });
