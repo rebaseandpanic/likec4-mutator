@@ -26,6 +26,7 @@ import { InvalidWriteError } from '../../src/mutator/write-checks.js';
 import { C4Parser } from '../../src/parser/parser.js';
 import { LikeC4Workspace } from '../../src/index.js';
 import type { DeploymentRelationshipSelector, MetadataInput, MetadataMap, ViewFlowAddress, ViewFlowPartSpec, ViewFlowSpec, ViewFlowTitlePatch, ViewStepAddress, ViewStepPatch } from '../../src/index.js';
+import type { ViewAuthoredFlowPartSpec, ViewAuthoredFlowSpec, ViewChainSpec } from '../../src/index.js';
 import { MutationsFileError, parseMutationsFile, type Mutation } from '../../src/mutations-file.js';
 import { expectDeploymentRelatedRefusal, runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { buildLikeC4Model, computedViews, expectValidLikeC4, parsedGlobals, plainText } from '../helpers/likec4-model.js';
@@ -123,6 +124,9 @@ const flowModel = (body: string) => [
   '}',
   '',
 ].join('\n');
+const CHAIN_LINE = "    app -> db 'Start' -> ext 'Keep'\n";
+const CHAIN_CYCLE = '    a -> b -> c -> b -> a\n';
+const cycleModel = (body: string) => flowModel(body).replace('db = system ext = system', 'db = system ext = system a = system b = system c = system x = system');
 
 /** The models of the cases, by name: a fixture directory, or files given here. */
 const transportFile = 'consumer/model.c4';
@@ -169,6 +173,9 @@ const MODELS = {
   structuredUnknownColor: { 'model.c4': flowModel('    when { app -> ext { color nocolor } }\n' + FLOW_ALT + FLOW_ROOT) },
   structuredBackwardChain: { 'model.c4': flowModel('    when { app <- db -> ext }\n' + FLOW_ALT + FLOW_ROOT) },
   structuredDuplicate: { 'model.c4': flowModel(FLOW_BODY), 'duplicate.c4': 'views { dynamic view flow { app -> db } }\n' },
+  chainWrite: { 'model.c4': flowModel(CHAIN_LINE + FLOW_ROOT) },
+  chainCycle: { 'model.c4': cycleModel(CHAIN_CYCLE) },
+  chainReturn: { 'model.c4': cycleModel('    a -> b -> a\n') },
   mixedFlowLedger: { 'model.c4': MIXED_FLOW_MODEL },
   handlerCascade: {
     'model.c4': HANDLER_PREFIX + '  removed = system\n' + HANDLER_PRIMARY +
@@ -906,7 +913,7 @@ interface Case {
    */
   output?: string[];
   /** Independent source and result expectations. */
-  expected?: { file: string; edit: (source: string) => string; result?: object };
+  expected?: { file: string; edit: (source: string) => string; result?: object | null; view?: string };
 }
 
 const authoredAddress = { file: 'ext.c4', occurrence: 2 };
@@ -946,15 +953,69 @@ const optAddress = { path: [1], text: FLOW_OPT.trim() };
 const branchAddress = { path: [2, 0], text: "when 'Existing' { db -> ext }" };
 const catchAddress = { path: [3, 1], text: FLOW_CATCH.trim() };
 const finallyAddress = { path: [3, 1], text: "finally 'Close' { db -> app }" };
-const select = (name: string, value: object) => [name, JSON.stringify(value)];
-const flowArgs = (command: string, ...options: Array<[string, object]>) => [
+const select = (name: string, value: unknown) => [name, JSON.stringify(value)];
+const flowArgs = (command: string, ...options: Array<[string, unknown]>) => [
   command, '--id', 'flow', ...options.flatMap(([name, value]) => select(name, value)),
 ];
 const sourceChange = (before: string, after: string, result?: object): Case['expected'] =>
   ({ file: 'model.c4', edit: (source) => source.replace(before, after), result });
 const stepResult = { changedFiles: ['model.c4'], removedParallelBlocks: [] };
+const CHAIN: ViewChainSpec = { segments: [{ source: 'app', target: 'db' }, { target: 'ext' }] };
+const MISSING_CHAIN: ViewChainSpec = { segments: [CHAIN.segments[0], { target: 'missing' }] };
+const chainFlow: ViewAuthoredFlowSpec = { keyword: 'alt', parts: [{ keyword: 'when', statements: [CHAIN] }] };
+const chainPart: ViewAuthoredFlowPartSpec = { keyword: 'when', title: 'Added', statements: [CHAIN] };
+const initialSteps = [peer, CHAIN, authoredFlow];
+const hopInput = { target: 'app.api', title: 'Added' };
+const hopAddress = { path: [0], segment: 0 };
+const chainChange = (before: string, after: string, view = 'flow', result?: object | null): NonNullable<Case['expected']> => ({
+  file: 'model.c4', edit: (source) => source.replace(before, after), view, result,
+});
 
 const FLOW_CASES: Case[] = [
+  {
+    model: 'structuredFlow',
+    args: flowArgs('add-view-chain', ['--path', [0]], ['--chain', CHAIN]),
+    mutation: { op: 'addViewChain', id: 'flow', chain: CHAIN, path: [0] },
+    call: (m) => m.addViewChain('flow', CHAIN, { path: [0] }),
+    expected: chainChange(FLOW_ROOT, '    app -> db -> ext\n' + FLOW_ROOT),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('add-view-flow', ['--path', [0]], ['--flow', chainFlow]),
+    mutation: { op: 'addViewFlow', id: 'flow', path: [0], flow: chainFlow },
+    call: (m) => m.addViewFlow('flow', [0], chainFlow),
+    expected: chainChange(FLOW_ROOT, '    alt {\n      when {\n        app -> db -> ext\n      }\n    }\n' + FLOW_ROOT),
+  },
+  {
+    model: 'structuredFlow',
+    args: flowArgs('add-view-flow-part', ['--path', [2, 1]], ['--part', chainPart]),
+    mutation: { op: 'addViewFlowPart', id: 'flow', path: [2, 1], part: chainPart },
+    call: (m) => m.addViewFlowPart('flow', [2, 1], chainPart),
+    expected: chainChange('      else { }\n', "      when 'Added' {\n        app -> db -> ext\n      }\n      else { }\n"),
+  },
+  {
+    model: 'chainWrite',
+    args: flowArgs('add-view-chain-segment', ['--address', { path: [0] }], ['--at', 2], ['--segment', hopInput]),
+    mutation: { op: 'addViewChainSegment', id: 'flow', address: { path: [0] }, at: 2, segment: hopInput },
+    call: (m) => m.addViewChainSegment('flow', { path: [0] }, 2, hopInput),
+    expected: chainChange(CHAIN_LINE, CHAIN_LINE.trimEnd() + " -> app.api 'Added'\n"),
+  },
+  {
+    model: 'chainWrite',
+    args: flowArgs('remove-view-chain-segment', ['--address', hopAddress]),
+    mutation: { op: 'removeViewChainSegment', id: 'flow', address: hopAddress },
+    call: (m) => m.removeViewChainSegment('flow', hopAddress),
+    expected: chainChange(CHAIN_LINE, "    db -> ext 'Keep'\n"),
+  },
+  {
+    model: 'structuredFlow',
+    args: ['add-view', '--id', 'initialized', '--type', 'dynamic', ...select('--steps', initialSteps)],
+    mutation: { op: 'addView', id: 'initialized', type: 'dynamic', steps: initialSteps },
+    call: (m) => m.addView({ id: 'initialized', type: 'dynamic', steps: initialSteps }),
+    expected: chainChange(FLOW_FINALLY + '  }\n', FLOW_FINALLY + '  }\n  dynamic view initialized {\n'
+      + "    ext -> app\n    app -> db -> ext\n    loop 'Retry' {\n      opt {\n        ext -> app\n      }\n    }\n"
+      + '    autoLayout TopBottom\n  }\n', 'initialized', null),
+  },
   {
     model: 'structuredFlow',
     args: flowArgs('add-view-flow', ['--path', [4]], ['--flow', authoredFlow]),
@@ -1997,7 +2058,17 @@ describe('row 8: each generated command writes what apply writes for the same mu
     expect(command.files).toEqual(apply.files);
     if (c.expected) {
       const before = modelFiles(c.model);
-      expect(command.files).toEqual({ ...before, [c.expected.file]: c.expected.edit(before[c.expected.file]!) });
+      const expected = { ...before, [c.expected.file]: c.expected.edit(before[c.expected.file]!) };
+      expect(command.files).toEqual(expected);
+      if (c.expected.view) {
+        const id = c.expected.view;
+        const view = LikeC4Mutator.fromFiles(expected).getView(id);
+        expect(view).toMatchObject({ type: 'dynamic', steps: expect.any(Array) });
+        for (const result of [command, apply]) {
+          expect(LikeC4Mutator.fromFiles(result.files).getView(id)?.steps).toEqual(view?.steps);
+        }
+        expect(apply.stdout).toBe('Applied 1 mutation(s) successfully\n');
+      }
     }
     if (transportModels.includes(c.model)) {
       for (const result of [command, apply]) {
@@ -2850,7 +2921,7 @@ describe('row 10: with --json a generated command prints only {"operation", "res
     const value = c.call(library);
     const result = value === undefined ? null : (JSON.parse(JSON.stringify(value)) as unknown);
     expect(JSON.parse(command.stdout)).toStrictEqual({ operation: c.mutation.op, result });
-    if (c.expected) expect(result).toEqual(c.expected.result ?? { changedFiles: [c.expected.file] });
+    if (c.expected) expect(result).toEqual(c.expected.result === undefined ? { changedFiles: [c.expected.file] } : c.expected.result);
     // The library call with the same arguments writes the same files.
     expect(command.files).toEqual({ ...before, ...library.serialize() });
     expect(command.files).toEqual((await applyOf(c)).files);
@@ -2871,6 +2942,8 @@ interface Rejection {
   flag: string | null;
   /** A direct API control for a new nested flow contract. */
   direct?: { field: string; call: (m: LikeC4Mutator) => unknown };
+  /** A post-load refusal whose detail is the same in all transports. */
+  sameDetail?: true;
 }
 
 const ZONE_TAGS = (op: string, extra: Record<string, unknown>, args: string[]): Rejection => ({
@@ -2899,7 +2972,48 @@ const malformedStepAddress = { path: [1, 0.5] };
 const malformedDestination = [1, -1];
 const absentFlowPath = [8];
 const absentFlowAddress = { path: absentFlowPath };
+const rejectedChainFlow: ViewAuthoredFlowSpec = { keyword: 'alt', parts: [{ keyword: 'when', statements: [MISSING_CHAIN] }] };
+const rejectedChainPart: ViewAuthoredFlowPartSpec = { keyword: 'when', statements: [MISSING_CHAIN] };
+const unsupportedHop: ViewChainSpec = { segments: [CHAIN.segments[0], { target: 'ext', kind: 'unknown' }] };
+const lateInitialSteps = [peer, authoredFlow, unsupportedHop];
+const emptyChain = { segments: [] };
 const FLOW_REJECTIONS: Rejection[] = [
+  exactFailure('addViewChain', 'structuredFlow', { chain: MISSING_CHAIN },
+    flowArgs('add-view-chain', ['--chain', MISSING_CHAIN]), 'chain.segments[1].target',
+    (m) => m.addViewChain('flow', MISSING_CHAIN)),
+  exactFailure('addViewChain', 'structuredFlow', { id: 'unknown', chain: emptyChain },
+    ['add-view-chain', '--id', 'unknown', ...select('--chain', emptyChain)], 'chain.segments',
+    (m) => m.addViewChain('unknown', emptyChain as unknown as ViewChainSpec), 'id'),
+  {
+    ...exactFailure('addViewFlow', 'structuredFlow', { path: [4], flow: rejectedChainFlow },
+      flowArgs('add-view-flow', ['--path', [4]], ['--flow', rejectedChainFlow]), 'flow.parts[0].statements[0].segments[1].target',
+      (m) => m.addViewFlow('flow', [4], rejectedChainFlow)),
+    sameDetail: true,
+  },
+  {
+    ...exactFailure('addViewFlowPart', 'structuredFlow', { path: [2, 0], part: rejectedChainPart },
+      flowArgs('add-view-flow-part', ['--path', [2, 0]], ['--part', rejectedChainPart]), 'part.statements[0].segments[1].target',
+      (m) => m.addViewFlowPart('flow', [2, 0], rejectedChainPart)),
+    sameDetail: true,
+  },
+  exactFailure('addViewChainSegment', 'chainWrite', { address: absentFlowAddress, at: 1, segment: hopInput },
+    flowArgs('add-view-chain-segment', ['--address', absentFlowAddress], ['--at', 1], ['--segment', hopInput]), 'address.path',
+    (m) => m.addViewChainSegment('flow', absentFlowAddress, 1, hopInput), 'path'),
+  exactFailure('addViewChainSegment', 'chainCycle', { address: { path: [0] }, at: 1, segment: { target: 'x' } },
+    flowArgs('add-view-chain-segment', ['--address', { path: [0] }], ['--at', 1], ['--segment', { target: 'x' }]), 'at',
+    (m) => m.addViewChainSegment('flow', { path: [0] }, 1, { target: 'x' })),
+  exactFailure('addViewChainSegment', 'chainWrite', { address: { path: [0] }, at: 1, segment: { target: 'missing' } },
+    flowArgs('add-view-chain-segment', ['--address', { path: [0] }], ['--at', 1], ['--segment', { target: 'missing' }]), 'segment.target',
+    (m) => m.addViewChainSegment('flow', { path: [0] }, 1, { target: 'missing' })),
+  exactFailure('removeViewChainSegment', 'chainReturn', { address: hopAddress },
+    flowArgs('remove-view-chain-segment', ['--address', hopAddress]), 'address.segment',
+    (m) => m.removeViewChainSegment('flow', hopAddress), 'segment'),
+  exactFailure('removeViewChainSegment', 'structuredFlow', { address: hopAddress },
+    flowArgs('remove-view-chain-segment', ['--address', hopAddress]), 'address.path',
+    (m) => m.removeViewChainSegment('flow', hopAddress), 'path'),
+  exactFailure('addView', 'structuredFlow', { id: 'initialized', type: 'dynamic', steps: lateInitialSteps },
+    ['add-view', '--id', 'initialized', '--type', 'dynamic', ...select('--steps', lateInitialSteps)], 'steps[2].segments[1].kind',
+    (m) => m.addView({ id: 'initialized', type: 'dynamic', steps: lateInitialSteps })),
   exactFailure('updateViewFlow', 'structuredFlow', { address: absentFlowAddress, patch: { title: 'New' } },
     flowArgs('update-view-flow', ['--address', absentFlowAddress], ['--patch', { title: 'New' }]), 'address.path',
     (m) => m.updateViewFlow('flow', absentFlowAddress, { title: 'New' }), 'path'),
@@ -3496,6 +3610,17 @@ describe('strict flow rejection across direct, batch and standalone operations',
     expect(result.stderr.startsWith('Error: ' + field + ': '), result.stderr).toBe(true);
   }
 
+  it.each([
+    ['add-view-chain', ['--chain', '--path']],
+    ['add-view-chain-segment', ['--address', '--at', '--segment']],
+    ['remove-view-chain-segment', ['--address']],
+    ['add-view', ['--steps']],
+  ] as const)('lists the authored input flags for %s', async (command, flags) => {
+    const result = await run([command, '--help']);
+    expect(result.code).toBe(0);
+    for (const flag of flags) expect(result.stdout).toContain(flag + ' ');
+  });
+
   it.each(FLOW_REJECTIONS.map((r) => [r.model + ' ' + r.args.join(' '), r] as const))('%s', async (_, r) => {
     const input = modelFiles(r.model);
     const direct = r.direct!;
@@ -3535,7 +3660,9 @@ describe('strict flow rejection across direct, batch and standalone operations',
         [standalone, '--' + r.flag],
         [[...standalone, '--json', '--output', output], '--' + r.flag],
       ] as const) {
-        expectRejectedAt(await run(flags), expectedField);
+        const result = await run(flags);
+        expectRejectedAt(result, expectedField);
+        if (r.sameDetail) expect(result.stderr.trimEnd()).toBe('Error: ' + expectedField + ': ' + (error as InvalidWriteError).detail);
         expect(readTree(dir)).toEqual(input);
         expect(readTree(output)).toEqual(sentinel);
       }
@@ -3547,6 +3674,35 @@ describe('strict flow rejection across direct, batch and standalone operations',
 
   it('reports a later malformed flow operation before loading source or running a runtime-invalid prefix', async () => {
     const runtimeFailure = { op: 'addViewFlow', id: 'unknown', path: [0], flow: authoredFlow };
+    const malformedChains = [
+      { value: { segments: [{ target: 'db' }, { target: 'ext' }] }, field: 'segments[0].source' },
+      { value: { segments: [CHAIN.segments[0], { target: 'ext', unexpected: true }] }, field: 'segments[1].unexpected' },
+    ];
+    const nestedChainShapes = malformedChains.flatMap(({ value, field }) => {
+      const flow = { keyword: 'alt', parts: [{ keyword: 'when', statements: [peer, value] }] };
+      const part = { keyword: 'when', statements: [value] };
+      return [
+        { mutation: { op: 'addViewFlow', path: [4], flow }, field: 'flow.parts[0].statements[1].' + field,
+          args: flowArgs('add-view-flow', ['--path', [4]], ['--flow', flow]) },
+        { mutation: { op: 'addViewFlowPart', path: [2, 0], part }, field: 'part.statements[0].' + field,
+          args: flowArgs('add-view-flow-part', ['--path', [2, 0]], ['--part', part]) },
+      ];
+    });
+    const newShapes = [
+      ...nestedChainShapes,
+      { mutation: { op: 'addViewChain', chain: emptyChain }, field: 'chain.segments',
+        args: flowArgs('add-view-chain', ['--chain', emptyChain]) },
+      { mutation: { op: 'addViewChainSegment', address: hopAddress, at: 1, segment: hopInput }, field: 'address.segment',
+        args: flowArgs('add-view-chain-segment', ['--address', hopAddress], ['--at', 1], ['--segment', hopInput]) },
+      { mutation: { op: 'addViewChainSegment', address: { path: [0] }, at: 'bad', segment: hopInput }, field: 'at',
+        args: ['add-view-chain-segment', '--id', 'flow', ...select('--address', { path: [0] }), '--at', 'bad', ...select('--segment', hopInput)] },
+      { mutation: { op: 'removeViewChainSegment', address: { path: [0] } }, field: 'address.segment',
+        args: flowArgs('remove-view-chain-segment', ['--address', { path: [0] }]) },
+      { mutation: { op: 'addView', id: 'initialized', type: 'dynamic', steps: null }, field: 'steps',
+        args: ['add-view', '--id', 'initialized', '--type', 'dynamic', '--steps', 'null'] },
+      { mutation: { op: 'addView', id: 'initialized', type: 'element', steps: [] }, field: 'steps',
+        args: ['add-view', '--id', 'initialized', '--type', 'element', '--steps', '[]'] },
+    ];
     const malformed = [
       [{ op: 'addViewFlow', path: malformedDestination, flow: authoredFlow }, 'path[1]'],
       [{ op: 'addViewFlow', path: [4], flow: malformedFlowField }, 'flow.parts[0].statements[0].unexpected'],
@@ -3594,6 +3750,14 @@ describe('strict flow rejection across direct, batch and standalone operations',
       const [badPath, field] = malformed[0];
       writeFileSync(mutations, JSON.stringify({ mutations: [runtimeFailure, { id: 'flow', ...badPath }] }));
       expectRejectedAt(await apply(join(root, 'missing-source')), 'mutations[1].' + field);
+      const missing = join(root, 'missing-source');
+      for (const { mutation, field, args: [command, ...flags] } of newShapes) {
+        writeFileSync(mutations, JSON.stringify({ mutations: [runtimeFailure, { id: 'flow', ...mutation }] }));
+        expectRejectedAt(await apply(dir), 'mutations[1].' + field);
+        expectRejectedAt(await apply(missing), 'mutations[1].' + field);
+        expectRejectedAt(await run([command!, '--dir', missing, ...flags]), '--' + field);
+        expect(readTree(dir)).toEqual(input);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(root, { recursive: true, force: true });
@@ -3912,7 +4076,7 @@ describe('lc4m-59 R076: SDK, apply and the operation command agree on addressed 
       addressLines: ['address: other.c4 #1'],
     },
   ])('$name', async ({ args, mutation, call, result, after, addressLines }) => {
-    const expected = { ...files, ...after };
+    const expected = { ...files, ...(after as Files) };
     const library = LikeC4Mutator.fromFiles(files);
     expect(JSON.parse(JSON.stringify(call(library)))).toStrictEqual(result);
     expect(library.serialize()).toEqual(expected);
