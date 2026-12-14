@@ -286,3 +286,24 @@ describe('row 51: the released rule writes keep the literals of their neighbours
     });
   });
 });
+
+// ----- review W4-C1 ---------------------------------------------------------
+
+describe('a generated rule writes its structural line breaks with the file\'s line ending (review W4-C1)', SLOW, () => {
+  // `rank` targets may span lines; the line break between them is structural, not a literal.
+  describe.each(EOLS)('in a file with %j line breaks', (eol) => {
+    it('addViewRule of a rank whose targets hold a line break', async () => {
+      const m = LikeC4Mutator.fromFiles(view('    include *\n', eol));
+      expect(m.addViewRule('v', { kind: 'rank', value: 'min', targets: 'a,\nb' })).toEqual({ changedFiles: ['m.c4'] });
+      expect(m.serialize()).toEqual(view('    include *\n    rank min { a,\nb }\n', eol));
+      await expectValidLikeC4(m.serialize());
+    });
+
+    it('replaceViewRule by a rank whose targets hold a line break', async () => {
+      const m = LikeC4Mutator.fromFiles(view('    include *\n    rank max { a }\n', eol));
+      expect(m.replaceViewRule('v', { index: 1 }, { kind: 'rank', value: 'min', targets: 'a,\nb' })).toEqual({ changedFiles: ['m.c4'] });
+      expect(m.serialize()).toEqual(view('    include *\n    rank min { a,\nb }\n', eol));
+      await expectValidLikeC4(m.serialize());
+    });
+  });
+});

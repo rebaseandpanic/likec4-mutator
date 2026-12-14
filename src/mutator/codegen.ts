@@ -799,7 +799,7 @@ export function generateRule(indent: string, spec: ViewRuleSpec, step = '  ', eo
       return [`${indent}${head}`, ...lines, `${indent}}`].join(eol);
     }
     case 'rank':
-      return `${indent}rank ${spec.value === undefined ? '' : `${spec.value} `}{ ${spec.targets} }`;
+      return ending(`${indent}rank ${spec.value === undefined ? '' : `${spec.value} `}{ ${spec.targets} }`);
     case 'includeAncestors':
       return `${indent}includeAncestors ${spec.value}`;
     case 'globalPredicate':
