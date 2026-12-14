@@ -473,6 +473,16 @@ describe('view, source and destination rejections (row 46)', SLOW, () => {
     reject(incomplete, 'from', () => incomplete.moveViewFlowPart('flow', { path: [1, 0] }, [0, 1]));
   });
 
+  it('rejects an unclosed destination alternative and an incomplete source cleanup range', () => {
+    const input = (body: string) => ({ [FILE]: SPEC + MODEL + 'views {\n  dynamic view flow {\n' + body });
+    const destination = LikeC4Mutator.fromFiles(input(alternatives + '    alt {\n      when { c -> d }\n'));
+    reject(destination, 'to', () => destination.moveViewFlowPart('flow', { path: [0, 0] }, [1, 1]),
+      'the destination has no recovered insertion boundary');
+    const source = LikeC4Mutator.fromFiles(input(alternatives + '    alt {\n      when { q -> d }\n'
+      + '      else {\n        alt { when { a -> b } }\n'));
+    reject(source, 'from', () => source.moveViewFlowPart('flow', { path: [1, 1, 0, 0] }, [0, 1]), 'no complete source span at [1,1]');
+  });
+
   it('checks view selection before editability and accepts unrelated parse errors', async () => {
     const loaded = LikeC4Mutator.fromFiles({ ...before, 'keep.c4': 'model {' });
     reject(loaded, 'id', () => loaded.moveViewFlowPart('index', { path: [0, 0] }, [0, 2]));
