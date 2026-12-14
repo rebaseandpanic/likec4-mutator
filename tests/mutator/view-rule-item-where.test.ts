@@ -182,6 +182,22 @@ describe('written chains, connectors and comments (row 18)', () => {
     expectWritten(item, { at: [0], remove: true }, 's where (metadata.b) and metadata.c', { and: [meta('b'), meta('c')] });
   });
 
+  it.each([
+    ['a block comment', '/* to b */ '],
+    ['a line comment', '// to b\n      '],
+  ])('%s before a removed middle operand goes with it (review W2-C5)', (_, comment) => {
+    expectWritten(`s where metadata.a and ${comment}metadata.b and metadata.c`, { at: [1], remove: true }, 's where metadata.a and metadata.c', {
+      and: [meta('a'), meta('c')],
+    });
+  });
+
+  it('a comment before a removed first operand goes with it (review W2-C5)', () => {
+    expectWritten('s where /* to a */ metadata.a and metadata.b', { at: [0], remove: true }, 's where metadata.b', meta('b'));
+    expectWritten('s where (/* to a */ metadata.a and metadata.b) and metadata.c', { at: [0], remove: true }, 's where (metadata.b) and metadata.c', {
+      and: [meta('b'), meta('c')],
+    });
+  });
+
   it('takes a block comment before the removed connector with it', () => {
     expectWritten('s where (metadata.a /* to b */ and metadata.b) and metadata.c', { at: [1], remove: true }, 's where (metadata.a) and metadata.c', {
       and: [meta('a'), meta('c')],

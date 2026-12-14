@@ -531,7 +531,8 @@ export function planWherePatch(item: ViewAstNode, patch: WherePatch, context: Wh
       const connector = chain.connectors[k]!;
       let end = connector.end;
       while (end < fullText.length && /\s/.test(fullText[end]!)) end++;
-      edits = [{ offset: xRange.outer.offset, end, newText: '' }];
+      // A comment the operand is written after belongs to it (US-1), up to the token before it inside its written group.
+      edits = [{ offset: ownStart(tokens, xRange.outer.offset), end, newText: '' }];
     } else {
       const previous = index.range(chain.operands[k - 1]!).outer.end;
       edits = [{ offset: boundaryAfter(fullText, previous, tokens.comments), end: xRange.outer.end, newText: '' }];
