@@ -1013,7 +1013,10 @@ const FLOW_CASES: Case[] = [
     args: flowArgs('move-view-flow-part', ['--from', branchAddress], ['--to', [2, 2]]),
     mutation: { op: 'moveViewFlowPart', id: 'flow', from: branchAddress, to: [2, 2] },
     call: (m) => m.moveViewFlowPart('flow', branchAddress, [2, 2]),
-    expected: chainChange(FLOW_ALT, "    alt {\n      else { }\n      when 'Existing' { db -> ext }\n    }\n"),
+    expected: { ...chainChange(FLOW_ALT, "    alt {\n      else { }\n      when 'Existing' { db -> ext }\n    }\n"),
+      steps: structuredRead(0, [
+        partRead('else', [2, 0], []), partRead('when', [2, 1], [stepRead([2, 1, 0], 'db', 'ext')], 'Existing'),
+      ]) },
   },
   {
     model: 'movedBranches',
@@ -1021,9 +1024,13 @@ const FLOW_CASES: Case[] = [
     mutation: { op: 'moveViewFlowPart', id: 'flow', from: { path: [1, 0] }, to: [2, 1] },
     call: (m) => m.moveViewFlowPart('flow', { path: [1, 0] }, [2, 1]),
     output: [cleanupMove([1])],
-    expected: chainChange(MOVE_CLEANUP, alternative(MOVE_BRANCH_ONE) + alternative(MOVE_TARGET, MOVE_BRANCH_TWO), 'flow', {
+    expected: { ...chainChange(MOVE_CLEANUP, alternative(MOVE_BRANCH_ONE) + alternative(MOVE_TARGET, MOVE_BRANCH_TWO), 'flow', {
       changedFiles: ['model.c4'], implicitFlowRemovals: [{ kind: 'alt', path: [1], view: 'flow' }],
-    }),
+    }), steps: [
+      blockRead('alt', [0], [], [partRead('when', [0, 0], [stepRead([0, 0, 0], 'app', 'db')], 'One')]),
+      blockRead('alt', [1], [], [partRead('when', [1, 0], [stepRead([1, 0, 0], 'ext', 'app')], 'Target'),
+        partRead('when', [1, 1], [stepRead([1, 1, 0], 'db', 'ext')], 'Two')]),
+    ] },
   },
   {
     model: 'structuredFlow',
@@ -2123,11 +2130,10 @@ describe('row 8: each generated command writes what apply writes for the same mu
       const before = modelFiles(c.model);
       const expected = { ...before, [c.expected.file]: c.expected.edit(before[c.expected.file]!) };
       expect(command.files).toEqual(expected);
-      if (c.expected.view) {
-        const id = c.expected.view;
-        const steps = c.expected.steps ?? LikeC4Mutator.fromFiles(expected).getView(id)?.steps;
+      if (c.expected.view && c.expected.steps) {
+        const { view, steps } = c.expected;
         for (const result of [command, apply]) {
-          expect(LikeC4Mutator.fromFiles(result.files).getView(id)).toMatchObject({ type: 'dynamic', steps });
+          expect(LikeC4Mutator.fromFiles(result.files).getView(view)).toMatchObject({ type: 'dynamic', steps });
         }
         expect(apply.stdout).toBe([...(c.output ?? []), 'Applied 1 mutation(s) successfully', ''].join('\n'));
       }
