@@ -99,7 +99,7 @@ The [coverage matrix](docs/likec4-coverage.md) lists support by DSL operation fo
 
 ### Imports and library icons
 
-- Import writes add or remove individual roots and can append to an existing braced list. Appending to a selected bare list and atomically changing an import's root or provider remain pending. Custom library icon writes add or remove declarations. Renaming a declaration with its bound uses needs a separate operation. [Imports and library icons](docs/likec4-coverage.md#imports-and-likec4lib)
+- Import writes add or remove individual roots, append to an addressed bare or braced declaration, and replace one occurrence's root or provider atomically. Custom library icon writes add or remove declarations. Renaming a declaration with its bound uses needs a separate operation. [Import guide](docs/guides/model.md#imports) · [Imports and library icons](docs/likec4-coverage.md#imports-and-likec4lib)
 
 ### Source and workspace handling
 

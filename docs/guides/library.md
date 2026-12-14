@@ -255,10 +255,27 @@ validation supplies the checked values when computing the native model.
 `mutator.listImports()` reads import declarations of the selected project with their
 original name order, form, provider, file and ranges. Each item keeps its written name
 when resolution fails. A resolved target identifies the provider root and declaration.
-`addImport({ project, name, file?, form? })` imports a root element of another loaded
+`addImport({ project, name, file?, form?, into? })` imports a root element of another loaded
 project. The import is visible in its source file, giving access to the root and its
 descendants. The provider's own imports are separate. `removeImport({ address })`
 selects an exact occurrence. A unique `{ project, name, file? }` also works.
+
+`AddImportOptions.into` takes an import `SourceAddress` and chooses the
+declaration to append to. `updateImport(selector, patch)` accepts
+`UpdateImportSelector` (the same forms as `RemoveImportSelector`) and
+`ImportPatch` with optional string fields `project` and `name`. Both
+return `{ changedFiles }`.
+
+| Call | Input checks in order | Model checks in order |
+| --- | --- | --- |
+| `addImport` with `into` | String `project`, string `name`, import address shape on `into` or `into.<key>`, agreeing optional `file`, absence of `form`. | Bound project, current occurrence and editable file on `into`. Provider agreement and availability on `project`. Unique provider root and unused import name on `name`. The edited file must parse and keep existing reference bindings on `into`. |
+| `updateImport` | An exclusive address on `address` or `address.<key>`, or string `project`, `name` and optional `file`. Then an object on `patch` with known string fields on `patch.<key>`. | Bound project and exact match on `address` or `name`, editable file on `address` or `file`, then no-op detection. Provider availability and unique root on `patch.project` or `patch.name`, including name collisions on `patch.name`. Recovered declaration and whole-file syntax on `address` or `name`. Reference conflicts on `patch.name` for a changed name and `patch.project` otherwise. |
+
+An icon address is refused on `into.kind` or `address.kind`. An unwritable
+resulting provider is refused on `patch.project` before checking the new
+root. A no-op keeps the source revision. After a change, `listImports` and
+`importedFrom` report the current provider, occurrences and addresses. An
+element remains visible through its other contributing occurrences.
 
 Use `listLibraryIcons()` for custom declarations and built-ins, `getLibraryIcon(name)`
 for the current binding, and `listLibraryIconUses()` for uses. `addLibraryIcon({ name, file? })`
@@ -269,9 +286,11 @@ or resolve elsewhere blocks removal, including uses in other projects.
 Copy an occurrence's JSON `address` from the corresponding read to use it with a
 fresh CLI invocation or another binding of the same project. The address records
 the selected project, canonical relative file, offsets and source fingerprint.
-A change anywhere in the addressed file requires a fresh address. Changes to a
-different file leave the address usable. The issuing live mutator also tracks
-the file revision. [Import details](model.md#imports) · [Library icon details](model.md#library-icons)
+Changes to a different file leave the address usable. An address used on its
+issuing live mutator must match the current file revision, even after a write
+restores the previous text. A different binding or an address without
+`revision` matches the file's contents and can match again when its bytes
+are restored. [Import details](model.md#imports) · [Library icon details](model.md#library-icons)
 
 The parser accepts a single leading UTF-8 byte order mark (BOM). Full source
 snapshots and serialized files retain it, and occurrence fingerprints include it.

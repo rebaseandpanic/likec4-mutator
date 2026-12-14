@@ -66,6 +66,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `apply` operation | Command |
 | --- | --- |
 | `addImport` | `add-import` |
+| `updateImport` | `update-import` |
 | `removeImport` | `remove-import` |
 | `addLibraryIcon` | `add-library-icon` |
 | `removeLibraryIcon` | `remove-library-icon` |
@@ -161,6 +162,29 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `updateDeploymentExtend` | `update-deployment-extend` |
 
 The fields of each operation are described in [Batch mutations format](batch-mutations.md#batch-mutations-format); `likec4-mutator <command> --help` lists the flags of a command.
+
+### Editing addressed imports
+
+Copy the item's `address` object from `list-imports --json` into
+`ADDRESS_JSON`. The same object works as `--into` for appending and as
+`--address` for replacement.
+
+```bash
+likec4-mutator add-import --dir ./c4 --project app --provider catalog --name stock --into "$ADDRESS_JSON"
+likec4-mutator update-import --dir ./c4 --project app --address "$FRESH_ADDRESS_JSON" --patch '{"project":"inventory"}'
+likec4-mutator update-import --dir ./c4 --project app --provider inventory --name product --file app/model.c4 --patch '{"name":"item"}'
+```
+
+Use a fresh address after editing its file. `into.file` and `address.file`
+accept the host path separator. Malformed JSON is refused on its flag.
+Nested errors name the property, for example `--into.kind` or
+`--patch.name`. A conflicting `extend` reports `--patch.project` and an
+indented `[<project>] <file>:<line>:<column>` location.
+
+Both standalone text output and `apply` print
+`  updateImport: updated an import in '<file>'` for a change. A no-op prints
+`updateImport: done` in standalone text mode and adds no operation line to
+`apply`. Standalone `--json` returns the SDK result in its `result` field.
 
 In `checkout`, move a misplaced root branch at `[0]` to the first branch boundary of the alternative at `[1]`. Both paths refer to the current source.
 

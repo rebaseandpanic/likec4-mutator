@@ -35,6 +35,11 @@ a declaration in the requested form, defaulting to a single unbraced item.
 Setting `form` to `single` always creates a separate declaration. Existing bare lists
 stay intact when adding a declaration.
 
+Set `into` to an import item's `address` from `list-imports --json` to
+append to its bare or braced declaration. Use the declaration's provider.
+An optional `file` must agree with `into.file`, and `form` must be omitted.
+Address errors use `mutations[i].into` or `mutations[i].into.<key>`.
+
 ```json
 { "op": "addImport", "project": "catalog", "name": "product", "file": "app/model.c4" }
 ```
@@ -47,6 +52,27 @@ optional `file`, or use `address` alone. Copy the address from the item returned
 by `list-imports --json`. Changing the addressed file requires a new address even
 if the occurrence's offsets stay the same. An edit to another file leaves the
 address usable. A stale address fails on `mutations[i].address` without publication.
+
+### updateImport
+
+Changes the provider or root of exactly one occurrence. Give `address` alone
+or the written provider in `project`, the current `name` and optional `file`.
+The required `patch` object has optional string fields `project` and `name`.
+An empty or identical patch validates the selector and makes no changes.
+
+```json
+{ "op": "updateImport", "project": "catalog", "name": "product", "file": "app/model.c4", "patch": { "project": "inventory" } }
+```
+
+A malformed patch reports `mutations[i].patch` or `mutations[i].patch.<key>`.
+Reference refusals include the relevant location and use
+`mutations[i].patch.name` for a changed name or
+`mutations[i].patch.project` for a provider change. An earlier operation that
+changes the addressed file can make a later address stale on
+`mutations[i].address` or `mutations[i].into`. In that case the batch
+publishes none of its writes and prints no success lines. A JSON address
+from another binding can match again if preceding operations restore the
+original bytes. [Reference and placement rules](model.md#replacing-an-import)
 
 ### addLibraryIcon
 

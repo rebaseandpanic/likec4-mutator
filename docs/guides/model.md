@@ -25,7 +25,58 @@ imports stay in that provider's files.
 
 `addImport({ project, name, file?, form? })` imports one provider root into an editable source. It appends to the provider's first braced declaration in that file when one is present. `form: 'single'` writes a separate declaration. With no suitable list, the default is a new singleton and `form: 'list'` writes braces.
 
+`addImport({ project, name, into, file? })` appends a root to the declaration
+containing the occurrence addressed by `into`. The declaration supplies its
+file and keeps its bare or braced form. Give its written provider in `project`.
+An explicit `file` must agree with the address. Passing `form` with `into`
+is refused. A bare declaration such as `import a /* keep */; from 'p';`
+becomes `import a /* keep */, b; from 'p';`. A previously unresolved reference
+may start resolving through the new occurrence. A live reference must keep
+its target and import occurrence, including inside a view that inherits its
+scope through `extends`. A conflict reports the source location on `into`.
+
 `removeImport({ address })` removes the occurrence read by `listImports()`. `removeImport({ project, name, file? })` selects a unique written occurrence by provider and name. The library removes the declaration when its last item goes. Both calls return `{ changedFiles }`. A rejected removal of an in-use occurrence includes the use location. Read a fresh address after editing its file.
+
+### Replacing an import
+
+`updateImport(selector, { project?, name? })` uses the same selector as removal.
+Omit a patch value to keep it. Passing the current value also keeps it.
+An empty or identical patch validates the selector and returns
+`{ changedFiles: [] }`. A change returns the one edited file in `changedFiles`.
+
+The resulting provider must be a different loaded project from the reader,
+and the name must be a unique provider root. A new name must be free among
+the file's imports and visible local names. A provider-only change requires
+a single written occurrence of the name in the file. The selected file
+must be editable. The replacement may repair an unresolved occurrence.
+
+A name change replaces its token in place and requires the occurrence to
+have no live references. A provider change rewrites the provider in single
+quotes in a one-item declaration. In a longer list, the original keeps its
+other names, form, comments and terminators. The moved item goes into a
+separate declaration of the same form immediately after the original.
+
+- A trailing comment that ends on the declaration's line stays there. For
+  example, `import a, b from 'p'; // keep` becomes `import a from 'p'; // keep`
+  followed by `import b from 'q'` on its own line. The file keeps its
+  original lack of a final newline when the comment ends the file.
+- A construct on the same line moves to the line after the new declaration.
+  `import a, b from 'p'; import c from 'r'; // c` becomes three lines.
+  A short comment before the following construct stays with that construct.
+- A comment continuing onto later lines follows the new declaration. In
+  `import a, b from 'p' /* keep */ /* long…`, the short comment stays with
+  the original and `/* long…` follows `import b from 'q'`.
+  Inserted line breaks use the file's first line ending, or LF in a file
+  with no line breaks.
+
+A provider-only change keeps every bound reference's full relative path
+under the imported root, including a path written using a shorter spelling.
+A deployment reference keeps its instance. Other references keep their
+targets and bindings. An unresolved or ambiguous reference must stay
+unresolved. An unchanged relationship `extend` block must keep the same set
+of receiving relationships. A violation reports the reference or block
+location on `patch.name` when the name changes, or `patch.project` for a
+provider change. See [Input checks and source addresses](library.md#import-declarations-and-source-addresses).
 
 `listElements()` includes each imported root and its descendants once. Use an identity such as `@catalogue.platform.api` with `getElement`, `getElementSource`, or the `parentFqn` filter. `importedFrom` gives the provider project, file, local FQN, declaration range, and the contributing consumer import occurrences. The element source, own values, and kind defaults come from the provider. Structural element changes require a local declaration in an editable file.
 
