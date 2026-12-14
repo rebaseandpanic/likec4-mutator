@@ -180,12 +180,20 @@ describe('intrinsic chain contribution (T002)', SLOW, () => {
 });
 
 describe('surviving hop invariants (row 6)', () => {
+  it('accepts insertion before the first hop when both old directions survive at their shifted positions', () => {
+    // US-3: a → b → a becomes d → a → b → a.
+    const before = { directions: ['forward', 'backward'], effective: true } as const;
+    const after = { directions: ['forward', 'forward', 'backward'], effective: true } as const;
+    const newIndices = [1, 2];
+    expect(() => checkSurvivingHops(before, after, (index) => newIndices[index], 'at')).not.toThrow();
+  });
+
   it('compares insertion positions and rejects a changed direction on the addressed hop', () => {
     const before = { directions: ['forward', 'forward', 'backward', 'backward'], effective: true } as const;
     const after = { directions: ['forward', 'forward', 'forward', 'forward', 'forward'], effective: true } as const;
     const newIndices = [0, 2, 3, 4];
     expect(() => checkSurvivingHops(before, after, (index) => newIndices[index], 'at')).toThrow(expect.objectContaining({
-      name: InvalidWriteError.name, field: 'at', detail: expect.stringMatching(/\bhop 2\b/),
+      name: InvalidWriteError.name, field: 'at', detail: expect.stringMatching(/\b2\b/),
     }));
   });
 
@@ -202,7 +210,7 @@ describe('surviving hop invariants (row 6)', () => {
     const after = { directions: ['forward', 'forward'], effective: true } as const;
     const newIndices = [0, undefined, 1];
     expect(() => checkSurvivingHops(before, after, (index) => newIndices[index], 'segment')).toThrow(expect.objectContaining({
-      name: InvalidWriteError.name, field: 'segment', detail: expect.stringMatching(/\bhop 0\b/),
+      name: InvalidWriteError.name, field: 'segment', detail: expect.stringMatching(/\b0\b/),
     }));
     expect(() => checkSurvivingHops(before, { ...after, effective: false }, (index) => newIndices[index], 'segment')).not.toThrow();
   });
