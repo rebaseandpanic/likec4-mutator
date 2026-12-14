@@ -192,6 +192,37 @@ describe('contribution and activation of a moved chain (row 43)', SLOW, () => {
 });
 
 describe('source layout and comment ownership (row 44)', () => {
+  it('takes the leading separator when a later inline handler has no trailing space', () => {
+    const before = "    try { a -> b }  catch { b -> c }finally { c -> a }\n    try { d -> q }\n";
+    const m = LikeC4Mutator.fromFiles(files(before));
+    m.moveViewFlowPart('flow', { path: [0, 1] }, [1]);
+    assertWritten(m, files('    try { a -> b }finally { c -> a }\n    try { d -> q }\n    catch { b -> c }\n'));
+  });
+
+  it('splits an inline destination before the following statement and consumes its full separator', () => {
+    const m = LikeC4Mutator.fromFiles(files('    try { a -> b }\n    finally { b -> c }\n    try { d -> q } \t  a -> q\n'));
+    expect(m.moveViewFlowPart('flow', { path: [0, 1] }, [1])).toEqual({ changedFiles: [FILE] });
+    assertWritten(m, files('    try { a -> b }\n    try { d -> q }\n    finally { b -> c }\n    a -> q\n'));
+  });
+
+  it('appends after the existing handler comment, leaving the next statement in place', () => {
+    const before = '    try { a -> b }\n    finally { b -> c }\n    try { d -> q }    // destination comment\n    a -> q\n';
+    const m = LikeC4Mutator.fromFiles(files(before));
+    m.moveViewFlowPart('flow', { path: [0, 1] }, [1]);
+    assertWritten(m, files('    try { a -> b }\n    try { d -> q }    // destination comment\n    finally { b -> c }\n    a -> q\n'));
+  });
+
+  it('splits the entire separator before an inline finally and preserves the mixed catch text', () => {
+    const marked = (body: string) => {
+      const source = files(body, '\r\n');
+      source[FILE] = source[FILE].replace('MOVED', '    catch {\n      b -> c\r\n    }');
+      return source;
+    };
+    const m = LikeC4Mutator.fromFiles(marked('    try { a -> b }\nMOVED\n    try { d -> q } \t  finally { q -> d }\n'));
+    m.moveViewFlowPart('flow', { path: [0, 1] }, [1]);
+    assertWritten(m, marked('    try { a -> b }\n    try { d -> q }\nMOVED\n    finally { q -> d }\n'));
+  });
+
   it('copies owned comments out of an emptied container and preserves a remaining part’s comments', () => {
     const source = '    alt {\n      // Removed with the container\n\n      // Move with branch\n'
       + "      when 'Move' { a -> b } // branch tail\n    }\n";
