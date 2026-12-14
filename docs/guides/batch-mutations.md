@@ -382,7 +382,7 @@ Every view write of the library is an op with the same fields as its arguments â
 | `updateView` | `title`, `description`, `autoLayout` (a string, or `null` to remove), `tags`, `links`, `order` (a number or `null`), `routing`, `variant` (`null` removes), `folder` (a string, or `null` for a block without folder; see [View folders and views blocks](views.md#view-folders-and-views-blocks)), `target` and `extends` (a string, or `null` to clear the clause; see [Changing `of` and `extends`](views.md#changing-of-and-extends)), `type` (`element`, `dynamic` or `deployment`; see [Changing a view's type](views.md#changing-a-views-type)) |
 | `addViewRule` | `rule` (a rule of any kind but `autoLayout`, see [Writing rules](view-rules.md#writing-rules): only the fields of its kind), `before` or `into` `{ index?, path?, text? }` |
 | `replaceViewRule` | `address` `{ index?, path?, text? }`, `rule` |
-| `updateViewRule` | `address`, `patch` (see [Writing rules](view-rules.md#writing-rules): `kind` and only the fields of that kind; `null` removes) |
+| `updateViewRule` | `address`, `patch` (see [Writing rules](view-rules.md#writing-rules): `kind` and only the fields of that kind; `null` removes; `kind: 'autoLayout'` with `direction`, `rankSep`, `nodeSep`, `routing`, see [Patching autoLayout](view-rules.md#patching-autolayout) â€” `updateViewsBlockStyle` and `updateGlobalRule` do not take that kind) |
 | `moveViewRule` | `from` `{ index?, path?, text? }`, `to` (a boundary path) |
 | `removeViewRule` | `address` |
 | `addViewRuleItem` | `rule` `{ index?, path?, text? }`, `item` (the text of one predicate item), `before` `{ index, text? }` (see [Writing rule items](view-rules.md#writing-rule-items)) |

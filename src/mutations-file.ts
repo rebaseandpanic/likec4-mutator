@@ -42,6 +42,7 @@ import type {
   StyleRuleSpec,
   ViewRuleItemAddress,
   ViewRulePatch,
+  ViewRuleUpdatePatch,
   ViewRuleSpec,
   ViewRuleTargetAddress,
   ViewsBlockStyleTargetAddress,
@@ -77,6 +78,7 @@ import {
   checkNewViewVariant,
   checkViewId,
   checkViewIncludes,
+  checkAutoLayoutPatchForm,
 } from './mutator/write-checks.js';
 
 export interface LinkSpec {
@@ -216,7 +218,7 @@ export interface UpdateViewRuleMutation {
   op: 'updateViewRule';
   id: ViewSelector;
   address: ViewRuleAddress;
-  patch: ViewRulePatch;
+  patch: ViewRuleUpdatePatch;
 }
 
 export interface AddViewRuleItemMutation {
@@ -1488,14 +1490,29 @@ const RULE_PATCH_FIELDS: Readonly<Record<ViewRulePatch['kind'], ReadonlyArray<st
 };
 
 /**
- * A rule patch (a {@link ViewRulePatch}) at `obj[key]` (required): a kind a
- * patch takes, only the fields of that kind, each of its type (`null`
- * where it removes).
+ * The fields of a patch of each rule kind `updateViewRule` takes: those of
+ * {@link RULE_PATCH_FIELDS} and the `autoLayout` kind (lc4m-64 US-7), which
+ * the other rule updates do not take.
  */
-function requireRulePatch(obj: JsonObject, key: string, path: string): void {
+const VIEW_RULE_PATCH_FIELDS: Readonly<Record<ViewRuleUpdatePatch['kind'], ReadonlyArray<string>>> = {
+  ...RULE_PATCH_FIELDS,
+  autoLayout: ['kind', 'direction', 'rankSep', 'nodeSep', 'routing'],
+};
+
+/**
+ * A rule patch at `obj[key]` (required): a kind of `fields` — the kinds
+ * the operation takes — only the fields of that kind, each of its type
+ * (`null` where it removes).
+ */
+function requireRulePatch(
+  obj: JsonObject,
+  key: string,
+  path: string,
+  fields: Readonly<Partial<Record<ViewRuleUpdatePatch['kind'], ReadonlyArray<string>>>> = RULE_PATCH_FIELDS,
+): void {
   const patch = objectAt(obj, key, path, 'a rule patch { kind, … }', true)!;
   const at = `${path}.${key}`;
-  const kinds = Object.keys(RULE_PATCH_FIELDS);
+  const kinds = Object.keys(fields);
   if (typeof patch.kind !== 'string' || !kinds.includes(patch.kind)) {
     throw new MutationsFileError(
       `${at}.kind`,
@@ -1504,8 +1521,8 @@ function requireRulePatch(obj: JsonObject, key: string, path: string): void {
         : `expected one of ${kinds.map((k) => `'${k}'`).join(', ')}, got ${typeof patch.kind === 'string' ? `'${patch.kind}'` : describeValue(patch.kind)}`,
     );
   }
-  const kind = patch.kind as ViewRulePatch['kind'];
-  rejectUnknownFields(patch, RULE_PATCH_FIELDS[kind], at, `a patch of a ${kind} rule`);
+  const kind = patch.kind as ViewRuleUpdatePatch['kind'];
+  rejectUnknownFields(patch, fields[kind]!, at, `a patch of a ${kind} rule`);
   switch (kind) {
     case 'style': {
       optionalString(patch, 'targets', at);
@@ -1531,6 +1548,9 @@ function requireRulePatch(obj: JsonObject, key: string, path: string): void {
     case 'globalPredicate':
     case 'globalStyle':
       requireString(patch, 'name', at);
+      return;
+    case 'autoLayout':
+      formChecks('updateViewRule', path, () => checkAutoLayoutPatchForm(patch, key));
       return;
   }
 }
@@ -2410,7 +2430,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'updateViewRule':
       ruleAddressAt(m, 'address', path, true);
-      requireRulePatch(m, 'patch', path);
+      requireRulePatch(m, 'patch', path, VIEW_RULE_PATCH_FIELDS);
       return;
     case 'moveViewRule':
       ruleAddressAt(m, 'from', path, true);

@@ -7,7 +7,7 @@ import type { TextEdit } from './text-edit.js';
 import type { GenerateViewOpts, ViewDeclarationOpts } from './codegen.js';
 import { elementStyleEntries, escapeGroupTitle, escapeString, formatLinkUrl, formatTag, generateViewInFile, type ElementStyle } from './codegen.js';
 import { GrammarUtils, type CstNode as LangiumCstNode } from 'langium';
-import type { ViewRulePatch } from './rule-specs.js';
+import type { AutoLayoutRulePatch, ViewRuleUpdatePatch } from './rule-specs.js';
 import { buildMergeStyleEdits } from './style-ops.js';
 import { blockInsertEdit, type BlockPlacement } from './block-placement.js';
 import { BodyInsertions } from './body-layout.js';
@@ -494,10 +494,11 @@ function removeFields(fullText: string, props: readonly ViewAstNode[], key: stri
  * `group`'s title and props replaced (`null` removes; new props go before
  * its rules); a `rank`'s value replaced, added after `rank` or removed, its
  * targets replaced; the `includeAncestors` value replaced; a global
- * reference's name replaced.  Every other byte of the rule — comments,
- * separators, field order, `sizing` — is kept.
+ * reference's name replaced; an `autoLayout` rule's tokens replaced,
+ * inserted or removed in grammar order (lc4m-64 US-7).  Every other byte of
+ * the rule — comments, separators, field order, `sizing` — is kept.
  */
-export function updateViewRuleEdits(doc: ParsedDocument, rule: ViewRuleEntry, patch: ViewRulePatch): TextEdit[] {
+export function updateViewRuleEdits(doc: ParsedDocument, rule: ViewRuleEntry, patch: ViewRuleUpdatePatch): TextEdit[] {
   const { fullText } = doc;
   const node = rule.node;
   const cst = node.$cstNode as unknown as CstNodeLike;
@@ -588,7 +589,47 @@ export function updateViewRuleEdits(doc: ParsedDocument, rule: ViewRuleEntry, pa
       const ref = (patch.kind === 'globalPredicate' ? node.predicate : node.style) as { $refNode?: CstNodeLike } | undefined;
       return replace(ref?.$refNode, patch.name);
     }
+    case 'autoLayout':
+      return autoLayoutEdits(fullText, node, patch);
   }
+}
+
+/**
+ * The token edits of an `autoLayout` patch (lc4m-64 US-7), checked before:
+ * the grammar writes `autoLayout <direction> (<rankSep> <nodeSep>?)?
+ * <routing>?`.  A patched field replaces its token; a new spacing goes
+ * after the direction (`rankSep`) or after the `rankSep` (`nodeSep`), a new
+ * routing after the last spacing kept, each as one space and the value —
+ * spacings in plain decimal digits; a removed field goes with the blanks
+ * before it.  Comments between and after the tokens stay.
+ */
+function autoLayoutEdits(fullText: string, node: ViewAstNode, patch: AutoLayoutRulePatch): TextEdit[] {
+  const direction = propertyNode(node, 'direction')!;
+  const rankSep = propertyNode(node, 'rankSep');
+  const nodeSep = propertyNode(node, 'nodeSep');
+  const routing = propertyNode(node, 'routing');
+  const edits: TextEdit[] = [];
+  const at = (token: CstNodeLike, text: string): TextEdit => ({ offset: token.end, end: token.end, newText: ` ${text}` });
+  /** The edit of one token: replaced, inserted after `after`, or removed. */
+  const field = (token: CstNodeLike | undefined, value: string | null | undefined, after: CstNodeLike): void => {
+    if (value === undefined) return;
+    if (value === null) {
+      if (token) edits.push(removeToken(fullText, token));
+    } else if (token) {
+      edits.push({ offset: token.offset, end: token.end, newText: value });
+    } else {
+      edits.push(at(after, value));
+    }
+  };
+  const number = (value: number | null | undefined): string | null | undefined => (typeof value === 'number' ? String(value) : value);
+  field(direction, patch.direction, direction);
+  field(rankSep, number(patch.rankSep), direction);
+  // A new nodeSep follows the rankSep that stays, or the new one inserted after the direction.
+  field(nodeSep, number(patch.nodeSep), rankSep && patch.rankSep !== null ? rankSep : direction);
+  // A new routing follows the last spacing kept: inserted spacings at the same place come first.
+  const kept = (token: CstNodeLike | undefined, value: number | null | undefined): CstNodeLike | undefined => (value === null ? undefined : token);
+  field(routing, patch.routing, kept(nodeSep, patch.nodeSep) ?? kept(rankSep, patch.rankSep) ?? direction);
+  return edits;
 }
 
 /**

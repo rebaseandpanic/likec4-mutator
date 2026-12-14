@@ -89,3 +89,18 @@ export type RulePartContract = [
   Assignable<AutoLayoutRulePatch, ViewRuleUpdatePatch>,
   Assignable<ViewRulePatch, ViewRuleUpdatePatch>,
 ];
+
+/**
+ * The `autoLayout` patch kind by operation (lc4m-64 US-7): `updateViewRule`
+ * takes it, `updateViewsBlockStyle` and `updateGlobalRule` do not.
+ */
+export function autoLayoutPatchContract(mutator: import('../../src/index.js').LikeC4Mutator, patch: AutoLayoutRulePatch): void {
+  mutator.updateViewRule('v', { index: 0 }, patch);
+  mutator.updateViewRule('v', { index: 0 }, { kind: 'autoLayout', direction: 'LeftRight', rankSep: null, nodeSep: null, routing: null });
+  // @ts-expect-error a views-block style takes no autoLayout patch
+  mutator.updateViewsBlockStyle({ file: 'm.c4', index: 0 }, { index: 0 }, patch);
+  // @ts-expect-error a global rule takes no autoLayout patch
+  mutator.updateGlobalRule('styleGroup', 'sg', { index: 0 }, patch);
+  // @ts-expect-error direction cannot be removed
+  mutator.updateViewRule('v', { index: 0 }, { kind: 'autoLayout', direction: null });
+}

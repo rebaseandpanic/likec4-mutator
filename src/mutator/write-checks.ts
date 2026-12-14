@@ -45,7 +45,7 @@ import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { formatNotation } from './text-values.js';
 import { validateMetadataInput } from './metadata-values.js';
 import { isLinkUrl, viewIncludeExpression, type ElementStyle, type RelationshipStyle } from './codegen.js';
-import { containerAllows, sameWrittenParents, viewContainer, type RuleContainer, type ViewRulePatch, type ViewRuleSpec } from './rule-specs.js';
+import { containerAllows, sameWrittenParents, viewContainer, type RuleContainer, type ViewRuleSpec, type ViewRuleUpdatePatch } from './rule-specs.js';
 
 /**
  * A write was rejected before anything changed because a value it would
@@ -1617,24 +1617,30 @@ const PATCH_FIELDS: Readonly<Record<string, readonly string[]>> = {
   includeAncestors: ['kind', 'value'],
   globalPredicate: ['kind', 'name'],
   globalStyle: ['kind', 'name'],
+  autoLayout: ['kind', 'direction', 'rankSep', 'nodeSep', 'routing'],
 };
 
 /**
  * The admissibility check of a patch of the rule `rule` (of kind `kind`,
  * its targets as written `targets`, its rank value as written) at `place`
  * (D187): the patch addresses a rule of its own kind — an `include` /
- * `exclude` or `autoLayout` rule is not patched — names only the fields of
- * that kind, and each patched value passes the check `checkRuleSpec` makes
- * of it: targets (with RS on the patched rank value and targets), style
- * values (`null` removes a field), notation and plain group title, group
- * props, rank values, the `includeAncestors` boolean, global names by GR.
+ * `exclude` rule is not patched — names only the fields of that kind, and
+ * each patched value passes the check `checkRuleSpec` makes of it: targets
+ * (with RS on the patched rank value and targets), style values (`null`
+ * removes a field), notation and group title, group props, rank values,
+ * the `includeAncestors` boolean, global names by GR.  An `autoLayout`
+ * patch (lc4m-64 US-7) sets at least one field: a direction keyword (not
+ * `null`), a routing keyword or `null`, spacings that are whole numbers
+ * from 0 to `Number.MAX_SAFE_INTEGER` or `null`; the final rule — the
+ * patch over the rule's written `rankSep` and `nodeSep` — has no `nodeSep`
+ * without a `rankSep`.
  *
  * @param field - The error field of the patch (`patch`); failures name `<field>.<property>`
  * @throws {InvalidWriteError} naming the offending field
  */
 export function checkRulePatch(
-  patch: ViewRulePatch,
-  rule: { kind: string; targets?: string; value?: string },
+  patch: ViewRuleUpdatePatch,
+  rule: { kind: string; targets?: string; value?: string; rankSep?: number; nodeSep?: number },
   place: RuleSpecPlace,
   resolver: ViewReferenceResolver,
   workspace: WorkspaceIndex,
@@ -1645,9 +1651,7 @@ export function checkRulePatch(
   if (!fields) {
     throw new InvalidWriteError(
       `${field}.kind`,
-      `the rule is ${rule.kind === 'include' || rule.kind === 'exclude' || rule.kind === 'autoLayout' ? 'an' : 'a'} ${rule.kind} rule, which is not patched: ${
-        rule.kind === 'autoLayout' ? 'write it with updateView({ autoLayout })' : 'replace it with replaceViewRule'
-      }`,
+      `the rule is ${rule.kind === 'include' || rule.kind === 'exclude' ? 'an' : 'a'} ${rule.kind} rule, which is not patched: replace it with replaceViewRule`,
     );
   }
   if (patch.kind !== rule.kind) {
@@ -1720,5 +1724,62 @@ export function checkRulePatch(
     case 'globalStyle':
       checkRuleSpec({ kind: rule.kind, name: p.name as string }, place, resolver, workspace, field);
       return;
+    case 'autoLayout':
+      checkAutoLayoutPatch(p, rule, field);
+      return;
+  }
+}
+
+/**
+ * The form of an `autoLayout` rule patch `p` (lc4m-64 US-7), the same in
+ * the SDK, the CLI and `apply`: at least one field besides `kind`; a
+ * `direction` keyword of the grammar (not `null`); a `routing` keyword or
+ * `null`; `rankSep` and `nodeSep` whole numbers from 0 to
+ * `Number.MAX_SAFE_INTEGER`, or `null`.
+ *
+ * @param field - The error field of the patch (`patch`); failures name `<field>` or `<field>.<property>`
+ * @throws {InvalidWriteError} naming the offending field
+ */
+export function checkAutoLayoutPatchForm(p: Record<string, unknown>, field: string): void {
+  if (Object.keys(p).every((key) => key === 'kind' || p[key] === undefined)) {
+    throw new InvalidWriteError(field, 'an autoLayout patch sets at least one of direction, rankSep, nodeSep, routing');
+  }
+  const keyword = (key: string, rule: string, nullable: boolean): void => {
+    const value = p[key];
+    if (value === undefined || (nullable && value === null)) return;
+    const keywords = grammarKeywords(rule);
+    if (typeof value !== 'string' || !keywords.includes(value)) {
+      throw new InvalidWriteError(
+        `${field}.${key}`,
+        `${quote(value)} is not a ${key}: expected one of ${keywords.join(', ')}${nullable ? ' or null' : ' (the direction cannot be removed)'}`,
+      );
+    }
+  };
+  keyword('direction', 'ViewLayoutDirection', false);
+  keyword('routing', 'EdgeRoutingValue', true);
+  for (const key of ['rankSep', 'nodeSep'] as const) {
+    const value = p[key];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new InvalidWriteError(`${field}.${key}`, `${typeof value === 'number' ? String(value) : quote(value)} is not a ${key}: expected a whole number from 0 to ${Number.MAX_SAFE_INTEGER} or null`);
+    }
+  }
+}
+
+/**
+ * The `autoLayout` branch of {@link checkRulePatch} (lc4m-64 US-7): the
+ * form of the patch `p`, then the final rule — the patch over the rule's
+ * written `rule.rankSep` and `rule.nodeSep` — has no `nodeSep` without a
+ * `rankSep`.
+ */
+function checkAutoLayoutPatch(p: Record<string, unknown>, rule: { rankSep?: number; nodeSep?: number }, field: string): void {
+  checkAutoLayoutPatchForm(p, field);
+  const rankSep = p.rankSep === undefined ? rule.rankSep : p.rankSep;
+  const nodeSep = p.nodeSep === undefined ? rule.nodeSep : p.nodeSep;
+  if (nodeSep !== undefined && nodeSep !== null && (rankSep === undefined || rankSep === null)) {
+    throw new InvalidWriteError(
+      p.rankSep === null ? `${field}.rankSep` : `${field}.nodeSep`,
+      'an autoLayout rule takes a nodeSep only after a rankSep (autoLayout <direction> <rankSep> <nodeSep>)',
+    );
   }
 }

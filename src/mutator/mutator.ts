@@ -422,6 +422,7 @@ import type {
   StyleRuleSpec,
   ViewRuleItemAddress,
   ViewRulePatch,
+  ViewRuleUpdatePatch,
   ViewRuleSpec,
   ViewRuleTargetAddress,
   ViewsBlockStyleTargetAddress,
@@ -4336,26 +4337,36 @@ export class LikeC4Mutator {
    * - `rank` — `value` replaced (`null` removes it: LikeC4 then uses
    *   `same`), `targets` replaced;
    * - `includeAncestors` — `value`;
-   * - `globalPredicate` / `globalStyle` — `name`.
+   * - `globalPredicate` / `globalStyle` — `name`;
+   * - `autoLayout` — `direction`, `rankSep`, `nodeSep`, `routing` replaced;
+   *   `null` removes `rankSep`, `nodeSep` or `routing` (lc4m-64 US-7).  The
+   *   tokens keep the grammar's order — direction, spacings, routing — and
+   *   the rule keeps its position, so the last `autoLayout` rule is still
+   *   the one LikeC4 uses.  {@link updateView}`({ autoLayout })` is
+   *   unchanged.
    * `patch.kind` is the kind of the rule at the address.  Every other byte
    * of the rule — comments, separators, field order, `sizing` — is kept.
-   * An `include` / `exclude` rule is replaced with {@link replaceViewRule},
-   * an `autoLayout` written with {@link updateView}.  Each patched value is
-   * checked as {@link addViewRule} checks it: targets and the `rank same`
-   * parent of the patched rank, style values, single-line notation, a
-   * string `title`, global names of the right type.
+   * An `include` / `exclude` rule is replaced with {@link replaceViewRule}.
+   * Each patched value is checked as {@link addViewRule} checks it: targets
+   * and the `rank same` parent of the patched rank, style values,
+   * single-line notation, a string `title`, global names of the right type;
+   * an `autoLayout` patch sets a field, takes the grammar's direction and
+   * routing keywords, whole spacings from 0 to `Number.MAX_SAFE_INTEGER`,
+   * no `direction: null`, and leaves no `nodeSep` without a `rankSep`.
    *
    * @returns `{ changedFiles }`: the view's file
-   * @throws {InvalidWriteError} on `id`, `address.*` or `patch.*`
+   * @throws {InvalidWriteError} on `id`, `address.*`, `patch` (an
+   *   `autoLayout` patch with no field) or `patch.*`
    */
-  updateViewRule(id: ViewSelector, address: ViewRuleAddress, patch: ViewRulePatch): ViewWriteResult {
+  updateViewRule(id: ViewSelector, address: ViewRuleAddress, patch: ViewRuleUpdatePatch): ViewWriteResult {
     const view = this.selectWrittenView(id);
     const rule = ruleAt(view, address, 'address');
     const targets = (rule.node.targets as { $cstNode?: { text?: string } } | undefined)?.$cstNode?.text;
     const value = typeof rule.node.value === 'string' ? rule.node.value : undefined;
+    const spacing = (key: 'rankSep' | 'nodeSep') => (typeof rule.node[key] === 'number' ? { [key]: rule.node[key] as number } : {});
     checkRulePatch(
       patch,
-      { kind: rule.kind, ...(targets !== undefined && { targets }), ...(value !== undefined && { value }) },
+      { kind: rule.kind, ...(targets !== undefined && { targets }), ...(value !== undefined && { value }), ...spacing('rankSep'), ...spacing('nodeSep') },
       { scope: 'view', view, group: rule.parent !== undefined },
       this.viewResolver(),
       this.workspace,
