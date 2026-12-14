@@ -53,8 +53,8 @@ function denied(app: LikeC4Mutator, patch: ImportPatch, field: string, related?:
   expect(app.serialize()).toEqual(original);
 }
 
-const native = (files: Record<string, string>) => linkedCatalogueReferences(files, {
-  configuredProjects: projects(files), declarationLocations: true, viewDeclarationLocations: true,
+const native = (files: Record<string, string>, configuredProjects = projects(files)) => linkedCatalogueReferences(files, {
+  configuredProjects, declarationLocations: true, viewDeclarationLocations: true,
   importLocations: true, deploymentPathLocations: true, globalReferences: true,
 });
 
@@ -201,13 +201,29 @@ it('row 22 changes only the selected file binding and refuses writes to a shared
   expect(endpoint(after, a)).toMatchObject({ declaration: { file: q } });
   expect(endpoint(after, b)).toEqual(endpoint(current, b));
   expect(endpoint(after, b)).toMatchObject({ declaration: { file: r }, importSite: { file: b } });
+  const checkSharedBindings = async (source: Record<string, string>) => {
+    for (const consumer of ['app', 'guest']) {
+      const projection = projects(source).filter(({ root }) => root === consumer || root === 'p' || root === 'q' || root === 'r');
+      const members = new Set(projection.flatMap(({ members }) => members));
+      const sourcesInProjection = Object.fromEntries(Object.entries(source).filter(([file]) => members.has(file)));
+      const refs = (await native(sourcesInProjection, projection)).filter(ref =>
+        ref.file === shared && ref.role === 'relationship-endpoint' && ref.text === 'remote.leaf');
+      expect(refs, consumer).toHaveLength(1);
+      expect(refs[0], consumer).toMatchObject({
+        target: { model: 'remote.leaf' },
+        declaration: { file: r, offset: roots.indexOf('leaf = service') },
+        importSite: { file: shared, offset: 'import '.length },
+      });
+    }
+  };
   for (const [selector, field] of [
     [address(app, shared), 'address'], [{ project: 'r', name: 'remote', file: shared }, 'file'],
   ] as const) {
     const original = app.serialize();
+    await checkSharedBindings(original);
     expect(() => app.updateImport(selector, { project: 'q' })).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field }));
     expect(app.serialize()).toEqual(original);
-    expect(endpoint(await native(app.serialize()), shared)).toEqual(endpoint(after, shared));
+    await checkSharedBindings(app.serialize());
   }
 });
 
