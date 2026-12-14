@@ -265,6 +265,7 @@ import {
   ruleInsertion,
   stepAt,
   stepBoundary,
+  checkViewSelector,
   selectView,
   selectorText,
   stepPartAt,
@@ -4421,6 +4422,8 @@ export class LikeC4Mutator {
    *   item, a check of the item at its place)
    */
   addViewRuleItem(id: ViewSelector, rule: ViewRuleAddress, item: string, opts: { before?: RulePartAddress } = {}): ViewWriteResult {
+    // The input form in the order of `apply`: the selector first.
+    checkViewSelector(id, 'id');
     ruleAddressShape(rule, 'rule');
     itemTextShape(item);
     if (opts.before !== undefined) partAddressShape(opts.before, 'before');
@@ -4457,6 +4460,7 @@ export class LikeC4Mutator {
    *   `patch.with.style.<field>`
    */
   updateViewRuleItem(id: ViewSelector, address: ViewRuleItemAddress, patch: RuleItemPatch): ViewWriteResult {
+    checkViewSelector(id, 'id');
     compositeAddressShape(address, 'address', 'viewRule', 'item');
     itemPatchShape(patch);
     const { file, entry, place } = this.viewItemRule(id, address, 'address');
@@ -4480,6 +4484,7 @@ export class LikeC4Mutator {
    *   `address.item.text`
    */
   removeViewRuleItem(id: ViewSelector, address: ViewRuleItemAddress): ViewWriteResult {
+    checkViewSelector(id, 'id');
     compositeAddressShape(address, 'address', 'viewRule', 'item');
     const { file, entry, place } = this.viewItemRule(id, address, 'address');
     return this.writeItem(file, removeItemEdits(entry, address.item, 'address.item', 'remove the rule with removeViewRule', place));

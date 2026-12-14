@@ -394,6 +394,24 @@ describe('row 13: an input form is rejected on the same field in the SDK, the CL
     ['an item index from -1', update({ expression: 'cloud' }, { index: 0, item: { index: -1 } }), 'address.item.index'],
     ['an item text that is a number', update({ expression: 'cloud' }, { index: 0, item: { index: 0, text: 1 } }), 'address.item.text'],
     [
+      'a view rule path with a negative step (review W2-W1)',
+      [
+        { op: 'addViewRuleItem', id: 'v', rule: { path: [-1] }, item: 'cloud' },
+        ['--id', 'v', '--rule', json({ path: [-1] }), '--item', 'cloud'],
+        (m) => m.addViewRuleItem('v', { path: [-1] }, 'cloud'),
+      ],
+      'rule.path',
+    ],
+    [
+      'a view rule text that is a number (review W2-W1)',
+      [
+        { op: 'addViewRuleItem', id: 'v', rule: { index: 0, text: 1 }, item: 'cloud' },
+        ['--id', 'v', '--rule', json({ index: 0, text: 1 }), '--item', 'cloud'],
+        (m) => m.addViewRuleItem('v', { index: 0, text: 1 } as never, 'cloud'),
+      ],
+      'rule.text',
+    ],
+    [
       'a type without items',
       [
         { op: 'addGlobalRuleItem', type: 'style', name: 'pg', rule: { index: 0 }, item: 'cloud' },
@@ -410,6 +428,18 @@ describe('row 13: an input form is rejected on the same field in the SDK, the CL
     const command = { command: [kebab(mutation.op), ...flags] };
     expect(expectTransportRejection(await runWrite(FILES, command, 'in-place'), FILES, `--${field}`, 'in-place')).toBe(`${error.detail}\n`);
     expect(expectTransportRejection(await runWrite(FILES, { mutations: [mutation] }, 'in-place'), FILES, `mutations[0].${field}`, 'in-place')).toBe(`${error.detail}\n`);
+  });
+
+  it.each([
+    ['addViewRuleItem', { rule: { index: -1 }, item: 'cloud' }, ['--rule', json({ index: -1 }), '--item', 'cloud'], (m: LikeC4Mutator, id: never) => m.addViewRuleItem(id, { index: -1 }, 'cloud')],
+    ['updateViewRuleItem', { address: { index: -1, item: { index: 0 } }, patch: { expression: 'cloud' } }, ['--address', json({ index: -1, item: { index: 0 } }), '--patch', json({ expression: 'cloud' })], (m: LikeC4Mutator, id: never) => m.updateViewRuleItem(id, { index: -1, item: { index: 0 } }, { expression: 'cloud' })],
+    ['removeViewRuleItem', { address: { index: -1, item: { index: 0 } } }, ['--address', json({ index: -1, item: { index: 0 } })], (m: LikeC4Mutator, id: never) => m.removeViewRuleItem(id, { index: -1, item: { index: 0 } })],
+  ] as const)('%s: a malformed view selector is rejected before a malformed rule address in each transport (review W2-W1)', async (op, fields, flags, sdk) => {
+    const id = { file: 1, occurrence: 1 };
+    const error = sdkRejection(LikeC4Mutator.fromFiles(FILES), (m) => sdk(m, id as never));
+    expect(error.field).toBe('id.file');
+    expectTransportRejection(await runWrite(FILES, { command: [kebab(op), '--view-address', json(id), ...flags] }, 'in-place'), FILES, '--view-address.file', 'in-place');
+    expectTransportRejection(await runWrite(FILES, { mutations: [{ op, id, ...fields }] }, 'in-place'), FILES, 'mutations[0].id.file', 'in-place');
   });
 
   it.each(['in-place', 'existing-output'] as const)('the batch preflight rejects a later form error before an earlier failing operation runs (%s)', async (mode) => {

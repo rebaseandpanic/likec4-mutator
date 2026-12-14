@@ -34,7 +34,7 @@ import {
   type ViewFlowPartSpec, type ViewFlowSpec, type ViewFlowTitlePatch,
 } from './mutator/flow-ops.js';
 import type { GlobalRuleItemAddress, RuleItemPatch, RulePartAddress, StyleRuleSpec, ViewRuleItemAddress, ViewRulePatch, ViewRuleSpec } from './mutator/rule-specs.js';
-import { compositeAddressShape, globalTypeShape, itemPatchShape, itemTextShape, partAddressShape } from './mutator/part-inputs.js';
+import { compositeAddressShape, globalTypeShape, itemPatchShape, itemTextShape, partAddressShape, ruleAddressShape } from './mutator/part-inputs.js';
 import {
   InvalidWriteError,
   checkAutoLayout,
@@ -2313,8 +2313,9 @@ export function validateMutation(m: JsonObject, path: string): void {
       ruleAddressAt(m, 'address', path, true);
       return;
     case 'addViewRuleItem':
-      ruleAddressAt(m, 'rule', path, true);
+      // The shape check the SDK runs (T001), not the released `ruleAddressAt`, so the field paths agree.
       formChecks(m.op, path, () => {
+        ruleAddressShape(m.rule, 'rule');
         itemTextShape(m.item);
         if (m.before !== undefined) partAddressShape(m.before, 'before');
       });
