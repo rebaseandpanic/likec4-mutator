@@ -1,5 +1,5 @@
 import { DeploymentIndex } from '../query/deployment-index.js';
-import { buildReferenceCatalogue, referencePath, type ReferenceCatalogue } from '../query/reference-catalogue.js';
+import { buildReferenceCatalogue, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import {
   referenceLocationKey,
   sameReferenceLocation,
@@ -49,13 +49,6 @@ function nativeReferenceLookup({ workspace, catalogue }: ProjectReferenceGenerat
   };
 }
 
-/** Include references the native linker binds even when the catalogue has no unique target. */
-export function nativelyLinked(generation: ProjectReferenceGeneration, record: ReferenceRecord): boolean {
-  if (record.target || generation.catalogue.physicalTarget(record.entry).kind === 'ambiguous') return true;
-  const root = referencePath(record.entry).split('.', 1)[0]!;
-  return generation.workspace.hasDuplicateRoot(root);
-}
-
 /** An append may activate an unresolved reference through the new occurrence. */
 export function appendReferenceViolation(
   before: ProjectReferenceGeneration,
@@ -73,7 +66,6 @@ export function appendReferenceViolation(
     const previous = nativeBefore(old);
     const written = nativeAfter(next);
     if (previous.target) return !keepsBinding(previous, written, carry);
-    if (nativelyLinked(before, old)) return written.target !== undefined || written.entry.importBinding !== undefined;
     return written.target !== undefined && !sameReferenceLocation(added, written.entry.importBinding, unchangedLocation);
   });
 }
