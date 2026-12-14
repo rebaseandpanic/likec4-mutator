@@ -84,13 +84,16 @@ it.each([
     "import a from 'p' " + short + eol + "import b from 'q' /* long" + eol + 'comment */', 'b', { project: 'q' });
 });
 
-it.each(["import { b from 'p'\n", 'import b from\n'])('row 51 refuses incomplete declaration boundaries, case %#', async source => {
+const incompleteDeclarations = ["import { b from 'p'\n", "import b 'p'\n", 'import b from\n'];
+
+it.each(incompleteDeclarations)('row 51 refuses incomplete declaration boundaries, case %#', async source => {
   const app = await open(source);
-  const entry = app.listImports()[0]!;
-  const address = occurrence(app, 'b');
+  const missingProvider = source === 'import b from\n';
+  if (missingProvider) expect(app.listImports()).toEqual([]);
+  const address = occurrence(missingProvider ? await open("import b from 'p'\n") : app, 'b');
   for (const patch of [{ project: 'q' }, { name: 'renamed' }]) {
     for (const [selector, field] of [
-      [{ address }, 'address'], [{ project: entry.project, name: 'b', file }, 'name'],
+      [{ address }, 'address'], [{ project: 'p', name: 'b', file }, 'name'],
     ] as const) {
       expect(() => app.updateImport(selector, patch)).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field }));
       expect(app.serialize()).toEqual({ ...providers, [file]: source });
