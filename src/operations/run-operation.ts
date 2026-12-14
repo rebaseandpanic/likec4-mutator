@@ -332,6 +332,10 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const result = mutator.removeViewFlowPart(mutation.id, mutation.address);
       return done(result, implicitFlowRemovalLines(mutation.op, result.implicitFlowRemovals));
     }
+    case 'moveViewFlowPart': {
+      const result = mutator.moveViewFlowPart(mutation.id, mutation.from, mutation.to);
+      return done(result, implicitFlowRemovalLines(mutation.op, result.implicitFlowRemovals));
+    }
     case 'addViewStep': {
       const m = mutation;
       return done(mutator.addViewStep(m.id, m.step, m.path !== undefined ? { path: m.path } : {}));

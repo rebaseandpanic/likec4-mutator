@@ -8,7 +8,7 @@ import type { ImplicitFlowRemoval } from '../query/types.js';
 import { resolveFqnRef } from '../query/fqn.js';
 import { readMarkdownOrString } from '../query/likec4-text.js';
 import { readKindRelationshipStyle } from '../query/style-read.js';
-import type { ViewAstNode, ViewDeclaration, ViewStepParent, ViewStepStatementEntry } from '../query/view-index.js';
+import type { ViewAstNode, ViewDeclaration, ViewStepBlockPart, ViewStepParent, ViewStepStatementEntry } from '../query/view-index.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
@@ -540,23 +540,46 @@ function mergeAtSameOffset(edits: TextEdit[]): TextEdit[] {
 export function stepTransfer(doc: ParsedDocument, entry: ViewStepStatementEntry) {
   const cst = entry.node.$cstNode as CstNode | undefined;
   if (!cst) throw new Error('internal: step statement without a CST node');
+  const transfer = sourceTransfer(doc, cst.offset, cst.end, cst);
+  return { ...transfer, removal: buildRemovalEdit(doc.fullText, transfer.offset, transfer.end) };
+}
+
+/** A carried part is delimited by its own keyword and brace, including its attached comments. */
+export function partTransfer(doc: ParsedDocument, part: ViewStepBlockPart) {
+  const cst = part.node.$cstNode as CstNode | undefined;
+  if (!part.span || !cst) throw new InvalidWriteError('from', 'the part has no complete written range');
+  const { offset: keyword, end: brace } = part.span;
+  const transfer = sourceTransfer(doc, keyword, brace, cst);
   const { fullText } = doc;
-  const offset = attachedStepStart(fullText, cst.offset);
-  const trailing = /^[ \t]*\/\/[^\r\n]*/.exec(fullText.slice(cst.end));
-  const end = cst.end + (trailing?.[0].length ?? 0);
-  const originalIndent = getNodeIndent(entry.node, fullText).length;
+  const { offset, end } = transfer;
+  const lineStart = fullText.lastIndexOf('\n', offset - 1) + 1;
+  const tail = /^[ \t]*/.exec(fullText.slice(end))![0];
+  const after = end + tail.length;
+  const endsLine = after === fullText.length || fullText[after] === '\r' || fullText[after] === '\n';
+  if (endsLine && /^[ \t]*$/.test(fullText.slice(lineStart, offset))) {
+    return { ...transfer, removal: buildRemovalEdit(fullText, offset, end) };
+  }
+  const leading = /[ \t]*$/.exec(fullText.slice(lineStart, offset))![0];
+  const takeAfter = part.parent.parts[0] === part || (!endsLine && tail.length > 0);
+  const removal = takeAfter ? { offset, end: after, newText: '' } : { offset: offset - leading.length, end, newText: '' };
+  return { ...transfer, removal };
+}
+
+function sourceTransfer(doc: ParsedDocument, from: number, through: number, cst: CstNode) {
+  const { fullText } = doc;
+  const offset = attachedStepStart(fullText, from);
+  const trailing = /^[ \t]*\/\/[^\r\n]*/.exec(fullText.slice(through));
+  const end = through + (trailing?.[0].length ?? 0);
+  const originalIndent = getNodeIndent({ $cstNode: { offset: from } }, fullText).length;
   const eol = lineEndingOf(fullText);
   // The bytes inside a multiline token are part of its value, including line endings.
   const tokens = [...CstUtils.streamCst(cst.root)]
     .filter((node) => !('content' in node) && node.offset >= offset && node.end <= end && node.range.start.line !== node.range.end.line);
   const verbatim = (position: number) => tokens.some((token) => token.offset < position && position < token.end);
   const lines = fullText.slice(offset, end).match(/[^\n]*\n|[^\n]+$/g) ?? [];
-  const removal = buildRemovalEdit(fullText, offset, end);
-
   return {
     offset,
     end,
-    removal,
     render(indent: string) {
       let text = '';
       let start = offset;

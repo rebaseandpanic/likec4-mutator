@@ -70,6 +70,7 @@ export type {
   ViewFlowPartInfo,
   ViewFlowAddress,
   ViewFlowRemovalResult,
+  ViewFlowPartMoveResult,
   ImplicitFlowRemoval,
   ViewStepBody,
   ViewStepInfo,

@@ -1260,6 +1260,9 @@ export interface ViewFlowRemovalResult extends ViewWriteResult {
   implicitFlowRemovals?: ImplicitFlowRemoval[];
 }
 
+/** Result of moving a part, with pre-edit paths for any cleanup. */
+export type ViewFlowPartMoveResult = ViewFlowRemovalResult;
+
 /** Result of a step move or removal. */
 export interface ViewStepWriteResult extends ViewFlowRemovalResult {
   /** Pre-write paths of the `par` blocks removed because the write left them empty */

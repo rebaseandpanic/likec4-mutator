@@ -1,4 +1,5 @@
 /** Structured authoring inputs for dynamic flow blocks and parts. */
+import { GrammarUtils, type CstNode } from 'langium';
 import type { ParsedDocument } from '../parser/types.js';
 import type { ViewFlowAddress } from '../query/types.js';
 import type { ViewDeclaration, ViewStepBlockPart, ViewStepStatementEntry } from '../query/view-index.js';
@@ -310,4 +311,43 @@ export function flowPartInsertionEdits(
     return [{ offset: newline + 1, end: newline + 1, newText: render(indent) + eol, preserveLineEndings: true }];
   }
   return [{ offset: end, end, newText: ' ' + render(indent).slice(indent.length), preserveLineEndings: true }];
+}
+
+/** Insert a carried part on its own line at a boundary in the original tree. */
+export function movedPartInsertionEdits(
+  doc: ParsedDocument, parent: ViewStepStatementEntry, anchor: ViewStepBlockPart | undefined,
+  render: Renderer, otherEdits: readonly TextEdit[],
+): TextEdit[] {
+  const { fullText } = doc;
+  const indent = getNodeIndent(parent.node, fullText);
+  const eol = lineEndingOf(fullText);
+  const cst = parent.node.$cstNode as CstNode | undefined;
+  const fail = () => new InvalidWriteError('to', 'the destination has no recovered insertion boundary');
+  if (!cst || parent.parts.some((part) => !part.span)) throw fail();
+  if (parent.keyword === 'alt') {
+    if (!GrammarUtils.findNodeForKeyword(cst, '{') || !GrammarUtils.findNodeForKeyword(cst, '}')) throw fail();
+    const index = anchor ? parent.parts.indexOf(anchor) : parent.parts.length;
+    return flowPartInsertionEdits(doc, parent, index, render, otherEdits);
+  }
+  const rendered = render(indent);
+  const placement = (offset: number, end: number, newText: string): TextEdit[] =>
+    [...otherEdits, { offset, end, newText, preserveLineEndings: true }];
+  if (anchor?.span) {
+    const start = attachedStepStart(fullText, anchor.span.offset);
+    const lineStart = fullText.lastIndexOf('\n', start - 1) + 1;
+    const leading = fullText.slice(lineStart, start);
+    if (/^[ \t]*$/.test(leading)) return placement(lineStart, lineStart, rendered + eol);
+    const separator = /[ \t]*$/.exec(leading)![0];
+    return placement(start - separator.length, start, eol + rendered + eol + indent);
+  }
+  const end = parent.parts.at(-1)?.span?.end;
+  if (end === undefined) throw fail();
+  const newline = fullText.indexOf('\n', end);
+  const tail = fullText.slice(end, newline === -1 ? undefined : newline);
+  if (/^[ \t]*(\/\/[^\r\n]*)?\r?$/.test(tail)) {
+    if (newline !== -1) return placement(newline + 1, newline + 1, rendered + eol);
+    return placement(fullText.length, fullText.length, eol + rendered);
+  }
+  const separator = /^[ \t]*/.exec(tail)![0];
+  return placement(end, end + separator.length, eol + rendered + eol + indent);
 }

@@ -499,6 +499,13 @@ export interface RemoveViewFlowPartMutation {
   address: ViewFlowAddress;
 }
 
+export interface MoveViewFlowPartMutation {
+  op: 'moveViewFlowPart';
+  id: ViewSelector;
+  from: ViewFlowAddress;
+  to: number[];
+}
+
 export interface AddViewStepMutation {
   op: 'addViewStep';
   id: ViewSelector;
@@ -1015,6 +1022,7 @@ export type Mutation =
   | UpdateViewFlowMutation
   | UpdateViewFlowPartMutation
   | RemoveViewFlowPartMutation
+  | MoveViewFlowPartMutation
   | AddViewStepMutation
   | AddViewChainMutation
   | AddViewChainSegmentMutation
@@ -1230,6 +1238,7 @@ export function mutationFieldPath(op: Mutation['op'], path: string, field: strin
       (field === 'path' || field === 'text')) jsonField = `address.${field}`;
   if (op === 'addViewChainSegment' && (field === 'path' || field === 'text')) jsonField = `address.${field}`;
   if (op === 'moveViewStep' && ['segment', 'text'].includes(field)) jsonField = `from.${field}`;
+  if (op === 'moveViewFlowPart' && (field === 'path' || field === 'text')) jsonField = `from.${field}`;
   return `${path}.${jsonField}`;
 }
 
@@ -2098,6 +2107,7 @@ export const MUTATION_FIELDS = {
   updateViewFlow: { id: reqView, address: reqJson, patch: reqJson },
   updateViewFlowPart: { id: reqView, address: reqJson, patch: reqJson },
   removeViewFlowPart: { id: reqView, address: reqJson },
+  moveViewFlowPart: { id: reqView, from: reqJson, to: reqJson },
   addViewStep: { id: reqView, step: reqJson, path: json },
   addViewChain: { id: reqView, chain: reqJson, path: json },
   addViewChainSegment: { id: reqView, address: reqJson, at: { kind: 'number', required: true }, segment: reqJson },
@@ -2703,6 +2713,10 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'removeViewFlowPart':
       formChecks(m.op, path, () => checkFlowAddress(m.address));
+      return;
+    case 'moveViewFlowPart':
+      formChecks(m.op, path, () => checkFlowAddress(m.from, 'from'));
+      pathAt(m, 'to', path, true);
       return;
     case 'addViewStep':
       formChecks(m.op, path, () => checkStructuredStep(m.step, 'step'));

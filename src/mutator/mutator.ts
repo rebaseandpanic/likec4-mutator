@@ -116,6 +116,7 @@ import type {
   GlobalType,
   ViewFlowAddress,
   ViewFlowRemovalResult,
+  ViewFlowPartMoveResult,
   ViewStepAddress,
   ViewStepWriteResult,
   ViewType,
@@ -290,6 +291,7 @@ import {
   isOwnBoundary,
   keptBefore,
   outerFlowRemovals,
+  partTransfer,
   pathAfterFlowRemoval,
   planFlowRemoval,
   stepBoundaryAfterRemoval,
@@ -318,6 +320,7 @@ import {
   checkViewFlowPartSpec,
   checkViewFlowSpec,
   flowPartInsertionEdits,
+  movedPartInsertionEdits,
   renderViewFlow,
   renderViewFlowPart,
   type AuthoredChainLocation,
@@ -5453,6 +5456,105 @@ export class LikeC4Mutator {
     return this.writeFlowInsertion(view, [...parent.path, index], flowPartInsertionEdits(doc, parent, index, render), 'part', 'part', chains);
   }
 
+  /**
+   * Move a branch or handler within one named dynamic view. The addresses
+   * refer to the written view before the move. `from` takes a part's
+   * `{ path, text? }`. For a branch, `to` selects a branch boundary in an
+   * alternative. Either adjacent boundary in its own alternative is a
+   * no-op. For a catch or finally, `to` is another try without a handler
+   * of the same keyword. Comments belonging to the part move with it.
+   *
+   * Rejected without changes: an invalid selector or read-only file
+   * (`id` or a selector field), an invalid source or a source that would
+   * lose its contribution (`from` or its address field), a stale guard
+   * (`text`), and an invalid destination, loss of moved contribution,
+   * invalid activated content or a rejected edit (`to` or `to[i]`).
+   *
+   * @returns Changed files and any implicit cleanup at pre-edit paths.
+   */
+  moveViewFlowPart(id: ViewSelector, from: ViewFlowAddress, to: number[]): ViewFlowPartMoveResult {
+    const view = this.selectDynamicView(id);
+    const file = this.viewFile(view);
+    this.requireEditable(file, 'id');
+    checkFlowAddress(from, 'from');
+    checkFlowPath(to, 'to');
+    let part: ViewStepBlockPart;
+    try {
+      part = stepPartAt(view, from, 'from');
+    } catch (error) {
+      if (error instanceof InvalidWriteError && error.field !== 'text') throw new InvalidWriteError('from', error.detail);
+      throw error;
+    }
+    const movable = part.parent.keyword === 'alt'
+      ? ['when', 'if', 'else'].includes(part.keyword)
+      : part.keyword === 'catch' || part.keyword === 'finally';
+    if (!part.span || !movable) throw new InvalidWriteError('from', 'expected a complete branch or handler');
+    const target = this.flowPartMoveDestination(view, part, to);
+    if (target === undefined) return { changedFiles: [] };
+    const { parent, index } = target;
+    const doc = this.document(file);
+    const resolver = this.viewResolver();
+    const plan = planFlowRemoval(view, new Set([part]), resolver, 'from', { parent, entry: part });
+    for (let ancestor: ViewStepParent | undefined = parent; ancestor; ancestor = ancestor.parent) {
+      if (plan.removed.has(ancestor)) throw new InvalidWriteError('to', 'cleanup would remove the destination');
+    }
+    const anchor = parent.parts.slice(index).find((entry) => !plan.removed.has(entry));
+    const path = [...pathAfterFlowRemoval(view, parent, plan.removed), keptBefore(parent.parts, index, plan.removed)];
+    const transfer = partTransfer(doc, part);
+    const outer = outerFlowRemovals(plan.removed);
+    const cuts = outer[0] === part ? [transfer.removal]
+      : removalEditsForRanges(doc.fullText, outer.map((node) => flowRemoval(node, 'from')));
+    let rendered: CarriedStep['rendered'];
+    const edits = movedPartInsertionEdits(doc, parent, anchor, (indent) => (rendered = transfer.render(indent)).text, cuts);
+    this.writeViewEdits(file, edits, new Set(), 'to', undefined, () => {
+      const pairing = this.pairTransferredSteps(view, resolver, [{
+        statement: part, path, rendered, sameParent: part.parent === parent, field: 'to', branch: true,
+      }]);
+      this.validateActivatedViewSteps(view, resolver, 'to', (entry) => {
+        for (let ancestor: ViewStepParent | undefined = entry; ancestor; ancestor = ancestor.parent) {
+          if (plan.removed.has(ancestor)) return undefined;
+        }
+        // Only addresses under the destination's part list share the insertion prefix.
+        return pathIncludingInsertion(pathAfterFlowRemoval(view, entry, plan.removed), path);
+      });
+      return pairing;
+    });
+    return { changedFiles: [file], ...(plan.ledger.length > 0 && { implicitFlowRemovals: plan.ledger }) };
+  }
+
+  private flowPartMoveDestination(
+    view: ViewDeclaration, source: ViewStepBlockPart, to: number[],
+  ): { parent: ViewStepStatementEntry; index: number } | undefined {
+    let parent: ViewStepStatementEntry;
+    let index: number;
+    if (source.parent.keyword === 'alt') {
+      const boundary = stepBoundary(view, to, 'to', 'written', 'to');
+      if (boundary.kind !== 'branches') throw new InvalidWriteError('to', 'expected a branch boundary inside an alt');
+      if (isOwnBoundary(source.path, to)) return undefined;
+      parent = boundary.parent;
+      index = boundary.index;
+    } else {
+      try {
+        parent = stepAt(view, { path: to }, 'to', 'written').statement;
+      } catch (error) {
+        if (error instanceof InvalidWriteError) throw new InvalidWriteError('to', error.detail);
+        throw error;
+      }
+      if (parent.keyword !== 'try' || parent === source.parent) {
+        throw new InvalidWriteError('to', 'expected another try as the handler destination');
+      }
+      if (parent.parts.some((part) => part.keyword === source.keyword)) {
+        throw new InvalidWriteError('to', 'the destination already has a ' + source.keyword);
+      }
+      const finallyIndex = parent.parts.findIndex((part) => part.keyword === 'finally');
+      index = source.keyword === 'catch' && finallyIndex !== -1 ? finallyIndex : parent.parts.length;
+    }
+    for (let ancestor: ViewStepParent | undefined = parent; ancestor; ancestor = ancestor.parent) {
+      if (ancestor === source) throw new InvalidWriteError('to', 'the destination is inside the moved part');
+    }
+    return { parent, index };
+  }
+
   /** Set or clear a flow title. For a try, the title belongs to its primary part. */
   updateViewFlow(id: ViewSelector, address: ViewFlowAddress, patch: ViewFlowTitlePatch): ViewWriteResult {
     const view = this.selectDynamicView(id);
@@ -6129,10 +6231,11 @@ export class LikeC4Mutator {
     const ranges = carried.map(({ statement, path, rendered, sameParent, field, branch }) => {
       const candidate = branch ? stepPartAt(view, { path }, field) : stepAt(view, { path }, field, 'written').statement;
       validateStepTransfer(statement, candidate, oldPresence, view, resolver, this.workspace, sameParent, field);
-      const original = statement.node.$cstNode!;
-      const start = rendered?.offsetOf(original.offset);
-      const candidateStart = candidate.node.$cstNode?.offset;
-      if (start === undefined || candidateStart === undefined) throw new InvalidWriteError(field, 'the transferred statement could not be identified');
+      const original = 'form' in statement ? statement.node.$cstNode : statement.span;
+      const candidateStart = 'form' in statement ? candidate.node.$cstNode?.offset
+        : 'form' in candidate ? undefined : candidate.span?.offset;
+      const start = original && rendered?.offsetOf(original.offset);
+      if (!original || start === undefined || candidateStart === undefined) throw new InvalidWriteError(field, 'the transferred statement could not be identified');
       return { original, start: candidateStart - start, rendered: rendered! };
     });
     return { carriedOffset(record) {
@@ -9364,7 +9467,7 @@ export class LikeC4Mutator {
 // ---------------------------------------------------------------------------
 
 interface CarriedStep {
-  statement: ViewStepStatementEntry;
+  statement: ViewStepParent;
   path: number[];
   sameParent: boolean;
   field: string;
