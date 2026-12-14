@@ -30,7 +30,7 @@ describe('chain input shape (row 1)', () => {
     ['explicit later direction', { segments: [first, { ...later, direction: 'backward' }] }, 'chain.segments[1].direction'],
     ['unknown segment field', { segments: [first, { ...later, extra: true }] }, 'chain.segments[1].extra'],
     ['invalid nested step field', { segments: [first, { ...later, notes: false }] }, 'chain.segments[1].notes'],
-  ] as const)('rejects %s', (_name, value, field, detail) => {
+  ] as const)('rejects %s', (_name, value, field, detail?: string) => {
     expectField(() => checkViewChainSpec(value, 'chain'), field, detail);
   });
 
@@ -98,7 +98,7 @@ describe('chain and hop address shape (row 3)', () => {
     ['fractional index', { path: [1.5] }, 'path', 'expected non-negative integers'],
     ['non-string text guard', { path: [0], text: 1 }, 'text', 'expected a string'],
     ['unknown key', { path: [0], extra: true }, 'address.extra'],
-  ] as const)('reports the field for %s', (_name, address, field, detail) => {
+  ] as const)('reports the field for %s', (_name, address, field, detail?: string) => {
     expectField(() => checkChainAddress(address), field, detail);
     const hopAddress = Array.isArray(address) ? address : { segment: 0, ...address };
     expectField(() => checkHopAddress(hopAddress), field, detail);
