@@ -185,7 +185,11 @@ describe('removal preconditions and rejections (row 31)', SLOW, () => {
     rejects(m, 'segment', () => m.removeViewChainSegment('flow', { path: [0], segment: 1 }));
     m.removeViewChainSegment('flow', { path: [0], segment: 0 });
     expect(m.serialize()).toEqual(root('b -> x -> c { navigateTo index }'));
-    expect(hops(m, [0])[1]).toMatchObject({ text: ' -> c { navigateTo index }' });
+    expect(m.getView('flow')!.steps).toMatchObject([{ type: 'chain', path: [0], segments: [
+      { segment: 0, source: { target: 'b' }, target: { target: 'x' }, direction: 'forward', text: 'b -> x' },
+      { segment: 1, source: { target: 'x' }, target: { target: 'c' }, direction: 'forward', text: ' -> c { navigateTo index }',
+        body: { navigateTo: { text: 'index', target: null } } },
+    ] }]);
   });
 
   it('keeps a surviving written parent–child hop and rejects dropped chains on address', async () => {
