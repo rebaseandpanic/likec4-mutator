@@ -189,7 +189,7 @@ describe('written and canonical endpoint bindings (row 9)', SLOW, () => {
         offset, target, place, declaration, prefix: input[view]![offset - 1],
       }));
       const http = { target: 'http', place: { construct: 'connector', context: 'step' },
-        declaration: { file: definitions, offset: appModel.indexOf('relationship http') } };
+        declaration: { file: definitions, offset: SPEC.indexOf('http') } };
       const priorKinds = await kinds(files);
       expect(priorKinds).toEqual([{ ...http, offset: start + existing.indexOf('http'), prefix: '.' }]);
       const writtenKinds = await kinds(after);
