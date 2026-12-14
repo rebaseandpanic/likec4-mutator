@@ -136,6 +136,7 @@ import { LibraryIconIndex, type LibraryIcon, type LibraryIconUse } from '../quer
 import { addLibraryIconEdit, removeLibraryIconEdit, type AddLibraryIconOptions, type LibraryIconBlock, type RemoveLibraryIconSelector } from './icon-ops.js';
 import { matchesSourceAddress } from '../workspace/source-address.js';
 import { addImportEdits, removeImportEdits, type AddImportOptions, type RemoveImportSelector } from './import-ops.js';
+import type { ProjectReferenceGeneration } from './import-references.js';
 import { elementPlacementField, readElementTextPlacement, type TextInput } from './text-values.js';
 import {
   addElementEdit,
@@ -8181,6 +8182,7 @@ export class LikeC4Mutator {
     verification?: VerifyProjectEdit | ProjectEditVerification,
   ): void {
     const verifyProjects = typeof verification === 'function' ? verification : verification?.each;
+    const selectedComparison = typeof verification === 'object' ? verification.selectedComparison : undefined;
     // A verification of every interpretation sees each project before any refusal of one (lc4m-59 P1).
     const complete = typeof verification === 'object' ? verification.complete : undefined;
     let deferred: InvalidWriteError | undefined;
@@ -8205,6 +8207,10 @@ export class LikeC4Mutator {
             rejectNewExtensionReceivers(current, prospective, before.workspace, after.workspace, carry, field);
           }
           requireAuthoredBindings(before, after, carry, field, project.id, selected ? authored : { ...authored, substitute: undefined }, moved);
+          continue;
+        }
+        if (selected && selectedComparison) {
+          selectedComparison({ current, prospective }, before, after, carry);
           continue;
         }
         const offending = changedContributionReference(before.snapshot, after.snapshot, carry, entry =>
@@ -9547,6 +9553,13 @@ interface ProjectEditVerification {
   readonly each: VerifyProjectEdit;
   /** After every interpretation, before the staged documents are published */
   readonly complete: () => void;
+  /** Run the write's reference policy in the selected interpretation. */
+  readonly selectedComparison?: (
+    documents: { current: ReadonlyMap<string, ParsedDocument>; prospective: ReadonlyMap<string, ParsedDocument> },
+    before: ProjectReferenceGeneration,
+    after: ProjectReferenceGeneration,
+    carry: CarryReferenceLocation,
+  ) => void;
 }
 
 interface ElementMovePlan extends TextRange {

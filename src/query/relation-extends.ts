@@ -218,6 +218,13 @@ export class AuthoredRelationshipIndex {
     return { warning, contributes, receivers };
   }
 
+  /** Empty contributions, including blocks with only unresolved tags, have no native receivers. */
+  effectiveReceivers(block: AuthoredRelationshipMember): readonly AuthoredRelationshipMember[] {
+    const { tags, links, metadata } = readContribution(block.node.body);
+    if (!links && !metadata && !tags?.some(tag => this.workspace.hasTag(tag))) return [];
+    return this.nativeApplicability(block).receivers;
+  }
+
   extensionsAffectedByRemoval(file: string, range: { offset: number; end: number }, owned: ReadonlySet<string>): AuthoredRelationshipMember[] {
     const inside = (member: AuthoredRelationshipMember): boolean => {
       const cst = member.node.$cstNode;

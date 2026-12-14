@@ -546,6 +546,10 @@ export class WorkspaceIndex {
     return fqns?.length === 1 ? fqns[0] : undefined;
   }
 
+  hasDuplicateRoot(name: string): boolean {
+    return (this.roots.get(name)?.length ?? 0) > 1;
+  }
+
   /** The provider source of a uniquely declared model root. */
   rootDeclaration(name: string): { file: string; range: SourceRange } | undefined {
     if (this.rootElement(name) === undefined) return undefined;
