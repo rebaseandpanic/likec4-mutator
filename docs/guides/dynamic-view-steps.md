@@ -55,6 +55,17 @@ mutator.updateViewFlowPart('checkout', { path: [0, 1] }, { title: 'Declined' });
 
 Flow and part titles are plain strings. They round-trip through the DSL with quotes, backslashes and representable line breaks. Omit `patch.title` to preserve the source, pass `null` to clear it, or pass `""` to write an empty title. The written tree retains an empty title and LikeC4's computed model omits it. An unpaired Unicode surrogate such as JSON `"\ud800"`, or another title that cannot round-trip, rejects on `flow.title`, `part.title` or `patch.title`.
 
+## Moving branches and handlers
+
+`moveViewFlowPart(id, from, to)` moves a branch, `catch` or `finally` within a named dynamic view. Pass the pre-edit part address `{ path, text? }` as `from`; the optional guard is the part's exact keyword-to-brace text from `getView`.
+
+- For a branch, `to` is an alternative's path followed by a zero-based branch boundary, from zero through the number of branches. Either boundary immediately adjacent to the part in its own alternative gives `{ changedFiles: [] }`.
+- For a handler, `to` is the path of another `try` that has no handler of that keyword. A moved catch goes before an existing finally. A moved finally goes last.
+- The part carries the comment lines immediately above it without an intervening blank line and any trailing line comment. A part that shares a line with a neighbour gets its own line at the destination. The bytes inside multiline text stay unchanged.
+- A move must keep the contribution of the moved steps and hops and must pass the authored checks on any newly activated content. A source container with written content must keep contributing. The operation removes containers it empties, and adds `implicitFlowRemovals` to `{ changedFiles }` when cleanup occurs. Each report has `kind`, `view` and the original `path`.
+
+A source must be a written branch or a handler with a recovered range. A move inside the source itself, into a container removed by cleanup, or into a destination of the wrong kind is rejected. The [error fields](#error-fields) include the SDK, batch and CLI names.
+
 ## Writing chains
 
 `addViewChain(id, { segments }, { path? })` inserts one chain statement in a named dynamic view. Give at least two segments. Every segment has a `target`, and the first also has a `source`. Each later segment starts at the previous target. Optional fields are those of a [step](#writing-steps), including `kind`, `kindForm`, text and style. Leave `direction` out. The connectors are written forward and LikeC4 computes which hops return.
@@ -267,6 +278,26 @@ npx likec4-mutator remove-view-chain-segment --dir ./c4 --id checkout --address 
 
 Standalone text prints `addViewChain: done`, `addViewChainSegment: done` or `removeViewChainSegment: done`. With `--json`, the result is `{"operation":"addViewChain","result":{"changedFiles":["model.c4"]}}`, with the corresponding operation name for the other two commands. The batch prints its summary.
 
+Before moving a part, read the part and destination paths. For example, branch `[0, 0]` can move before branch 1 of the alternative at `[1]`. The SDK, batch and CLI express that move as follows.
+
+```typescript
+mutator.moveViewFlowPart('checkout', { path: [0, 0] }, [1, 1]);
+```
+
+```json
+{
+  "mutations": [
+    { "op": "moveViewFlowPart", "id": "checkout", "from": { "path": [0, 0] }, "to": [1, 1] }
+  ]
+}
+```
+
+```bash
+npx likec4-mutator move-view-flow-part --dir ./c4 --id checkout --from '{"path":[0,0]}' --to '[1,1]'
+```
+
+If the branch was the only one in its original alternative, the command prints `moveViewFlowPart: removed the emptied alt at [0] in view 'checkout'`. The batch prints its cleanup lines in mutation order and then its summary. A standalone move without cleanup or a no-op prints `moveViewFlowPart: done`. With `--json`, the operation is `"moveViewFlowPart"` and the result has `changedFiles` and the cleanup report when present.
+
 ## Error fields
 
 The library throws `InvalidWriteError` with a `field`. Batch errors add the zero-based mutation index once. A standalone error uses the JSON flag and retains the nested path.
@@ -291,6 +322,10 @@ The library throws `InvalidWriteError` with a `field`. Batch errors add the zero
 | Invalid hop selection, invalid rebound or activated hop, or changed surviving direction or contribution on removal | `segment` | `mutations[i].address.segment` | `--address.segment` |
 | Created chain that fails contribution or activates invalid content | `chain`, or the nested statement field | `mutations[i].chain` or the nested statement field | `--chain` or the nested statement field |
 | Invalid initial flow | `steps` or `steps[i]…` | `mutations[i].steps` or `mutations[i].steps[j]…` | `--steps` or `--steps[j]…` |
+| Invalid part move selector or read-only view file | `id` or a selector field | `mutations[i].id` or a selector field | `--id` or a selector field |
+| Invalid part move source or loss of source contribution | `from`, `from.<key>`, `from.path`, `from.path[k]` or `from.text` | The same field under `mutations[i].` | `--from` and the nested field |
+| Stale part move guard | `text` | `mutations[i].from.text` | `--from.text` |
+| Invalid part move destination, loss of moved contribution, invalid activated content or rejected edit | `to` or `to[k]` | `mutations[i].to` or `mutations[i].to[k]` | `--to` or `--to[k]` |
 
 A rejected edit preserves the loaded source. A rejected batch exits with status 1 and emits the error on stderr. Its earlier operations produce no file changes or success output in either destination mode.
 

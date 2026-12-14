@@ -138,6 +138,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `updateViewFlow` | `update-view-flow` |
 | `updateViewFlowPart` | `update-view-flow-part` |
 | `removeViewFlowPart` | `remove-view-flow-part` |
+| `moveViewFlowPart` | `move-view-flow-part --from <json> --to <json>` |
 | `addViewStep` | `add-view-step` |
 | `addViewChain` | `add-view-chain --chain <json> [--path <json>]` |
 | `addViewChainSegment` | `add-view-chain-segment --address <json> --at <number> --segment <json>` |
@@ -213,6 +214,8 @@ Error: --type: [incompatible-conversion] view 'v' cannot be converted from an el
 Use `add-view --id checkout --type dynamic --steps <json>` to create a view with ordered step, chain and flow objects. Its text result is `addView: done` and its JSON result is `{"operation":"addView","result":null}`. Invalid initial input names `--steps` or the nested field, such as `--steps[0].segments[1].target`.
 
 The chain commands use the dynamic view `--id`. Pass chain specifications and addresses as JSON, and pass the boundary `--at` as an integer. Standalone text prints `addViewChain: done`, `addViewChainSegment: done` or `removeViewChainSegment: done`. With `--json`, the envelope has the corresponding `operation` and a `result` containing `changedFiles`. Rejections name the JSON flag and its nested field where applicable. [Chain examples and error fields](dynamic-view-steps.md#writing-chains)
+
+`move-view-flow-part` takes the named dynamic view `--id`, the JSON part address `--from` and the JSON destination path `--to`. It prints the same cleanup line format as `remove-view-flow-part`, with the operation name `moveViewFlowPart`. A move without cleanup or a no-op prints `moveViewFlowPart: done`. JSON uses `{"operation":"moveViewFlowPart","result":{"changedFiles":[]}}` for a no-op and adds the changed files and any `implicitFlowRemovals` for a write. [Moving branches and handlers](dynamic-view-steps.md#moving-branches-and-handlers)
 
 Use `add-relationship-extend --kind-form dot` to create a logical extension with `.kind` or merge its contributions into an eligible block. `--kind-form bracket` uses the default connector for creation. An existing block keeps its connector. [Creating blocks](model.md#creating-blocks)
 

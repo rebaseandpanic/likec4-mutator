@@ -400,6 +400,7 @@ Every view write of the library is an op with the same fields as its arguments â
 | `addViewFlowPart` | Required `path` and `part` (`keyword`, optional `title`, and `statements`) |
 | `updateViewFlow`, `updateViewFlowPart` | `address` (`path` and optional exact `text`), `patch` (`title` can be omitted, a plain string, or `null` to clear it) |
 | `removeViewFlowPart` | `address` (`path` and optional exact `text` of a branch, catch or finally) |
+| `moveViewFlowPart` | `from` (`path` and optional exact `text` of a branch or handler) and `to` (the original alternative branch boundary or destination try path) |
 | `addViewStep` | `step` `{ source, target, direction?, kind?, kindForm?, title?, description?, technology?, notes?, notation?, navigateTo?, color?, line?, head?, tail? }`, `path` |
 | `addViewChain` | Required `chain: { segments }` and optional statement boundary `path` |
 | `addViewChainSegment` | Required `address: { path, text? }`, numeric hop boundary `at` and `segment` with a `target` and, at boundary zero, a `source` |
@@ -414,6 +415,8 @@ Flow mutations use the same nested shapes as the library. A stale retitle guard 
 For chain operations, a nested address defect uses fields such as `mutations[i].address.path` or `mutations[i].address.segment`. A rejected inserted hop uses `mutations[i].segment.<field>`. Direction or contribution changes reject on `mutations[i].at` or `mutations[i].address.segment`. The three chain operations add no lines before the batch summary. [Chain operations and error fields](dynamic-view-steps.md#writing-chains)
 
 Later mutations address the tree produced by the preceding mutations. Moving a branch from `[0]` to the alternative boundary at `[1, 0]` places the branch at `[0, 0]`. A later patch can address the branch's first step at `[0, 0, 0]`. A stale move guard identifies `mutations[i].from.text`. The index of a malformed component is retained, for example `mutations[i].from.path[1]`, `mutations[i].to[1]` or `mutations[i].address.path[1]`. A destination that suppresses a previously computed step rejects on `mutations[i].to`. [Shared flow example](dynamic-view-steps.md#edit-the-same-flow-from-the-library-json-or-cli) Â· [Error fields](dynamic-view-steps.md#error-fields)
+
+`moveViewFlowPart` uses the source and destination paths from the tree immediately before that mutation. A lookup miss reports `mutations[i].from` or `mutations[i].to`. Cleanup lines report the removed containers at their pre-edit paths. A no-op or a move without cleanup adds no lines before the batch summary. [Moving branches and handlers](dynamic-view-steps.md#moving-branches-and-handlers)
 
 The item ops take every SDK argument as a field under its SDK name, and the SDK's `opts.before` as the top-level `before`: `{ "op": "addViewRuleItem", "id": "appView", "rule": { "index": 0 }, "item": "app.cache", "before": { "index": 1 } }`. A rejection names the same field path as the SDK under `mutations[i].`, a value inside a recognised `where` form on its own field (`mutations[i].patch.where.position`, `mutations[i].patch.where.operator`, `mutations[i].patch.where.value`) and a non-object `with` style on `mutations[i].patch.with.style`; only a shape that is none of the forms is rejected on `mutations[i].patch.where` or `mutations[i].patch.with`.
 
