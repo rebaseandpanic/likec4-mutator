@@ -374,15 +374,24 @@ describe('authored chain statements inside flows and parts (rows 13–15)', SLOW
       keyword: 'else', statements: [parallel, { keyword: 'loop', statements: [] }],
     }));
     m.addViewFlowPart('flow', [0, 1], { keyword: 'else', statements: [parallel] });
-    m.addViewFlow('flow', [1], { keyword: 'alt', parts: [{ keyword: 'when', statements: [parallel] }] });
-    const leafType = 'segments' in statement ? 'chain' : 'step';
+    const leaf = (path: number[]) => 'segments' in statement ? { type: 'chain', path, segments: CALLS } : {
+      type: 'step', path, step: { source: { target: 'a' }, target: { target: 'b' }, direction: 'forward' },
+    };
+    const parallelRead = (path: number[]) => ({ type: 'parallel', keyword: 'par', path, statements: [leaf([...path, 0])] });
+    const first = { keyword: 'when', path: [0, 0], statements: [
+      { type: 'step', path: [0, 0, 0], step: { source: { target: 'd' }, target: { target: 'a' } } },
+    ] };
     expect(m.getView('flow')!.steps).toMatchObject([
-      { keyword: 'alt', flow: { parts: [
-        { keyword: 'when' },
-        { keyword: 'else', statements: [{ type: 'parallel', statements: [{ type: leafType, path: [0, 1, 0, 0] }] }] },
+      { type: 'opaque', keyword: 'alt', path: [0], flow: { parts: [
+        first, { keyword: 'else', path: [0, 1], statements: [parallelRead([0, 1, 0])] },
       ] } },
-      { keyword: 'alt', flow: { parts: [
-        { keyword: 'when', statements: [{ type: 'parallel', statements: [{ type: leafType, path: [1, 0, 0, 0] }] }] },
+    ]);
+    const other = LikeC4Mutator.fromFiles(before);
+    other.addViewFlow('flow', [1], { keyword: 'alt', parts: [{ keyword: 'when', statements: [parallel] }] });
+    expect(other.getView('flow')!.steps).toMatchObject([
+      { type: 'opaque', keyword: 'alt', path: [0], flow: { parts: [first] } },
+      { type: 'opaque', keyword: 'alt', path: [1], flow: { parts: [
+        { keyword: 'when', path: [1, 0], statements: [parallelRead([1, 0, 0])] },
       ] } },
     ]);
   });
