@@ -101,6 +101,7 @@ The approach reuses the released dynamic-view write pipeline in `LikeC4Mutator` 
 | Допущение: `steps` is checked after the released creation-field checks (after `folder`): `steps` for a non-dynamic type or a non-array on `steps`, then each statement's shape on `steps[i]…`. | The spec does not order `steps` among the creation fields; appending keeps every released double-defect outcome. | Before `id`. |
 | Допущение: a hop inserted inside a multi-line chain is written on the line of the previous hop (`generateChainHop` after its end). | The spec defines content, not layout. | Copying the following hop's line break. |
 | Допущение: phases and priorities — US-1, US-2, US-3, US-4 → P1; US-5, US-6, US-7 → P2; guides and matrix → polish. | The spec gives no priority. | — |
+| Static TS contracts (`tests/types/*.ts`) are not matrix rows: each is part of its task's `npm run lint` gate — `view-flow-contract.ts` in T001, `view-create-contract.ts` in T006, `tests/types/view-selector-contract.ts` (one `SelectingOp` entry per op) in T003, T004, T005, T008. | Decision of the lead (test-plan critique, finding 7): they compile, they do not run. | Matrix rows owned by a test task (two writers of one file). |
 | No `[TEST]` tasks: Stage 4 designs the tests; each task gate names the classes the test plan must cover. SC-007 (INV-10 regressions) is split: T003 (chain from `addViewChain`: `updateViewStep`, `moveViewStep`, `removeViewStep`, `removedParallelBlocks`, `renameKind` / `renameView`), T004 (after `addViewChainSegment`: `updateViewStep`, `removeElement` with and without cascade, `renameElement`), T005 (after `removeViewChainSegment`: `moveElement`, `renameElement`, `removeViewStep`), T008 (moved part); each chain operation's result is covered by at least two scenarios. | A `[TEST]` task without matrix rows is a check violation; SC-007 requires the split. | Plan-owned test tasks. |
 | **Transport outputs** (T003–T006, T008): the chain writes and a move without cleanup return no operation lines, so the standalone text is the generic fallback of `src/cli/operation-commands.ts`, which prints the camelCase op (`addViewChain: done`, `addViewChainSegment: done`, `removeViewChainSegment: done`, `moveViewFlowPart: done`); a move with cleanup prints only `implicitFlowRemovalLines`; `apply` prints the lines of each mutation before its summary. Each gate asserts SC-001 per channel (DSL and result) for every new op and extended input (`addViewFlow`, `addViewFlowPart` with a chain, `addView.steps`) and INV-1 for the standalone command in place and with `--output`. | US-8 fixes `<op>: done`; the released fallback already prints the op name. | A kebab-case line (needs a new CLI branch). |
 | SDK method and its `apply` / CLI op in one commit. | `EVERY_METHOD_CLASSIFIED` (`src/cli/read-commands.ts`) fails `tsc` for a public method that is not an op; a new `Mutation` member needs its `runOperation` case, `MUTATION_FIELDS` entry and `validateMutation` case. | SDK first, transport later. |
@@ -120,9 +121,9 @@ No new dependency.
 ### Phase Foundational (BLOCKING) — chain contract, rendering and hop semantics
 
 ### T001 · Chain and authored-statement types, shape checks
-- Paths: `src/mutator/chain-ops.ts` (new: chain types, `checkViewChainSpec`, `checkChainSegmentInput`, `checkChainAddress`, `checkHopAddress`), `src/mutator/flow-ops.ts` (authored types, `checkAuthoredStatement`, `checkFlowAddress(value, field)`), `src/index.ts`.
+- Paths: `src/mutator/chain-ops.ts` (new: chain types, `checkViewChainSpec`, `checkChainSegmentInput`, `checkChainAddress`, `checkHopAddress`), `src/mutator/flow-ops.ts` (authored types, `checkAuthoredStatement`, `checkFlowAddress(value, field)`), `src/index.ts`, `tests/types/view-flow-contract.ts` (new, static contract).
 - Requirements: US-1, US-2, US-7 (types), INV-7, SC-008, ОСТ-2-2, ОСТ-2-3, ОСТ-2-4, ОСТ-3-8.
-- Gate (class): the directly called shape checks and dispatcher reject every malformed chain, segment, address and authored statement on the field of its defect with the US-1/US-2 fields; the released flow, part and step inputs, still on the released dispatcher, keep their fields; `npm run build`, `npm run lint` green. The recursive public-input gate is T003's; the type-level contract (SC-008, `tests/types/view-flow-contract.ts`) belongs to the group's test task.
+- Gate (class): the directly called shape checks and dispatcher reject every malformed chain, segment, address and authored statement on the field of its defect with the US-1/US-2 fields; the released flow, part and step inputs, still on the released dispatcher, keep their fields; `npm run build` green; `npm run lint` green, compiling `tests/types/view-flow-contract.ts` (SC-008). The recursive public-input gate is T003's.
 
 ### T002 · Chain text, hop checks and effective direction
 - Paths: `src/mutator/codegen.ts` (`generateChainHop`), `src/mutator/chain-ops.ts` (`checkViewChain`, `renderViewChain`, `chainHopsAt`, `checkSurvivingHops`), `src/mutator/step-ops.ts` (`checkWrittenHop` extracted from `checkActivatedStep`).
@@ -132,17 +133,17 @@ No new dependency.
 ### Phase US-1 / US-2 / US-3 / US-4 / US-7 — chain and initial-flow authoring
 
 ### T003 · `addViewChain` and chains inside `addViewFlow` / `addViewFlowPart`
-- Paths: `src/mutator/mutator.ts`, `src/mutator/flow-ops.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`.
+- Paths: `src/mutator/mutator.ts`, `src/mutator/flow-ops.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`, `tests/types/view-selector-contract.ts`.
 - Requirements: US-1, US-2, US-8, INV-1, INV-2, INV-6, INV-7, INV-8, INV-9, INV-10, SC-001, SC-002, SC-003, SC-004, SC-007, ОСТ-2-3, ОСТ-2-4, ОСТ-2-5, ОСТ-3-7, ОСТ-3-8.
 - Gate (class): a chain at every boundary kind (root, flow body, part body, view without body, default) and inside every authored input, nested paths included (the recursive public-input gate); every US-1/US-2 rejection on its field in the three transports, including the double defect; contribution and activation on `chain` / the statement field; SC-001 per channel for `addViewChain`, `addViewFlow` and `addViewFlowPart` with a chain; INV-1 for the batch and the standalone command in both output modes; SC-007 share of a created chain.
 
 ### T004 · `addViewChainSegment`
-- Paths: `src/mutator/chain-ops.ts` (`insertHopEdits`), `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`.
+- Paths: `src/mutator/chain-ops.ts` (`insertHopEdits`), `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`, `tests/types/view-selector-contract.ts`.
 - Requirements: US-3, US-8, INV-1, INV-2, INV-3, INV-6, INV-8, INV-9, INV-10, SC-001, SC-002, SC-003, SC-007, ОСТ-2-4, ОСТ-3-1, ОСТ-3-7.
 - Gate (class): every boundary `0..n`, rebinding of the following hop only; INV-3 rejections on `at` for a changed direction (active and inactive context) and acceptance for a changed pair; precondition on `address` only for a chain LikeC4 drops, a hand-written parent/descendant chain accepted; new and rebound hop checks; references per INV-8 (b); SC-001 per channel (`addViewChainSegment: done`); INV-1 standalone in both output modes; SC-007 share.
 
 ### T005 · `removeViewChainSegment`
-- Paths: `src/mutator/chain-ops.ts` (`removeHopEdits`), `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`.
+- Paths: `src/mutator/chain-ops.ts` (`removeHopEdits`), `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`, `tests/types/view-selector-contract.ts`.
 - Requirements: US-4, US-8, INV-1, INV-2, INV-3, INV-6, INV-8, INV-9, INV-10, SC-001, SC-002, SC-003, SC-007, ОСТ-2-1, ОСТ-2-4, ОСТ-3-1, ОСТ-3-5, ОСТ-3-7.
 - Gate (class): removal of the first, a middle and the last hop, down to a single step (`StepSeries` → `Step`); hop-0 deletion per INV-8 (d) with its body references gone; remaining endpoints, kinds (bracket and dot form) and `navigateTo` keep their targets; INV-3 rejections on `segment`; rebound hop checks; precondition as T004; a single step address on `path`; SC-001 per channel (`removeViewChainSegment: done`); INV-1 standalone in both output modes; SC-007 share.
 
@@ -159,7 +160,7 @@ No new dependency.
 ### Phase US-5 / US-6 — part move
 
 ### T008 · `moveViewFlowPart`
-- Paths: `src/mutator/step-ops.ts` (range-based transfer, part-aware pairing), `src/mutator/flow-ops.ts` (`movedPartInsertionEdits`, own-line rule), `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`.
+- Paths: `src/mutator/step-ops.ts` (range-based transfer, part-aware pairing), `src/mutator/flow-ops.ts` (`movedPartInsertionEdits`, own-line rule), `src/mutator/mutator.ts`, `src/mutations-file.ts`, `src/operations/run-operation.ts`, `tests/types/view-selector-contract.ts`.
 - Requirements: US-5, US-6, US-8, INV-1, INV-4, INV-5, INV-6, INV-8, INV-9, INV-10, SC-001, SC-002, SC-003, SC-007, ОСТ-2-4, ОСТ-2-5, ОСТ-3-3, ОСТ-3-4, ОСТ-3-6, ОСТ-3-7.
 - Gate (class): branch moves within and between alternatives, forward and backward through neighbours, handler moves both ways with and without the other handler; the first inline branch, `} finally {` layouts and a `/* … */` separator kept; references in both handlers with the same spelling at neighbours and in a shared file; comment ownership through cleanup; no-op moves; every `from` / `to` rejection, resolution misses on `from` / `to` in all transports; SC-001 with cleanup, without and no-op (text, JSON, `apply` line order); INV-1 standalone in both output modes.
 
@@ -186,6 +187,7 @@ No new dependency.
   - `mutator.ts`, `mutations-file.ts`, `run-operation.ts`: T003, T004, T005, T006, T008;
   - `chain-ops.ts`: T001, T002, T004, T005;
   - `flow-ops.ts`: T001, T003, T008; `step-ops.ts`: T002, T008;
+  - `tests/types/view-selector-contract.ts`: T003, T004, T005, T008 (each adds its op to `SelectingOp`);
   - guides, matrix and `CHANGELOG.md`: T007, T009.
 
 ## Delivery strategy
@@ -252,6 +254,6 @@ Open after round 1 (no further plan critique):
 | SC-005 | final check of the batch after T009 (matrix check prepared by T007, T009) |
 | SC-006 | final check of the batch after T009 (mutation run on the whole diff) |
 | SC-007 | T003, T004, T005 (split, at least two per chain-op result), T008 |
-| SC-008 | T001 (types); `tests/types/view-flow-contract.ts` by the G-chain-contract test task (tests.md row 4) |
+| SC-008 | T001 (`tests/types/view-flow-contract.ts`, static gate `npm run lint`) |
 | Edge cases | T004, T005 (chains), T008 (moves), T006 (`navigateTo` to the new view) |
 | ОСТ-2-1…ОСТ-2-7, ОСТ-3-1…ОСТ-3-9 | see Known residuals |
