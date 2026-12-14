@@ -75,7 +75,7 @@ describe('insertion at hop boundaries (row 21)', SLOW, () => {
 describe('preserving surviving directions (row 22)', SLOW, () => {
   it.each([
     ['b -> a -> b -> a', 3, 'c', 'b -> a -> b -> a -> c', [false, true, false, false]],
-    ['a -> b -> c -> a -> b -> a', 4, 'd', 'a -> b -> c -> a -> b -> d -> a', [false, false, false, false, false, true]],
+    ['c -> b -> a -> b -> a', 3, 'c', 'c -> b -> a -> b -> c -> a', [false, false, true, true, false]],
   ] as const)('uses original indices before and after the insertion in %s', async (before, at, target, after, backward) => {
     const m = LikeC4Mutator.fromFiles(top(before));
     expect(m.addViewChainSegment('flow', { path: [0] }, at, { target })).toEqual({ changedFiles: [FILE] });
