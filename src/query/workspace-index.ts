@@ -550,6 +550,13 @@ export class WorkspaceIndex {
     return (this.roots.get(name)?.length ?? 0) > 1;
   }
 
+  hasDuplicateRoots(): boolean {
+    for (const roots of this.roots.values()) {
+      if (roots.length > 1) return true;
+    }
+    return false;
+  }
+
   hasRoot(name: string): boolean {
     return this.roots.has(name);
   }

@@ -89,11 +89,13 @@ export function replacementReferenceViolation(
   const nextReference = carriedReferences(after.snapshot, carry);
   const nativeBefore = nativeReferenceLookup(before);
   const nativeAfter = nativeReferenceLookup(after);
+  // A duplicated root can change an enclosing scope even when the reference resolves in both catalogues.
+  const hasDuplicateRoots = before.workspace.hasDuplicateRoots() || after.workspace.hasDuplicateRoots();
   return before.snapshot.records.find(old => {
     if (old.entry.role === 'import-item' && sameReferenceLocation(selected, old.entry, unchangedLocation)) return false;
     const next = nextReference(old);
     if (!next) return true;
-    const useNativeScope = !old.target || !next.target;
+    const useNativeScope = hasDuplicateRoots || !old.target || !next.target;
     const previous = useNativeScope ? nativeBefore(old) : old;
     const written = useNativeScope ? nativeAfter(next) : next;
     if (sameReferenceLocation(selected, previous.entry.importBinding, unchangedLocation)) {
