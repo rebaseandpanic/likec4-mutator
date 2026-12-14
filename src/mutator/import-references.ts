@@ -1,3 +1,4 @@
+import type { ParsedDocument } from '../parser/types.js';
 import { DeploymentIndex } from '../query/deployment-index.js';
 import { buildReferenceCatalogue, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import {
@@ -9,9 +10,9 @@ import {
   type ReferenceRecord,
   type ReferenceSnapshot,
 } from '../query/reference-snapshot.js';
-import { relationshipSite, type AuthoredRelationshipIndex, type AuthoredRelationshipMember } from '../query/relation-extends.js';
+import { AuthoredRelationshipIndex, relationshipSite, type AuthoredRelationshipMember } from '../query/relation-extends.js';
 import { ViewIndex } from '../query/view-index.js';
-import type { WorkspaceIndex } from '../query/workspace-index.js';
+import { DocumentReferenceResolver, type WorkspaceIndex } from '../query/workspace-index.js';
 
 export type ReferenceGeneration = { snapshot: ReferenceSnapshot; catalogue: ReferenceCatalogue };
 export type ProjectReferenceGeneration = ReferenceGeneration & { workspace: WorkspaceIndex };
@@ -148,19 +149,25 @@ function sameReceivers(
 
 /** Unchanged extension endpoints must keep the same authored receivers. */
 export function extendApplicabilityViolation(
-  before: AuthoredRelationshipIndex,
-  after: AuthoredRelationshipIndex,
-  files: Iterable<string>,
+  before: ProjectReferenceGeneration,
+  after: ProjectReferenceGeneration,
+  documents: { current: ReadonlyMap<string, ParsedDocument>; prospective: ReadonlyMap<string, ParsedDocument> },
   carry: CarryReferenceLocation,
 ): AuthoredRelationshipMember | undefined {
-  for (const file of files) {
-    const staged = after.extensionsInFile(file);
-    for (const old of before.extensionsInFile(file)) {
+  const nativeIndex = (generation: ProjectReferenceGeneration, sources: ReadonlyMap<string, ParsedDocument>) => {
+    const scope = generation.workspace.forImportVerification();
+    return new AuthoredRelationshipIndex(scope, sources, doc => new DocumentReferenceResolver(doc.ast, scope));
+  };
+  const original = nativeIndex(before, documents.current);
+  const prospective = nativeIndex(after, documents.prospective);
+  for (const file of documents.current.keys()) {
+    const staged = prospective.extensionsInFile(file);
+    for (const old of original.extensionsInFile(file)) {
       const site = memberSite(old);
       const next = site && staged.find(member => sameReferenceLocation(site, memberSite(member), carry));
       if (!next) return old;
       if (!old.source || !old.target || old.source.fqn !== next.source?.fqn || old.target.fqn !== next.target?.fqn) continue;
-      if (!sameReceivers(before.effectiveReceivers(old), after.effectiveReceivers(next), carry)) return old;
+      if (!sameReceivers(original.effectiveReceivers(old), prospective.effectiveReceivers(next), carry)) return old;
     }
   }
   return undefined;
