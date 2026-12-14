@@ -234,3 +234,34 @@ describe('row 55: only updateViewRule takes the autoLayout kind', () => {
     expect(m.serialize()['m.c4']).toContain('    include *\n    include b\n  }');
   });
 });
+
+// ----- review W4-C2 ---------------------------------------------------------
+
+describe('a patch that leaves the bytes as they are changes no file (review W4-C2)', () => {
+  const view = (rule: string): Files => files(`  view v {\n    include *\n    ${rule}\n    group 'a\nb' {\n      include b\n    }\n  }\n`);
+
+  it.each([
+    ['the same rankSep', 'autoLayout TopBottom 100', { kind: 'autoLayout', rankSep: 100 }],
+    ['the same direction, rankSep, nodeSep and routing', 'autoLayout TopBottom 100 50 ortho', { kind: 'autoLayout', direction: 'TopBottom', rankSep: 100, nodeSep: 50, routing: 'ortho' }],
+    ['the removal of an absent routing', 'autoLayout TopBottom 100', { kind: 'autoLayout', routing: null }],
+    ['the removal of an absent nodeSep and rankSep', 'autoLayout TopBottom', { kind: 'autoLayout', rankSep: null, nodeSep: null }],
+  ] as const)('%s', (_, rule, patch) => {
+    const m = LikeC4Mutator.fromFiles(view(rule));
+    expect(m.updateViewRule('v', { index: 1 }, patch)).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual(view(rule));
+  });
+
+  it('the same multi-line group title', () => {
+    const m = LikeC4Mutator.fromFiles(view('autoLayout TopBottom'));
+    expect(m.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'a\nb' })).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual(view('autoLayout TopBottom'));
+  });
+
+  it('a patch that changes a byte still reports the file', () => {
+    const m = LikeC4Mutator.fromFiles(view('autoLayout TopBottom 100'));
+    expect(m.updateViewRule('v', { index: 1 }, { kind: 'autoLayout', rankSep: 101 })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.updateViewRule('v', { index: 2 }, { kind: 'group', title: 'a\nc' })).toEqual({ changedFiles: ['m.c4'] });
+    expect(m.serialize()['m.c4']).toContain("    autoLayout TopBottom 101\n    group 'a\nc' {\n");
+  });
+});
+

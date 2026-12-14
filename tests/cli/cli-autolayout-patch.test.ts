@@ -41,6 +41,10 @@ views {
   view v {
     include *
     autoLayout TopBottom // spacing
+    group 'a
+b' {
+      include b
+    }
   }
 }
 `,
@@ -188,5 +192,23 @@ describe('row 56: the autoLayout patch in the three transports', SLOW, () => {
       '--rule.kind',
     );
     await expectRefused({ mutations: [{ op: 'updateGlobalRule', type: 'styleGroup', name: 'sg', address: { index: 0 }, rule: PATCH }] }, 'mutations[0].rule.kind');
+  });
+
+  it.each([
+    ['the same direction', { id: 'v', address: { index: 1 }, patch: { kind: 'autoLayout', direction: 'TopBottom' } }],
+    ['the removal of an absent routing', { id: 'v', address: { index: 1 }, patch: { kind: 'autoLayout', routing: null } }],
+    ['the same multi-line group title', { id: 'v', address: { index: 2 }, patch: { kind: 'group', title: 'a\nb' } }],
+  ] as const)('%s changes no file in each transport (review W4-C2)', async (_, input) => {
+    const m = LikeC4Mutator.fromFiles(FILES);
+    expect(m.updateViewRule(input.id, input.address, input.patch)).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual(FILES);
+    const args = ['update-view-rule', '--id', input.id, '--address', JSON.stringify(input.address), '--patch', JSON.stringify(input.patch)];
+    const json = await runWrite({ command: [...args, '--json'] }, false);
+    expect([json.code, json.stderr]).toEqual([0, '']);
+    expect(JSON.parse(json.stdout)).toEqual({ operation: 'updateViewRule', result: { changedFiles: [] } });
+    expect(json.files).toEqual(FILES);
+    const batch = await runWrite({ mutations: [{ op: 'updateViewRule', ...input }] }, false);
+    expect([batch.code, batch.stderr]).toEqual([0, '']);
+    expect(batch.files).toEqual(FILES);
   });
 });

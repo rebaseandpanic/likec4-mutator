@@ -4354,7 +4354,9 @@ export class LikeC4Mutator {
    * routing keywords, whole spacings from 0 to `Number.MAX_SAFE_INTEGER`,
    * no `direction: null`, and leaves no `nodeSep` without a `rankSep`.
    *
-   * @returns `{ changedFiles }`: the view's file
+   * @returns `{ changedFiles }`: the view's file; none for an `autoLayout`
+   *   patch or a multi-line group `title` that leaves the file's bytes as
+   *   they are
    * @throws {InvalidWriteError} on `id`, `address.*`, `patch` (an
    *   `autoLayout` patch with no field) or `patch.*`
    */
@@ -4381,8 +4383,11 @@ export class LikeC4Mutator {
     if ('targets' in patch && patch.targets !== undefined && rule.node.targets) removed.add(rule.node.targets as object);
     if (patch.kind === 'globalPredicate' || patch.kind === 'globalStyle') removed.add(rule.node);
     const field = patch.kind === 'globalPredicate' || patch.kind === 'globalStyle' ? 'patch.name' : 'targets' in patch ? 'patch.targets' : 'patch';
+    // The lc4m-64 inputs — an autoLayout patch, a multi-line group title — report the file only when its bytes change.
+    const compared = patch.kind === 'autoLayout' || (patch.kind === 'group' && typeof patch.title === 'string' && /[\r\n]/.test(patch.title));
+    const before = this.document(file).fullText;
     this.writeViewEdits(file, updateViewRuleEdits(this.document(file), rule, patch), removed, field);
-    return { changedFiles: [file] };
+    return { changedFiles: compared && this.document(file).fullText === before ? [] : [file] };
   }
 
   /**
