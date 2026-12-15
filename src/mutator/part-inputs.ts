@@ -12,6 +12,7 @@
  * the nested part separately, because the released address checks reject
  * a foreign key.
  */
+import type { BlockAddress, BlockType } from '../query/types.js';
 import type { ElementStyle, RelationshipStyle } from './codegen.js';
 import { readTextInput } from './text-values.js';
 import { InvalidWriteError } from './write-checks.js';
@@ -199,6 +200,25 @@ export function compositeAddressShape(value: unknown, field: string, outer: Oute
 
 const BLOCK_ADDRESS_KEYS = ['file', 'index'] as const;
 
+/** The five top-level block types, in the order messages list them. */
+export const BLOCK_TYPES: readonly BlockType[] = ['specification', 'model', 'deployment', 'views', 'global'];
+
+/**
+ * A block address `{ file, index }` (D1): `file` a string, `index` an
+ * integer from 0 — checked before any file is looked at.
+ *
+ * @param what - The address as messages name it
+ * @throws {InvalidWriteError} on `field`, `<field>.<key>`, `<field>.file` or `<field>.index`
+ */
+export function blockAddressShape(value: unknown, field = 'block', what = 'a block address { file, index }'): asserts value is BlockAddress {
+  if (!isObject(value)) throw new InvalidWriteError(field, `expected ${what}, got ${quote(value)}`);
+  rejectUnknownKeys(value, BLOCK_ADDRESS_KEYS, field, what);
+  if (typeof value.file !== 'string') {
+    throw new InvalidWriteError(`${field}.file`, value.file === undefined ? 'required file is missing' : `expected a file name, got ${quote(value.file)}`);
+  }
+  requireIndex(value, field);
+}
+
 /**
  * A `views` block address `{ file, index }` (P11): `file` a string, `index`
  * an integer from 0 — checked before `viewsBlockAt` looks at any file.
@@ -206,12 +226,18 @@ const BLOCK_ADDRESS_KEYS = ['file', 'index'] as const;
  * @throws {InvalidWriteError} on `field`, `<field>.<key>`, `<field>.file` or `<field>.index`
  */
 export function viewsBlockAddressShape(value: unknown, field = 'block'): void {
-  if (!isObject(value)) throw new InvalidWriteError(field, `expected a views block address { file, index }, got ${quote(value)}`);
-  rejectUnknownKeys(value, BLOCK_ADDRESS_KEYS, field, 'a views block address { file, index }');
-  if (typeof value.file !== 'string') {
-    throw new InvalidWriteError(`${field}.file`, value.file === undefined ? 'required file is missing' : `expected a file name, got ${quote(value.file)}`);
+  blockAddressShape(value, field, 'a views block address { file, index }');
+}
+
+/**
+ * A block type: one of `specification`, `model`, `deployment`, `views`, `global`.
+ *
+ * @throws {InvalidWriteError} on `field` for another value
+ */
+export function blockTypeShape(value: unknown, field = 'type'): asserts value is BlockType {
+  if (typeof value !== 'string' || !(BLOCK_TYPES as readonly string[]).includes(value)) {
+    throw new InvalidWriteError(field, `expected one of ${BLOCK_TYPES.join(', ')}, got ${quote(value)}`);
   }
-  requireIndex(value, field);
 }
 
 /** The global definition types of each family of rule part writes. */

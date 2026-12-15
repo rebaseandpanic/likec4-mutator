@@ -1189,11 +1189,38 @@ export interface ViewRuleAddress {
   text?: string;
 }
 
-/** Address of a `views` block (D179, P11): its file and its 0-based position among the `views` blocks of that file. */
-export interface ViewsBlockAddress {
+/** Type of a top-level block a block operation reads, adds, removes or addresses. */
+export type BlockType = 'specification' | 'model' | 'deployment' | 'views' | 'global';
+
+/**
+ * Address of a top-level block: its file and `index`, the 0-based position
+ * among the blocks of the operation's type in that file, in source order.
+ * The index is counted on the sources as they are when the call is made;
+ * in `mutations.json`, on the sources after the previous mutations of the
+ * same application.
+ */
+export interface BlockAddress {
   file: string;
   index: number;
 }
+
+/** One top-level block of a file. */
+export interface BlockInfo {
+  type: BlockType;
+  /** File the block is written in */
+  file: string;
+  /** 0-based position among the blocks of its type in its file, in source order */
+  index: number;
+  sourceRange: SourceRange;
+  /** Of a `views` block: the folder as LikeC4 reads it (single line); absent when none is written or it is blank */
+  folder?: string;
+}
+
+/**
+ * Address of a `views` block (D179, P11): its file and its 0-based position
+ * among the `views` blocks of that file — the general {@link BlockAddress}.
+ */
+export type ViewsBlockAddress = BlockAddress;
 
 /**
  * Address of a shared style of a `views` block (P11): its 0-based position

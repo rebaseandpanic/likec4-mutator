@@ -6,6 +6,8 @@
  * chosen by its folder (D180).
  */
 import type { ParsedDocument } from '../parser/types.js';
+import type { BlockAddress, BlockType } from '../query/types.js';
+import { blockAddressShape } from './part-inputs.js';
 import { toSingleLine } from '../query/likec4-text.js';
 import { escapeString } from './codegen.js';
 import { mergeOrder } from '../query/workspace-index.js';
@@ -173,4 +175,72 @@ function placementIn<B extends TopLevelBlockNode>(keyword: BlockKeyword, file: s
 function firstBlock<B extends TopLevelBlockNode>(keyword: BlockKeyword, doc: ParsedDocument): B | undefined {
   const blocks = ((doc.ast as unknown as Record<string, B[] | undefined>)[BLOCKS_PROPERTY[keyword]] ?? []);
   return blocks.find((block) => block.$cstNode !== undefined);
+}
+
+/** The editable files of the selected project and its id, for the refusal of a file outside them. */
+export interface EditableScope {
+  files: ReadonlySet<string>;
+  project: string | undefined;
+}
+
+/** A block an address names, resolved in the document it is written in. */
+export interface ResolvedBlock<B extends TopLevelBlockNode = TopLevelBlockNode> {
+  document: ParsedDocument;
+  file: string;
+  node: B;
+  /** 0-based position among the blocks of its type in `file` */
+  index: number;
+}
+
+/**
+ * The top-level blocks of `type` in `doc`, in source order; the position of
+ * a block in this list is its block address index (D1).  Blocks without a
+ * body text and blocks holding only comments are included.  This is the
+ * same list `ViewIndex.blocks()` numbers for `views` (the AST array of the
+ * document), so both give a views block the same index.
+ */
+export function topLevelBlocks<B extends TopLevelBlockNode>(doc: ParsedDocument, type: BlockType): readonly B[] {
+  return [...((doc.ast as unknown as Record<string, B[] | undefined>)[BLOCKS_PROPERTY[type]] ?? [])];
+}
+
+/**
+ * The block of `type` at `address` (D1): `file` a loaded file of the selected
+ * project inside its editable sources (INV-3), `index` the 0-based position
+ * among the blocks of `type` of that file.  Checked in this order: the
+ * address shape, the file loaded, the file editable, the index in range.
+ *
+ * @param documents - Every loaded document of the selected project by file name
+ * @param editable  - The editable files of the selected project; undefined when every loaded file is editable
+ * @throws {InvalidWriteError} on `<field>`, `<field>.<key>`, `<field>.file` or `<field>.index`
+ */
+export function blockAt<B extends TopLevelBlockNode>(
+  type: BlockType,
+  address: BlockAddress,
+  documents: ReadonlyMap<string, ParsedDocument>,
+  editable: EditableScope | undefined,
+  field = 'block',
+): ResolvedBlock<B> {
+  blockAddressShape(address, field);
+  const { file, index } = address;
+  checkFile(file, documents.keys(), `${field}.file`);
+  if (editable && !editable.files.has(file)) {
+    throw new InvalidWriteError(`${field}.file`, `'${file}' is outside the editable sources of project '${editable.project}'`);
+  }
+  const document = documents.get(file)!;
+  const blocks = topLevelBlocks<B>(document, type);
+  if (index >= blocks.length) {
+    throw new InvalidWriteError(`${field}.index`, `${index} is not the index of a ${type} block of '${file}', which has ${blocks.length}`);
+  }
+  return { document, file, node: blocks[index]!, index };
+}
+
+/**
+ * The placement that appends a construct at the end of the addressed block
+ * `resolved` — the shape {@link chooseBlockPlacement} returns for an existing
+ * block, so {@link blockInsertEdit} writes it the same way.  An address
+ * never creates a block (D2).
+ */
+export function addressedPlacement<B extends TopLevelBlockNode>(type: BlockType, resolved: ResolvedBlock<B>): BlockPlacement<B> & { block: B } {
+  if (resolved.node.$cstNode === undefined) throw new Error(`internal: the addressed ${type} block ${resolved.index} of '${resolved.file}' has no source text`);
+  return { file: resolved.file, block: resolved.node };
 }
