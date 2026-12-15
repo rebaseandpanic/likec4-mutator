@@ -1493,6 +1493,7 @@ export class LikeC4Mutator {
         : planGeneration(documents, this.projectIndexes!.get(id!), id);
       const { catalogue, workspace } = generation;
       const includesCut = documents.has(cut.file);
+      const localSpec = includesCut ? spec : [];
       const sources = [...documents].map(([file, parsed]) => ({ file, parsed }));
       const definitions = local ? this.globals : new GlobalsIndex(sources.map(({ file, parsed }) => ({ file, ast: parsed.ast })), workspace.fileKey);
       const add = (ref: RemovalReference, end?: number) => {
@@ -1511,8 +1512,8 @@ export class LikeC4Mutator {
         if (binding ? !binding.some(inside) : !this.possibleBlockTarget(entry, catalogue, includesCut, elements, deployments, views, globals)) continue;
         add(this.removalReference(entry, false, generation.views), entry.end);
       }
-      if (spec.length) {
-        const uses = kindPlaces(sources, generation.views).filter(p => spec.some(d => p.name === d.name &&
+      if (localSpec.length) {
+        const uses = kindPlaces(sources, generation.views).filter(p => localSpec.some(d => p.name === d.name &&
           (d.type === 'tag' ? p.kindType === 'tag' : d.type !== 'color' && namesKindOf(p, d.type))));
         for (const site of this.kindUseSites(uses, generation.views, definitions)) {
           if (site.reference.file !== cut.file || site.offset < cut.range.offset || site.offset >= cut.range.end) add(site.reference);
@@ -1526,7 +1527,7 @@ export class LikeC4Mutator {
         if (!parsed.errors.length && checkBraceBalance(parsed.fullText) !== null) {
           add({ file, ...endOfFile(parsed.fullText), role: 'syntax-diagnostic', cascadable: false });
         }
-        for (const { type, name } of spec) {
+        for (const { type, name } of localSpec) {
           if (type !== 'color') continue;
           for (const use of customColorReferences(parsed.ast, name)) {
             place(file, use.offset, use.icon ? 'icon-color-reference' : 'color-reference');

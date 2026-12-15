@@ -141,6 +141,25 @@ it('lists named uses, typed colors and exact import tokens despite duplicate dec
   expect(unused.serialize()[file]).toBe('specification { element service }\n');
 });
 
+it('isolates local specification uses and keeps every local site despite duplicates (row 22)', async () => {
+  const declarations = 'specification { element service tag hot color brand #3366ff }\n';
+  const uses = 'model {\n  a = service {\n    #hot\n    style { color brand iconColor brand }\n  }\n}\n';
+  const other = 'other/q.c4';
+  const projects = { ...config, 'other/.likec4rc': '{name:"other"}' };
+  const files = { [file]: declarations, [other]: declarations + uses };
+  const bind = async (source: string) => (await LikeC4Workspace.fromFiles({
+    rootName: 'workspace', files: { ...files, [file]: source }, configs: projects,
+  })).bind('app');
+  const unused = await bind(declarations);
+  expect(unused.removeBlock('specification', first)).toEqual({ changedFiles: [file] });
+  expect(unused.serialize()).toEqual({ ...files, [file]: '' });
+  const duplicate = await bind(declarations + declarations + uses);
+  expect(refused(duplicate, 'specification')).toEqual([
+    site('declaration:element', 4, 7), site('tags:element', 5, 5),
+    site('color-reference', 6, 19), site('icon-color-reference', 6, 35),
+  ]);
+});
+
 it('includes names in unrecovered text (row 22)', async () => {
   const m = await open('specification { deploymentNode vm }\nmodel {\n  a -> -> vm\n}\n', false);
   expect(refused(m, 'specification')).toContainEqual(site('unrecovered', 3, 11));
