@@ -113,6 +113,7 @@ it('row 29 checks provider writability, unique roots and local name collisions i
   const selector = selected(app);
   for (const [patch, field] of [
     [{ project: 'app' }, 'patch.project'], [{ project: 'missing' }, 'patch.project'],
+    [{ project: 'app', name: 'renamed' }, 'patch.project'], [{ project: 'missing', name: 'renamed' }, 'patch.project'],
     [{ project: 'dups' }, 'patch.project'], [{ project: 'dups', name: 'duplicate' }, 'patch.name'],
     [{ project: 'q', name: 'absent' }, 'patch.name'], [{ project: 'q', name: 'two words' }, 'patch.name'],
     [{ project: multiline, name: 'two words' }, 'patch.project'], [{ name: 'keep' }, 'patch.name'],
