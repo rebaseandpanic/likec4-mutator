@@ -2147,7 +2147,40 @@ const paletteView = 'views { view v { style * { color brand } } }\n';
 const paletteGlobal = 'global { style hero * { iconColor brand } }\n';
 const otherProject = { 'app/likec4.config.json': '{"name":"app"}', 'other/likec4.config.json': '{"name":"other"}' };
 const declared = { construct: 'color-declaration', line: 1, column: 23 };
+export const paletteViews = `views {}
+views {
+  style * { color brand }
+  view named { include * style * { iconColor brand } }
+  view { include * style * { color brand } }
+}
+`;
+export const paletteViewsAfter = `views {}
+views {
+  style * { }
+  view named { include * style * { } }
+  view { include * style * { } }
+}
+`;
+export const paletteViewCascade = [
+  { file: 'v.c4', line: 3, column: 19, role: 'color-reference', viewsBlock: { file: 'v.c4', index: 1 } },
+  { file: 'v.c4', line: 4, column: 46, role: 'icon-color-reference', view: 'named' },
+  { file: 'v.c4', line: 5, column: 36, role: 'color-reference' },
+];
+
+export function expectPaletteViewContexts(detail: string) {
+  expect(detail).toContain('shared/v.c4:3:19 (views shared/v.c4#1)');
+  expect(detail).toContain('shared/v.c4:4:46 (view named)');
+  expect(detail).toContain('shared/v.c4:5:36');
+  expect(detail).not.toContain('shared/v.c4:5:36 (');
+}
+
 export const paletteNameCases = [
+  { label: 'mixed views', configs: paletteConfig, files: { 'app/a.c4': paletteDeclaration, 'shared/v.c4': paletteViews },
+    places: [
+      { file: 'shared/v.c4', line: 3, column: 19, construct: 'color-reference', viewsBlock: { file: 'shared/v.c4', index: 1 } },
+      { file: 'shared/v.c4', line: 4, column: 46, construct: 'icon-color-reference', view: 'named' },
+      { file: 'shared/v.c4', line: 5, column: 36, construct: 'color-reference' },
+    ] },
   { label: 'missing', files: { 'a.c4': 'specification {}' }, places: [] },
   { label: 'duplicate', files: { 'a.c4': paletteDeclaration, 'b.c4': paletteDeclaration },
     places: [{ ...declared, file: 'a.c4' }, { ...declared, file: 'b.c4' }] },

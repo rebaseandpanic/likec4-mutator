@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { runDeploymentWrite as run } from '../helpers/deployment-cli.js';
-import { paletteDeclaration, paletteNameCases } from '../helpers/likec4-model.js';
+import {
+  expectPaletteViewContexts, paletteDeclaration, paletteNameCases, paletteViewCascade, paletteViews, paletteViewsAfter,
+} from '../helpers/likec4-model.js';
 
 const command = 'remove-color';
 const name = ['--name', 'brand'];
@@ -18,12 +20,22 @@ async function refused(files: Record<string, string>, flags: string[], options: 
   expect(cli.stderr).toContain(`--${field}:`);
   expect(batch.stderr).toContain(`mutations[0].${field}:`);
   for (const r of [cli, batch]) {
+    if ('shared/v.c4' in files) expectPaletteViewContexts(r.stderr);
     expect([r.code, r.stdout, r.files, r.output]).toEqual([1, '', files, { 'sentinel.txt': 'keep' }]);
     for (const at of coordinates) expect(r.stderr).toContain(at);
   }
 }
 
 describe('remove-color and apply (row 72)', () => {
+  it('reports only shared styles as viewsBlock when unnamed and named views coexist', async () => {
+    const files = { 'a.c4': paletteDeclaration, 'v.c4': paletteViews };
+    const cli = await run(files, { command, flags: [...name, '--cascade', '--json'] });
+    const batch = await run(files, { mutations: [{ ...remove, cascade: true }] });
+    for (const r of [cli, batch]) expect([r.code, r.files]).toEqual([0, { 'a.c4': 'specification { }\n', 'v.c4': paletteViewsAfter }]);
+    expect(JSON.parse(cli.stdout).result.cascaded).toEqual(paletteViewCascade);
+    expect(batch.stdout).toContain('v.c4:3:19 (color-reference), v.c4:4:46 (icon-color-reference), v.c4:5:36 (color-reference)');
+  });
+
   it.each(['#12', 'rgb(1,256,3)'])('rejects an invalid declared literal %s with or without uses', async literal => {
     for (const files of [{ 'a.c4': paletteDeclaration }, source]) {
       await refused({ ...files, 'b.c4': `specification { color broken ${literal} }\n` },

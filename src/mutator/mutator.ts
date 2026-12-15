@@ -2628,9 +2628,13 @@ export class LikeC4Mutator {
       const globals = local ? this.globals : new GlobalsIndex(sources.map(({ file, parsed }) => ({ file, ast: parsed.ast })), workspace.fileKey);
       const place = (file: string, offset: number, construct: RelatedConstruct['construct']): RelatedConstruct => {
         const { view } = this.viewAt(file, offset, views);
-        const viewsBlock = view === undefined ? this.viewsBlockAt(file, offset, views) : undefined;
+        const shared = views.blocks().find(block => block.file === file && block.styles.some(({ node }) => {
+          const cst = node.$cstNode;
+          return cst !== undefined && cst.offset <= offset && offset < cst.end;
+        }));
         return { ...this.position(file, offset), construct, ...(!local && { project: id }),
-          ...(view !== undefined && { view }), ...(viewsBlock && { viewsBlock }), ...this.globalAt(file, offset, globals) };
+          ...(view !== undefined && { view }), ...(shared && { viewsBlock: { file, index: shared.ordinal } }),
+          ...this.globalAt(file, offset, globals) };
       };
       for (const { file, parsed } of sources) {
         const editable = local && (!this.editableFiles || this.editableFiles.has(file));

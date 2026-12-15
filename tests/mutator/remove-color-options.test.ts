@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace, type RemoveColorOptions } from '../../src/index.js';
 import {
   buildLikeC4Model, linkedColorReferences, paletteDeclaration, paletteNameCases, paletteSources,
+  expectPaletteViewContexts, paletteViewCascade, paletteViews, paletteViewsAfter,
 } from '../helpers/likec4-model.js';
 
 const source = paletteSources('dashed', '  color dashed #a1b2c3\n');
@@ -20,6 +21,7 @@ function refused(m: LikeC4Mutator, options: RemoveColorOptions | undefined, fiel
   expect(failure.related).toEqual(places.length ? places : undefined);
   for (const { file, line, column } of places) expect(failure.detail).toContain(`${file}:${line}:${column}`);
   expect(m.serialize()).toEqual(before);
+  return failure.detail;
 }
 
 describe('color replacement (row 67)', () => {
@@ -82,6 +84,12 @@ describe('invalid replacement (row 68)', () => {
 });
 
 describe('cascade (row 69)', () => {
+  it('distinguishes a shared style from named and unnamed view styles', () => {
+    const m = LikeC4Mutator.fromFiles({ ...unused, 'v.c4': paletteViews });
+    expect(m.removeColor('brand', { cascade: true }).cascaded).toEqual(paletteViewCascade);
+    expect(m.serialize()).toEqual({ 'a.c4': 'specification { }\n', 'v.c4': paletteViewsAfter });
+  });
+
   it('keeps every owner and reports each token in its original context', async () => {
     const uses = (await linkedColorReferences(source)).filter(r => r.text === 'dashed');
     expect(uses).toHaveLength(35);
@@ -241,7 +249,8 @@ describe.each([{ replacement: 'blue' }, { cascade: true }])('protects sites with
       : LikeC4Mutator.fromFiles(entry.files);
     const places = entry.label === 'unrecovered'
       ? [...entry.places, { file: 'b.c4', line: 2, column: 8, construct: 'syntax-diagnostic' }] : entry.places;
-    refused(m, options, 'name', places);
+    const detail = refused(m, options, 'name', places);
+    if (entry.label === 'mixed views') expectPaletteViewContexts(detail);
   });
   it('rejects damaged syntax and ignores a longer import', () => {
     refused(LikeC4Mutator.fromFiles({ ...unused, 'b.c4': 'model { § }' }), options, 'name',
