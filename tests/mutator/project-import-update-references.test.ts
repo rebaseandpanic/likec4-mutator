@@ -325,10 +325,10 @@ it('row 24 retains a nonempty unchanged contribution when its receiver moves wit
   expect(app.serialize()).toEqual(expected);
 });
 
-it('row 24 permits a contribution whose endpoints follow the replaced occurrence', async () => {
-  const relation = '\nmodel { client -> remote }\n';
+it.each(['client -> remote', 'remote -> client'])('row 24 permits a contribution whose %s endpoints follow the replaced occurrence', async endpoints => {
+  const relation = '\nmodel { ' + endpoints + ' }\n';
   const files = {
-    ...sources, [a]: sources[a] + 'model { extend client -> remote { #active } }\n',
+    ...sources, [a]: sources[a] + 'model { extend ' + endpoints + ' { #active } }\n',
     [b]: importP + relation, [c]: importQ + relation,
   };
   const expected = { ...files, [a]: files[a].replace(importP, importQ) };
@@ -337,11 +337,25 @@ it('row 24 permits a contribution whose endpoints follow the replaced occurrence
     expect(app?.relations).toHaveLength(2);
     return app!.relations.filter(relation => relation.tags?.includes('active')).map(({ file, offset }) => ({ file, offset }));
   };
-  expect(await receivers(files)).toEqual([{ file: b, offset: files[b].indexOf('client -> remote') }]);
-  expect(await receivers(expected)).toEqual([{ file: c, offset: files[c].indexOf('client -> remote') }]);
+  expect(await receivers(files)).toEqual([{ file: b, offset: files[b].indexOf(endpoints) }]);
+  expect(await receivers(expected)).toEqual([{ file: c, offset: files[c].indexOf(endpoints) }]);
   const block = (entry: Awaited<ReturnType<typeof native>>[number]) => entry.role === 'extend-relationship-endpoint' && entry.text === 'remote';
   expect((await native(files)).find(block)).toMatchObject({ declaration: { file: p } });
   expect((await native(expected)).find(block)).toMatchObject({ declaration: { file: q } });
+  const app = await bind(files);
+  expect(app.updateImport(address(app), { project: 'q' })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(expected);
+});
+
+it.each(['missing -> client', 'client -> missing'])('row 24 preserves an independent unresolved extension %s', async endpoints => {
+  const files = { ...sources, [b]: 'model { extend ' + endpoints + ' { #active } }\n' };
+  const expected = { ...files, [a]: sources[a].replace(importP, importQ) };
+  for (const source of [files, expected]) {
+    const refs = (await native(source)).filter(ref =>
+      ref.file === b && ref.role === 'extend-relationship-endpoint' && ref.text === 'missing');
+    expect(refs).toHaveLength(1);
+    expect(refs[0]?.target).toBeNull();
+  }
   const app = await bind(files);
   expect(app.updateImport(address(app), { project: 'q' })).toEqual({ changedFiles: [a] });
   expect(app.serialize()).toEqual(expected);
