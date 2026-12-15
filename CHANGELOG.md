@@ -4,6 +4,8 @@
 
 ### Added
 
+- Target a model or deployment block when adding an extension. (lc4m-15.35, lc4m-15.86.2.3.7)
+
 - Choose the model block for root elements, top-level relationships and moves to the root. (lc4m-15.35, lc4m-15.86.2.3.6)
 
 - Select the destination block of a kind, tag, color or global definition. (lc4m-15.35, lc4m-15.86.2.3.5)

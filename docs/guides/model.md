@@ -454,7 +454,9 @@ The move keeps `app.api` as its FQN in this example. Moving to its current autho
 
 ### Creating blocks
 
-`addElementExtend(fqn, { file, tags?, links?, metadata? })` and `addRelationshipExtend(selector, { file, kindForm?, tags?, links?, metadata?, shared? })` contribute to an element or a model relationship through an `extend` block of the loaded `file` (required). Both return `{ changedFiles, merged }`.
+`addElementExtend(fqn, { file?, block?, tags?, links?, metadata? })` and `addRelationshipExtend(selector, { file?, block?, kindForm?, tags?, links?, metadata?, shared? })` require a loaded file or an existing model block. Both return `{ changedFiles, merged }`.
+
+With `block: { file: 'ops.c4', index: 1 }`, only the first match in the second model block receives the contribution. If there is no match there, a new extension goes at its end. The address determines the scope for spelling both endpoints. Consent and metadata checks still cover every receiver. A separate `file` must agree.
 
 ```typescript
 mutator.addElementExtend('app', { file: 'ext/ops.c4', tags: ['internal'], metadata: { runbook: 'ops-12' } });

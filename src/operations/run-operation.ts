@@ -427,7 +427,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const { op: _op, fqn, ...opts } = mutation;
       const result = mutator.addElementExtend(fqn, opts);
       return done(result, [
-        `  addElementExtend: ${result.merged ? 'merged into the extend block' : 'added an extend block'} of '${fqn}' in '${opts.file}'`,
+        `  addElementExtend: ${result.merged ? 'merged into the extend block' : 'added an extend block'} of '${fqn}' in '${opts.file ?? opts.block!.file}'`,
       ]);
     }
     case 'addRelationshipExtend': {
@@ -444,7 +444,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         opts,
       );
       return done(result, [
-        `  addRelationshipExtend: ${result.merged ? 'merged into the extend block' : 'added an extend block'} of '${source}' -> '${target}' in '${opts.file}'`,
+        `  addRelationshipExtend: ${result.merged ? 'merged into the extend block' : 'added an extend block'} of '${source}' -> '${target}' in '${opts.file ?? opts.block!.file}'`,
       ]);
     }
     case 'addKind': {
@@ -678,7 +678,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     }
     case 'addDeploymentExtend': {
       const m = mutation;
-      return done(mutator.addDeploymentExtend(m.node, { file: m.file, tags: m.tags, links: m.links, metadata: m.metadata }));
+      return done(mutator.addDeploymentExtend(m.node, { file: m.file, block: m.block, tags: m.tags, links: m.links, metadata: m.metadata }));
     }
     case 'removeDeploymentExtend': {
       const m = mutation;

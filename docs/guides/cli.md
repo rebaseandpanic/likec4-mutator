@@ -191,6 +191,8 @@ The fields of each operation are described in [Batch mutations format](batch-mut
 
 For `add-element`, `add-relationship` and `move-element`, use `--block '{"file":"model.c4","index":1}'` for top-level placement. A move to the top level uses `--unset-parent`. See [model blocks](model.md#choosing-a-model-block).
 
+For `add-element-extend`, `add-relationship-extend` and `add-deployment-extend`, give `--file` or `--block <json>`. If you give both, the files must agree.
+
 ### Editing addressed imports
 
 Copy the item's `address` object from `list-imports --json` into

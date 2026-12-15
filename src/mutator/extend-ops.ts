@@ -10,7 +10,7 @@ import type { ParsedDocument } from '../parser/types.js';
 import type { Decorations } from '../query/extend-merge.js';
 import type { RelationIdentity } from '../query/relation-extends.js';
 import { toSourceRange } from '../query/source-range.js';
-import type { AuthoredExtendAddress, ExtendAddress } from '../query/types.js';
+import type { AuthoredExtendAddress, BlockAddress, ExtendAddress } from '../query/types.js';
 import { extendOccurrences, type ExtendBlockRef, type WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
 import { checkBraceBalance } from './brace-balance.js';
@@ -251,14 +251,16 @@ export function patchAuthoredExtend<Block extends ExtendCandidate>(
 
 /** Options of `addElementExtend` (lc4m-15.30 US-10, D71). */
 export interface AddElementExtendOpts extends ExtendContributions {
-  /** The loaded file the block is written to (required) */
-  file: string;
+  /** Provide a file or an existing model block. When both are given the files must agree. */
+  file?: string;
+  block?: BlockAddress;
 }
 
 /** Options of `addRelationshipExtend` (lc4m-15.30 US-10, D72, D103). */
 export interface AddRelationshipExtendOpts extends ExtendContributions {
-  /** The loaded file the block is written to (required) */
-  file: string;
+  /** Provide a file or an existing model block. When both are given the files must agree. */
+  file?: string;
+  block?: BlockAddress;
   /** Connector spelling for a new block. A merge keeps the existing spelling. */
   kindForm?: 'bracket' | 'dot';
   /**

@@ -330,7 +330,7 @@ mutator.updateDeploymentExtend(
 );
 ```
 
-`addDeploymentExtend(nodeId, { file, tags?, links?, metadata? })` adds an `extend <node>` block that contributes tags, links and metadata to a deployment node. `file` is required and must be loaded: the block goes into its first `deployment` block, or a new block at its end. The target is written as the node's id, which LikeC4 resolves as a strict path; strings and style are never written (the grammar allows none in an `extend` body). The node's reads then include the contribution and list the block in `extendedBy`.
+`addDeploymentExtend(nodeId, { file?, block?, tags?, links?, metadata? })` adds a new `extend <node>` occurrence with tags, links and metadata. Give a loaded file or an address such as `block: { file: 'ops.c4', index: 1 }`. The files must agree if both are given. The address selects an existing deployment block. With only a file, the first deployment block receives the extension and one is created if necessary. Existing extensions stay separate. The target is the node's strict ID. The node's reads list the new contribution in `extendedBy`.
 
 ```typescript
 mutator.addDeploymentExtend('prod.eu', { file: 'ops.c4', tags: ['public'], metadata: { region: 'west' } });

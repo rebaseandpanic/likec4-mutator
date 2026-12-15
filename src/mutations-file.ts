@@ -628,7 +628,8 @@ export interface RemoveElementMutation {
 export interface AddElementExtendMutation {
   op: 'addElementExtend';
   fqn: string;
-  file: string;
+  file?: string;
+  block?: BlockAddress;
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataInput;
@@ -644,7 +645,8 @@ export interface AddRelationshipExtendMutation {
   matchBidirectional?: boolean;
   /** Refers to the sources after the preceding mutations (D102) */
   position?: RelationshipPositionSpec;
-  file: string;
+  file?: string;
+  block?: BlockAddress;
   kindForm?: 'bracket' | 'dot';
   tags?: string[];
   links?: LinkSpec[];
@@ -932,7 +934,8 @@ export interface RemoveDeploymentRelationshipMutation {
 export interface AddDeploymentExtendMutation {
   op: 'addDeploymentExtend';
   node: string;
-  file: string;
+  file?: string;
+  block?: BlockAddress;
   tags?: string[];
   links?: LinkSpec[];
   metadata?: MetadataInput;
@@ -1872,7 +1875,7 @@ export const MUTATION_FIELDS = {
   removeKind: { type: reqStr, name: reqStr },
   renameTag: { name: reqStr, newName: reqStr },
   removeTag: { name: reqStr },
-  addElementExtend: { fqn: reqStr, file: reqStr, tags: tagList, links: json, metadata: json },
+  addElementExtend: { fqn: reqStr, file: str, block: json, tags: tagList, links: json, metadata: json },
   addRelationshipExtend: {
     source: reqStr,
     target: reqStr,
@@ -1880,7 +1883,7 @@ export const MUTATION_FIELDS = {
     matchTitle: str,
     matchBidirectional: valueBool,
     position: json,
-    file: reqStr,
+    file: str, block: json,
     kindForm: str,
     tags: tagList,
     links: json,
@@ -2045,7 +2048,7 @@ export const MUTATION_FIELDS = {
     style: json,
   },
   removeDeploymentRelationship: { source: reqJson, target: reqJson, matchKind: str, matchTitle: str, address: json },
-  addDeploymentExtend: { node: reqStr, file: reqStr, tags: tagList, links: json, metadata: json },
+  addDeploymentExtend: { node: reqStr, file: str, block: json, tags: tagList, links: json, metadata: json },
   updateDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num, ...extendPatchFields },
   removeDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num },
   updateView: {
@@ -2348,7 +2351,8 @@ export function validateMutation(m: JsonObject, path: string): void {
         optionalBoolean(m, 'shared', path);
         optionalEnum(m, 'kindForm', path, ['bracket', 'dot']);
       }
-      requireString(m, 'file', path);
+      if (m.block === undefined) requireString(m, 'file', path);
+      else optionalString(m, 'file', path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalMetadata(m, path, false);
@@ -2912,7 +2916,8 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'addDeploymentExtend': {
       requireString(m, 'node', path);
-      requireString(m, 'file', path);
+      if (m.block === undefined) requireString(m, 'file', path);
+      else optionalString(m, 'file', path);
       optionalStringArray(m, 'tags', path);
       optionalLinks(m, path);
       optionalMetadata(m, path, false);

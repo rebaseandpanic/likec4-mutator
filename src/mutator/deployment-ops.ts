@@ -15,7 +15,7 @@ import type {
   DeploymentRelationRef,
 } from '../query/deployment-index.js';
 import type { DeploymentResolver, DeploymentTarget } from '../query/deployment-resolver.js';
-import type { DeploymentEndpoint, DeploymentRelationshipInfo, ExtendAddress } from '../query/types.js';
+import type { BlockAddress, DeploymentEndpoint, DeploymentRelationshipInfo, ExtendAddress } from '../query/types.js';
 import type { TextEdit } from './text-edit.js';
 import type { TextInput } from './text-values.js';
 import { blockInsertEdit, chooseBlockPlacement, type BlockPlacement } from './block-placement.js';
@@ -251,11 +251,9 @@ export function checkDeploymentRelationshipIdentity(identity: unknown): void {
 
 /** Options of `LikeC4Mutator.addDeploymentExtend`. */
 export interface AddDeploymentExtendOpts {
-  /**
-   * File the block is written to: one of the loaded files.  The block goes
-   * into the file's first `deployment` block, or a new one at its end.
-   */
-  file: string;
+  /** Provide a file or an existing deployment block. When both are given the files must agree. */
+  file?: string;
+  block?: BlockAddress;
   /** Tags contributed to the node, declared by a specification */
   tags?: string[];
   /** Links contributed to the node */

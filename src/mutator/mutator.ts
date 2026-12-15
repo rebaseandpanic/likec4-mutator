@@ -2856,6 +2856,10 @@ export class LikeC4Mutator {
    *    tags and links the target block already has.
    *
    * @returns The changed files, and whether an existing block took the contributions.
+   * Pass `file` or `block` (CLI `--block`, batch `block`). Files must agree.
+   * Only the first match inside the selected model block can receive a merge.
+   * Address errors use `block` or its fields. Syntax errors with an address
+   * use the supplied `file`, otherwise `block`.
    */
   addElementExtend(fqn: string, opts: AddElementExtendOpts): AddExtendResult {
     checkReferenceForm(fqn, 'fqn');
@@ -2864,12 +2868,12 @@ export class LikeC4Mutator {
     }
     const file = this.findFileContaining(fqn)!;
     this.requireEditable(file, 'fqn');
-    this.checkExtendFile(opts.file);
+    const destination = this.modelExtensionDestination(opts);
     this.checkContributions(opts);
     const declared = buildFqnIndex(this.document(file).ast).get(fqn)?.node.body;
     this.rejectPresentMetadata(opts.metadata, [declared, ...this.workspace.extendBlocks(fqn).map((block) => block.node.body)], `the element '${fqn}'`);
-    const target = this.workspace.extendBlocks(fqn).find((block) => block.file === opts.file);
-    return this.writeExtend(opts.file, opts, target, (indent, contributions) => generateElementExtend(indent, fqn, contributions));
+    const target = this.workspace.extendBlocks(fqn).find(destination.matches);
+    return this.writeExtend(destination, opts, target, (indent, contributions) => generateElementExtend(indent, fqn, contributions));
   }
 
   /** Replace the supplied decorations of one authored element extension. */
@@ -3044,6 +3048,10 @@ export class LikeC4Mutator {
    *    to them.
    *
    * @returns The changed files, and whether an existing block took the contributions.
+   * Pass `file` or `block` (CLI `--block`, batch `block`). Files must agree.
+   * Only the first match inside the selected model block can receive a merge.
+   * Address errors use `block` or its fields. Syntax errors with an address
+   * use the supplied `file`, otherwise `block`.
    */
   addRelationshipExtend(selector: RelationshipSelector, opts: AddRelationshipExtendOpts): AddExtendResult {
     if (opts.kindForm !== undefined && opts.kindForm !== 'bracket' && opts.kindForm !== 'dot') {
@@ -3057,7 +3065,8 @@ export class LikeC4Mutator {
       throw new InvalidWriteError('kindForm', 'the dot form needs a directed relationship of a declared kind');
     }
     this.requireEditable(selected.file, 'source');
-    this.checkExtendFile(opts.file);
+    const destination = this.modelExtensionDestination(opts);
+    const { file, addressed } = destination;
     this.checkContributions(opts);
     if (!dot && own.title === '' && identity.title !== '') {
       throw new InvalidWriteError(
@@ -3091,33 +3100,33 @@ export class LikeC4Mutator {
     const relationBody = (selected.relation.node as { body?: unknown }).body;
     // With `shared`, the block also applies to the other relationships of the identity: their keys count too (D86).
     this.rejectPresentMetadata(opts.metadata, [relationBody, ...otherBodies, ...blocks.map((block) => block.node.body)], 'the relationship');
-    let target: { node: object } | undefined = blocks.find((block) => block.file === opts.file);
+    let target: { node: object } | undefined = blocks.find(destination.matches);
     let originalBlock: ReferenceLocation | undefined;
     if (dot) {
-      const proof = this.authoredRelationshipIndex().extensions(selected.file, selected.relation.node as object, opts.file);
+      const proof = this.authoredRelationshipIndex().extensions(selected.file, selected.relation.node as object, file);
       if (!proof.complete) {
         throw new InvalidWriteError('source', 'cannot establish the authored relationship extension in the destination', proof.related);
       }
-      target = proof.members[0];
-      if (target) originalBlock = this.requireRelationshipSite(opts.file, target.node, 'source');
+      target = proof.members.find(destination.matches);
+      if (target) originalBlock = this.requireRelationshipSite(file, target.node, 'source');
     }
     // The kind is written only when LikeC4 resolves it; an undeclared kind is no kind in the identity.
-    return this.writeExtend(opts.file, opts, target, (indent, contributions) => {
-      if (!this.boundProject && !dot) return generateRelationExtend(indent, identity, contributions);
+    return this.writeExtend(destination, opts, target, (indent, contributions) => {
+      if (!this.boundProject && !dot && !addressed) return generateRelationExtend(indent, identity, contributions);
       if (!selected.relation.resolved) {
         const field = !dot && selected.relation.linkedTarget === undefined ? 'target' : 'source';
         throw new InvalidWriteError(field, 'the selected relationship has an unresolved endpoint');
       }
 
-      const resolver = new DocumentReferenceResolver(this.document(opts.file).ast, this.workspace);
-      const position = { model: 0 };
+      const resolver = new DocumentReferenceResolver(this.document(file).ast, this.workspace);
+      const position = { model: addressed?.index ?? 0 };
       const spelling = (fqn: string, field: 'source' | 'target', originalNode: object | undefined): string => {
         const visible = resolver.resolveInput(fqn, position);
         const original = this.workspace.declarationName(fqn, originalNode) ?? this.workspace.declarationName(fqn);
         const writtenNode = visible && resolver.bindingAt(visible.spelling, position)?.node;
         const written = this.workspace.declarationName(fqn, writtenNode) ?? this.workspace.declarationName(fqn);
         if (!visible || visible.fqn !== fqn || !original || !sameReferenceLocation(original, written, location => location)) {
-          throw new InvalidWriteError(dot ? 'source' : field, `no spelling of '${fqn}' resolves to the same element in '${opts.file}'`);
+          throw new InvalidWriteError(dot ? 'source' : field, `no spelling of '${fqn}' resolves to the same element in '${file}'`);
         }
         return visible.spelling;
       };
@@ -3128,7 +3137,7 @@ export class LikeC4Mutator {
         throw new InvalidWriteError('label', 'the written title would identify a different relationship');
       }
       return generateRelationExtend(indent, identity, contributions, { source, target: targetText, titleLiteral: title?.literal }, opts.kindForm);
-    }, dot ? this.verifyRelationshipExtension(opts.file, expected, originalBlock, 'source', true) : undefined);
+    }, dot ? this.verifyRelationshipExtension(file, expected, originalBlock, 'source', true) : undefined);
   }
 
   private requireRelationshipSite(file: string, node: unknown, field: string): ReferenceLocation {
@@ -3178,10 +3187,15 @@ export class LikeC4Mutator {
     };
   }
 
-  /** Throw on `file` when the `file` of an `extend` creation is missing or not loaded. */
-  private checkExtendFile(file: string | undefined): asserts file is string {
+  private modelExtensionDestination(opts: { file?: string; block?: BlockAddress }) {
+    const addressed = opts.block === undefined ? undefined : checkPlacementAddress('model', opts.block,
+      { file: opts.file }, this.documents, this.editableScope());
+    const file = addressed?.file ?? opts.file;
     if (file === undefined) throw new InvalidWriteError('file', 'the file of the extend block is required (one of the loaded files)');
-    checkFile(file, this.editableFiles ?? this.sources.keys());
+    if (!addressed) checkFile(file, this.editableFiles ?? this.sources.keys());
+    const matches = (candidate: { file?: string; node: object }) =>
+      candidate.file === file && (!addressed || (candidate.node as { $container?: object }).$container === addressed.node);
+    return { file, addressed, matches, fileGiven: opts.file !== undefined };
   }
 
   /** Throw on the field of a contribution LikeC4 would not accept (tags, links, metadata values). */
@@ -3215,12 +3229,13 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `tags` when there is nothing to add
    */
   private writeExtend(
-    file: string,
+    destination: ReturnType<LikeC4Mutator['modelExtensionDestination']>,
     contributions: ExtendContributions,
     target: { node: object } | undefined,
     generate: (indent: string, contributions: ExtendContributions) => string,
     verifyProjects?: VerifyProjectEdit,
   ): AddExtendResult {
+    const { file, addressed, fileGiven } = destination;
     const added = newContributions(target ? readDeclared((target.node as { body?: unknown }).body) : undefined, contributions);
     if (!contributesAnything(added)) {
       throw new InvalidWriteError('tags', 'nothing to add: no tag, link or metadata key the extend block does not already have');
@@ -3228,11 +3243,11 @@ export class LikeC4Mutator {
     const doc = this.document(file);
     const edits = target
       ? mergeIntoExtendEdits(target.node as Parameters<typeof mergeIntoExtendEdits>[0], doc, added)
-      : [blockInsertEdit('model', doc, chooseBlockPlacement('model', this.editableDocuments(), file), (indent) => generate(indent, added))];
+      : [blockInsertEdit('model', doc, addressed ? addressedPlacement('model', addressed) : chooseBlockPlacement('model', this.editableDocuments(), file), (indent) => generate(indent, added))];
     const groups = new Map([[file, edits]]);
     const changedFiles = verifyProjects
-      ? refusedOn('source', () => this.applyEditGroups(groups, 'source', undefined, undefined, undefined, undefined, verifyProjects))
-      : this.writeSpecification(groups, 'file').changedFiles;
+      ? refusedOn(destinationField(!!addressed, fileGiven, 'source'), () => this.applyEditGroups(groups, 'source', undefined, undefined, undefined, undefined, verifyProjects))
+      : this.writeSpecification(groups, 'file', destinationField(!!addressed, fileGiven, 'file')).changedFiles;
     return { changedFiles, merged: target !== undefined };
   }
 
@@ -8072,6 +8087,10 @@ export class LikeC4Mutator {
    *
    * @param nodeId - Deployment id of the node
    * @param opts   - File and contributions of the block
+   * Pass `file` or `block` (CLI `--block`, batch `block`). Files must agree.
+   * Always append a separate extension in the chosen block.
+   * Address errors use `block` or its fields. Syntax errors with an address
+   * use the supplied `file`, otherwise `block`.
    */
   addDeploymentExtend(nodeId: string, opts: AddDeploymentExtendOpts): void {
     checkReferenceForm(nodeId, 'node');
@@ -8083,7 +8102,7 @@ export class LikeC4Mutator {
         `an extend block of '${nodeId}' needs at least one tag, link or metadata key to contribute`,
       );
     }
-    if (opts.file === undefined) {
+    if (opts.file === undefined && opts.block === undefined) {
       throw new InvalidWriteError('file', 'the file of the extend block is required (one of the loaded files)');
     }
     const declarations = this.deployments.declarations(nodeId);
@@ -8094,10 +8113,13 @@ export class LikeC4Mutator {
       );
     }
     nodeDeclaration(this.deployments, nodeId, 'node');
-    const placement = chooseDeploymentPlacement(this.editableDocuments(), opts.file);
+    const placement = opts.block === undefined ? chooseDeploymentPlacement(this.editableDocuments(), opts.file)
+      : addressedPlacement('deployment', checkPlacementAddress('deployment', opts.block, { file: opts.file }, this.documents, this.editableScope()));
     const snippet = (indent: string): string =>
       generateDeploymentExtend({ indent, node: nodeId, tags: opts.tags, links: opts.links, metadata: opts.metadata });
-    this.applyEdit(placement.file, deploymentInsertEdit(this.document(placement.file), placement, snippet));
+    const write = () => this.applyEdit(placement.file, deploymentInsertEdit(this.document(placement.file), placement, snippet));
+    if (opts.block === undefined) write();
+    else refusedOn(destinationField(true, opts.file !== undefined, 'file'), write);
   }
 
   /** Replace supplied decorations in one authored deployment node extension. */
