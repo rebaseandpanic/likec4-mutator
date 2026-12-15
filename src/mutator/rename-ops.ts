@@ -411,16 +411,32 @@ export function declarationText(fullText: string, offset: number, end: number, i
     const last = includeInlineTail ? cutEnd : end;
     return { ...carriedLines(fullText, offset, last, lineIndent), offset, end: last };
   }
-  const comments = commentRanges(fullText);
+  const first = lineStart(leadingCommentStart(fullText, commentRanges(fullText), offset));
+  return { ...carriedLines(fullText, first, cutEnd, lineIndent), offset: first + /^[ \t]*/.exec(fullText.slice(first))![0].length, end: cutEnd };
+}
+
+/** First lexical comment starting at or beyond the given position, in source order. */
+function commentIndex(comments: readonly TextRange[], offset: number): number {
+  let low = 0;
+  let high = comments.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (comments[mid]!.offset < offset) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function leadingCommentStart(text: string, comments: readonly TextRange[], offset: number): number {
   let start = offset;
-  for (;;) {
-    const comment = comments.filter((c) => c.end <= start).at(-1);
-    if (!comment || !/^[ \t]*\r?\n[ \t]*$/.test(fullText.slice(comment.end, start))) break;
-    if (!/^[ \t]*$/.test(fullText.slice(lineStart(comment.offset), comment.offset))) break;
+  for (let i = commentIndex(comments, offset) - 1; i >= 0; i--) {
+    const comment = comments[i]!;
+    if (comment.end > start || !/^[ \t]*\r?\n[ \t]*$/.test(text.slice(comment.end, start))) break;
+    const lineStart = text.lastIndexOf('\n', comment.offset - 1) + 1;
+    if (!/^[ \t]*$/.test(text.slice(lineStart, comment.offset))) break;
     start = comment.offset;
   }
-  const first = lineStart(start);
-  return { ...carriedLines(fullText, first, cutEnd, lineIndent), offset: first + /^[ \t]*/.exec(fullText.slice(first))![0].length, end: cutEnd };
+  return start;
 }
 
 /**
@@ -645,20 +661,14 @@ function ownedRange(text: string, comments: readonly TextRange[], lines: LineSca
   const { offset, end } = construct;
   if (!/^[ \t]*$/.test(text.slice(lines.start(offset), offset))) return { offset, end };
   const lineEnd = lines.contentEnd(end);
-  const right = comments.filter((comment) => comment.offset >= end && comment.offset < lineEnd);
+  const comment = comments[commentIndex(comments, end)];
   let last = end;
-  if (right.length === 1) {
-    const [comment] = right;
-    if (comment!.end > lineEnd || !/^[ \t]*$/.test(text.slice(end, comment!.offset))) return { offset, end };
-    last = comment!.end;
-  } else if (right.length > 1) {
-    return { offset, end };
+  if (comment && comment.offset < lineEnd) {
+    if (comment.end > lineEnd || !/^[ \t]*$/.test(text.slice(end, comment.offset))) return { offset, end };
+    last = comment.end;
   }
   if (!/^[ \t]*$/.test(text.slice(last, lineEnd))) return { offset, end };
-  // The comments above, by the rule of a moved declaration: the construct is
-  // given up to the end of its line, so only the part above is decided there.
-  const above = declarationText(text, offset, lines.contentEnd(end)).offset;
-  return { offset: Math.min(offset, above), end: last };
+  return { offset: leadingCommentStart(text, comments, offset), end: last };
 }
 
 /** The whole lines of a cut, with their line breaks. */
