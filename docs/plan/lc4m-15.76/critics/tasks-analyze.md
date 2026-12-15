@@ -4,47 +4,47 @@
 
 | id спеки | задача плана | строка теста | задача Skein | форма владения | пробел? |
 |---|---|---|---|---|---|
-| US-1 | T001, T002, T003 | 13, 14, 15, 16, 17 | — | 13: задача плана [TEST] T002 · 14: задача плана [TEST] T002 · 15: задача плана [TEST] T002 · 16: задача плана [TEST] T002 · 17: задача плана [TEST] T002 | — |
-| US-2 | T001, T002, T003 | 18, 19 | — | 18: задача плана [TEST] T002 · 19: задача плана [TEST] T002 | — |
-| US-3 | T001, T002, T003 | 20, 21 | — | 20: задача плана [TEST] T002 · 21: задача плана [TEST] T002 | — |
-| US-4 | T001, T002, T003 | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 | — | 1: встроен в T001 · 2: встроен в T001 · 3: встроен в T001 · 4: встроен в T001 · 5: встроен в T001 · 6: встроен в T001 · 7: встроен в T001 · 8: встроен в T001 · 9: встроен в T001 · 10: встроен в T001 · 11: встроен в T001 · 12: встроен в T001 | — |
-| US-5 | T001, T002, T003 | — | — | — | нет строки матрицы |
-| ИНВ-1 | T001, T002, T003 | 13, 14 | — | 13: задача плана [TEST] T002 · 14: задача плана [TEST] T002 | — |
-| ИНВ-2 | T001, T002 | 1, 2, 6, 7, 8, 9, 10 | — | 1: встроен в T001 · 2: встроен в T001 · 6: встроен в T001 · 7: встроен в T001 · 8: встроен в T001 · 9: встроен в T001 · 10: встроен в T001 | — |
-| ИНВ-3 | T001, T002 | 13, 17, 19 | — | 13: задача плана [TEST] T002 · 17: задача плана [TEST] T002 · 19: задача плана [TEST] T002 | — |
-| SC-001 | T001, T002 | 13, 14, 15, 16 | — | 13: задача плана [TEST] T002 · 14: задача плана [TEST] T002 · 15: задача плана [TEST] T002 · 16: задача плана [TEST] T002 | — |
-| SC-002 | T001, T002 | 17 | — | 17: задача плана [TEST] T002 | — |
-| SC-003 | T001, T002 | 18, 19 | — | 18: задача плана [TEST] T002 · 19: задача плана [TEST] T002 | — |
-| SC-004 | T001, T002 | 20, 21 | — | 20: задача плана [TEST] T002 · 21: задача плана [TEST] T002 | — |
-| SC-005 | T001, T002 | 1, 3, 11 | — | 1: встроен в T001 · 3: встроен в T001 · 11: встроен в T001 | — |
-| SC-006 | T001, T002, T003 | 6, 7, 8, 12 | — | 6: встроен в T001 · 7: встроен в T001 · 8: встроен в T001 · 12: встроен в T001 | — |
-| SC-007 | T001, T002, T003 | — | — | — | нет строки матрицы |
+| US-1 | T001, T002, T003 | 13, 14, 15, 16, 17 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2, lc4m-15.76.2.2.3 | 13: задача плана [TEST] T002 · 14: задача плана [TEST] T002 · 15: задача плана [TEST] T002 · 16: задача плана [TEST] T002 · 17: задача плана [TEST] T002 | — |
+| US-2 | T001, T002, T003 | 18, 19 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2, lc4m-15.76.2.2.3 | 18: задача плана [TEST] T002 · 19: задача плана [TEST] T002 | — |
+| US-3 | T001, T002, T003 | 20, 21 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2, lc4m-15.76.2.2.3 | 20: задача плана [TEST] T002 · 21: задача плана [TEST] T002 | — |
+| US-4 | T001, T002, T003 | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2, lc4m-15.76.2.2.3 | 1: встроен в T001 · 2: встроен в T001 · 3: встроен в T001 · 4: встроен в T001 · 5: встроен в T001 · 6: встроен в T001 · 7: встроен в T001 · 8: встроен в T001 · 9: встроен в T001 · 10: встроен в T001 · 11: встроен в T001 · 12: встроен в T001 | — |
+| US-5 | T001, T002, T003 | — | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2, lc4m-15.76.2.2.3 | — | нет строки матрицы |
+| ИНВ-1 | T001, T002, T003 | 13, 14 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2, lc4m-15.76.2.2.3 | 13: задача плана [TEST] T002 · 14: задача плана [TEST] T002 | — |
+| ИНВ-2 | T001, T002 | 1, 2, 6, 7, 8, 9, 10 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2 | 1: встроен в T001 · 2: встроен в T001 · 6: встроен в T001 · 7: встроен в T001 · 8: встроен в T001 · 9: встроен в T001 · 10: встроен в T001 | — |
+| ИНВ-3 | T001, T002 | 13, 17, 19 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2 | 13: задача плана [TEST] T002 · 17: задача плана [TEST] T002 · 19: задача плана [TEST] T002 | — |
+| SC-001 | T001, T002 | 13, 14, 15, 16 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2 | 13: задача плана [TEST] T002 · 14: задача плана [TEST] T002 · 15: задача плана [TEST] T002 · 16: задача плана [TEST] T002 | — |
+| SC-002 | T001, T002 | 17 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2 | 17: задача плана [TEST] T002 | — |
+| SC-003 | T001, T002 | 18, 19 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2 | 18: задача плана [TEST] T002 · 19: задача плана [TEST] T002 | — |
+| SC-004 | T001, T002 | 20, 21 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2 | 20: задача плана [TEST] T002 · 21: задача плана [TEST] T002 | — |
+| SC-005 | T001, T002 | 1, 3, 11 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2 | 1: встроен в T001 · 3: встроен в T001 · 11: встроен в T001 | — |
+| SC-006 | T001, T002, T003 | 6, 7, 8, 12 | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2, lc4m-15.76.2.2.3 | 6: встроен в T001 · 7: встроен в T001 · 8: встроен в T001 · 12: встроен в T001 | — |
+| SC-007 | T001, T002, T003 | — | lc4m-15.76.2.2.1, lc4m-15.76.2.2.2, lc4m-15.76.2.2.3 | — | нет строки матрицы |
 
 ## Строки матрицы
 
 | строка | файл | владелец | форма владения | задача Skein |
 |---|---|---|---|---|
-| 1 | `tests/query/generated-views-equivalence.test.ts` | T001 | встроен в T001 | — |
-| 2 | `tests/query/generated-views-equivalence.test.ts` | T001 | встроен в T001 | — |
-| 3 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 4 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 5 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 6 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 7 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 8 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 9 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 10 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 11 | `tests/cli/cli-generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 12 | `tests/cli/cli-generated-view-writes.test.ts` | T001 | встроен в T001 | — |
-| 13 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | — |
-| 14 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | — |
-| 15 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | — |
-| 16 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | — |
-| 17 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | — |
-| 18 | `tests/cli/cli-validate.test.ts` | T002 | задача плана [TEST] T002 | — |
-| 19 | `tests/cli/cli-validate.test.ts` | T002 | задача плана [TEST] T002 | — |
-| 20 | `tests/query/computed-views-read.test.ts` | T002 | задача плана [TEST] T002 | — |
-| 21 | `tests/cli/cli-computed-views.test.ts` | T002 | задача плана [TEST] T002 | — |
+| 1 | `tests/query/generated-views-equivalence.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 2 | `tests/query/generated-views-equivalence.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 3 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 4 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 5 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 6 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 7 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 8 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 9 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 10 | `tests/mutator/generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 11 | `tests/cli/cli-generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 12 | `tests/cli/cli-generated-view-writes.test.ts` | T001 | встроен в T001 | lc4m-15.76.2.2.1 |
+| 13 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
+| 14 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
+| 15 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
+| 16 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
+| 17 | `tests/workspace/project-validation.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
+| 18 | `tests/cli/cli-validate.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
+| 19 | `tests/cli/cli-validate.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
+| 20 | `tests/query/computed-views-read.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
+| 21 | `tests/cli/cli-computed-views.test.ts` | T002 | задача плана [TEST] T002 | lc4m-15.76.2.2.2 |
 
 ## Счётчики для отчёта
 
