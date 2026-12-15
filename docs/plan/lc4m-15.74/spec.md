@@ -14,7 +14,7 @@ The goal is one operation that renames one selected custom declaration and rewri
 **In scope.**
 - A new operation that renames one selected custom library icon declaration and rewrites the references bound to it. (US-1, US-2)
 - The checks that keep every other reference's resolution, across all loaded projects, and protect built-in names. (US-3, US-4)
-- The order of duplicate declarations in the icon reads follows LikeC4's source order for every file name the workspace accepts, so that the reads, the rename and LikeC4's project validation agree on every binding. (US-2)
+- The order of declarations and references in the library icon index follows LikeC4's source order for every file name the workspace accepts, so that the reads, the removal protection, the rename and LikeC4's project validation agree on every binding. (US-2)
 - The same operation in the standalone CLI and in `apply`. (US-5)
 - README, the guides (model, library, batch mutations, CLI), the changelog and the grammar coverage matrix rows `LibIcon` and `IconProperty`, including the `libicon` subrow. (US-5)
 
@@ -23,7 +23,8 @@ The goal is one operation that renames one selected custom declaration and rewri
 - Renaming or re-targeting built-in icons, or changing which declaration a reference uses (re-pointing a reference from one declaration to another).
 - Writes to files the selected project cannot edit. Write access follows the released ownership rules unchanged.
 - Rewriting written icon values that are not library icon references: URIs, relative and `@alias` paths, and `none`.
-- Changes to the icon reads, `addLibraryIcon`, `removeLibraryIcon`, and the icon value checks of other writes, apart from the declaration order of the reads above (INV-6).
+- Changes to the icon reads, `addLibraryIcon`, `removeLibraryIcon`, and the icon value checks of other writes, apart from the consequences of the source order above (INV-6).
+- The document order of `validateModel()` without a workspace project, which loads files in the order the caller passed them (US-2, Known residuals).
 
 **Deliberately deferred.** None.
 
@@ -33,7 +34,7 @@ The goal is one operation that renames one selected custom declaration and rewri
 - **Built-in icon** — a name of the library that ships with the pinned LikeC4 grammar, reported with kind `builtin`. It has no source and no address.
 - **Icon reference** — the library icon name written as the value of an `icon` property (`IconProperty.libicon`), wherever the property occurs: element bodies and style blocks, specification kind styles, deployment nodes and instances, view, shared and global style rules, and `with` bodies. This is the only reference to a library icon in the grammar. Icon values written as URIs, paths or `none` are not icon references.
 - **Global icon scope** — LikeC4 1.60.0 resolves an icon reference in one scope shared by every loaded project: the declarations of all physical source files in source order, then the built-in icons. The first declaration with the referenced name wins.
-- **Source order** — the order in which LikeC4's project validation loads the physical source files: file names compared by LikeC4's hierarchical natural order with `/` as the only segment separator, ties broken by their code units. A backslash is part of a segment, so on a POSIX host `app/a\a.c4` and `app/a/a.c4` are different files in this order. The icon reads and the rename use this order (D7).
+- **Source order** — the order in which LikeC4's project validation loads the physical source files, used by the library icon index in both modes, with and without a workspace project: file names compared by LikeC4's hierarchical natural order with `/` as the only segment separator, ties broken by their code units. A backslash is part of a segment, so on a POSIX host `app/a\a.c4` and `app/a/a.c4` are different files in this order. The icon reads and the rename use this order (D7).
 - **Binding of an icon reference** — the declaration, or the built-in icon, the reference resolves to by the global icon scope, as `listLibraryIconUses` reports it. A reference that resolves to nothing is **dangling**.
 - **Bound reference** — an icon reference whose binding is the selected physical declaration. A declaration shadowed by an earlier declaration of the same name has no bound references.
 - **Editable file** — a file the selected project may write under the released ownership rules. Without a workspace every loaded file is editable.
@@ -63,6 +64,9 @@ A name may be declared in several places. The rename follows the physical bindin
 - Renaming a shadowed declaration changes only its own name. It has no bound references, and every reference of the old name keeps its binding to the earlier declaration.
 - A custom declaration whose name equals a built-in icon (it shadows the built-in) can be renamed. Its bound references are rewritten with it, so they keep their binding to the renamed declaration and do not fall back to the built-in.
 - Which of several declarations of a name is first follows the source order (Terms), including file names with a literal backslash on a POSIX host and names that differ only by `\` and `/`. `listLibraryIcons`, `getLibraryIcon` and `listLibraryIconUses` report the bindings LikeC4's project validation computes, and the rename preserves exactly those bindings.
+- `removeLibraryIcon` keeps its protection rule and applies it to the same bindings: with a reference to a name declared in `app/a/z.c4` and `app/a\a.c4` on a POSIX host, removing the declaration in `app/a/z.c4` is refused with that reference's location, and removing the one in `app/a\a.c4` succeeds, in the SDK, `apply` and the CLI. In 0.24.0 the outcomes were the other way round.
+- `listLibraryIcons` lists custom declarations, and `listLibraryIconUses` lists references, in source order of their files and then in text order within a file; the order changes only for files whose names the released reads ordered differently.
+- Without a workspace project (`fromFiles`) the bindings of the reads and the rename follow the same source order of the given file names, whatever order the files were passed in. `validateModel()` in this mode loads files in the order they were passed and can bind a duplicated name to another declaration; it reports no diagnostic for that difference. The guarantee of US-2 in this mode is the binding of the reads, and the guides state this limitation.
 
 ### US-3 · Refusals that keep every other resolution
 
@@ -74,9 +78,11 @@ The rename never changes what any reference resolves to, other than the bound re
 - The selected declaration must be in an editable file (field `address` or `file`, as `removeLibraryIcon`).
 - On a real name change, a bound reference in a file the selected project cannot edit, including a file of another project or a shared file, refuses the call on the selector field (`address` when the selector is an address, otherwise `name`). Nothing is written.
 - Every edited file must parse after the write, as for every released write. A syntax error in an edited file, the declaration's file or a file of a bound reference, including one that was already there, refuses the call on the selector field.
-- A selector that matches no current custom declaration, or matches more than one, is refused on the selector field. A well-formed address that matches no current custom declaration (stale, issued for another project, for another file content or of another kind) is refused on `address`, under the released source-address rules.
+- A selector that matches no current custom declaration, or matches more than one, is refused on the selector field. An address that passed the input shape check (US-4), which requires the kind `icon`, and matches no current custom declaration (stale, issued for another project or for another file content) is refused on `address`, under the released source-address rules.
 - **Related locations.** Both reference refusals (non-editable bound reference, dangling capture) report every offending reference once, as one related location with its file, line, column, range and the project that the workspace lists first among the projects containing its file, as `removeLibraryIcon` does; several references in one file are reported separately. All three transports carry the same locations.
-- **Order of checks.** A call is checked in this order and refused at the first failure: input shape; selector match; editability of the declaration's file; same name (US-4, success); new-name token; built-in name; declared name; editability of the bound references' files; dangling capture; parse and binding verification of the edited files.
+- **Binding verification.** After the edits are staged, any icon reference whose binding would differ from INV-1 refuses the call on the selector field; a reference that changes binding because the new name captures it is reported on `newName` as above.
+- **Related locations of every reference refusal** (non-editable bound reference, dangling capture, binding verification) follow the same rule: one location per physical reference, with the coordinates of the source before the call, since a refused call leaves the source unchanged.
+- **Order of checks.** A call is checked in this order and refused at the first failure: input shape (presence and types of the fields and the address shape, US-4); selector match; editability of the declaration's file; same name (US-4, success); new-name token (its content: one token, no surrounding whitespace or comment); built-in name; declared name; editability of the bound references' files; dangling capture; parse and binding verification of the edited files. In `apply` the shape of every operation is checked before the first operation runs, as for every released operation.
 
 ### US-4 · No-op, atomicity, addresses and inputs
 
@@ -86,7 +92,7 @@ The rename never changes what any reference resolves to, other than the bound re
 - A successful call, the no-op included, is published by the released output rules: in place only changed files are written, while a separate output receives the project's editable files as for any other successful operation. A failure of the physical file write after a successful operation keeps the released behaviour; no atomicity beyond 0.24.0 is promised for it.
 - Addresses follow the released source-address rules. An address issued by this mutator carries the revision of its file: after a rename the addresses it issued for the declaration's file and for every file with a rewritten reference are stale, and stay stale even if a later operation restores the same bytes. An address without a revision or issued by another mutator instance (for example printed by an earlier CLI run) matches by project, file, range and content: it is refused while the content differs and matches again once the exact bytes are restored. Addresses of unchanged files stay current.
 - Later operations of a batch see the new name: a later write may use the new name as an icon value, and the old name is accepted only where it still resolves (a later declaration or a built-in of the same name).
-- Malformed input is refused on its field in every transport: an address together with `name` or `file` on `address`; an address of the wrong shape on its nested field (such as `address.kind`), as `apply` and the CLI already report it for `removeLibraryIcon`; a non-string `name` or `file` on that field; a missing or non-string `newName`, or a `newName` with leading or trailing whitespace or a comment, on `newName`. The SDK reports these on the same fields as `apply` and the CLI.
+- Malformed input is refused by the shape check on its field in every transport: an address together with `name` or `file` on `address`; an address of the wrong shape on its nested field, including an address of another kind such as one from `listImports` on `address.kind`, as `apply` and the CLI already report it for `removeLibraryIcon`; a non-string `name` or `file` on that field; a missing or non-string `newName` on `newName`. The SDK reports these on the same fields as `apply` and the CLI. A string `newName` whose content is not one token, including leading or trailing whitespace or a comment, is refused on `newName` by the token check, at its place in the order of checks.
 
 ### US-5 · Transports, reads, guides and matrix
 
@@ -107,7 +113,7 @@ The rename never changes what any reference resolves to, other than the bound re
 | D4 | Duplicates are allowed; the physical binding decides, a shadowed declaration changes only its name, a later duplicate survives | Q4 |
 | D5 | The same name is a no-op after selector and editability checks | Q5 |
 | D6 | A custom declaration that shadows a built-in may be renamed; built-ins are never selectable or a target name | Q6 |
-| D7 | Duplicate declarations are ordered by LikeC4's source order; the icon reads adopt it where they differed, so reads, rename and project validation share one binding | lead, from US-2 and Q4 |
+| D7 | The library icon index orders files by LikeC4's source order in both modes; reads, the removal protection and the rename share its binding, which equals LikeC4's project validation | lead, from US-2 and Q4 |
 
 ### Component boundaries
 
@@ -124,7 +130,7 @@ A call validates its inputs, selects the declaration from the current reads, col
 - **INV-3 · Editable scope.** A write edits only editable files of the selected project.
 - **INV-4 · Minimal text.** A write changes only the selected declaration's name and the names of bound references. Every other byte of every file stays.
 - **INV-5 · Transport parity.** The SDK, `apply` and the CLI accept the same inputs, produce the same text and refuse on the same fields.
-- **INV-6 · Released behaviour.** The icon reads, `addLibraryIcon`, `removeLibraryIcon`, the icon value checks of other writes and every other write behave as in 0.24.0, except that duplicate declarations whose file names the released reads ordered differently from LikeC4's source order now bind as LikeC4 binds them (D7); a pair of file names the released reads refused as one path is read as two files.
+- **INV-6 · Released behaviour.** The icon reads, `addLibraryIcon`, `removeLibraryIcon`, the icon value checks of other writes and every other write behave as in 0.24.0, except for files whose names the released icon index ordered differently from LikeC4's source order: there duplicate declarations bind as LikeC4 binds them, the removal protection follows that binding, and the icon lists follow that order (D7, US-2); a pair of file names the released icon index refused as one path is read as two files.
 - **INV-7 · Atomicity.** A refused call, or an `apply` batch with a refused operation, publishes nothing.
 
 ### Integration points and contracts
@@ -134,7 +140,7 @@ A call validates its inputs, selects the declaration from the current reads, col
 | `renameLibraryIcon(selector, newName)` | new; selector `{ address }` or `{ name, file? }` as `removeLibraryIcon`; returns `{ changedFiles }` |
 | `apply` | op `renameLibraryIcon` with `address` or `name`/`file`, and `newName` |
 | CLI | `rename-library-icon` with the selector flags of `remove-library-icon` and the new name |
-| Errors | `InvalidWriteError` on `address` (and its nested keys), `name`, `file`, `newName`; a non-editable bound reference and a syntax refusal are on the selector field, a capture refusal is on `newName`; reference refusals carry related locations as US-3 defines |
+| Errors | `InvalidWriteError` on `address` (and its nested keys), `name`, `file`, `newName`; a non-editable bound reference, a syntax refusal and a binding verification refusal are on the selector field, a capture refusal is on `newName`; reference refusals carry related locations as US-3 defines |
 | Exports | the selector type of the new operation is exported with the other icon types |
 
 ### Significant non-functional constraints
@@ -153,14 +159,14 @@ The write is a synchronous in-memory edit like the released ones. No new depende
 
 | Operation | Today | After |
 |---|---|---|
-| `listLibraryIcons({ kind? })` | custom declarations with address, then built-ins | unchanged, except the order of duplicates (D7) |
-| `getLibraryIcon(name)` | the binding of a name | unchanged, except the order of duplicates (D7) |
-| `listLibraryIconUses({ name?, file? })` | authored icon references with binding | unchanged, except the order of duplicates (D7) |
+| `listLibraryIcons({ kind? })` | custom declarations with address, then built-ins | unchanged, except the source order (D7) |
+| `getLibraryIcon(name)` | the binding of a name | unchanged, except the source order (D7) |
+| `listLibraryIconUses({ name?, file? })` | authored icon references with binding | unchanged, except the source order (D7) |
 | `addLibraryIcon({ name, file? })` | add a declaration; refuses built-in and declared names | unchanged |
-| `removeLibraryIcon(selector)` | remove a declaration; protects surviving bindings across projects | unchanged |
+| `removeLibraryIcon(selector)` | remove a declaration; protects surviving bindings across projects | unchanged rule; bindings by the source order (D7) |
 | `renameLibraryIcon(selector, newName)` | — | new (US-1 to US-4) |
-| `apply`: `addLibraryIcon`, `removeLibraryIcon` | as the SDK | unchanged; `renameLibraryIcon` added |
-| CLI: `list-library-icons`, `get-library-icon`, `list-library-icon-uses`, `add-library-icon`, `remove-library-icon` | as the SDK | unchanged; `rename-library-icon` added |
+| `apply`: `addLibraryIcon`, `removeLibraryIcon` | as the SDK | as the SDK; `renameLibraryIcon` added |
+| CLI: `list-library-icons`, `get-library-icon`, `list-library-icon-uses`, `add-library-icon`, `remove-library-icon` | as the SDK | as the SDK; `rename-library-icon` added |
 
 ## Data, entities, migrations
 
@@ -192,9 +198,9 @@ No persisted data. The operation edits source text only. No migration.
 Source of truth: the scenario acceptance above; this list is secondary.
 
 - SC-001 · A rename of a declaration with bound references in two files of the selected project changes exactly the declaration and those references, byte for byte elsewhere, and the reads report the new name and bindings.
-- SC-002 · With a duplicate later declaration of the old name, the rename of the first leaves the later one in place and no reference changes binding other than the rewritten ones; the rename of a shadowed declaration changes only its own name. With duplicates whose file names contain a literal backslash on a POSIX host, the reads and the rename bind to the declaration LikeC4's project validation binds to, and the edited workspace validates with the same bindings.
+- SC-002 · With a duplicate later declaration of the old name, the rename of the first leaves the later one in place and no reference changes binding other than the rewritten ones; the rename of a shadowed declaration changes only its own name. With duplicates whose file names contain a literal backslash on a POSIX host, the reads, the removal protection and the rename bind to the declaration LikeC4's project validation binds to, the removal outcomes of US-2 hold in all three transports, and the edited workspace validates with the same bindings. Without a workspace project, the binding does not depend on the order in which files were passed.
 - SC-003 · A custom declaration that shadows a built-in is renamed with its bound references, which then resolve to the renamed declaration.
-- SC-004 · Each refusal of US-3 and US-4 is reported on its field, in the order of checks, with related locations and project where US-3 names them, and writes nothing: invalid token, built-in name, declared name, dangling capture, non-editable declaration, bound reference in another project's or a shared file, syntax error in the declaration's file and in a reference's file, unmatched or ambiguous selector, a name selector that matches a built-in only, stale or foreign address, malformed input with nested fields.
+- SC-004 · Each refusal of US-3 and US-4 is reported on its field, in the order of checks, with related locations and project where US-3 names them, and writes nothing: invalid token, built-in name, declared name, dangling capture, non-editable declaration, bound reference in another project's or a shared file, syntax error in the declaration's file and in a reference's file, unmatched or ambiguous selector, a name selector that matches a built-in only, a stale address, an address issued for another project, an import address (on `address.kind`), malformed input with nested fields.
 - SC-005 · A same-name call returns `changedFiles: []` and leaves addresses current, also when a bound reference lies in another project's file; with a separate output it publishes the editable files as any successful operation.
 - SC-006 · The SDK, `apply` and the CLI produce the same text and the same refusal fields for the same inputs; a refused `apply` batch writes neither in place nor to a separate output and prints no success line.
 - SC-007 · Later operations of a batch see the new name. An address this mutator issued for a changed file is refused after the rename, also after a later operation restores the bytes; an address from an earlier CLI run is refused while the content differs and accepted again once the bytes are restored; an address of an unchanged file stays usable.
@@ -208,6 +214,7 @@ Source of truth: the scenario acceptance above; this list is secondary.
 - Q4 → duplicates are allowed; an ambiguous selection needs the address; a shadowed declaration changes only its name; renaming the first rewrites all references bound to it and keeps a later duplicate.
 - Q5 → the same name after selector and editability checks returns `{ changedFiles: [] }`, with no write and no name-availability check.
 - Q6 → a custom declaration with a built-in name may be renamed with its bound references; a built-in icon is neither selectable nor a valid new name.
+- Q7 → a successful no-op follows the released output contract: a separate `--output` receives all editable files of the project in their final state, in place nothing is written; in a composite `apply` the separate output receives the result of the whole batch; `changedFiles` stays `[]` and source revisions do not change.
 - **Testing.** Unit tests (Vitest) through Progon: `progon likec4-mutator unit`, narrow with a file, directory or `-t` after `--`; CLI scenarios run as subprocess tests. Mutation (StrykerJS) at the end on the source diff of this run. `npm run build` and `npm run lint` (types of sources and tests, matrix against grammar). Integration, e2e and container smoke are not provided by the project.
 
 ## Open questions
@@ -224,7 +231,7 @@ None.
 
 ## Known residuals
 
-None.
+- `validateModel()` without a workspace project loads files in the order they were passed, not in source order, and can bind a duplicated icon name differently from the reads; it is pre-existing and out of scope (US-2). Class: discovered limitation · carrier: lc4m-69 (discovered from lc4m-15.74) and the guides' note of US-2.
 
 ## FOR-PLAN backlog
 
