@@ -53,6 +53,9 @@ ${lines.map((line) => `      ${line}`).join('\n')}
 }
 `;
 
+/** The `color brand` property of the style block: the first occurrence is the color declaration. */
+const STYLED_COLOR = ['color brand', 1] as const;
+
 // ---------------------------------------------------------------------------
 // Row 5: which comments a construct owns (П3)
 // ---------------------------------------------------------------------------
@@ -67,7 +70,7 @@ describe('own comments of a construct (row 5)', () => {
 
   it('a comment between a property and the code on its right stays', () => {
     const source = styled('color brand /* пояснение */ shape queue');
-    expect(remove(source, ['color brand']).result).toBe(styled('/* пояснение */ shape queue'));
+    expect(remove(source, [STYLED_COLOR]).result).toBe(styled('/* пояснение */ shape queue'));
   });
 
   it('the comment above a style block that ends before its owner\'s brace is not its own', () => {
@@ -103,12 +106,12 @@ describe('own comments of a construct (row 5)', () => {
 
   it('comment, code and comment on the right are code on the right', () => {
     const source = styled('color brand /* a */ shape queue /* b */');
-    expect(remove(source, ['color brand']).result).toBe(styled('/* a */ shape queue /* b */'));
+    expect(remove(source, [STYLED_COLOR]).result).toBe(styled('/* a */ shape queue /* b */'));
   });
 
   it('two comments on the right are code on the right', () => {
     const source = styled('color brand /* a */ /* b */', 'shape queue');
-    expect(remove(source, ['color brand']).result).toBe(styled('/* a */ /* b */', 'shape queue'));
+    expect(remove(source, [STYLED_COLOR]).result).toBe(styled('/* a */ /* b */', 'shape queue'));
   });
 
   it('a comment inside the construct always goes', () => {
@@ -158,7 +161,7 @@ describe('color properties, the signature and line endings (row 6)', () => {
 
   it('CRLF: a property at the end of a line leaves the line break alone', () => {
     const source = styled('shape queue color brand').replaceAll('\n', '\r\n');
-    expect(remove(source, ['color brand']).result).toBe(styled('shape queue').replaceAll('\n', '\r\n'));
+    expect(remove(source, [STYLED_COLOR]).result).toBe(styled('shape queue').replaceAll('\n', '\r\n'));
   });
 
   it.each([
@@ -196,7 +199,7 @@ describe('several constructs of one file (row 7)', () => {
   it('the spaces next to a fixed range stay; the gap on the other side goes', () => {
     const source = styled('shape queue color brand opacity 50%');
     const fixed = [range(source, 'opacity 50%')];
-    const { result, edits } = remove(source, ['color brand'], fixed);
+    const { result, edits } = remove(source, [STYLED_COLOR], fixed);
     expect(result).toBe(styled('shape queue opacity 50%'));
     for (const edit of edits) expect(edit.end).toBeLessThan(fixed[0]!.offset);
   });
@@ -204,7 +207,7 @@ describe('several constructs of one file (row 7)', () => {
   it('with fixed ranges on both sides no space is taken', () => {
     const source = styled('shape queue color brand opacity 50%');
     const fixed = [range(source, 'queue'), range(source, 'opacity 50%')];
-    const { result, edits } = remove(source, ['color brand'], fixed);
+    const { result, edits } = remove(source, [STYLED_COLOR], fixed);
     expect(result).toBe(styled('shape queue  opacity 50%'));
     for (const edit of edits) for (const f of fixed) expect(edit.offset > f.end || edit.end < f.offset).toBe(true);
   });
