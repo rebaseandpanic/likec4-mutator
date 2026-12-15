@@ -30,7 +30,8 @@
  *   `--unnamed`, which passes `null` (an unnamed element view); both
  *   together are a rejection on `--f`, and so is neither (the operation's
  *   rule for a missing id);
- * - `json`: a JSON value given as the flag's string.
+ * - `json`: a JSON value given as the flag's string;
+ * - `nullableJson`: also accepts a reset flag, which owns any conflict.
  *
  * A flag given twice takes its last value, for every kind (commander's
  * handling of a repeated option).  Decoding checks only the encoding: the
@@ -95,7 +96,7 @@ function hasTextFlag(kind: FieldKind): boolean {
 
 /** Whether a field of `kind` has an `--unset-<flag>` flag passing `null`. */
 function hasUnsetFlag(kind: FieldKind): boolean {
-  return kind === 'nullableString' || kind === 'nullableText' || kind === 'nullableNumber' || kind === 'nullableBoolean';
+  return kind === 'nullableString' || kind === 'nullableText' || kind === 'nullableNumber' || kind === 'nullableBoolean' || kind === 'nullableJson';
 }
 
 /**
@@ -152,6 +153,7 @@ const PLACEHOLDERS: Readonly<Record<Exclude<FieldKind, 'presenceBoolean'>, strin
   viewSelector: '<id>',
   unnamedViewId: '<id>',
   json: '<json>',
+  nullableJson: '<json>',
 };
 
 /** How a flag of `kind` reads its value, for option descriptions. */
@@ -169,6 +171,7 @@ const KIND_NOTES: Readonly<Record<FieldKind, string>> = {
   viewSelector: `a view id, taken literally; an unnamed view is selected with --${VIEW_ADDRESS_FLAG} instead`,
   unnamedViewId: `a view id, taken literally; an unnamed element view is created with --${UNNAMED_FLAG} instead`,
   json: 'a JSON value',
+  nullableJson: 'a JSON object, or use the unset flag to reset the whole value',
 };
 
 /**
@@ -208,7 +211,9 @@ export function addFieldOptions(
     }
     if (hasUnsetFlag(flag.kind)) {
       const tagged = hasTextFlag(flag.kind) ? ` or --${textFlag(flag.flag)}` : '';
-      command.option(`--${unsetFlag(flag.flag)}`, `Remove: pass null for ${flag.field} (not together with --${flag.flag}${tagged})`);
+      const reset = flag.kind === 'nullableJson' ? 'Remove every style block of an element or deployment node kind'
+        : `Remove: pass null for ${flag.field}`;
+      command.option(`--${unsetFlag(flag.flag)}`, `${reset} (not together with --${flag.flag}${tagged})`);
     }
   }
 }
@@ -280,6 +285,9 @@ function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>)
     return decoded;
   }
   if (unset) {
+    if (value !== undefined && flag.kind === 'nullableJson') {
+      throw flagError(unsetFlag(flag.flag), `cannot be given together with --${flag.flag}`);
+    }
     if (value !== undefined) throw flagError(flag.flag, `cannot be given together with --${unsetFlag(flag.flag)}`);
     return null;
   }
@@ -303,6 +311,7 @@ function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>)
     case 'tags':
       return decodeTags(text);
     case 'json':
+    case 'nullableJson':
       return decodeJson(flag.flag, text);
   }
 }

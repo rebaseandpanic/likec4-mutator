@@ -1724,12 +1724,13 @@ const VIEW_TYPES: ReadonlyArray<AddViewMutation['type']> = ['element', 'dynamic'
  *   (CLI: `--id` as a literal string, or `--view-address` as JSON);
  * - `unnamedViewId`: the `id` of a view creation — a view id, or `null` for an unnamed element view
  *   (CLI: `--id` as a literal string, or `--unnamed`);
- * - `json`: a JSON value (every other list, every object).
+ * - `json`: a JSON value (every other list, every object);
+ * - `nullableJson`: an object that can also be cleared as a whole.
  */
 export type FieldKind =
   | 'string' | 'nullableString' | 'text' | 'nullableText'
   | 'presenceBoolean' | 'valueBoolean' | 'nullableBoolean'
-  | 'number' | 'nullableNumber' | 'tags' | 'viewSelector' | 'unnamedViewId' | 'json';
+  | 'number' | 'nullableNumber' | 'tags' | 'viewSelector' | 'unnamedViewId' | 'json' | 'nullableJson';
 
 /** A field of an operation: its value kind, and `required` when the operation cannot omit it. */
 export interface FieldSpec {
@@ -1758,6 +1759,7 @@ type KindsFor<K, T> =
   : K extends 'tags' ? ([T] extends [string[]] ? ([string[]] extends [T] ? 'tags' : never) : never)
   : [T] extends [ViewSelector] ? ([ViewSelector] extends [T] ? 'viewSelector' : [T] extends [object] ? 'json' : never)
   : [T] extends [object] ? 'json'
+  : [T] extends [object | null] ? 'nullableJson'
   : never;
 
 /** The spec a field `K` of mutation `M` must have: a compatible kind, `required` exactly when `M` requires `K`. */
@@ -1869,7 +1871,7 @@ export const MUTATION_FIELDS = {
     technology: nullText,
     tags: tagList,
     links: json,
-    style: json,
+    style: { kind: 'nullableJson' },
     notation: nullText,
     multiple: nullBool,
   },
@@ -2311,7 +2313,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       const patch = m.op === 'updateKind';
       for (const key of fields) optionalText(m, key, path, patch);
       const styleTarget = m.type === 'relationship' ? 'relationship' : 'element';
-      optionalStyle(m, path, styleTarget, patch);
+      if (!patch || m.style !== null) optionalStyle(m, path, styleTarget, patch);
       if (!patch || m.multiple !== null) optionalBoolean(m, 'multiple', path);
       if (!patch) optionalString(m, 'file', path);
       else requirePatchField(m, path, [...fields, 'tags', 'links', 'style', 'multiple']);

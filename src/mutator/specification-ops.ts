@@ -10,6 +10,7 @@ import {
 } from './codegen.js';
 import { editLinkSpans, planLinkReplacement, removalEditsForRanges, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
+import { ownedRemovalEdits } from './rename-ops.js';
 import { patchStyleFields } from './style-ops.js';
 import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
 import { formatTextValue, type TextInput } from './text-values.js';
@@ -69,7 +70,9 @@ export interface UpdateKindPatch {
   notation?: TextInput | null;
   tags?: string[];
   links?: KindLink[];
-  style?: ClearableStyle<ElementStyle> | ClearableStyle<RelationshipStyle>;
+  /** Patch individual fields, or pass null to remove every style block and
+   * its own comments from an element or deployment node kind. */
+  style?: ClearableStyle<ElementStyle> | ClearableStyle<RelationshipStyle> | null;
   /** Relationship kinds only. `null` removes every direct declaration. */
   multiple?: boolean | null;
 }
@@ -293,5 +296,10 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
     }
   }
   edits.push(...removalEditsForRanges(fullText, removed, { keepLineComments: true }));
-  return inserts.apply(links ? editLinkSpans(fullText, links.existing, edits, inserts.contentStart) : edits);
+  const fixed = links ? editLinkSpans(fullText, links.existing, edits, inserts.contentStart) : edits;
+  if (patch.style === null) {
+    const blocks = props.flatMap(prop => prop.$type === 'ElementStyleProperty' && prop.$cstNode ? [prop.$cstNode] : []);
+    if (blocks.length) fixed.push(...ownedRemovalEdits(fullText, blocks, fixed).edits);
+  }
+  return inserts.apply(fixed);
 }

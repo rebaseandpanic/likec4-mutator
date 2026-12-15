@@ -2426,6 +2426,9 @@ export class LikeC4Mutator {
    * Supplied text replaces every occurrence and `null` clears it. Tags and
    * links replace the written lists. Each supplied style field is patched
    * independently, as is a relationship kind's direct `multiple`.
+   * For element and deployment node kinds, `style: null` removes all style
+   * blocks and their own comments. With no style blocks this alone changes
+   * no files. A relationship kind rejects the reset on `style`.
    *
    * Rejected, with nothing changed (`InvalidWriteError`):
    *  - on `type`: not one of the three kind types;
@@ -2457,6 +2460,7 @@ export class LikeC4Mutator {
     this.checkKindDefaults(type, patch, true);
     const doc = this.document(declaration.file);
     const edits = updateKindEdits(declaration.node, type, doc, patch);
+    if (patch.style === null && !edits.length) return { changedFiles: [] };
     if (type === 'relationship' && patch.title !== undefined && edits.length > 0) {
       const next = this.parser.parse(applyEdits(doc.fullText, withLineEnding(edits, lineEndingOf(doc.fullText))));
       const [kind] = specificationDeclarations(next.ast, type, name);
@@ -2478,10 +2482,12 @@ export class LikeC4Mutator {
         throw new InvalidWriteError('multiple', patch ? 'expected a boolean or null' : 'expected a boolean');
       }
     }
-    if (style !== undefined && (style === null || typeof style !== 'object' || Array.isArray(style))) {
+    if (patch && style === null) {
+      if (type === 'relationship') throw new InvalidWriteError('style', "a relationship kind's style cannot be reset as a whole");
+    } else if (style !== undefined && (style === null || typeof style !== 'object' || Array.isArray(style))) {
       throw new InvalidWriteError('style', 'expected an object with style fields');
     }
-    checkStyle(style, type === 'relationship' ? 'relationship' : 'element', this.workspace, 'style', patch);
+    checkStyle(style ?? undefined, type === 'relationship' ? 'relationship' : 'element', this.workspace, 'style', patch);
     checkTags(tags, this.workspace);
     checkLinks(links);
   }

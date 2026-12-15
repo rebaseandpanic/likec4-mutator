@@ -82,6 +82,7 @@ mutator.addKind('element', 'service', {                      // 'element' | 'rel
   file: 'spec.c4',                                           // optional
 });
 mutator.updateKind('relationship', 'async', { title: null, technology: 'Kafka' });
+mutator.updateKind('element', 'service', { style: null });
 ```
 
 - **Where.** Without a block address, a new kind, tag or color goes to the end of the first `specification` block of `file`, else of the first file in LikeC4's document order that has a `specification` block, else of the first file with a `model` block, else of the first file; a block is created when that file has none, never a second one in a file (LikeC4 warns `Prefer one specification per document`).
@@ -100,6 +101,8 @@ mutator.updateKind('relationship', 'async', { title: null, technology: 'Kafka' }
 | element `technology: S` | `S`, including `''` on flat reads or when inference is disabled. An empty value on a bound read with inference enabled can derive technology from the effective icon. |
 | relationship `description: S` / `technology: S` | `S`, `''` included. An empty relationship description written after the title reads as the kind description. |
 | `metadata` | as without kind defaults |
+
+For an element or deployment node kind, `updateKind` with `style: null` removes every style block and its [own comments](write-behavior.md#block-occurrences). Other properties and comments stay in place. With no block to remove, the reset alone returns `{ changedFiles: [] }`. Other patch fields still apply. A field patch such as `style: { color: null }` keeps the first block even when empty. A relationship kind rejects a whole reset on `style`, as does `addKind` for any kind. Duplicate declarations prevent selection on `name`.
 
 An `updateKind` link replacement keeps matched separators from that kind.
 Replacement links are appended at the usual kind insertion point. Each old
