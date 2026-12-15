@@ -16281,6 +16281,710 @@
       "run": "likec4-mutator-mutation-20261214-171810-4f6f"
     },
     {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:31ce4f761ade8352ba399b4b4891d92f239c66e3c587ed4652499fe6b85595f9",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n  if (value === null) return 'null';\n  return Array.isArray(value) ? 'an array' : `a ${typeof value}`;\n}",
+          "gaps": [],
+          "mutator": "BlockStatement",
+          "position": {
+            "end": 2,
+            "line": 21,
+            "start": 48
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r31ce4f761ade8352ba399b4b4891d92f239c66e3c587ed4652499fe6b85595f9",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 22,
+        "mutator": "BlockStatement",
+        "replacement": "{}",
+        "source": "{\n  if (value === null) return 'null';\n  return Array.isArray(value) ? 'an array' : `a ${typeof value}`;\n}"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:6e9c76088596c2b8168a70d90150a658e23d8ebc045310a26044f498b039f66d",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === null",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 21,
+            "line": 22,
+            "start": 7
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6e9c76088596c2b8168a70d90150a658e23d8ebc045310a26044f498b039f66d",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 23,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "value === null"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:ce01c437c5011e44096e15baaa4ef3b474df15ac404a9c088a36b4c7953c52ad",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === null",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 21,
+            "line": 22,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rce01c437c5011e44096e15baaa4ef3b474df15ac404a9c088a36b4c7953c52ad",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 23,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "value === null"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:d7be122dd1d94e1f2eb76e787dcc3414663893d5de31b96f868f225d326e501d",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === null",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 21,
+            "line": 22,
+            "start": 7
+          },
+          "replacement": "value !== null",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd7be122dd1d94e1f2eb76e787dcc3414663893d5de31b96f868f225d326e501d",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 23,
+        "mutator": "EqualityOperator",
+        "replacement": "value !== null",
+        "source": "value === null"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:56336b7cc073c6a7cf3048e86d69e37cac359c27545125ceb4f8e1edd99f64b0",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`a ${typeof value}`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 65,
+            "line": 23,
+            "start": 46
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r56336b7cc073c6a7cf3048e86d69e37cac359c27545125ceb4f8e1edd99f64b0",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 24,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`a ${typeof value}`"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:6641024444230cf350e1d1bd42f5d64844ac3a9a32fc0ffaea976592d8315f06",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "typeof value !== 'string'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 32,
+            "line": 27,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6641024444230cf350e1d1bd42f5d64844ac3a9a32fc0ffaea976592d8315f06",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 28,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "typeof value !== 'string'"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:00925568ddd2ed059734fd9ff5dd42e171eac930ce54d6497279371360582af3",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === undefined || value === ''",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 75,
+            "line": 28,
+            "start": 40
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r00925568ddd2ed059734fd9ff5dd42e171eac930ce54d6497279371360582af3",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 29,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "value === undefined || value === ''"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:4cf5d88a30f17082d3db6f03249a0ce84b8ff7f7d518772b60dcbf709a722d19",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === undefined || value === ''",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 75,
+            "line": 28,
+            "start": 40
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4cf5d88a30f17082d3db6f03249a0ce84b8ff7f7d518772b60dcbf709a722d19",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 29,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "value === undefined || value === ''"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:56ec65c8782def1c83e0bb7aa73ab84f4ee4762c45635fe448a322654f3280fe",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 59,
+            "line": 28,
+            "start": 40
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r56ec65c8782def1c83e0bb7aa73ab84f4ee4762c45635fe448a322654f3280fe",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 29,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "value === undefined"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:6ccffe5146959bf9d98d3b0b995a85f7f17e963ffb4adf5080ebe7a5174c538c",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "''",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 75,
+            "line": 28,
+            "start": 73
+          },
+          "replacement": "\"Stryker was here!\"",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6ccffe5146959bf9d98d3b0b995a85f7f17e963ffb4adf5080ebe7a5174c538c",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 29,
+        "mutator": "StringLiteral",
+        "replacement": "\"Stryker was here!\"",
+        "source": "''"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:6d9995177021f563218f3f28a790e4f03d48849436ff591503259b9cc78c1a2b",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === ''",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 75,
+            "line": 28,
+            "start": 63
+          },
+          "replacement": "value !== ''",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6d9995177021f563218f3f28a790e4f03d48849436ff591503259b9cc78c1a2b",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 29,
+        "mutator": "EqualityOperator",
+        "replacement": "value !== ''",
+        "source": "value === ''"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:79317b55a720388cfcc84adab6e7202cfe250f6a753159e105a81a038d043696",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === ''",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 75,
+            "line": 28,
+            "start": 63
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r79317b55a720388cfcc84adab6e7202cfe250f6a753159e105a81a038d043696",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 29,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "value === ''"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:c51f1af215aab176dc7cf5667a88f6ad7f7e3a3b5df4b1c959b2e13b5c552c55",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === undefined",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 59,
+            "line": 28,
+            "start": 40
+          },
+          "replacement": "value !== undefined",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc51f1af215aab176dc7cf5667a88f6ad7f7e3a3b5df4b1c959b2e13b5c552c55",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 29,
+        "mutator": "EqualityOperator",
+        "replacement": "value !== undefined",
+        "source": "value === undefined"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:e9b845fc4c2276c06fae493d34329884ea8ebc7d16b5be96819193e4afb69329",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "value === undefined || value === ''",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 75,
+            "line": 28,
+            "start": 40
+          },
+          "replacement": "value === undefined && value === ''",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re9b845fc4c2276c06fae493d34329884ea8ebc7d16b5be96819193e4afb69329",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 29,
+        "mutator": "LogicalOperator",
+        "replacement": "value === undefined && value === ''",
+        "source": "value === undefined || value === ''"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:2f32db594969f09da444376664da0a9c571e08536fc9e8e64a5ffcfa1dd81534",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'required non-empty string is missing'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 47,
+            "line": 29,
+            "start": 9
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2f32db594969f09da444376664da0a9c571e08536fc9e8e64a5ffcfa1dd81534",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 30,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'required non-empty string is missing'"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:a8f716fd1b4bdca4f44353a206586ec9bd2981844dbc44f6b285c247d9c389fc",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`expected a non-empty string, got ${describeValue(value)}`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 67,
+            "line": 30,
+            "start": 9
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ra8f716fd1b4bdca4f44353a206586ec9bd2981844dbc44f6b285c247d9c389fc",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 31,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`expected a non-empty string, got ${describeValue(value)}`"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
       "date": "2026-12-06T07:24:35Z",
       "digest": "sha256:21709163564af766e94ce4c70ef8b73a4acc2f83b68eaf632fb5bfe8d07e4c7d",
       "fingerprint": {
@@ -16411,6 +17115,50 @@
       },
       "reason": "Only the indentation for a newly inserted icon can change. The inserted name, physical destination, ordering and existing source content stay the same.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:0a5b975d8a3495c306415889a99756fa6792c07216e68008af6917c7f6b59172",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'library icon selector object'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 100,
+            "line": 35,
+            "start": 70
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r0a5b975d8a3495c306415889a99756fa6792c07216e68008af6917c7f6b59172",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 36,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'library icon selector object'"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
     },
     {
       "date": "2026-12-06T07:24:37Z",
@@ -16677,6 +17425,94 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:c38e7f6436c367a2ecda87c8428aacad9110f8e9beb73f1005b27325e69bb8d4",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`expected a string, got ${describeValue(file)}`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 90,
+            "line": 39,
+            "start": 43
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc38e7f6436c367a2ecda87c8428aacad9110f8e9beb73f1005b27325e69bb8d4",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 40,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`expected a string, got ${describeValue(file)}`"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:7c47450bf061ca18dd5e8a7a243294c928c9217d01bcc8df11264fe4ce914fdb",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'supply an address or a name selector'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 128,
+            "line": 42,
+            "start": 90
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7c47450bf061ca18dd5e8a7a243294c928c9217d01bcc8df11264fe4ce914fdb",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 43,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'supply an address or a name selector'"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
       "date": "2026-12-06T07:46:55Z",
       "digest": "sha256:58b861c071b023a2ba043efb7a2607af76ab40dad3af061951e4a3b8c60e347a",
       "fingerprint": {
@@ -16763,6 +17599,710 @@
       },
       "reason": "The selected icon comes from the current physical document index, so its containing block and CST exist.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-15T05:20:58Z",
+      "digest": "sha256:44913236bdb34f5166211cb92b13499b2734f5da4fd903cf3fcc3c48426a558e",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "target.range.offset === range.offset",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 41,
+            "line": 91,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r44913236bdb34f5166211cb92b13499b2734f5da4fd903cf3fcc3c48426a558e",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 92,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "target.range.offset === range.offset"
+      },
+      "reason": "equivalent: src/mutator/icon-ops.ts:92 targets(): the use target and the declaration are compared within one file, where library icon token ranges never overlap, so equal offset holds exactly when equal end holds; dropping either comparison selects the same declaration.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:58Z",
+      "digest": "sha256:9f1a561e0873754a2a7c9e842569b16715bac388fa8c19acdb89727de877ead1",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "target.range.end === range.end",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 75,
+            "line": 91,
+            "start": 45
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r9f1a561e0873754a2a7c9e842569b16715bac388fa8c19acdb89727de877ead1",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 92,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "target.range.end === range.end"
+      },
+      "reason": "equivalent: src/mutator/icon-ops.ts:92 targets(): the use target and the declaration are compared within one file, where library icon token ranges never overlap, so equal offset holds exactly when equal end holds; dropping either comparison selects the same declaration.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:e0756ba3b02e278d273e26d89b52b23b4ceb047d4456a06811381c7708236bd4",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 41,
+            "line": 123,
+            "start": 39
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re0756ba3b02e278d273e26d89b52b23b4ceb047d4456a06811381c7708236bd4",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 124,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:6b7e397ad03ddd1e83477e6bebca0f65d88108725c1f975bbec7114e7621289e",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "changes[mid]!.end <= range.offset",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 42,
+            "line": 128,
+            "start": 9
+          },
+          "replacement": "changes[mid]!.end < range.offset",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6b7e397ad03ddd1e83477e6bebca0f65d88108725c1f975bbec7114e7621289e",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 129,
+        "mutator": "EqualityOperator",
+        "replacement": "changes[mid]!.end < range.offset",
+        "source": "changes[mid]!.end <= range.offset"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:f5b69fe0a0b2389db861e5de984390c9f4121680cd41386296be648d398c6d34",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "sha256:d8326de280626ab20e83a4048ad716c004a8551adbbee38ec07d072847090954",
+          "gaps": [],
+          "mutator": "BlockStatement",
+          "position": {
+            "end": 4,
+            "line": 145,
+            "start": 34
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf5b69fe0a0b2389db861e5de984390c9f4121680cd41386296be648d398c6d34",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 146,
+        "mutator": "BlockStatement",
+        "replacement": "{}",
+        "source": "sha256:d8326de280626ab20e83a4048ad716c004a8551adbbee38ec07d072847090954"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:c972dea756b7a5fb883ff6db7f870720e84117936bed031c49b59c920ad4cede",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!next",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 14,
+            "line": 149,
+            "start": 9
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc972dea756b7a5fb883ff6db7f870720e84117936bed031c49b59c920ad4cede",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 150,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!next"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:252baff37c9eab6ffe65ba6c3f33799a5b976b6a5b61ef0076381b8350ff5f8a",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!bound && onRenamed",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 28,
+            "line": 154,
+            "start": 9
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r252baff37c9eab6ffe65ba6c3f33799a5b976b6a5b61ef0076381b8350ff5f8a",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 155,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!bound && onRenamed"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:548e21819581c83e459375696a1ca6ada16e976476d4a1cacdbdce65f0c18cd6",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "next.target === null",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 47,
+            "line": 160,
+            "start": 27
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r548e21819581c83e459375696a1ca6ada16e976476d4a1cacdbdce65f0c18cd6",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 161,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "next.target === null"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:07c165773bdff3dd37b29c5bb5b06205b9bf2f9b59b2f2becaa0c31602087d4e",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "next.target?.kind === 'builtin' && next.target.name === target.name",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 104,
+            "line": 161,
+            "start": 37
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r07c165773bdff3dd37b29c5bb5b06205b9bf2f9b59b2f2becaa0c31602087d4e",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 162,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "next.target?.kind === 'builtin' && next.target.name === target.name"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:2e8696872d8a40cc1dcee73417a08275b9f07c6da830041e7c7301674492447f",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "next.target?.kind",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 54,
+            "line": 161,
+            "start": 37
+          },
+          "replacement": "next.target.kind",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2e8696872d8a40cc1dcee73417a08275b9f07c6da830041e7c7301674492447f",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 162,
+        "mutator": "OptionalChaining",
+        "replacement": "next.target.kind",
+        "source": "next.target?.kind"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:3429da4e992fc85d5240b2d738702782c58711082498bafb3b0ae2a70fa10f96",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "next.target?.kind === 'builtin' && next.target.name === target.name",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 104,
+            "line": 161,
+            "start": 37
+          },
+          "replacement": "next.target?.kind === 'builtin' || next.target.name === target.name",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r3429da4e992fc85d5240b2d738702782c58711082498bafb3b0ae2a70fa10f96",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 162,
+        "mutator": "LogicalOperator",
+        "replacement": "next.target?.kind === 'builtin' || next.target.name === target.name",
+        "source": "next.target?.kind === 'builtin' && next.target.name === target.name"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:bdb053431c03bea06f148d1fb2c14e52395d40a161a8bcae041dc81f57c60843",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "next.target.name === target.name",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 104,
+            "line": 161,
+            "start": 72
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbdb053431c03bea06f148d1fb2c14e52395d40a161a8bcae041dc81f57c60843",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 162,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "next.target.name === target.name"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:f0f200492671336353ceb971206f3380b1c6051709378d10b0617ebba860f003",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "next.target?.kind === 'builtin'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 68,
+            "line": 161,
+            "start": 37
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf0f200492671336353ceb971206f3380b1c6051709378d10b0617ebba860f003",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 162,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "next.target?.kind === 'builtin'"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:0240208d7ff340378618776c7d75ec08f306cf534f3a75b64fcf718c725256f9",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!preserved || next.name !== (bound ? newName : use.name)",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 65,
+            "line": 163,
+            "start": 9
+          },
+          "replacement": "!preserved && next.name !== (bound ? newName : use.name)",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r0240208d7ff340378618776c7d75ec08f306cf534f3a75b64fcf718c725256f9",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 164,
+        "mutator": "LogicalOperator",
+        "replacement": "!preserved && next.name !== (bound ? newName : use.name)",
+        "source": "!preserved || next.name !== (bound ? newName : use.name)"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:7984a42d2341f81933073f05af6526b5cf0047a9c62312f14ba819ad52990247",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!preserved || next.name !== (bound ? newName : use.name)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 65,
+            "line": 163,
+            "start": 9
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r7984a42d2341f81933073f05af6526b5cf0047a9c62312f14ba819ad52990247",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 164,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "!preserved || next.name !== (bound ? newName : use.name)"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:bd1f56fce4f3fa3dbfbb1deaffc1fab77fadbbd9687203fe0bdcd8e4cbd94340",
+      "fingerprint": {
+        "file": "src/mutator/icon-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:17e32903d09b68ab6c01a63d930deaf9b009039f63a9a0d3dbbf9f10c6e1b24f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "next.name !== (bound ? newName : use.name)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 65,
+            "line": 163,
+            "start": 23
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/icon-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/icon-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbd1f56fce4f3fa3dbfbb1deaffc1fab77fadbbd9687203fe0bdcd8e4cbd94340",
+      "readable": {
+        "file": "src/mutator/icon-ops.ts",
+        "line": 164,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "next.name !== (bound ? newName : use.name)"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
     },
     {
       "date": "2026-12-06T07:24:29Z",
@@ -29085,6 +30625,270 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:6e865306d02d2978fd282be31ed24b41d78e0bc0e3e37b89bab3bec676628260",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`${JSON.stringify(newName)} is not one qualified library icon token`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 114,
+            "line": 906,
+            "start": 46
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6e865306d02d2978fd282be31ed24b41d78e0bc0e3e37b89bab3bec676628260",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 907,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`${JSON.stringify(newName)} is not one qualified library icon token`"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:b8c4770a1a9ce8a0105479fba3521c5858c5bf0442493f7ebdcb87e9e4f44415",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`'${newName}' is a built-in library icon`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 122,
+            "line": 908,
+            "start": 81
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rb8c4770a1a9ce8a0105479fba3521c5858c5bf0442493f7ebdcb87e9e4f44415",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 909,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`'${newName}' is a built-in library icon`"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:4db216b93e55d346b761a74ee7a109b6291345dfc0b3be81f65f8ede8a6f5f1a",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`library icon '${newName}' is already defined`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 121,
+            "line": 910,
+            "start": 75
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4db216b93e55d346b761a74ee7a109b6291345dfc0b3be81f65f8ede8a6f5f1a",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 911,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`library icon '${newName}' is already defined`"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:ae834ada6cf9016b6fe6bb04a3068b1f3f814f5bf25c3e3e824a306df55af1b5",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`references to '${icon.name}' are not editable`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 109,
+            "line": 917,
+            "start": 62
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rae834ada6cf9016b6fe6bb04a3068b1f3f814f5bf25c3e3e824a306df55af1b5",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 918,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`references to '${icon.name}' are not editable`"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:8c19160c9832353e383e305ec4254a9756a6ec280e21f818b8a9e1ee04af6f6c",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`'${newName}' would capture existing icon references`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 116,
+            "line": 920,
+            "start": 63
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8c19160c9832353e383e305ec4254a9756a6ec280e21f818b8a9e1ee04af6f6c",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 921,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`'${newName}' would capture existing icon references`"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:21:00Z",
+      "digest": "sha256:c236cf7862c8f8a1ab8d3b1a9d396678f00fd25b63657894cf2ed96b94118f4d",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "use.target === null",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 87,
+            "line": 922,
+            "start": 68
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc236cf7862c8f8a1ab8d3b1a9d396678f00fd25b63657894cf2ed96b94118f4d",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 923,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "use.target === null"
+      },
+      "reason": "equivalent: src/mutator/mutator.ts:923: a use spelled with newName always has target null there, because newName was already refused if it is a built-in (909) or a defined custom icon (911); forcing use.target === null to true selects the same uses.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
       "date": "2026-12-15T01:30:41Z",
       "digest": "sha256:e0bf4509feee81ad23dd3dcd5be7234cbd6d6581239784dfd8b09daea97dd5f8",
       "fingerprint": {
@@ -29127,6 +30931,226 @@
       },
       "reason": "lc4m-67 not worth a test, src/mutator/mutator.ts: Различие возникает только у вызова без объекта `AddImportOptions`, вне контракта выпущенного SDK. У опций без `into` проверка сохраняется.",
       "run": "likec4-mutator-mutation-20261215-002918-91dd"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:16dbe6f390998019fc8e77eb849bb7a48e3c71a7d76a69a1315b36b80b450404",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "sha256:b5478b33c5f69e6451e1551ee498d961ae59e152b0e0d7b1709f729a152b4d3f",
+          "gaps": [],
+          "mutator": "BlockStatement",
+          "position": {
+            "end": 6,
+            "line": 925,
+            "start": 85
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r16dbe6f390998019fc8e77eb849bb7a48e3c71a7d76a69a1315b36b80b450404",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 926,
+        "mutator": "BlockStatement",
+        "replacement": "{}",
+        "source": "sha256:b5478b33c5f69e6451e1551ee498d961ae59e152b0e0d7b1709f729a152b4d3f"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:cbb2bbfcb7d1da7122521d6aec6c42f6ded25cf73b47ae78ea62d92bbce33a26",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "checkCapture(captured);",
+          "gaps": [],
+          "mutator": "CallExpression",
+          "position": {
+            "end": 30,
+            "line": 928,
+            "start": 7
+          },
+          "replacement": ";",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rcbb2bbfcb7d1da7122521d6aec6c42f6ded25cf73b47ae78ea62d92bbce33a26",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 929,
+        "mutator": "CallExpression",
+        "replacement": ";",
+        "source": "checkCapture(captured);"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:55Z",
+      "digest": "sha256:8c734e557b21c9fa8b3e88931c9893728825e484dd2fec970ee04bf6558eb9a0",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "changed.length",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 25,
+            "line": 929,
+            "start": 11
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8c734e557b21c9fa8b3e88931c9893728825e484dd2fec970ee04bf6558eb9a0",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 930,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "changed.length"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:124-164 renameBindingViolations and src/mutator/mutator.ts:926-930 verify: the defensive final INV-1 recheck after the edits (plan step 11, residual ОСТ-plan-1). The earlier checks (selection, token, built-in/custom name, editability, capture of dangling uses) refuse every public input that could change a binding, so no input reaches a non-empty violation list; mutants that weaken the recheck change no observable result. Successful renames still prove targets are kept (I16-I21, I34, I36).",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:20:49Z",
+      "digest": "sha256:f84d73f421ba63f571eb069093b19b1cf9d02762c255bf5791544ad14ba846d2",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'the selector must identify one current custom icon declaration'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 130,
+            "line": 939,
+            "start": 66
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rf84d73f421ba63f571eb069093b19b1cf9d02762c255bf5791544ad14ba846d2",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 940,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'the selector must identify one current custom icon declaration'"
+      },
+      "reason": "unproductive: src/mutator/icon-ops.ts:22-43 and src/mutator/mutator.ts:907-940: rename/selection refusal detail text only; the refused field and related constructs are unchanged (a skipped requireNonEmptyString is refused on the same field by the selection or token check), and the detail wording is not a contract of lc4m-15.74.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:25:38Z",
+      "digest": "sha256:d8e2d409859fec0c24034c8e4d3f668ba4626203ffcbb0045b9af7c6006c3510",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:aabb97ae6ae67f04e0aa734143e748ccaf9d65d2437b9d7a2a3da4d47ce6ee20",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "this.projectInventory?.find(member => member.files.includes(file))?.id",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 91,
+            "line": 946,
+            "start": 21
+          },
+          "replacement": "this.projectInventory?.find(member => member.files.includes(file)).id",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rd8e2d409859fec0c24034c8e4d3f668ba4626203ffcbb0045b9af7c6006c3510",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 947,
+        "mutator": "OptionalChaining",
+        "replacement": "this.projectInventory?.find(member => member.files.includes(file)).id",
+        "source": "this.projectInventory?.find(member => member.files.includes(file))?.id"
+      },
+      "reason": "equivalent: src/mutator/mutator.ts:947: in workspace mode every file of workspace.sources is admitted only as a member of a project (src/workspace/discovery.ts:193-207), and documents and providerDocuments come from that same workspace (mutator.ts:816-823), so the find over projectInventory always succeeds; in flat mode projectInventory is undefined and the optional chain short-circuits the whole member access.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
     },
     {
       "date": "2026-12-15T01:30:41Z",
@@ -91299,6 +93323,94 @@
       },
       "reason": "Only the human-readable detail of the rejection changes; the error field, the rejection itself and every value the code branches on stay the same, so a test on the wording does not pay off.",
       "run": "likec4-mutator-mutation-20261214-060330-047e"
+    },
+    {
+      "date": "2026-12-15T05:21:02Z",
+      "digest": "sha256:5f040afe72dfba78f8885a79bbc90c1dff8e170cf9575c7849abfb946d17730c",
+      "fingerprint": {
+        "file": "src/operations/run-operation.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2707512dcdbfccf3a8ad5e53c55fa64fb5209672d62b255fceb604c8c25bbaf0",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'custom'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 104,
+            "line": 97,
+            "start": 96
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/operations/run-operation.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/operations/run-operation.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r5f040afe72dfba78f8885a79bbc90c1dff8e170cf9575c7849abfb946d17730c",
+      "readable": {
+        "file": "src/operations/run-operation.ts",
+        "line": 98,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'custom'"
+      },
+      "reason": "equivalent: src/operations/run-operation.ts:98: listLibraryIcons({}) or {kind: ''} returns the custom declarations first and the built-ins after them; the following find keeps only icon.kind === 'custom', so the old name for the output line is the same.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
+    },
+    {
+      "date": "2026-12-15T05:21:02Z",
+      "digest": "sha256:747ef3872d21171d213ae8b17ebf58961fcddb6fe613a9ce06be73648feebdeb",
+      "fingerprint": {
+        "file": "src/operations/run-operation.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2707512dcdbfccf3a8ad5e53c55fa64fb5209672d62b255fceb604c8c25bbaf0",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ kind: 'custom' }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 106,
+            "line": 97,
+            "start": 88
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/operations/run-operation.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/operations/run-operation.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r747ef3872d21171d213ae8b17ebf58961fcddb6fe613a9ce06be73648feebdeb",
+      "readable": {
+        "file": "src/operations/run-operation.ts",
+        "line": 98,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ kind: 'custom' }"
+      },
+      "reason": "equivalent: src/operations/run-operation.ts:98: listLibraryIcons({}) or {kind: ''} returns the custom declarations first and the built-ins after them; the following find keeps only icon.kind === 'custom', so the old name for the output line is the same.",
+      "run": "likec4-mutator-mutation-20261215-045249-1acb"
     },
     {
       "date": "2026-12-13T06:42:35Z",
