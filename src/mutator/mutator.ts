@@ -2634,7 +2634,12 @@ export class LikeC4Mutator {
       for (const { file, parsed } of sources) {
         const editable = local && (!this.editableFiles || this.editableFiles.has(file));
         if (checkSyntax) {
+          // Parser recovery may report several errors at a single token.
+          const positions = new Set<string>();
           for (const diagnostic of this.colorDiagnostics(file, parsed)) {
+            const key = `${diagnostic.line}:${diagnostic.column}`;
+            if (positions.has(key)) continue;
+            positions.add(key);
             sites.diagnostics.push(local ? diagnostic : { ...diagnostic, project: id });
           }
         }
