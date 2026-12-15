@@ -485,16 +485,23 @@ describe('lc4m-15.76: writes that select no view by a missing id are not refused
     expect(mutator.getView('fresh')).toMatchObject({ id: 'fresh' });
     mutator.addView({ id: 'child', type: 'element', extends: 'main' });
     expect(mutator.getView('child')).toMatchObject({ id: 'child' });
+    expect(mutator.getView('child')?.extends?.text).toBe('main');
     mutator.updateRelationship({ source: 'app.web', target: 'app.api' }, { navigateTo: 'd' });
     expect(mutator.getRelationships().find((relation) => relation.sourceFqn === 'app.web')).toMatchObject({ targetFqn: 'app.api', navigateTo: { text: 'd', target: 'd' } });
+    const blockStyles = () => mutator.listViewsBlocks({ file: CONSUMER }).find((block) => block.index === 0)!.styles;
+    const stylesBefore = blockStyles().length;
     mutator.addViewsBlockStyle({ file: CONSUMER, index: 0 }, { kind: 'style', targets: 'app', style: { color: 'green' } });
+    expect(blockStyles()).toHaveLength(stylesBefore + 1);
+    expect(blockStyles().at(-1)).toMatchObject({ kind: 'style', style: { color: 'green' } });
     mutator.addGlobalStyle('accent', { targets: 'app', style: { color: 'green' } }, { file: CONSUMER });
+    expect(mutator.getGlobals().styles.find((style) => style.name === 'accent')).toMatchObject({ style: { color: 'green' } });
 
     const unnamed = mutator.listViews().filter((view) => view.id === null).map((view) => view.address!);
     expect(unnamed).toHaveLength(2);
+    const firstTitle = mutator.getView(unnamed[0]!)!.title;
     mutator.updateView(unnamed[1]!, { title: 'Second' });
     expect(mutator.getView(unnamed[1]!)).toMatchObject({ title: 'Second' });
-    expect(mutator.getView(unnamed[0]!)).not.toMatchObject({ title: 'Second' });
+    expect(mutator.getView(unnamed[0]!)!.title).toBe(firstTitle);
 
     mutator.renameView('main', 'index');
     expect(mutator.getView('index')).toMatchObject({ id: 'index' });
