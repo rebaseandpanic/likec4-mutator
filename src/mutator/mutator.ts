@@ -511,6 +511,8 @@ export type AddViewOpts = Omit<GenerateViewOpts, 'indent'> & {
   /** The initial authored steps, chains and flows of a dynamic view, in order. */
   steps?: ViewAuthoredStatement[];
   file?: string;
+  /** Append to this existing views block. Its file and folder must match any explicit selectors. */
+  block?: BlockAddress;
   /**
    * The folder of the block the view goes into (D180): the first `views`
    * block of the chosen file with that folder, else a new one at its end;
@@ -4029,12 +4031,15 @@ export class LikeC4Mutator {
     checkNewViewVariant(opts.variant, opts.type);
     checkAutoLayout(opts.autoLayout);
     checkViewsFolder(opts.folder);
-    const chosen = chooseBlockPlacement<ViewsBlockNode>('views', this.editableDocuments(), opts.file);
+    const addressed = opts.block === undefined ? undefined : checkPlacementAddress<ViewsBlockNode>(
+      'views', opts.block, { file: opts.file, folder: opts.folder }, this.documents, this.editableScope(),
+    );
+    const chosen = addressed ? addressedPlacement('views', addressed) : chooseBlockPlacement<ViewsBlockNode>('views', this.editableDocuments(), opts.file);
     const filename = chosen.file;
     const doc = this.document(filename);
     let placement: BlockPlacement<ViewsBlockNode> = chosen;
     let header: { folder?: string } | undefined;
-    if (opts.folder !== undefined) {
+    if (!addressed && opts.folder !== undefined) {
       const block = viewsBlockByFolder<ViewsBlockNode>(doc, opts.folder);
       placement = block ? { file: filename, block } : { file: filename };
       if (!block && viewsFolder(opts.folder) !== undefined) header = { folder: opts.folder as string };
@@ -4059,7 +4064,7 @@ export class LikeC4Mutator {
 
     const steps = 'steps' in opts ? opts.steps : undefined;
     checkInitialViewSteps(steps, opts.type);
-    const { file: _file, folder: _folder, steps: _steps, ...view } = opts as
+    const { file: _file, block: _block, folder: _folder, steps: _steps, ...view } = opts as
       AddViewOpts | (AddUnnamedViewOpts & { steps?: never });
     const edit = addViewEdit(
       doc,
@@ -4076,7 +4081,7 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      refusedOn('file', () => this.applyEdit(filename, edit, 'id'));
+      refusedOn(destinationField(!!addressed, opts.file !== undefined, 'file'), () => this.applyEdit(filename, edit, 'id'));
       // Read back from the rebuilt index: the new view's position among the
       // unnamed element views of the file after the write (INV-1).
       const address = id === null ? this.insertedViewAddress(filename, inserted) : undefined;
@@ -4113,7 +4118,9 @@ export class LikeC4Mutator {
    *    LikeC4 uses), or is appended as the last rule; `null` removes every
    *    `autoLayout` rule;
    *  - `order`, `routing`, `variant`: REPLACE (D181); `null` removes them;
-   *  - `folder` (D180): the declaration — its text as written, with the
+   *  - `block` selects an existing block of this file, even when its folder
+   *    equals the current one. The current block leaves other edits in force.
+   *  - Without `block`, `folder` (D180): the declaration — its text as written, with the
    *    comments directly above it — moves into the first `views` block of
    *    its file whose folder is `folder` as LikeC4 reads both (`null`, `''`
    *    or a blank folder: a block without folder), or into a new block with
@@ -4176,14 +4183,22 @@ export class LikeC4Mutator {
       checkAutoLayout(patch.autoLayout);
     }
     checkViewsFolder(patch.folder);
-    const before = this.document(file).fullText;
-    const edits = updateViewEdits(this.document(file), view, patch);
-    const header = clauses.headerChanges || finalType !== view.type ? this.viewHeaderChange(view, file, clauses, finalType, patch.folder) : undefined;
+    const addressed = patch.block === undefined ? undefined : checkPlacementAddress<ViewsBlockNode>(
+      'views', patch.block, { file, folder: patch.folder }, this.documents, this.editableScope(),
+    );
+    const doc = this.document(file);
+    const before = doc.fullText;
+    if (addressed) {
+      const errors = this.fileErrors(file, before, doc);
+      if (errors.length) throw new InvalidWriteError('block', errors.join('\n'));
+    }
+    const edits = updateViewEdits(doc, view, addressed ? { ...patch, folder: addressed.node.folder ?? null } : patch);
+    const header = clauses.headerChanges || finalType !== view.type ? this.viewHeaderChange(view, file, clauses, finalType, patch) : undefined;
     const snapshot = this.snapshot();
     try {
       if (header) header.apply(edits);
       else if (edits.length > 0) refusedOn('id', () => this.applyEditsToFile(file, edits));
-      if (patch.folder !== undefined) this.moveViewToFolder(reselection(view), file, patch.folder);
+      if (addressed || patch.folder !== undefined) this.moveViewToFolder(reselection(view), file, patch);
     } catch (err) {
       this.restore(snapshot);
       throw err;
@@ -4216,7 +4231,7 @@ export class LikeC4Mutator {
    * {@link conversionInventory}).
    */
   private viewHeaderChange(
-    view: ViewDeclaration, file: string, clauses: ViewClausePlan, finalType: ViewType, folder: string | null | undefined,
+    view: ViewDeclaration, file: string, clauses: ViewClausePlan, finalType: ViewType, patch: UpdateViewPatch,
   ): { apply(edits: TextEdit[]): void } {
     const converting = finalType !== view.type;
     const field = converting ? 'type' : clauses.field!;
@@ -4243,7 +4258,7 @@ export class LikeC4Mutator {
       ...viewTypeKeywordEdits(doc.fullText, view, finalType),
       ...(clauses.headerChanges ? viewClauseEdits(doc.fullText, view, clause) : []),
     ];
-    const conversion = converting ? this.conversionInventory(view, file, finalType, clauses, folder, check, key) : undefined;
+    const conversion = converting ? this.conversionInventory(view, file, finalType, clauses, patch, check, key) : undefined;
     const rescoped = conversion ? conversion.rescoped : check.rescopedBodies(key, [file]);
     const added = clauses.target.kind === 'set' || clauses.extends.kind === 'set' ? clause : undefined;
     const header = (view.node.$cstNode as unknown as { range: { start: { line: number; character: number } } }).range.start;
@@ -4303,7 +4318,7 @@ export class LikeC4Mutator {
    * when there is any, on the field of the contract's Machine reasons row.
    */
   private conversionInventory(
-    view: ViewDeclaration, file: string, finalType: ViewType, clauses: ViewClausePlan, folder: string | null | undefined,
+    view: ViewDeclaration, file: string, finalType: ViewType, clauses: ViewClausePlan, patch: UpdateViewPatch,
     check: ViewBindingCheck, key: ReferenceLocation,
   ): {
     trial: readonly TextEdit[];
@@ -4327,7 +4342,7 @@ export class LikeC4Mutator {
         throw error;
       }
     };
-    const statics = staticConversionItems(view, text, finalType, clauses, finalViewsBlock(view, this.views.blocks(), folder), fits);
+    const statics = staticConversionItems(view, text, finalType, clauses, finalViewsBlock(view, this.views.blocks(), patch), fits);
     const incoming = check.incomingRequiringType(key, view.type, finalType, [file]);
     const incomingKeys = new Set(incoming.map((entry) => referenceLocationKey({ file: entry.file, range: entry.range })));
     const at = (entry: CatalogueEntry, kind: IncompatibleItem['kind'], written: string): IncompatibleItem =>
@@ -4456,7 +4471,8 @@ export class LikeC4Mutator {
    * folder move: on lines of its own, the declaration with its directly
    * attached leading comments and the trailing comment of its last line;
    * sharing a line with other code, the declaration alone.  It goes to the
-   * end of the destination's first `views` block with the requested
+   * end of the addressed block, taking its folder. Without an address it
+   * goes to the end of the destination's first `views` block with the requested
    * `folder` (an omitted folder keeps the effective folder of its current
    * block; `null`, `''` or a blank folder mean a block without folder), or
    * into a new block at the end of the file; the source block stays, even
@@ -4476,13 +4492,17 @@ export class LikeC4Mutator {
    *  - on `id` (the selector): as {@link updateView} selects; the source is
    *    read-only, or holds text the parser could not recover;
    *  - on `folder`: a folder with a line break;
+   *  - on `block` for a selector conflict, and on `block` or its fields
+   *    for an invalid address. With only a block, destination failures
+   *    (same file, relative values, project or import visibility, syntax) use `block`.
+   *    Duplicate ids and changed bindings still use `file`.
    *  - on `file`: the destination is not loaded, read-only or the current
    *    file; the moved text holds an `icon` or `link` value starting with
    *    `./` or `../`; an interpretation that reads the source does not read
    *    the destination; the view's id is declared by another authored view
    *    in an interpretation that reads the destination; a reference would
    *    lose its binding, link to another declaration or become ambiguous
-   *    (an import the destination lacks included), or cannot be proved; or
+   *    or cannot be proved; or
    *    a reference needs different outcomes in different interpretations
    *    (`interpretation-conflict`).
    *
@@ -4501,30 +4521,35 @@ export class LikeC4Mutator {
     if (typeof options !== 'object' || options === null) {
       throw new InvalidWriteError('file', `expected the options { file, folder? }, got ${JSON.stringify(options)}`);
     }
-    const { file } = options;
+    if (options.block !== undefined) checkViewsFolder(options.folder);
+    const addressed = options.block === undefined ? undefined : checkPlacementAddress<ViewsBlockNode>(
+      'views', options.block, { file: options.file, folder: options.folder }, this.documents, this.editableScope(),
+    );
+    const field = destinationField(!!addressed, options.file !== undefined, 'file');
+    const file = addressed?.file ?? options.file!;
     checkFile(file, this.documents.keys());
     this.requireEditable(file, 'file');
     if (file === from) {
-      throw new InvalidWriteError('file', `'${file}' is the file ${viewName(view)} is declared in; updateView({ folder }) moves it to another block of its file`);
+      throw new InvalidWriteError(field, `'${file}' is the file ${viewName(view)} is declared in; updateView({ folder }) moves it to another block of its file`);
     }
-    checkViewsFolder(options.folder);
+    if (!addressed) checkViewsFolder(options.folder);
     const folder = options.folder === undefined ? viewsFolder(view.block.folder) : options.folder;
     const [relative] = relativeValues(view.node);
     if (relative) {
-      throw new InvalidWriteError('file', `moving ${viewName(view)} would change its relative ${relative.kind} '${relative.value}', which LikeC4 resolves from the declaring file`);
+      throw new InvalidWriteError(field, `moving ${viewName(view)} would change its relative ${relative.kind} '${relative.value}', which LikeC4 resolves from the declaring file`);
     }
     const location = viewDeclarationLocation(view);
     if (!location) throw new Error(`Internal error: ${viewName(view)} in '${from}' has no key token`);
     const key: ReferenceLocation = { file: from, range: { offset: location.range.offset, end: location.range.end } };
     const check = this.viewBindingCheck();
-    check.requireVisibleIn(from, file, 'file');
+    check.requireVisibleIn(from, file, field);
     if (view.id !== undefined) check.rejectDeclaredViewId(view.id, [file], 'file', key);
 
     const destination = this.document(file);
     const eol = lineEndingOf(destination.fullText);
     const carried = declarationText(source.fullText, cst.offset, cst.end);
     const cut = buildRemovalEdit(source.fullText, carried.offset, carried.end);
-    const block = viewsBlockByFolder<ViewsBlockNode>(destination, folder);
+    const block = addressed?.node ?? viewsBlockByFolder<ViewsBlockNode>(destination, folder);
     const blockCst = block?.$cstNode as CstNodeLike | undefined;
     let moved: ReturnType<typeof renderMovedDeclaration>;
     let insertion: TextEdit[];
@@ -4566,14 +4591,14 @@ export class LikeC4Mutator {
     const edits = new Map<string, TextEdit[]>([[from, [{ offset: cut.offset, end: cut.end, newText: cut.newText }]], [file, insertion]]);
     const verification = this.viewBindingVerification(check, 'file', [from, file], () => ({
       rewritten: { movedCarry }, edited: { before: key, after },
-    }));
+    }), () => check.rejectDivergentBindings('file', field));
     // An unnamed view's address after the move, known before the write: one past the unnamed element
     // views of the destination before the end of the block it joins (every one, for a new block at the end).
     const bound = blockCst ? blockCst.end : Infinity;
     const occurrence = view.id !== undefined ? undefined : 1 + this.views.declarations().filter((declaration) =>
       declaration.file === file && declaration.occurrence !== undefined && (declaration.node.$cstNode?.offset ?? Infinity) < bound).length;
     const snapshot = this.snapshot();
-    const changedFiles = refusedOn('file', () => this.applyEditGroups(edits, 'file', undefined, undefined, undefined, undefined, verification));
+    const changedFiles = refusedOn(field, () => this.applyEditGroups(edits, 'file', undefined, undefined, undefined, undefined, verification));
     if (occurrence === undefined) return { changedFiles };
     const placed = this.views.declarations().find((declaration) =>
       declaration.file === file && declaration.occurrence !== undefined && viewDeclarationLocation(declaration)?.range.offset === after.range.offset);
@@ -4650,7 +4675,8 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Move the declaration of the view `selector` names into the first `views` block
+   * Resolve the addressed block again after header and property edits reparse
+   * the file. Without an address, move into the first `views` block
    * of `file` whose folder is `folder` as LikeC4 reads both, or into a new
    * block with that folder at the end of the file (D180, P12); nothing when
    * its own block has that folder.  The references the declaration carries
@@ -4658,13 +4684,15 @@ export class LikeC4Mutator {
    * the view's ordinal in it (P20) — and keep their targets (INV-8); a new
    * block goes after every other, so no other frame changes.
    */
-  private moveViewToFolder(selector: ViewSelector, file: string, folder: string | null): void {
+  private moveViewToFolder(selector: ViewSelector, file: string, { folder, block }: UpdateViewPatch): void {
     const view = this.selectWrittenView(selector);
     const wanted = viewsFolder(folder);
-    if (viewsFolder(view.block.folder) === wanted) return;
     const doc = this.document(file);
-    const destination = viewsBlockByFolder<ViewsBlockNode>(doc, folder);
-    const blocks = (doc.ast as unknown as { views?: ViewsBlockNode[] }).views ?? [];
+    const blocks = topLevelBlocks<ViewsBlockNode>(doc, 'views');
+    const destination = block
+      ? blockAt<ViewsBlockNode>('views', block, this.documents, this.editableScope()).node
+      : viewsBlockByFolder<ViewsBlockNode>(doc, folder);
+    if (block ? destination === view.block : viewsFolder(view.block.folder) === wanted) return;
     const ordinal = destination ? blocks.indexOf(destination) : blocks.length;
     const sameName = destination ? (destination.views ?? []).filter((other) => other['name'] === view.id).length : 0;
     const { edits, moved } = moveViewToBlockEdits(doc, view, destination, wanted === undefined ? undefined : (folder as string));
@@ -4684,13 +4712,13 @@ export class LikeC4Mutator {
       const ordinal = Number(frame.slice(descriptor.length + 1));
       return ordinal > position ? [block, `${descriptor}#${ordinal - 1}`, ...frames.slice(2)] : undefined;
     };
-    this.writeViewEdits(file, edits, new Set(), 'folder', {
+    this.writeViewEdits(file, edits, new Set(), folder === undefined ? 'block' : 'folder', {
       expectedPrefix: (record) => {
         if (carried(record)) return referencePrefix(record.file, relocated(record.frames), record.role, record.text);
         const frames = record.file === file ? shifted(record.frames) : undefined;
         return frames ? referencePrefix(record.file, frames, record.role, record.text) : record.key.slice(0, record.key.lastIndexOf('#'));
       },
-    });
+    }, undefined, block ? 'block' : 'folder');
   }
 
   /**

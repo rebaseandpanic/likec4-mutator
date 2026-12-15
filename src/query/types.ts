@@ -1254,8 +1254,10 @@ export interface ViewWriteResult {
 
 /** Options of `moveView` (lc4m-59 US-6). */
 export interface MoveViewOptions {
-  /** The loaded editable file of the same project the declaration moves to; not its current file */
-  file: string;
+  /** Choose another editable file by file or block. When both are given their files must agree. */
+  file?: string;
+  /** An existing views block of that file. Its folder applies and must match any explicit folder. */
+  block?: BlockAddress;
   /**
    * The folder of the destination `views` block: omitted keeps the
    * effective folder of the view's current block; `null`, `''` or a blank

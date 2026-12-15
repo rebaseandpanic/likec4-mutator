@@ -147,6 +147,8 @@ export interface AddRelationshipMutation extends RelationshipPlacements {
 }
 
 export interface AddViewMutation {
+  /** Existing destination views block. Any explicit folder must agree. */
+  block?: BlockAddress;
   op: 'addView';
   /** The new view's id; `null` creates an unnamed element view (see `LikeC4Mutator.addView`) */
   id: string | null;
@@ -176,6 +178,8 @@ export interface AddViewMutation {
 
 /** `LikeC4Mutator.updateView`: `null` removes `title`, `description`, `autoLayout`. */
 export interface UpdateViewMutation {
+  /** Existing destination views block. Any explicit folder must agree. */
+  block?: BlockAddress;
   op: 'updateView';
   id: ViewSelector;
   title?: TextInput | null;
@@ -205,9 +209,12 @@ export interface RenameViewMutation {
 
 /** `LikeC4Mutator.moveView`: the view the selector names, moved to `file` into the block of `folder`. */
 export interface MoveViewMutation {
+  /** Existing destination views block. Any explicit folder must agree. */
+  block?: BlockAddress;
   op: 'moveView';
   id: ViewSelector;
-  file: string;
+  /** Required unless block supplies the file. */
+  file?: string;
   /** The destination block's folder; omitted keeps the current block's folder; `null` or `''`: a block without folder */
   folder?: string | null;
 }
@@ -1942,6 +1949,7 @@ export const MUTATION_FIELDS = {
     position: json,
   },
   addView: {
+    block: json,
     id: reqNewViewId,
     type: reqStr,
     target: str,
@@ -2054,6 +2062,7 @@ export const MUTATION_FIELDS = {
   updateDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num, ...extendPatchFields },
   removeDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num },
   updateView: {
+    block: json,
     id: reqView,
     title: nullText,
     description: nullText,
@@ -2103,7 +2112,7 @@ export const MUTATION_FIELDS = {
   renameGlobal: { type: reqStr, name: reqStr, newName: reqStr },
   removeGlobal: { type: reqStr, name: reqStr, cascade: presence },
   renameView: { id: reqStr, newId: reqStr },
-  moveView: { id: reqView, file: reqStr, folder: nullStr },
+  moveView: { id: reqView, file: str, block: json, folder: nullStr },
   removeView: { id: reqView, cascade: presence },
   addViewFlow: { id: reqView, path: reqJson, flow: reqJson },
   addViewFlowPart: { id: reqView, path: reqJson, part: reqJson },
@@ -2724,7 +2733,8 @@ export function validateMutation(m: JsonObject, path: string): void {
       formChecks('renameView', path, () => checkViewId(m.newId as string, 'newId'));
       return;
     case 'moveView':
-      requireString(m, 'file', path);
+      if (m.block === undefined) requireString(m, 'file', path);
+      else optionalString(m, 'file', path);
       optionalNullableString(m, 'folder', path);
       formChecks('moveView', path, () => checkViewsFolder(m.folder));
       return;

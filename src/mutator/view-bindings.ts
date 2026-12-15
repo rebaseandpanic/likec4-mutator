@@ -194,6 +194,7 @@ interface Violation {
   readonly project: string;
   readonly entry: CatalogueEntry;
   readonly detail: string;
+  readonly lostImport?: boolean;
 }
 
 /** One physical reference across the interpretations that read it. */
@@ -284,9 +285,9 @@ export class ViewBindingCheck {
         continue;
       }
       const reference = this.record(old.entry, bindingOf(before.project, was, edited.before));
-      const refuse = (detail: string) => {
+      const refuse = (detail: string, lostImport = false) => {
         reference.refused.add(before.project);
-        this.violations.push({ project: before.project, entry: old.entry, detail });
+        this.violations.push({ project: before.project, entry: old.entry, detail, lostImport });
       };
       if (!current) {
         refuse('has no identifiable authored site after this edit');
@@ -298,7 +299,9 @@ export class ViewBindingCheck {
           ? edited.after
           : carryKey(was.key, rewritten.carry, rewritten.movedCarry);
         if (now.kind === 'unprovable') refuse('would become ambiguous');
-        else if (now.kind !== 'target' || !expected || !sameKey(now.key, expected)) refuse('would lose its binding');
+        else if (now.kind === 'none') {
+          refuse('would lose its binding', old.entry.importBinding !== undefined && old.entry.file !== current.entry.file);
+        } else if (!expected || !sameKey(now.key, expected)) refuse('would lose its binding');
       } else if (now.kind === 'unprovable') {
         refuse('would become ambiguous');
       } else if (now.kind === 'target' && !(edited.after && sameKey(now.key, edited.after))) {
@@ -341,7 +344,7 @@ export class ViewBindingCheck {
    * declarations), with its binding in each; then the first reference it
    * refuses, in the released form.
    */
-  rejectDivergentBindings(field: string): void {
+  rejectDivergentBindings(field: string, lostImportField = field): void {
     // P1: an affected reference that cannot be proved refuses the write before any bindings are formed.
     const [unprovable] = this.unprovable;
     if (unprovable) throw projectReferenceError(unprovable.project, field, unprovable.entry, unprovable.detail);
@@ -358,7 +361,7 @@ export class ViewBindingCheck {
       );
     }
     const [first] = this.violations;
-    if (first) throw projectReferenceError(first.project, field, first.entry, first.detail);
+    if (first) throw projectReferenceError(first.project, first.lostImport ? lostImportField : field, first.entry, first.detail);
   }
 
   /**

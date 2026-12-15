@@ -167,6 +167,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         ...(m.variant !== undefined && { variant: m.variant }),
         ...(m.file !== undefined && { file: m.file }),
         ...(m.folder !== undefined && { folder: m.folder }),
+        ...(m.block !== undefined && { block: m.block }),
       };
       const steps = m.steps === undefined ? {} : { steps: m.steps };
       if (m.id !== null) return done(mutator.addView({ id: m.id, type: m.type, ...fields, ...steps }));
@@ -334,7 +335,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     }
     case 'moveView': {
       const m = mutation;
-      const result = mutator.moveView(m.id, { file: m.file, ...(m.folder !== undefined && { folder: m.folder }) });
+      const result = mutator.moveView(m.id, { file: m.file, block: m.block, folder: m.folder });
       return done(result, [], [], result.address ? [addressLine(result.address)] : []);
     }
     case 'removeView': {

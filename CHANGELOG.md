@@ -4,6 +4,8 @@
 
 ### Added
 
+- Select a views block when adding, updating or moving a view, including moves between blocks with the same folder. (lc4m-15.35, lc4m-15.86.2.3.9)
+
 - Place root deployment nodes, top-level relationships and root moves in an existing deployment block. (lc4m-15.35, lc4m-15.86.2.3.8)
 
 - Target a model or deployment block when adding an extension. (lc4m-15.35, lc4m-15.86.2.3.7)

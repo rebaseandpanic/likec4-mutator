@@ -449,11 +449,17 @@ Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `o
 
 ### View operations
 
+`addView`, `updateView` and `moveView` accept `block` at the top level. It selects an existing `views` block by file and zero-based index. The address supplies the folder and must agree with any explicit file and folder. Use `updateView` within the same file and `moveView` across files. Failures point to the input field, including `mutations[i].block` or `mutations[i].folder` for a [block change](views.md#view-folders-and-views-blocks).
+
+```json
+{ "op": "updateView", "id": "runtime", "block": { "file": "ops.c4", "index": 1 } }
+```
+
 Every view write of the library is an op with the same fields as its arguments — `id`, then its options (see [Views › Writing](views.md#writing-views) for what each write does and rejects). `id` is the view selector: a view id, or an unnamed view's address `{ "file": "views.c4", "occurrence": 2 }` as `listViews` reports it. It is checked before every other field of its mutation, unknown fields included: a malformed selector is refused on `mutations[i].id`, `mutations[i].id.file` or `mutations[i].id.occurrence`. An address is resolved when its mutation runs, against the numbering left by the mutations before it: after `removeView` of `{ file: F, occurrence: 1 }`, the next mutation's `{ file: F, occurrence: 1 }` is the file's former second unnamed view.
 
 | op | fields besides `op` and `id` |
 | --- | --- |
-| `updateView` | `title`, `description`, `autoLayout` (a string, or `null` to remove), `tags`, `links`, `order` (a number or `null`), `routing`, `variant` (`null` removes), `folder` (a string, or `null` for a block without folder; see [View folders and views blocks](views.md#view-folders-and-views-blocks)), `target` and `extends` (a string, or `null` to clear the clause; see [Changing `of` and `extends`](views.md#changing-of-and-extends)), `type` (`element`, `dynamic` or `deployment`; see [Changing a view's type](views.md#changing-a-views-type)) |
+| `updateView` | `block`, `title`, `description`, `autoLayout` (a string, or `null` to remove), `tags`, `links`, `order` (a number or `null`), `routing`, `variant` (`null` removes), `folder` (a string, or `null` for a block without folder; see [View folders and views blocks](views.md#view-folders-and-views-blocks)), `target` and `extends` (a string, or `null` to clear the clause; see [Changing `of` and `extends`](views.md#changing-of-and-extends)), `type` (`element`, `dynamic` or `deployment`; see [Changing a view's type](views.md#changing-a-views-type)) |
 | `addViewRule` | `rule` (a rule of any kind but `autoLayout`, see [Writing rules](view-rules.md#writing-rules): only the fields of its kind), `before` or `into` `{ index?, path?, text? }` |
 | `replaceViewRule` | `address` `{ index?, path?, text? }`, `rule` |
 | `updateViewRule` | `address`, `patch` (see [Writing rules](view-rules.md#writing-rules): `kind` and only the fields of that kind; `null` removes; `kind: 'autoLayout'` with `direction`, `rankSep`, `nodeSep`, `routing`, see [Patching autoLayout](view-rules.md#patching-autolayout) — `updateViewsBlockStyle` and `updateGlobalRule` do not take that kind) |
@@ -466,7 +472,7 @@ Every view write of the library is an op with the same fields as its arguments �
 | `updateViewRuleTarget` | `address` `{ index?, path?, text?, target: { index, text? } }`, `target` |
 | `removeViewRuleTarget` | `address` `{ index?, path?, text?, target: { index, text? } }` |
 | `renameView` | `newId`; `id` is a view id only (an unnamed view has none to rename); prints `  renameView: renamed '<id>' to '<newId>'` (see [Renaming views](views.md#renaming-views)) |
-| `moveView` | Required `file`; `folder` (a string, or `null` for a block without folder; omitted keeps the current block's folder); `id` is a view id or an unnamed view's address. For an unnamed view prints `address: <file> #<occurrence>`, its address after the move, which later steps use (see [Moving views to another file](views.md#moving-views-to-another-file)) |
+| `moveView` | `file` or `block` required. `folder` (a string, or `null` for a block without folder) defaults to the addressed folder or, without `block`, the current folder; `id` is a view id or an unnamed view's address. For an unnamed view prints `address: <file> #<occurrence>`, its address after the move, which later steps use (see [Moving views to another file](views.md#moving-views-to-another-file)) |
 | `removeView` | `cascade` (boolean) |
 | `addViewFlow` | Required `path` and `flow` (see [Creating flows and editing titles](dynamic-view-steps.md#creating-flows-and-editing-titles)) |
 | `addViewFlowPart` | Required `path` and `part` (`keyword`, optional `title`, and `statements`) |

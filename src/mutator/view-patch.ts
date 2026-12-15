@@ -18,6 +18,7 @@
  */
 import { GrammarUtils, type CstNode as LangiumCstNode } from 'langium';
 import type { ViewType } from '../query/types.js';
+import type { UpdateViewPatch } from './view-ops.js';
 import type { ViewDeclaration, ViewsBlockEntry } from '../query/view-index.js';
 import { viewsFolder } from './block-placement.js';
 import { containerAllows, viewContainer } from './rule-specs.js';
@@ -142,7 +143,8 @@ function lacks(field: keyof ViewClausePatch, view: ViewDeclaration, finalType: V
 }
 
 /** The final `views` block of a view update (P4): the block the declaration is in after the whole patch. */
-export function finalViewsBlock(view: ViewDeclaration, blocks: readonly ViewsBlockEntry[], folder: string | null | undefined): ViewsBlockEntry | undefined {
+export function finalViewsBlock(view: ViewDeclaration, blocks: readonly ViewsBlockEntry[], { folder, block }: UpdateViewPatch): ViewsBlockEntry | undefined {
+  if (block) return blocks.find((entry) => entry.file === block.file && entry.ordinal === block.index);
   if (folder === undefined || viewsFolder(folder) === viewsFolder(view.blockEntry.folder)) return view.blockEntry;
   const wanted = viewsFolder(folder);
   return blocks.find((block) => block.file === view.file && block.node.$cstNode !== undefined && viewsFolder(block.folder) === wanted);

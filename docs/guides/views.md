@@ -104,7 +104,7 @@ View writes are allowed while other loaded files have syntax errors. Every view 
 
 A named dynamic view can take `steps`, an array of [authored steps, chains and flows](dynamic-view-steps.md#writing-chains). The result is the same as creating the view, then appending each statement in order after its properties and before a trailing `autoLayout`. A statement can use `navigateTo` with the new view's own id. An empty array works like omission. A non-array or `steps` on an element or deployment view rejects on `steps`. A rejected statement names its field, such as `steps[1].segments[0].target`, and rolls back the whole creation. A named creation returns `undefined`.
 
-`addView(opts)` adds a view: `id` (`null` for an unnamed element view, below), `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `tags`, `links`, `variant` (a dynamic view's `diagram` or `sequence`), `includes`, `autoLayout`, `file` and `folder`. `tags`, `links` and `variant` are written and checked as [`updateView`](#updating-views) writes them: declared tags only, first in the body; link URLs in a LikeC4 URI form, with an optional label, after the title and description; `variant` only on a dynamic view. Every field is checked before anything is written; `order` and `routing` are set afterwards with `updateView`.
+`addView(opts)` adds a view: `id` (`null` for an unnamed element view, below), `type` (`element`, `dynamic` or `deployment`), and optionally `target` (the `of` element of an element view), `extends` (the element view an element view extends), `title`, `description` (both fields accept `TextInput`), `tags`, `links`, `variant` (a dynamic view's `diagram` or `sequence`), `includes`, `autoLayout`, `file`, `folder` and `block`. `tags`, `links` and `variant` are written and checked as [`updateView`](#updating-views) writes them: declared tags only, first in the body; link URLs in a LikeC4 URI form, with an optional label, after the title and description; `variant` only on a dynamic view. Every field is checked before anything is written; `order` and `routing` are set afterwards with `updateView`.
 
 Pass `target` as a visible written reference such as `platform.api` or its canonical imported identity `@catalogue.platform.api`. The library writes the spelling visible in the destination file and uses that element's scope to check `includes`.
 
@@ -218,6 +218,29 @@ mutator.renameView('checkout', 'payment');
 
 ### View folders and views blocks
 
+Use `block: { file, index }` to select an existing [block](write-behavior.md#block-occurrences) by its zero-based position among the file's `views` blocks. The view takes that block's folder. Any separate file or folder must agree with the address. An address never creates a block.
+
+```typescript
+const block = { file: 'views.c4', index: 1 };
+mutator.addView({ id: 'runtime', type: 'element', block });
+mutator.updateView('index', { block, title: 'Overview' });
+mutator.moveView('runtime', { block: { file: 'ops.c4', index: 0 } });
+```
+
+`addView` appends to the selected block. `updateView` moves the declaration to its end within the same file, even across equal folders. Selecting the current block leaves the declaration in place and applies any other edits. Block addresses stay unchanged. Element and dynamic views inherit the destination's shared styles and lose the source's. Deployment views use neither block's shared styles.
+
+An addressed update rolls back the entire patch on failure.
+
+| Cause | Field |
+| --- | --- |
+| Invalid folder value | `folder` |
+| Different folder after LikeC4 normalization, or another file | `block` |
+| Incompatible type change, including shared styles of the selected destination | `type` for a named view or `id` for an unnamed view, with all incompatible items |
+| Changed reference caused by relocation | `folder` when supplied, otherwise `block` |
+| Syntax error in the file or the relocated result | `block` |
+
+The following folder selection rules apply without an address.
+
 LikeC4 takes a view's folder from its `views` block: `views 'Ops' { view a { … } }` is the view `a` in the folder `Ops`, and LikeC4 shows its title as `Ops / <title or id>`. A folder that is absent, `''` or blank is no folder. So a view changes folder by moving: `updateView(id, { folder })` moves the view's declaration — its text as written, with the comments directly above it, re-indented — to the end of the first `views` block of the same file whose folder is `folder` as LikeC4 reads both, or into a new `views '<folder>' { … }` block at the end of the file when there is none. `null`, `''` and a blank folder choose the first block without folder, or a new `views { … }` block. `updateView` never moves a view to another file; `moveView` does ([Moving views to another file](#moving-views-to-another-file)).
 
 ```typescript
@@ -231,7 +254,7 @@ mutator.addView({ id: 'flow', type: 'dynamic', folder: 'Ops' });
 - The block a view leaves stays, emptied or not; a view whose block already has that folder is not moved (`changedFiles: []`).
 - The folder is written as a single-quoted string, escaped (`views 'It\'s' {`); a folder with a line break is rejected (`folder`).
 - References inside the moved declaration keep what they link to — it stays in the same document — and the move is checked like the other view writes (rejected on `folder` otherwise).
-- The view gets the shared styles of its new block (`views { style … }`) and loses those of the old one; LikeC4 applies them before its own rules.
+- An element or dynamic view gets the shared styles of its new block (`views { style … }`) and loses those of the old one; LikeC4 applies them before its own rules.
 - `addView({ folder })` writes the new view into the first block of the chosen file with that folder, or a new block at its end; without `folder`, into the first `views` block of the file, whatever its folder.
 
 A block itself is written by its address `{ file, index }` — `index` its position among the `views` blocks of that file, as `listViewsBlocks` reports it. Each write returns `{ changedFiles }`:
@@ -259,7 +282,7 @@ Shared styles are checked as view rules are — target lists, references, declar
 
 ### Moving views to another file
 
-`moveView(selector, { file, folder? })` moves the declaration of the view its selector names — a view id, or an unnamed view's address `{ file, occurrence }` — to `file`, another loaded editable file of the same project, and returns `{ changedFiles }` (both files, in load order); for an unnamed view also `address`, its address in `file` after the move. The declaration moves as the folder move carries it: on lines of its own, with the comments directly above it and the trailing comment of its last line; sharing a line with other code (`views { view a { … } view b { … } }`), the declaration alone. Type, id, header and body are kept as written, re-indented.
+`moveView(selector, { file?, block?, folder? })` moves the declaration of the view its selector names — a view id, or an unnamed view's address `{ file, occurrence }` — to `file`, another loaded editable file of the same project, and returns `{ changedFiles }` (both files, in load order); for an unnamed view also `address`, its address in `file` after the move. The declaration moves as the folder move carries it: on lines of its own, with the comments directly above it and the trailing comment of its last line; sharing a line with other code (`views { view a { … } view b { … } }`), the declaration alone. Type, id, header and body are kept as written, re-indented.
 
 ```typescript
 mutator.moveView('runtime', { file: 'ops.c4' });
@@ -268,12 +291,12 @@ mutator.moveView({ file: 'views.c4', occurrence: 1 }, { file: 'ops.c4', folder: 
 // { changedFiles: ['ops.c4', 'views.c4'], address: { file: 'ops.c4', occurrence: 3 } }
 ```
 
-- **The block.** An omitted `folder` keeps the folder of the view's current block as LikeC4 reads it. The view goes to the end of the first `views` block of `file` with that folder, or into a new block at the end of `file`, as for [a folder move](#view-folders-and-views-blocks): `null`, `''` and a blank folder choose a block without folder, and a block whose folder matches after LikeC4 reads it is reused, whatever its shared styles. The block the view leaves stays, even when empty. Shared styles of the new block apply to element and dynamic views, not to deployment views.
+- **The block.** Supply `file`, `block` or both. A block address supplies its own file and folder and appends the declaration to that exact block. Without an address, an omitted `folder` keeps the folder of the view's current block as LikeC4 reads it. The view goes to the end of the first `views` block of `file` with that folder, or into a new block at the end of `file`, as for [a folder move](#view-folders-and-views-blocks): `null`, `''` and a blank folder choose a block without folder, and a block whose folder matches after LikeC4 reads it is reused, whatever its shared styles. The block the view leaves stays, even when empty. Shared styles of the new block apply to element and dynamic views, not to deployment views.
 - **References.** Every reference in the two files keeps what it links to, in every project that reads them ([Reference policy](write-behavior.md#reference-policy)): those in the moved text too, resolved from `file` — an import that only the old file has is not added. A reference that linked to nothing may start linking to the moved view, and to nothing else. References to the moved view from other files, read-only shared files included, keep their target; they are not rewritten.
 - **Drill-down.** LikeC4 gives a computed element node with no `navigateTo` its drill-down when it computes the views: among the successfully computed element views whose `of` is that element and that have no `extends`, implicit views included, in the parsed model's order, the first one other than the view the node is in. A move may change that order, and so the view LikeC4 picks; a written `navigateTo` keeps its target.
 - **Unnamed views** are renumbered in both files; the result's `address` is the moved view's new one, and a later write — a later step of a batch included — selects by the new numbering.
 - **Manual layouts** are not touched.
-- **Rejected**, with nothing changed: the selector as for [Updating views](#updating-views), a view in a read-only file or one holding text the parser could not recover (`id`); a folder with a line break, a blank one included (`folder`); a `file` that is not loaded, read-only or the view's current file (a move within the file is `updateView({ folder })`); moved text with an `icon` or `link` value starting with `./` or `../` (LikeC4 resolves it from the declaring file; `/` and `@alias` values move); a project that reads the old file but not `file`; the view's id declared by another authored view in a project that reads `file`; a reference that would lose its binding, link to another declaration or become ambiguous, or that cannot be proved; and a reference that needs different outcomes in different projects (`interpretation-conflict`) — all on `file`.
+- **Rejected**, with nothing changed: the selector as for [Updating views](#updating-views), a view in a read-only file or one holding text the parser could not recover (`id`); a folder with a line break, a blank one included (`folder`); a `file` that is not loaded, read-only or the view's current file (a move within the file is `updateView({ folder })`); moved text with an `icon` or `link` value starting with `./` or `../` (LikeC4 resolves it from the declaring file; `/` and `@alias` values move); a project that reads the old file but not `file`; the view's id declared by another authored view in a project that reads `file`; a reference that would lose its binding, link to another declaration or become ambiguous, or that cannot be proved; and a reference that needs different outcomes in different projects (`interpretation-conflict`) — on `file` when supplied. With only an address, same-file moves, relative values, loss of project or import visibility and syntax errors use `block`. Conflicting selectors use `block`. Duplicate ids found in the destination and changed reference bindings still use `file`.
 
 ### Removing views
 

@@ -1,6 +1,7 @@
 /**
  * Text-edit operations and checks that target views.
  */
+import type { BlockAddress } from '../query/types.js';
 import type { ParsedDocument } from '../parser/types.js';
 import type { ViewAstNode, ViewDeclaration, ViewIndex, ViewRuleEntry, ViewsBlockEntry, ViewsBlockNode } from '../query/view-index.js';
 import type { TextEdit } from './text-edit.js';
@@ -124,6 +125,8 @@ export function extendsParentDeclaration(views: ViewIndex, parentId: string, fie
  * last rule, and `null` removes every `autoLayout` rule.
  */
 export interface UpdateViewPatch {
+  /** Move to this existing block in the view's file. A supplied folder must match. */
+  block?: BlockAddress;
   title?: TextInput | null;
   description?: TextInput | null;
   tags?: string[];
