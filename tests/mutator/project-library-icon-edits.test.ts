@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { LikeC4Mutator, LikeC4Workspace, type CustomLibraryIcon } from '../../src/index.js';
+import { LikeC4Mutator, LikeC4Workspace, type CustomLibraryIcon, type RemoveLibraryIconSelector } from '../../src/index.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const model = 'app/model.c4';
@@ -163,6 +163,8 @@ it('K04 guards the exact active icon binding across projects', async () => {
     ['name', () => app.addLibraryIcon({ name: 'tech:first tech:second' })],
     ['name', () => app.addLibraryIcon({ name: 'unqualified' })],
     ['name', () => app.addLibraryIcon({ name: ' tech:storefront-fixture ' })],
+    ['name', () => app.removeLibraryIcon(null as unknown as RemoveLibraryIconSelector)],
+    ['name', () => app.removeLibraryIcon(undefined as unknown as RemoveLibraryIconSelector)],
     ['name', () => app.removeLibraryIcon({ name: 'tech:storefront-unknown' })],
     ['name', () => app.removeLibraryIcon({ name: duplicate })],
     ['file', () => app.addLibraryIcon({ name: 'tech:storefront-new', file: reader })],
