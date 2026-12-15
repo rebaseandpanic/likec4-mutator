@@ -4,7 +4,7 @@
  * the single-operation commands, so both pass the same calls and print the
  * same lines.
  */
-import type { CascadedReference, LikeC4Mutator } from '../mutator/mutator.js';
+import type { CascadedColorReference, CascadedReference, LikeC4Mutator } from '../mutator/mutator.js';
 import { deploymentRelationshipSelector, type Mutation } from '../mutations-file.js';
 import type { ImplicitFlowRemoval, ViewAddress } from '../query/types.js';
 import { selectorText } from '../mutator/view-address.js';
@@ -41,7 +41,7 @@ function removedLine(op: Mutation['op'], what: string, relationships: number): s
 }
 
 /** A result line listing the references a cascade removed, `file:line:column (role)` at their pre-write positions. */
-function cascadedLines(op: Mutation['op'], cascaded: CascadedReference[] | undefined): string[] {
+function cascadedLines(op: Mutation['op'], cascaded: CascadedReference[] | CascadedColorReference[] | undefined): string[] {
   if (!cascaded || cascaded.length === 0) return [];
   const list = cascaded.map((ref) => `${ref.file}:${ref.line}:${ref.column} (${ref.role})`).join(', ');
   return [`  ${op}: cascade removed ${list}`];
@@ -497,8 +497,9 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       return done(mutator.renameColor(name, newName), [`  renameColor: renamed the color '${name}' to '${newName}'`]);
     }
     case 'removeColor': {
-      const { name } = mutation;
-      return done(mutator.removeColor(name), [`  removeColor: removed the color '${name}'`]);
+      const { name, replacement, cascade } = mutation;
+      const result = mutator.removeColor(name, { replacement, cascade });
+      return done(result, [`  removeColor: removed the color '${name}'`], cascadedLines(mutation.op, result.cascaded));
     }
     case 'renameKind': {
       const m = mutation;

@@ -192,6 +192,8 @@ The fields of each operation are described in [Batch mutations format](batch-mut
 
 `rename-color --name brand --new-name accent` changes the [palette declaration and typed uses](specification.md#palette-and-tag-colors). A refusal identifies `--name` or `--new-name` and lists affected locations, including the project for a use outside the selected project.
 
+`remove-color --name brand` rejects a used color. Add `--replacement accent` to rewrite all uses, or `--cascade` to [remove the referring properties](specification.md#removing-a-color-in-use). Supplying both fails on `--replacement`. A cascade with uses prints an extra line such as `removeColor: cascade removed model.c4:2:34 (color-reference), model.c4:2:50 (icon-color-reference)`. With `--json`, only a cascade includes `result.cascaded`, even when empty.
+
 `update-kind --type element --name service --unset-style` removes all style blocks and their own comments. Use `--type deploymentNode` for a deployment node kind. A relationship kind or combining the reset with `--style` fails on `--unset-style`. With no style block, the reset alone succeeds with an empty `changedFiles` list. The success line remains `  updateKind: changed the element kind 'service'` for this example.
 
 For `add-element`, `add-relationship` and `move-element`, use `--block '{"file":"model.c4","index":1}'` for top-level placement. A move to the top level uses `--unset-parent`. See [model blocks](model.md#choosing-a-model-block).

@@ -125,6 +125,17 @@ A palette declaration takes a hexadecimal color, `rgb(...)` or `rgba(...)`. Hexa
 
 The check covers all loaded projects. A missing or duplicate declaration or a read-only declaration or use rejects `name`. An invalid, inherited, theme or already declared name, a previously unresolved use of the new name or a result that fails to parse rejects `newName`. An exact import item or unrecovered text naming either value rejects its field. Affected places appear in both `detail` and `related`. A refusal leaves all files unchanged.
 
+### Removing a color in use
+
+With no options or `{ cascade: false }`, `removeColor('brand')` still rejects a used color. Choose one strategy to remove a used color.
+
+- `mutator.removeColor('brand', { replacement: 'accent' })` rewrites every typed use to another custom color declared once in the project or a theme token such as `blue`. The replacement must be storable in LikeC4's palette. The check applies even with no uses.
+- `mutator.removeColor('brand', { cascade: true })` removes each referring `color` or `iconColor` property, including its separator, or the color clause of a tag. Each loses its [own comments](write-behavior.md#block-occurrences). A trailing comment stays when the property shares its line with other code. Clearing a tag with `updateTag` still preserves the trailing comment. Owners stay even when empty. Other occurrences keep their values. Where no value remains, LikeC4 applies inheritance or its default.
+
+Both strategies remove the declaration exactly as an ordinary removal does and return `changedFiles`. Only a cascade returns `cascaded`, an array with one entry per removed reference token or `[]` for an unused color. Each entry includes the original `file`, one-based `line` and `column`, `role` (`color-reference` or `icon-color-reference`) and the enclosing `view`, `viewsBlock` or `global` when applicable.
+
+An invalid replacement or a replacement combined with `cascade: true` rejects `replacement`. A missing or duplicate source color, read-only declaration or use, exact import item, unrecovered use or damaged syntax in any checked project rejects `name`. Places appear in `related` and `detail`. A refusal writes nothing.
+
 The equivalent CLI flags are `add-color --name brand --value '#3b82f6'`, `update-color --name brand --value 'rgba(59, 130, 246, 0.5)'`, `remove-color --name brand`, `add-tag --name critical --color brand` and `update-tag --name critical --unset-color`. For kinds, use `--style` JSON, `--notation` or `--notation-text`, `--unset-notation` on update, and `--multiple true|false` or `--unset-multiple` for relationship kinds.
 
 ## Renaming and removing kinds and tags

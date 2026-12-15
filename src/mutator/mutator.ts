@@ -368,6 +368,7 @@ import {
   type GlobalStyleSpec,
 } from './global-ops.js';
 import {
+  colorConstructRange,
   colorNameRange,
   customColorReferences,
   generateKind,
@@ -383,7 +384,7 @@ import {
   type UpdateKindPatch,
   type UpdateTagPatch,
 } from './specification-ops.js';
-import { commentRanges, isDeclarableName, isInheritedColorName, isLibraryIconName, isSingleImport, isSpecificationName, libraryIconNames, type SpecificationDeclarationType } from '../parser/grammar.js';
+import { commentRanges, isDeclarableName, isInheritedColorName, isLibraryIconName, isSingleImport, isSpecificationName, libraryIconNames, parseTagColor, type SpecificationDeclarationType } from '../parser/grammar.js';
 import {
   authoredExtendDocument,
   checkExtendAddress,
@@ -609,6 +610,26 @@ interface ColorSites {
   references: Array<ColorSite & ReturnType<typeof customColorReferences>[number]>;
   imports: RelatedConstruct[];
   unrecovered: RelatedConstruct[];
+  diagnostics: RelatedConstruct[];
+}
+
+/** Mutually exclusive strategies for uses of a custom color. */
+export interface RemoveColorOptions {
+  /** Another declared custom color or a theme token. Checked even for an unused color. */
+  replacement?: string;
+  /** Remove each referencing property or tag color clause, keeping its owner. */
+  cascade?: boolean;
+}
+
+/** The reference token's one-based position before removal and its enclosing style context. */
+export interface CascadedColorReference extends Pick<RemovalReference, 'file' | 'line' | 'column' | 'view' | 'viewsBlock' | 'global'> {
+  role: 'color-reference' | 'icon-color-reference';
+}
+
+/** Files edited by color removal, plus the individual uses removed by an explicit cascade. */
+export interface RemoveColorResult extends SpecificationWriteResult {
+  /** Present only for `cascade: true`, empty for an unused color. */
+  cascaded?: CascadedColorReference[];
 }
 
 /** Where {@link LikeC4Mutator.moveElement} moves an element. */
@@ -2593,8 +2614,8 @@ export class LikeC4Mutator {
     return this.writeSpecification(edits, 'newName', 'newName', verify);
   }
 
-  private colorSites(name: string): ColorSites {
-    const sites: ColorSites = { declarations: [], references: [], imports: [], unrecovered: [] };
+  private colorSites(name: string, checkSyntax = false): ColorSites {
+    const sites: ColorSites = { declarations: [], references: [], imports: [], unrecovered: [], diagnostics: [] };
     const projects = this.projectInventory ?? [{ id: undefined, files: [...this.documents.keys()] }];
     for (const { id, files } of projects) {
       const local = id === this.boundProject?.id;
@@ -2612,6 +2633,11 @@ export class LikeC4Mutator {
       };
       for (const { file, parsed } of sources) {
         const editable = local && (!this.editableFiles || this.editableFiles.has(file));
+        if (checkSyntax) {
+          for (const diagnostic of this.colorDiagnostics(file, parsed)) {
+            sites.diagnostics.push(local ? diagnostic : { ...diagnostic, project: id });
+          }
+        }
         for (const node of specificationDeclarations(parsed.ast, 'color', name)) {
           const range = colorNameRange(node);
           sites.declarations.push({ file, node, ...range, editable, place: place(file, range.offset, 'color-declaration') });
@@ -2643,7 +2669,7 @@ export class LikeC4Mutator {
 
   private checkColorEdits(name: string, sites: ColorSites): void {
     const blocked = [...sites.declarations, ...sites.references].filter(site => !site.editable).map(site => site.place);
-    blocked.push(...sites.imports, ...sites.unrecovered);
+    blocked.push(...sites.imports, ...sites.unrecovered, ...sites.diagnostics);
     if (blocked.length) this.rejectColorPlaces('name', `cannot edit every use of color '${name}'`, blocked);
   }
 
@@ -2659,8 +2685,21 @@ export class LikeC4Mutator {
     }).join(', ');
   }
 
-  /** Remove an unused named color after checking references in all loaded sources. */
-  removeColor(name: string): SpecificationWriteResult {
+  /**
+   * Remove a custom color. By default any use prevents removal. With `replacement`
+   * rewrite all typed uses. With `cascade: true` remove their properties or tag
+   * clauses and own comments, retaining owners. The same options apply to
+   * `remove-color` and the `removeColor` batch operation.
+   * @throws {InvalidWriteError} on `replacement` for an invalid replacement or
+   * conflicting options, on `name` for missing or duplicate declarations, unsafe
+   * references, read-only edits or invalid syntax. Refusals leave every file intact.
+   */
+  removeColor(name: string, options: RemoveColorOptions = {}): RemoveColorResult {
+    const { replacement, cascade } = options;
+    if (replacement !== undefined && cascade === true) {
+      throw new InvalidWriteError('replacement', 'a replacement cannot be combined with a cascade');
+    }
+    if (replacement !== undefined || cascade === true) return this.removeColorWithUses(name, replacement);
     const declaration = this.soleDeclaration('color', name);
     const related: RelatedConstruct[] = [];
     for (const [file, doc] of this.documents) {
@@ -2668,13 +2707,7 @@ export class LikeC4Mutator {
         ...this.position(file, offset),
         construct: icon ? 'icon-color-reference' : 'color-reference',
       }));
-      for (const error of doc.errors) {
-        const position = hasPosition(error.line) && hasPosition(error.column) ? error : endOfFile(doc.fullText);
-        uses.push({ file, line: position.line, column: position.column, construct: 'syntax-diagnostic' });
-      }
-      if (doc.errors.length === 0 && checkBraceBalance(doc.fullText) !== null) {
-        uses.push({ file, ...endOfFile(doc.fullText), construct: 'syntax-diagnostic' });
-      }
+      uses.push(...this.colorDiagnostics(file, doc));
       related.push(...uses.sort((left, right) => left.line - right.line || left.column - right.column));
     }
     if (related.length > 0) {
@@ -2682,6 +2715,64 @@ export class LikeC4Mutator {
       throw new InvalidWriteError('name', `cannot prove that color '${name}' is unused. Check the references and syntax at ${locations}`, related);
     }
     return this.writeRemoval(declaration, true);
+  }
+
+  private colorDiagnostics(file: string, doc: ParsedDocument): RelatedConstruct[] {
+    const diagnostics: RelatedConstruct[] = [];
+    for (const error of doc.errors) {
+      const position = hasPosition(error.line) && hasPosition(error.column) ? error : endOfFile(doc.fullText);
+      diagnostics.push({ file, line: position.line, column: position.column, construct: 'syntax-diagnostic' });
+    }
+    if (doc.errors.length === 0 && checkBraceBalance(doc.fullText) !== null) {
+      diagnostics.push({ file, ...endOfFile(doc.fullText), construct: 'syntax-diagnostic' });
+    }
+    return diagnostics;
+  }
+
+  private checkColorReplacement(name: string, replacement: string): void {
+    if (name !== replacement && typeof replacement === 'string') {
+      const parsed = parseTagColor(replacement);
+      if (parsed?.themeColor) return;
+      if (parsed?.customColor && !isInheritedColorName(replacement)) {
+        const declared = this.specificationDeclarations('color', replacement);
+        if (declared.length === 1) return;
+        if (declared.length > 1) {
+          this.rejectColorPlaces('replacement', `duplicate color '${replacement}'`, this.paletteLocations('color', declared));
+        }
+      }
+    }
+    throw new InvalidWriteError('replacement', 'choose another declared color or a theme token');
+  }
+
+  private removeColorWithUses(name: string, replacement: string | undefined): RemoveColorResult {
+    const sites = this.colorSites(name, true);
+    const declaration = this.selectedColor(name, sites);
+    if (replacement !== undefined) this.checkColorReplacement(name, replacement);
+    this.checkColorEdits(name, sites);
+    const edits = new Map<string, TextEdit[]>([[declaration.file, this.declarationRemovalEdits(declaration, true)]]);
+    const cascaded: CascadedColorReference[] = [];
+    const cuts = new Map<string, Array<{ offset: number; end: number }>>();
+    for (const { file, offset, end, node, icon, place } of sites.references) {
+      if (replacement !== undefined) {
+        const group = edits.get(file) ?? [];
+        group.push({ offset, end, newText: replacement });
+        edits.set(file, group);
+      } else {
+        const ranges = cuts.get(file) ?? [];
+        ranges.push(colorConstructRange(node));
+        cuts.set(file, ranges);
+        const { construct, ...position } = place;
+        cascaded.push({ ...position, role: icon ? 'icon-color-reference' : 'color-reference' });
+      }
+    }
+    for (const [file, ranges] of cuts) {
+      const fixed = edits.get(file) ?? [];
+      const removal = ownedRemovalEdits(this.document(file).fullText, ranges, fixed);
+      edits.set(file, [...fixed, ...removal.edits]);
+    }
+    const verify = this.strictReferenceCheck({ field: 'name', action: 'removing', subject: `color '${name}'` });
+    const result = this.writeSpecification(edits, 'name', 'name', verify);
+    return replacement === undefined ? { ...result, cascaded } : result;
   }
 
   private checkColorName(name: string, field = 'name'): void {
@@ -2894,10 +2985,16 @@ export class LikeC4Mutator {
     declaration: { file: string; node: ReturnType<typeof specificationDeclarations>[number] },
     keepLineComments = false,
   ): SpecificationWriteResult {
+    const edits = this.declarationRemovalEdits(declaration, keepLineComments);
+    return this.writeSpecification(new Map([[declaration.file, edits]]), 'name');
+  }
+
+  private declarationRemovalEdits(
+    declaration: { file: string; node: ReturnType<typeof specificationDeclarations>[number] }, keepLineComments: boolean,
+  ): TextEdit[] {
     const cst = declaration.node.$cstNode;
     if (!cst) throw new Error('Internal error: specification declaration without a position');
-    const edits = removalEditsForRanges(this.document(declaration.file).fullText, [cst], { keepLineComments });
-    return this.writeSpecification(new Map([[declaration.file, edits]]), 'name');
+    return removalEditsForRanges(this.document(declaration.file).fullText, [cst], { keepLineComments });
   }
 
   /** The declarations of `name` of `type` in every loaded file, in load order. */

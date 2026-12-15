@@ -742,6 +742,8 @@ export interface RenameColorMutation {
 export interface RemoveColorMutation {
   op: 'removeColor';
   name: string;
+  replacement?: string;
+  cascade?: boolean;
 }
 
 /** `renameKind` (lc4m-15.30 US-7): the library's `renameKind(type, name, newName)`. */
@@ -1889,7 +1891,7 @@ export const MUTATION_FIELDS = {
   addColor: { name: reqStr, value: reqStr, file: str, block: json },
   updateColor: { name: reqStr, value: reqStr },
   renameColor: { name: reqStr, newName: reqStr },
-  removeColor: { name: reqStr },
+  removeColor: { name: reqStr, replacement: str, cascade: presence },
   renameKind: { type: reqStr, name: reqStr, newName: reqStr },
   removeKind: { type: reqStr, name: reqStr },
   renameTag: { name: reqStr, newName: reqStr },
@@ -2350,6 +2352,8 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'removeColor':
       requireString(m, 'name', path);
+      optionalString(m, 'replacement', path);
+      optionalBoolean(m, 'cascade', path);
       return;
     case 'renameColor':
     case 'renameTag':

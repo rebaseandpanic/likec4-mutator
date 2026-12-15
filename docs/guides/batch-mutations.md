@@ -361,6 +361,8 @@ Select an authored deployment extension with `node`, `file` and optional `occurr
 
 `{"op":"renameColor","name":"brand","newName":"accent"}` renames the declaration and all [typed uses](specification.md#palette-and-tag-colors). Refusals identify `mutations[i].name` or `mutations[i].newName` and report affected locations. The whole batch rolls back.
 
+`{"op":"removeColor","name":"brand","replacement":"accent"}` rewrites all references before removing the declaration. Use `{"op":"removeColor","name":"brand","cascade":true}` to [remove the properties and tag color clauses](specification.md#removing-a-color-in-use) instead. With `cascade: false`, only a supplied replacement enables removal of a used color. Conflicting options and invalid replacements fail on `mutations[i].replacement`. Other removal failures identify `mutations[i].name`.
+
 `{"op":"updateKind","type":"element","name":"service","style":null}` removes every style block and its own comments. This also works for deployment node kinds. A reset alone with no blocks changes no files. A relationship kind or an `addKind` with `"style":null` fails on `mutations[i].style`. An object such as `"style":{"color":null}` clears only the specified fields.
 
 `updateKind` link replacements preserve matched separators and keep comments

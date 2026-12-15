@@ -227,6 +227,15 @@ interface CustomColorReference {
   node: AstNode & { $type: 'ColorProperty' | 'IconColorProperty' | 'SpecificationTag' };
 }
 
+/** A property includes its separator. A tag keeps its name and its braces. */
+export function colorConstructRange(node: CustomColorReference['node']): { offset: number; end: number } {
+  const cst = node.$cstNode!;
+  if (node.$type !== 'SpecificationTag') return { offset: cst.offset, end: cst.end };
+  const keyword = GrammarUtils.findNodeForKeyword(cst, 'color')!;
+  const value = GrammarUtils.findNodeForProperty(cst, 'customColor')!;
+  return { offset: keyword.offset, end: value.end };
+}
+
 /** Typed uses of a custom color, including those in ASTs of opaque constructs. */
 export function customColorReferences(ast: AstNode, name: string): CustomColorReference[] {
   const reflection = getServices().shared.AstReflection;
