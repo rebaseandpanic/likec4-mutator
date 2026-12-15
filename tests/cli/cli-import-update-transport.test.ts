@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { InvalidWriteError, LikeC4Workspace, type ImportDeclaration, type ImportPatch, type SourceAddress, type UpdateImportSelector } from '../../src/index.js';
+import { MutationsFileError, parseMutationsFile } from '../../src/mutations-file.js';
 import { runDeploymentWrite as runProjectCli } from '../helpers/deployment-cli.js';
 
 const host = vi.hoisted(() => ({ separator: undefined as string | undefined }));
@@ -200,4 +201,14 @@ it('row 50 checks selector and membership before syntax and syntax before refere
   expect(icon).toBeDefined();
   await reject(files, { address: icon }, null, 'address.kind');
   await reject(files, { name: 'remote' }, null, 'project');
+  for (const [selector, patch, field] of [
+    [{ address: icon }, null, 'address.kind'],
+    [{ name: 'remote' }, null, 'project'],
+    [{ address }, null, 'patch'],
+    [{ address }, { name: 7 }, 'patch.name'],
+  ] as const) {
+    expect(() => parseMutationsFile({ mutations: [{ op: 'updateImport', ...selector, patch }] })).toThrow(expect.objectContaining({
+      name: MutationsFileError.name, path: `mutations[0].${field}`,
+    }));
+  }
 });
