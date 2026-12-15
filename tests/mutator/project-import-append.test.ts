@@ -197,6 +197,21 @@ it.each(["import { keep from 'p'\n", "import keep 'p'\n", keep + '\nmodel { brok
   },
 );
 
+it.each([
+  ["import keep, , spare from 'p'\n", undefined],
+  ["model { broken = }\nimport keep from 'p'\n", 'INVALID_EDIT_SYNTAX'],
+  ["import keep from 'p']\n", 'INVALID_EDIT_SYNTAX'],
+] as const)('row 7 distinguishes a recovered import from diagnostics outside its declaration, case %#', async (source, code) => {
+  const app = await bind({ ...files, [a]: source });
+  const into = address(app);
+  let error: unknown;
+  try { app.addImport({ project: 'p', name: 'b', into }); } catch (cause) { error = cause; }
+  expect(error).toBeInstanceOf(InvalidWriteError);
+  expect(error).toMatchObject({ field: 'into' });
+  expect((error as InvalidWriteError).cause).toEqual(code === undefined ? undefined : expect.objectContaining({ code }));
+  expect(app.serialize()).toEqual({ ...files, [a]: source });
+});
+
 it('row 8 checks membership, then syntax, then reference bindings', async () => {
   const source = { ...files, [a]: files[a] + 'model { api = service }\nviews { view page of b { include api } }\nmodel { broken = }\n' };
   const app = await bind(source);
