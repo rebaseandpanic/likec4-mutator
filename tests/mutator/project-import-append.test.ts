@@ -165,6 +165,7 @@ it('row 6 refuses selector conflicts on their first field without writing', asyn
   expect(icon.address).toBeDefined();
   const invalid: ReadonlyArray<readonly [object, string]> = [
     [{ file: other }, 'file'], [{ form: 'single' }, 'form'], [{ file: other, form: 'list' }, 'file'],
+    [{ file: 1 }, 'file'],
     [{ project: 'app' }, 'project'], [{ into: { ...into, project: 'p' } }, 'into'],
     [{ into: icon.address }, 'into.kind'], [{ into: { ...into, extra: true } }, 'into.extra'],
     [{ project: 1, into: [] }, 'project'], [{ name: 1, into: [] }, 'name'], [{ into: null }, 'into'],
@@ -174,6 +175,13 @@ it('row 6 refuses selector conflicts on their first field without writing', asyn
   app.updateElement('client', { title: 'Changed' });
   reject(app, input, 'into');
   reject(LikeC4Mutator.fromFiles({ [a]: files[a] }), input, 'into');
+
+  const multiple = await bind({ ...files, [a]: "import keep, spare from 'p'\n" + model, 'q/model.c4': files[p] }, 'app', {
+    ...configs, 'q/likec4.config.json': '{name:"q"}',
+  });
+  const multipleInto = address(multiple);
+  reject(multiple, { project: 'q', name: 'b', into: multipleInto }, 'project');
+  for (const name of ['keep', 'spare']) reject(multiple, { project: 'p', name, into: multipleInto }, 'name');
 
   const shared = 'shared/read.c4';
   const sharedApp = await bind({ ...files, [shared]: keep }, 'app', {
