@@ -30,6 +30,27 @@ describe.each([false, true])('addressed extensions, bound = %s', bound => {
     expect(m.serialize()[file]).toBe(prefix + expected + '}\n');
   });
 
+  it.each([
+    ['a', 'source'], ['b', 'target'],
+  ] as const)('does not merge into a bracket extension bound to another %s (row 42)', async (duplicate, field) => {
+    const source = spec + model + '}\nmodel {\n  ' + duplicate + ' = service\n  extend a -[calls]-> b { #old }\n}\n';
+    const m = await open(source, bound);
+    const receivers = () => m.getRelationships().map(r => [r.sourceFqn, r.targetFqn, r.tags]);
+    expect(receivers()).toEqual([['a', 'b', ['old']]]);
+    rejected(m, field, () => m.addRelationshipExtend(selector, { block, tags }));
+    expect(receivers()).toEqual([['a', 'b', ['old']]]);
+  });
+
+  it('merges a reversed bidirectional match and leaves the directed candidate alone (row 42)', async () => {
+    const prefix = spec + model + '  a -[calls]<-> b\n}\nmodel {\n  extend a -[calls]-> b { #spare }\n';
+    const m = await open(prefix + '  extend b -[calls]<-> a { #old }\n}\n', bound);
+    expect(m.addRelationshipExtend({ ...selector, matchBidirectional: true }, { block, tags }))
+      .toEqual({ changedFiles: [file], merged: true });
+    expect(m.serialize()[file]).toBe(prefix + '  extend b -[calls]<-> a { #old #next }\n}\n');
+    expect(m.getRelationships().filter(r => r.tags?.includes('next')).map(r => [r.sourceFqn, r.targetFqn, r.bidirectional]))
+      .toEqual([['a', 'b', true]]);
+  });
+
   describe.each(['bracket', 'dot'] as const)('relationship %s (row 42)', kindForm => {
     it.each([false, true])('chooses the first match in this block and preserves receivers, merge = %s', async merge => {
       const prefix = spec + model + '  extend a -[calls]-> b { #old }\n}\nmodel {\n';

@@ -3095,16 +3095,20 @@ export class LikeC4Mutator {
       );
     }
     const key = relationFingerprint(identity);
+    const blocks = this.workspace.extendRelationBlocks(own);
+    const candidate = blocks.find(destination.matches);
+    // The fingerprint alone cannot distinguish same-named physical endpoints.
+    const proveReceivers = dot || (!!addressed && !!candidate);
     const others: RelatedConstruct[] = [];
     const otherBodies: unknown[] = [];
-    const expected = dot ? [this.requireRelationshipSite(selected.file, selected.relation.node, 'source')] : [];
+    const expected = proveReceivers ? [this.requireRelationshipSite(selected.file, selected.relation.node, 'source')] : [];
     for (const [file, doc] of this.documents) {
       for (const relation of resolveRelations(doc.ast, this.workspace)) {
         if (relation.node === selected.relation.node || !relation.resolved) continue;
         if (relationFingerprint(this.workspace.effectiveIdentity(relationIdentity(relation))) !== key) continue;
         others.push({ ...positionOf({ file, relation }), construct: 'relationship' });
         otherBodies.push((relation.node as { body?: unknown }).body);
-        if (dot) expected.push(this.requireRelationshipSite(file, relation.node, 'source'));
+        if (proveReceivers) expected.push(this.requireRelationshipSite(file, relation.node, 'source'));
       }
     }
     if (others.length > 0 && opts.shared !== true) {
@@ -3115,13 +3119,12 @@ export class LikeC4Mutator {
         others,
       );
     }
-    const blocks = this.workspace.extendRelationBlocks(own);
     const relationBody = (selected.relation.node as { body?: unknown }).body;
     // With `shared`, the block also applies to the other relationships of the identity: their keys count too (D86).
     this.rejectPresentMetadata(opts.metadata, [relationBody, ...otherBodies, ...blocks.map((block) => block.node.body)], 'the relationship');
-    let target: { node: object } | undefined = blocks.find(destination.matches);
+    let target: { node: object } | undefined = candidate;
     let originalBlock: ReferenceLocation | undefined;
-    if (dot) {
+    if (proveReceivers) {
       const proof = this.authoredRelationshipIndex().extensions(selected.file, selected.relation.node as object, file);
       if (!proof.complete) {
         throw new InvalidWriteError('source', 'cannot establish the authored relationship extension in the destination', proof.related);
@@ -3156,7 +3159,7 @@ export class LikeC4Mutator {
         throw new InvalidWriteError('label', 'the written title would identify a different relationship');
       }
       return generateRelationExtend(indent, identity, contributions, { source, target: targetText, titleLiteral: title?.literal }, opts.kindForm);
-    }, dot ? this.verifyRelationshipExtension(file, expected, originalBlock, 'source', true) : undefined);
+    }, proveReceivers ? this.verifyRelationshipExtension(file, expected, originalBlock, 'source', true) : undefined);
   }
 
   private requireRelationshipSite(file: string, node: unknown, field: string): ReferenceLocation {
