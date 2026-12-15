@@ -78,6 +78,18 @@ const styles = [
 ];
 
 describe('row 54 atomic update refusals', slow, () => {
+  it.each([{}, { target: 'app' }, { folder: 'Ops' }, { target: 'app', folder: 'Ops' }])(
+    'attributes syntax damage before relocation to block with %j', patch => {
+      const m = LikeC4Mutator.fromFiles({
+        [file]: "views { view v { autoLayout TopBottom } }\nviews 'Ops' {}\n",
+        'model.c4': 'specification { element service }\nmodel { app = service }\n',
+      });
+      const autoLayout = 'LeftRight // x';
+      refused(m, 'block', () => m.updateView('v', { block, autoLayout, ...patch }));
+      refused(m, 'target', () => m.updateView('v', { block, autoLayout, ...patch, target: 'missing' }));
+    },
+  );
+
   it.each([{}, { title: 'New' }, { type: 'dynamic' }, { title: 'New', type: 'dynamic' }] as const)(
     'distinguishes invalid and incompatible folders and damaged input with %j', patch => {
       const m = LikeC4Mutator.fromFiles({ [file]: same + bad });

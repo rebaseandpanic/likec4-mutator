@@ -57,6 +57,19 @@ describe('row 58 addressed views through commands and apply', slow, () => {
     }
   }
 
+  it.each([
+    [[], {}], [['--target', 'app'], { target: 'app' }], [['--folder', 'Ops'], { folder: 'Ops' }],
+    [['--target', 'app', '--folder', 'Ops'], { target: 'app', folder: 'Ops' }],
+  ] as const)('rejects first-stage update syntax on block with %j', async (flags, patch) => {
+    const input = {
+      [file]: "views { view v { autoLayout TopBottom } }\nviews 'Ops' {}\n",
+      'model.c4': 'specification { element service }\nmodel { app = service }\n',
+    };
+    const autoLayout = 'LeftRight // x';
+    await reject(input, 'update-view', [...id, ...address(block), '--auto-layout', autoLayout, ...flags],
+      { op: 'updateView', id: 'v', block, autoLayout, ...patch }, 'block');
+  });
+
   const styled = { [file]: "views {\n  view v { }\n  view { }\n}\nviews 'Ops' {\n  style * { color red }\n}\n" };
   // Relocating within a file preserves document and view scopes. The SDK
   // test observes both bindings since a broken one cannot be induced here.

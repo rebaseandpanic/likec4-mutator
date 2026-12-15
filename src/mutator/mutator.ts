@@ -4214,7 +4214,7 @@ export class LikeC4Mutator {
     const snapshot = this.snapshot();
     try {
       if (header) header.apply(edits);
-      else if (edits.length > 0) refusedOn('id', () => this.applyEditsToFile(file, edits));
+      else if (edits.length > 0) refusedOn(addressed ? 'block' : 'id', () => this.applyEditsToFile(file, edits));
       if (addressed || patch.folder !== undefined) this.moveViewToFolder(reselection(view), file, patch);
     } catch (err) {
       this.restore(snapshot);
@@ -4309,7 +4309,9 @@ export class LikeC4Mutator {
           const after = carry(key);
           return after && check.finalExtendsCycle(now, after, extendsParent, 'extends');
         });
-        refusedOn(field, () => this.applyEditGroups(new Map([[file, [...headerEdits, ...edits, ...trial]]]), field, undefined, undefined, undefined, undefined, verification));
+        refusedOn(patch.block ? 'block' : field, () => this.applyEditGroups(
+          new Map([[file, [...headerEdits, ...edits, ...trial]]]), field, undefined, undefined, undefined, undefined, verification,
+        ));
       },
     };
   }
