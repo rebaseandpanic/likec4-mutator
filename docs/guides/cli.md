@@ -42,6 +42,27 @@ use `/`. A file excluded from a project cannot be selected for its edits.
 
 For a workspace with project configuration, use a physically separate `--output` directory that neither contains nor is inside the input workspace. Its files form an overlay to apply to a matching workspace with its existing configs, providers and shared sources. With no configuration, an explicit destination that resolves to the input directory is in-place, including through a symlink. A distinct nested destination is a copy. The CLI checks every target for escapes, invalid file or directory types, and collisions with other targets or input files before creating directories or writing files. Both modes reject an existing write target with multiple hard links.
 
+### Include threshold warnings
+
+Every command that successfully loads `--dir` writes one line to stderr for
+each [include file threshold warning](library.md#include-file-threshold-warnings),
+in workspace order. For example, a project with a threshold of 30 and 31 files
+under `shared` produces this line.
+
+```text
+Warning: [include-file-threshold] Loaded 31 files from include path shared (project: storefront) (threshold: 30). Large include directories may slow workspace loading. Consider adjusting "include.fileThreshold" or "include.maxDepth" in the project configuration.
+```
+
+The directory is relative to the workspace, with `.` for the root. In directory
+names and project IDs, control characters and the Unicode line and paragraph
+separators appear as `\u` followed by four lowercase hexadecimal digits.
+Each warning occupies one physical line, even for a name containing a newline.
+
+`--project` leaves the full set of warnings intact. They appear before the
+command's result or any later error. A failure before or during loading produces
+no warnings. Warnings leave stdout, `--json` output, exit codes and written files
+unchanged.
+
 ### Apply a configured overlay
 
 Export the selected project's editable sources to a separate output, then apply
@@ -404,6 +425,8 @@ likec4-mutator list-views --dir ./c4 --type dynamic --json
 ```
 
 ## validate
+
+An [include threshold warning](#include-threshold-warnings) on stderr is separate from validation records and leaves the exit code unchanged.
 
 Check the loaded files as `likec4 validate` (LikeC4 1.60.0) does, with LikeC4's own language services, and report what it reports (see [`validateModel`](library.md#semantic-validation)): syntax errors, unresolved references, duplicate names, undeclared kinds and tags, invalid relationships, and the computation and layout of the views. Warnings are not errors.
 

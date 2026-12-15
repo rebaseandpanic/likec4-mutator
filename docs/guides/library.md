@@ -227,6 +227,58 @@ with a configuration error. The directory and include scans skip `node_modules`,
 default filter, while `exclude: []` permits all candidates within that project's
 scope. Include and inheritance paths remain within the workspace.
 
+An include scan skips a starting directory inside any of those five directories,
+whether the written path or a symlink leads there. It also skips a child symlink
+whose target is inside one of them. LikeC4 1.60.0 can scan both and report a
+higher count. The mutator uses the directory it resolves on the host. For example,
+on Windows with workspace `C:\repo`, `\repo\shared` resolves to `shared` from the
+drive root. LikeC4's URI resolution can treat the backslashes as ordinary
+characters and scan a different directory under the project.
+
+### Include file threshold warnings
+
+`LikeC4Workspace.fromDirectory` records a warning for each entry in a project's
+`include.paths` whose scan finds **more than** `include.fileThreshold` LikeC4
+files. The default threshold is 30. The scan respects `include.maxDepth` and the
+directory boundaries above. It counts files before applying `exclude` or
+determining membership, including files owned by another project and files
+already found in the workspace scan.
+
+```typescript
+const workspace = await LikeC4Workspace.fromDirectory('./architecture');
+for (const warning of workspace.warnings) {
+  console.log(warning.project, warning.includePath, warning.fileCount, warning.fileThreshold);
+}
+```
+
+`workspace.warnings` is a frozen `readonly WorkspaceWarning[]`. The package
+exports the `WorkspaceWarning` type. Each record is frozen.
+
+| Field | Meaning |
+| --- | --- |
+| `code` | `'include-file-threshold'` |
+| `project` | Exact project ID, including any assigned suffix |
+| `configFile` | Project configuration path relative to the workspace |
+| `includeIndex` | Zero-based position in `include.paths` |
+| `includePath` | Original configuration value, including any trailing slash. This value can be rooted on Windows. |
+| `includeDirectory` | Resolved directory relative to the workspace, with `''` for the root |
+| `fileCount` | Number of LikeC4 files found by this include scan |
+| `fileThreshold` | Effective threshold for the project |
+
+Warnings follow LikeC4's natural, segment-by-segment order of project folders,
+with nested folders before their parents, then the order of `include.paths`.
+Repeated paths and paths shared across projects each get a separate check.
+The project list and IDs retain registration order. For example, `store-1` in
+`a/z` can warn before `store` in `a`.
+
+Counts at or below the threshold and missing or skipped directories produce no
+warning. The list is empty without project configs or include paths, and always
+empty for `fromFiles`. A failed load returns no workspace or partial warnings.
+The library prints nothing and preserves raw characters in the records.
+The list covers the entire load. Calling `select`, `bind` or `validateModel`,
+or editing a bound model, leaves it unchanged. Load the directory again to
+refresh the counts.
+
 ### Project style defaults
 
 The configuration snapshot reports the `@` image alias, which defaults to `./images`,
