@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-15
+
 ### Added
 
 - Directory loading reports LikeC4's `include.fileThreshold` warning in `LikeC4Workspace.warnings` and prints one line per warning on CLI stderr. [Include file threshold warnings](docs/guides/library.md#include-file-threshold-warnings) (lc4m-15.75, lc4m-15.75.2.2.1, lc4m-15.75.2.2.2, lc4m-15.75.2.2.3)

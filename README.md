@@ -76,11 +76,12 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
-## What's new in 0.24.0
+## What's new in 0.25.0
 
-- Create dynamic chains and insert or remove individual hops through the SDK, CLI or batch. [Writing chains](docs/guides/dynamic-view-steps.md#writing-chains)
-- Move a branch or handler within a dynamic view while keeping its comments and line endings. [Moving branches and handlers](docs/guides/dynamic-view-steps.md#moving-branches-and-handlers)
-- Create a dynamic view with its initial steps, chains and flows in one atomic operation. [Adding views](docs/guides/views.md#adding-views)
+- Append a root to a selected import declaration or replace an existing root or provider through the SDK, CLI or batch. [Imports](docs/guides/model.md#imports)
+- Rename a custom library icon along with its bound references. [Renaming a library icon](docs/guides/model.md#renaming-a-library-icon)
+- Read workspace include threshold warnings in the SDK and on CLI stderr. [Include file threshold warnings](docs/guides/library.md#include-file-threshold-warnings)
+- Get a consistent error when a deployment relationship reaches an imported descendant through a local instance and LikeC4 cannot compute the project's views. [Writes by a generated id](docs/guides/views.md#writes-by-a-generated-id)
 
 ## Known coverage limits
 
