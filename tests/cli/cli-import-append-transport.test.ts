@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { InvalidWriteError, LikeC4Workspace, type AddImportOptions, type ImportDeclaration, type SourceAddress } from '../../src/index.js';
+import { MutationsFileError, parseMutationsFile } from '../../src/mutations-file.js';
 import { runDeploymentWrite as runProjectCli } from '../helpers/deployment-cli.js';
 
 const host = vi.hoisted(() => ({ separator: undefined as string | undefined }));
@@ -66,6 +67,19 @@ it.each([false, true])('row 10 applies a list-imports address through all transp
     expect([result.code, result.stderr]).toEqual([0, '']);
     expect(result.files).toEqual({ ...inputs, [file]: expected });
     expect(result.stdout).toContain("addImport: imported 'b' from 'p'");
+  }
+});
+
+it('row 10 preserves the legacy append when normalizing a host file selector without into', async () => {
+  host.separator = '\\';
+  const hostFile = file.replaceAll('/', '\\');
+  const results = await Promise.all([
+    runProjectCli(inputs, { mutations: [{ op: 'addImport', project: 'p', name: 'b', file: hostFile }] }, workspace),
+    runProjectCli(inputs, { command: 'add-import', flags: ['--provider', 'p', '--name', 'b', '--file', hostFile] }, workspace),
+  ]);
+  for (const result of results) {
+    expect([result.code, result.stderr]).toEqual([0, '']);
+    expect(result.files).toEqual({ ...inputs, [file]: source + "import b from 'p'\n" });
   }
 });
 
@@ -159,6 +173,11 @@ it('row 49 reports a missing provider before checking the into object', async ()
   const input = { name: 'b', into: [] } as unknown as AddImportOptions;
   await refuseThroughSurfaces(inputs, input, 'project');
   const invalid = { ...input, project: 42 } as unknown as AddImportOptions;
+  for (const [options, field] of [[invalid, 'project'], [{ ...input, project: 'p' }, 'into']] as const) {
+    expect(() => parseMutationsFile({ mutations: [{ op: 'addImport', ...options }] })).toThrow(expect.objectContaining({
+      name: MutationsFileError.name, path: `mutations[0].${field}`,
+    }));
+  }
   const model = await sdk(inputs);
   const original = model.serialize();
   expect(() => model.addImport(invalid)).toThrow(expect.objectContaining({ name: InvalidWriteError.name, field: 'project' }));
