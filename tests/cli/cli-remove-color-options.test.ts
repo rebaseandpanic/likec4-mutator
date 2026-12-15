@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runDeploymentWrite as run } from '../helpers/deployment-cli.js';
 import {
-  expectPaletteViewContexts, paletteDeclaration, paletteNameCases, paletteViewCascade, paletteViews, paletteViewsAfter,
+  expectPalettePlaceDetails, paletteDeclaration, paletteNameCases, paletteViewCascade, paletteViews, paletteViewsAfter,
 } from '../helpers/likec4-model.js';
 
 const command = 'remove-color';
@@ -14,13 +14,13 @@ const replaced = { 'a.c4': 'specification { }\nviews { view v { style * { color 
 const cleared = { 'a.c4': 'specification { }\nviews { view v { style * { } } }\n' };
 
 async function refused(files: Record<string, string>, flags: string[], options: object, field: string,
-  coordinates: string[], scope: string[] = []) {
+  coordinates: string[], scope: string[] = [], places?: readonly object[]) {
   const cli = await run(files, { command, flags: [...name, ...flags], output: 'existing' }, scope);
   const batch = await run(files, { mutations: [{ ...remove, ...options }], output: 'existing' }, scope);
   expect(cli.stderr).toContain(`--${field}:`);
   expect(batch.stderr).toContain(`mutations[0].${field}:`);
   for (const r of [cli, batch]) {
-    if ('shared/v.c4' in files) expectPaletteViewContexts(r.stderr);
+    if (places) expectPalettePlaceDetails(r.stderr, places);
     expect([r.code, r.stdout, r.files, r.output]).toEqual([1, '', files, { 'sentinel.txt': 'keep' }]);
     for (const at of coordinates) expect(r.stderr).toContain(at);
   }
@@ -89,14 +89,13 @@ describe('remove-color and apply (row 72)', () => {
   });
 
   it.each([...paletteNameCases, { label: 'syntax', files: { 'a.c4': paletteDeclaration, 'b.c4': 'model { § }' },
-    places: [{ file: 'b.c4', line: 1, column: 9 }] }])('reports $label on name', async entry => {
+    places: [{ file: 'b.c4', line: 1, column: 9, construct: 'syntax-diagnostic' }] }])('reports $label on name', async entry => {
     const bound = 'configs' in entry;
     const input = { ...entry.files, ...(bound && entry.configs) };
-    const coordinates = entry.places.map(({ file, line, column }) => `${file}:${line}:${column}`);
-    if (entry.label === 'other project') coordinates.push('[other]', '(view v)');
-    if (entry.label === 'unrecovered') coordinates.push('b.c4:2:8');
+    const places = entry.label === 'unrecovered'
+      ? [...entry.places, { file: 'b.c4', line: 2, column: 8, construct: 'syntax-diagnostic' }] : entry.places;
     const scope = bound ? ['--project', 'app'] : [];
-    await refused(input, ['--cascade'], { cascade: true }, 'name', coordinates, scope);
-    await refused(input, ['--replacement', 'red'], { replacement: 'red' }, 'name', coordinates, scope);
+    await refused(input, ['--cascade'], { cascade: true }, 'name', [], scope, places);
+    await refused(input, ['--replacement', 'red'], { replacement: 'red' }, 'name', [], scope, places);
   });
 });

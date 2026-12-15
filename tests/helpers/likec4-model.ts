@@ -2167,11 +2167,21 @@ export const paletteViewCascade = [
   { file: 'v.c4', line: 5, column: 36, role: 'color-reference' },
 ];
 
-export function expectPaletteViewContexts(detail: string) {
-  expect(detail).toContain('shared/v.c4:3:19 (views shared/v.c4#1)');
-  expect(detail).toContain('shared/v.c4:4:46 (view named)');
-  expect(detail).toContain('shared/v.c4:5:36');
-  expect(detail).not.toContain('shared/v.c4:5:36 (');
+/** Read only the documented position records, independent of the refusal's explanation. */
+export function expectPalettePlaceDetails(detail: string, places: readonly object[]) {
+  const records = /(?:\[([^\]]+)\] )?([\w-]+) at ([^\s,]+):(\d+):(\d+)(?: \(([^)]+)\))?/g;
+  const actual = Array.from(detail.matchAll(records), ([, project, construct, file, line, column, context]) => {
+    const position = { file, line: Number(line), column: Number(column), construct, ...(project && { project }) };
+    if (!context) return position;
+    const [type, name] = context.split(' ');
+    if (type === 'view') return { ...position, view: name };
+    if (type === 'views') {
+      const [source, index] = name!.split('#');
+      return { ...position, viewsBlock: { file: source, index: Number(index) } };
+    }
+    return { ...position, global: { type, name } };
+  });
+  expect(actual).toEqual(places);
 }
 
 export const paletteNameCases = [
@@ -2205,8 +2215,12 @@ export const paletteNewNameCases = [
   { newName: 'constructor', extra: '', places: [] },
   { newName: 'brand', extra: '', places: [{ ...declared, file: 'a.c4' }] },
   { newName: 'taken', extra: 'specification { color taken #123 }', places: [{ ...declared, file: 'b.c4' }] },
-  { newName: 'free', extra: 'views { view v { style * { color free } } }',
-    places: [{ file: 'b.c4', line: 1, column: 34, construct: 'color-reference', view: 'v' }] },
+  { newName: 'free', extra: 'views { view v { style * { color free } } }\nviews { style * { color free } }\nglobal { style hero * { iconColor free } }',
+    places: [
+      { file: 'b.c4', line: 1, column: 34, construct: 'color-reference', view: 'v' },
+      { file: 'b.c4', line: 2, column: 25, construct: 'color-reference', viewsBlock: { file: 'b.c4', index: 1 } },
+      { file: 'b.c4', line: 3, column: 35, construct: 'icon-color-reference', global: { type: 'style', name: 'hero' } },
+    ] },
   { newName: 'imported', extra: "import imported, importedLong from 'p'\n",
     places: [{ file: 'b.c4', line: 1, column: 8, construct: 'import-item' }] },
   { newName: 'lost', extra: 'model {\n  a -> -> lost\n}\n',

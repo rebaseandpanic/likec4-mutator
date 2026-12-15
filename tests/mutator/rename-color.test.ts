@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import {
-  expectPaletteViewContexts, linkedColorReferences, paletteDeclaration, paletteNameCases, paletteNewNameCases, paletteSources,
+  expectPalettePlaceDetails, linkedColorReferences, paletteDeclaration, paletteNameCases, paletteNewNameCases, paletteSources,
 } from '../helpers/likec4-model.js';
 
 function refused(m: LikeC4Mutator, newName: string, field: string, places: readonly { file: string; line: number; column: number }[]) {
@@ -12,9 +12,8 @@ function refused(m: LikeC4Mutator, newName: string, field: string, places: reado
   const failure = error as InvalidWriteError;
   expect(failure.field).toBe(field);
   expect(failure.related).toEqual(places.length ? places : undefined);
-  for (const { file, line, column } of places) expect(failure.detail).toContain(`${file}:${line}:${column}`);
+  expectPalettePlaceDetails(failure.detail, places);
   expect(m.serialize()).toEqual(before);
-  return failure.detail;
 }
 
 describe('renameColor (row 62)', () => {
@@ -54,8 +53,7 @@ it.each(paletteNameCases)('refuses $label on name (row 63)', async entry => {
   const m = 'configs' in entry
     ? (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: entry.files, configs: entry.configs })).bind('app')
     : LikeC4Mutator.fromFiles(entry.files);
-  const detail = refused(m, 'fresh', 'name', entry.places);
-  if (entry.label === 'mixed views') expectPaletteViewContexts(detail);
+  refused(m, 'fresh', 'name', entry.places);
 });
 
 it.each(paletteNewNameCases)('refuses $newName on newName (row 64)', ({ newName, extra, places }) => {

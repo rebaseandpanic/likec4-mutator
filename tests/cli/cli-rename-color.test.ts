@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runDeploymentWrite as run } from '../helpers/deployment-cli.js';
-import { expectPaletteViewContexts, paletteDeclaration, paletteNameCases, paletteNewNameCases } from '../helpers/likec4-model.js';
+import { expectPalettePlaceDetails, paletteDeclaration, paletteNameCases, paletteNewNameCases } from '../helpers/likec4-model.js';
 
 const command = 'rename-color';
 const flags = (newName: string) => ['--name', 'brand', '--new-name', newName];
@@ -13,13 +13,8 @@ async function rejected(files: Record<string, string>, newName: string, field: s
   expect(cli.stderr).toContain(field === 'name' ? '--name:' : '--new-name:');
   expect(batch.stderr).toContain(`mutations[0].${field}:`);
   for (const r of [cli, batch]) {
-    if ('shared/v.c4' in files) expectPaletteViewContexts(r.stderr);
     expect([r.code, r.stdout, r.files, r.output]).toEqual([1, '', files, { 'sentinel.txt': 'keep' }]);
-    for (const { file, line, column, project, view } of places) {
-      expect(r.stderr).toContain(`${file}:${line}:${column}`);
-      if (project) expect(r.stderr).toContain(`[${project}]`);
-      if (view) expect(r.stderr).toContain(`(view ${view})`);
-    }
+    expectPalettePlaceDetails(r.stderr, places);
   }
 }
 
