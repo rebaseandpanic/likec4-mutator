@@ -6,6 +6,12 @@ Deployment writes address nodes and instances by their deployment id, as the rea
 
 The examples below run on one workspace. `deployment.c4` declares the environment `prod` with the zone `prod.eu` and the hosts `prod.eu.vm1` (instances `api` and `api2` of `shop.api`, and `db` of `shop.db`) and `prod.eu.vm2` (instance `web` of `shop.web`), relationships between them, and a deployment view whose rules name `prod.eu.vm1` and elements inside it. `ext/eu.c4` and `ext/eu-extra.c4` extend `prod.eu` — the first with the tag `#internal`, the metadata key `owner`, the host `vm3` and the relationship `vm3.web -> vm1.api 'proxies'`, the second with the tag `#edge`. The logical model declares `shop.web`, `shop.api` with its child `shop.api.handler`, and `shop.db`.
 
+## Choosing a deployment block
+
+Pass `block: { file: 'ops.c4', index: 1 }` to `addDeploymentNode(null, opts)`, a top-level `addDeploymentRelationship(source, target, opts)` or `moveDeploymentNode(id, { parent: null, block })` to write in the second deployment block. Both endpoints resolve in that scope. A separate file must agree. Nested placement, authored extension destinations and instances do not accept block addresses.
+
+A move between blocks in one file transfers the declaration. Lifting a child changes its ID and rewrites affected references. A root already in the selected block returns `{ id, changedFiles: [] }`.
+
 ## Adding nodes
 
 For a child node, pass `extend: { file, occurrence? }` with its parent ID. The address selects an existing extension of that parent. The child uses the same deployment ID namespace as children in the parent's other bodies. A root node uses the ordinary file placement.

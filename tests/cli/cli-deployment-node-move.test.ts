@@ -91,7 +91,7 @@ it('TC-029 registers root and extension moves and addresses the result in sequen
   ]);
   expect([root.code, help.code, standalone.code, batch.code, toExtension.code, separate.code]).toEqual([0, 0, 0, 0, 0, 0]);
   expect(root.stdout).toMatch(/^  move-deployment-node\b/m);
-  expectDeploymentCommandFlags(help.stdout, ['--id', '--parent', '--unset-parent', '--file', '--extend']);
+  expectDeploymentCommandFlags(help.stdout, ['--id', '--parent', '--unset-parent', '--file', '--extend', '--block']);
   expect(JSON.parse(standalone.stdout)).toEqual({ operation: op, result: { id: 'worker', changedFiles: ['bare.c4', 'owner.c4'] } });
   expect(batch.files['bare.c4']).toContain("zone worker 'New root'");
   expect(toExtension.files['ext.c4']).toMatch(/zone two[\s\S]+zone worker/);

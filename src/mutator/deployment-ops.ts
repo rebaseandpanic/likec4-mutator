@@ -32,6 +32,8 @@ import { AuthoredExtendError, checkFile, checkReferenceForm, checkReferenceInput
 
 /** Options of `LikeC4Mutator.addDeploymentNode`. */
 export interface AddDeploymentNodeOpts {
+  /** Existing deployment block for top-level placement only. */
+  block?: BlockAddress;
   /** Node name: one identifier; the node's id is the parent's id + `.` + name */
   name: string;
   /** Deployment node kind, declared by a specification (`deploymentNode vm`) */
@@ -104,6 +106,8 @@ export interface AddDeploymentInstanceOpts {
 
 /** Options of `LikeC4Mutator.addDeploymentRelationship`. */
 export interface AddDeploymentRelationshipOpts {
+  /** Existing deployment block for top-level placement only. */
+  block?: BlockAddress;
   /** Relationship kind declared by a specification (`relationship calls`). */
   kind?: string;
   /** Use `dot` for a directed kinded relationship. The default is `bracket`. */
@@ -298,13 +302,15 @@ export type UpdateDeploymentNodePatch = Omit<DeclarationPropertyPatch, 'bodyIcon
 
 /** Move a node to another node body, an authored extension, or a file's root deployment block. */
 export interface MoveDeploymentNodeTarget {
+  /** Existing deployment block for top-level placement only. */
+  block?: BlockAddress;
   parent: string | null;
   file?: string;
   extend?: ExtendAddress;
 }
 
 /** Move an instance under a node, optionally into one of its authored extensions. */
-export type MoveDeploymentInstanceTarget = Omit<MoveDeploymentNodeTarget, 'parent' | 'file'> & { parent: string };
+export type MoveDeploymentInstanceTarget = Omit<MoveDeploymentNodeTarget, 'parent' | 'file' | 'block'> & { parent: string };
 
 /** Validate destination fields in the same order for SDK and decoded requests. */
 export function checkDeploymentMoveTarget(target: MoveDeploymentNodeTarget, allowRoot: boolean): void {

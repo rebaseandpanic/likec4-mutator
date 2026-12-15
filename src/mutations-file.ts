@@ -792,6 +792,7 @@ export interface RemoveRelationshipMutation {
 /** `addDeploymentNode`: a root node without `parent`, else a child of `parent`. */
 export interface AddDeploymentNodeMutation {
   op: 'addDeploymentNode';
+  block?: BlockAddress;
   parent?: string;
   name: string;
   kind: string;
@@ -880,6 +881,7 @@ export interface RemoveDeploymentInstanceMutation {
 
 export interface AddDeploymentRelationshipMutation {
   op: 'addDeploymentRelationship';
+  block?: BlockAddress;
   source: DeploymentEndpoint;
   target: DeploymentEndpoint;
   extend?: DeploymentExtendSelector;
@@ -1955,7 +1957,7 @@ export const MUTATION_FIELDS = {
     file: str,
     folder: nullStr,
   },
-  addDeploymentNode: {
+  addDeploymentNode: { block: json,
     parent: str,
     extend: json,
     name: reqStr,
@@ -1986,7 +1988,7 @@ export const MUTATION_FIELDS = {
   },
   removeDeploymentNode: { id: reqStr, cascade: presence },
   renameDeploymentNode: { id: reqStr, newName: reqStr },
-  moveDeploymentNode: { id: reqStr, parent: reqNullStr, file: str, extend: json },
+  moveDeploymentNode: { block: json, id: reqStr, parent: reqNullStr, file: str, extend: json },
   addDeploymentInstance: {
     node: reqStr,
     element: reqStr,
@@ -2015,7 +2017,7 @@ export const MUTATION_FIELDS = {
   removeDeploymentInstance: { id: reqStr, cascade: presence },
   renameDeploymentInstance: { id: reqStr, newName: reqStr },
   moveDeploymentInstance: { id: reqStr, parent: reqStr, extend: json },
-  addDeploymentRelationship: {
+  addDeploymentRelationship: { block: json,
     source: reqJson,
     target: reqJson,
     extend: json,

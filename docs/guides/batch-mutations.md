@@ -28,6 +28,8 @@ Top-level `addElement`, `addRelationship` and `moveElement` accept an existing m
 
 For `addElementExtend`, `addRelationshipExtend` and `addDeploymentExtend`, give `file` or `block`. A separate file must match the address. Model extensions merge only inside the selected block. Node extensions always create another occurrence.
 
+`addDeploymentNode`, `addDeploymentRelationship` and `moveDeploymentNode` accept `block` for [top-level placement](deployment-writes.md#choosing-a-deployment-block). A root move uses `"parent":null`. Instance operations do not accept `block`.
+
 ### addBlock
 
 `{"op":"addBlock","type":"views","file":"views.c4","folder":"Ops"}` appends an empty [top-level block](write-behavior.md#block-occurrences). Supply a type and an editable file. Only views accept an optional single-line folder. If the file had two views blocks, the next mutation can use `"block":{"file":"views.c4","index":2}`. Each address uses the state left by earlier mutations of this batch.

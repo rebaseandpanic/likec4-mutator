@@ -6822,6 +6822,9 @@ export class LikeC4Mutator {
    * @param parentId - Deployment id of the parent node, or null for a root node
    * @param opts     - Name, kind and properties of the new node
    * @returns The id of the new node.
+   * `block` (CLI `--block`, batch `block`) selects a top-level deployment block
+   * and its scope. Conflicting selectors fail on `block`. Syntax errors use a
+   * supplied `file`, otherwise `block`. Address errors name the offending field.
    */
   addDeploymentNode(parentId: string | null, opts: AddDeploymentNodeOpts): string {
     checkElementName(opts.name);
@@ -6830,6 +6833,8 @@ export class LikeC4Mutator {
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'element', this.workspace);
     checkMetadata(opts.metadata);
+    const addressed = opts.block === undefined ? undefined : checkPlacementAddress('deployment', opts.block,
+      { file: opts.file, nested: parentId !== null || opts.extend !== undefined }, this.documents, this.editableScope());
     if (parentId !== null && opts.file !== undefined) {
       throw new InvalidWriteError(
         'file',
@@ -6865,7 +6870,7 @@ export class LikeC4Mutator {
       this.requireEditable(filename, 'parent');
       edit = declarationBodyInsertEdit(this.document(filename), parent.node, snippet(filename));
     } else {
-      const placement = chooseDeploymentPlacement(this.editableDocuments(), opts.file);
+      const placement = addressed ? addressedPlacement('deployment', addressed) : chooseDeploymentPlacement(this.editableDocuments(), opts.file);
       filename = placement.file;
       edit = deploymentInsertEdit(this.document(filename), placement, snippet(filename));
     }
@@ -6874,7 +6879,9 @@ export class LikeC4Mutator {
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
     try {
-      this.applyEdit(filename, edit, 'name');
+      const write = () => this.applyEdit(filename, edit, 'name');
+      if (addressed) refusedOn(destinationField(true, opts.file !== undefined, 'name'), write);
+      else write();
       this.rejectChangedReferences(before, new Map([[filename, insertedRanges(doc.fullText, [edit])]]), id);
     } catch (err) {
       this.restore(snapshot);
@@ -7066,6 +7073,8 @@ export class LikeC4Mutator {
   private moveDeploymentDeclaration(declaration: DeploymentDeclaration, target: MoveDeploymentNodeTarget): DeploymentIdentityResult {
     const from = declaration.file!;
     const { parent, extend } = target;
+    const addressed = target.block === undefined ? undefined : checkPlacementAddress('deployment', target.block,
+      { file: target.file, nested: parent !== null || extend !== undefined }, this.documents, this.editableScope());
     const field = parent === null && target.file !== undefined ? 'file' : 'parent';
     if (parent !== null && isSameOrDescendant(parent, declaration.id)) {
       throw new InvalidWriteError('parent', 'the destination is the moved declaration or one of its descendants');
@@ -7081,18 +7090,19 @@ export class LikeC4Mutator {
       this.proveDeploymentExtensionHeader(selected.address.file, selected.block, 'extend.file');
     }
     if (target.file !== undefined) checkFile(target.file, this.editableFiles ?? this.documents.keys());
-    const destination = selected?.address.file ?? owner?.file ?? target.file ?? from;
+    const destination = addressed?.file ?? selected?.address.file ?? owner?.file ?? target.file ?? from;
     const ownerField = selected ? 'extend.file' : field;
     this.requireEditable(destination, ownerField);
     const doc = this.document(destination);
-    const root = parent === null ? chooseDeploymentPlacement(this.editableDocuments(), destination).block : undefined;
+    const syntaxField = destinationField(!!addressed, target.file !== undefined, ownerField);
+    const root = addressed?.node ?? (parent === null ? chooseDeploymentPlacement(this.editableDocuments(), destination).block : undefined);
     const body = selected?.block.node.body ?? owner?.node.body ?? root;
     const container = (declaration.node as { $container?: object }).$container;
     if (destination === from && body && container === body) return { id: declaration.id, changedFiles: [] };
 
     if (destination !== from) {
       const [relative] = relativeValues(declaration.node);
-      if (relative) throw new InvalidWriteError(ownerField, `moving the declaration would change its relative ${relative.kind} '${relative.value}'`,
+      if (relative) throw new InvalidWriteError(syntaxField, `moving the declaration would change its relative ${relative.kind} '${relative.value}'`,
         [this.deploymentWriteSite(from, { offset: relative.offset, end: relative.offset + relative.value.length }, 'deployment-path')]);
     }
     const id = parent === null ? declaration.name : `${parent}.${declaration.name}`;
@@ -7121,7 +7131,7 @@ export class LikeC4Mutator {
     }
     edits.set(destination, insertions);
     if (destination !== from) edits.set(from, [cutEdit]);
-    const changedFiles = this.rewriteDeploymentIdentity(declaration, id, { edits, move: { range, destination, carry: moved.carry } }, ownerField);
+    const changedFiles = this.rewriteDeploymentIdentity(declaration, id, { edits, move: { range, destination, carry: moved.carry } }, ownerField, syntaxField);
     return { id, changedFiles };
   }
 
@@ -7199,7 +7209,7 @@ export class LikeC4Mutator {
   }
 
   private rewriteDeploymentIdentity(
-    declaration: DeploymentDeclaration, newId: string, change: DeploymentIdentityChange, field: string,
+    declaration: DeploymentDeclaration, newId: string, change: DeploymentIdentityChange, field: string, syntaxField = field,
   ): string[] {
     const oldId = declaration.id;
     const file = declaration.file!;
@@ -7284,7 +7294,7 @@ export class LikeC4Mutator {
     };
     const strict = records.filter(entry => entry.role === 'extend-node-target');
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    return refusedOn(field, () => {
+    return refusedOn(syntaxField, () => {
       let current = stage(change.edits, move !== undefined);
       if (change.rename?.implicit) {
         const [written] = current.deployments.declarations(newId);
@@ -7824,6 +7834,9 @@ export class LikeC4Mutator {
    * @param source - Source endpoint
    * @param target - Target endpoint
    * @param opts   - Kind, direction and properties of the relationship
+   * `block` (CLI `--block`, batch `block`) selects a top-level deployment block
+   * and its scope. Conflicting selectors fail on `block`. Syntax errors use a
+   * supplied `file`, otherwise `block`. Address errors name the offending field.
    */
   addDeploymentRelationship(
     source: DeploymentEndpoint,
@@ -7837,12 +7850,14 @@ export class LikeC4Mutator {
     checkTags(opts.tags, this.workspace);
     checkStyle(opts.style, 'relationship', this.workspace);
     checkMetadata(opts.metadata);
+    const addressed = opts.block === undefined ? undefined : checkPlacementAddress('deployment', opts.block,
+      { file: opts.file, nested: opts.placement === 'nested' || opts.extend !== undefined }, this.documents, this.editableScope());
     if (opts.placement === 'nested') {
       this.addNestedDeploymentRelationship(source, target, opts);
       return;
     }
     const selected = opts.extend === undefined ? undefined : this.deploymentExtendPlacement(opts.extend.node, opts.extend, 'extend.node', 'extend');
-    const placement = selected ? undefined : chooseDeploymentPlacement(this.editableDocuments(), opts.file);
+    const placement = selected ? undefined : addressed ? addressedPlacement('deployment', addressed) : chooseDeploymentPlacement(this.editableDocuments(), opts.file);
     const file = selected?.address.file ?? placement!.file;
     const doc = this.document(file);
     const container = selected ? selected.block.node.body as DeploymentAstNode : placementContainer(doc, placement!);
@@ -7856,7 +7871,9 @@ export class LikeC4Mutator {
     const snippet = (indent: string): string =>
       generateDeploymentRelationship({ indent, ...props, source: from.text, target: to.text }, lineEndingOf(doc.fullText));
     if (!selected) {
-      this.applyEdit(file, deploymentInsertEdit(doc, placement!, snippet));
+      const write = () => this.applyEdit(file, deploymentInsertEdit(doc, placement!, snippet));
+      if (addressed) refusedOn(destinationField(true, opts.file !== undefined, 'file'), write);
+      else write();
       return;
     }
     this.addExplicitDeploymentRelationshipInExtend(selected, from.target, to.target, snippet);

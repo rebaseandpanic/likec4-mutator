@@ -193,6 +193,8 @@ For `add-element`, `add-relationship` and `move-element`, use `--block '{"file":
 
 For `add-element-extend`, `add-relationship-extend` and `add-deployment-extend`, give `--file` or `--block <json>`. If you give both, the files must agree.
 
+The top-level forms of `add-deployment-node`, `add-deployment-relationship` and `move-deployment-node` take `--block '{"file":"ops.c4","index":1}'`. For a root move pass `--unset-parent`. Read the resulting ID with `--json`.
+
 ### Editing addressed imports
 
 Copy the item's `address` object from `list-imports --json` into

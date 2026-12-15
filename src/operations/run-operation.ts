@@ -565,6 +565,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     case 'addDeploymentNode': {
       const m = mutation;
       const createdId = mutator.addDeploymentNode(m.parent ?? null, {
+          block: m.block,
         extend: m.extend,
         name: m.name,
         kind: m.kind,
@@ -641,6 +642,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(
         mutator.addDeploymentRelationship(m.source, m.target, {
+          block: m.block,
           extend: m.extend,
           placement: m.placement,
           kind: m.kind,
