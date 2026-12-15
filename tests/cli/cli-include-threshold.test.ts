@@ -53,12 +53,10 @@ function checkWarnings(result: Result, expected: readonly Expected[], remainder 
   expect(lines.slice(expected.length).join('\n')).toBe(remainder);
   expect(result.stderr.endsWith('\n')).toBe(true);
   for (const [i, [project, directory, count, threshold]] of expected.entries()) {
-    expect(lines[i].startsWith(prefix)).toBe(true);
-    expect(lines[i]).toContain(' ' + count + ' files ');
-    expect(lines[i]).toContain(' ' + directory + ' (project: ' + project + ')');
-    expect(lines[i]).toContain('(threshold: ' + threshold + ')');
-    expect(lines[i]).toContain('include.fileThreshold');
-    expect(lines[i]).toContain('include.maxDepth');
+    expect(lines[i]).toBe(prefix + 'Loaded ' + count + ' files from include path ' + directory
+      + ' (project: ' + project + ') (threshold: ' + threshold + '). '
+      + 'Large include directories may slow workspace loading. '
+      + 'Consider adjusting "include.fileThreshold" or "include.maxDepth" in the project configuration.');
   }
   const firstStdout = result.events.findIndex(event => event.channel === 'stdout');
   if (firstStdout >= 0) {
