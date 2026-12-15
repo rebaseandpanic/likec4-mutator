@@ -337,6 +337,20 @@ const FIXTURES: Fixture[] = [
     flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    z = instanceOf app\n  }\n  n.x.c -> n.z\n}\n' },
     expected: ['index'],
   },
+  // In the node body only the instance `x` of its own document is visible, so `x.c` links through it; the builder keeps the later node.
+  {
+    name: 'parseModel: a later document overwrites with a node the instance a relationship in the node body steps into',
+    flat: {
+      'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    z = instanceOf app\n    x.c -> z\n  }\n}\n',
+      'b.c4': 'deployment {\n  extend n {\n    x = node\n  }\n}\n',
+    },
+    expected: 'failed',
+  },
+  {
+    name: 'parseModel control: a relationship in the node body steps into the instance declared once',
+    flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = instanceOf app\n    z = instanceOf app\n    x.c -> z\n  }\n}\n' },
+    expected: ['index'],
+  },
   {
     name: 'parseModel control: an instance whose element does not resolve leaves the node it duplicates',
     flat: { 'a.c4': DUP + 'deployment {\n  n = node {\n    x = node {\n      y = node\n    }\n    x = instanceOf ghost\n  }\n}\n' },
