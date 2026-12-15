@@ -28,6 +28,7 @@ async function exact(source: string, expected: string, name: string, patch: Impo
 it.each([
   ["import b /* item */; from 'p';\n", "import renamed /* item */; from 'p';\n"],
   ["import { b /* item */; } from 'p';\n", "import { renamed /* item */; } from 'p';\n"],
+  ["import {b}from'p'\n", "import {renamed}from'p'\n"],
   ["import a, b /* item */; from 'p';\n", "import a, renamed /* item */; from 'p';\n"],
   ["import { a, b /* item */; } from 'p';\n", "import { a, renamed /* item */; } from 'p';\n"],
 ])('row 12 changes only the name token, case %#', async (source, expected) => {
@@ -70,6 +71,8 @@ it.each([
   ["import a, b from 'p'; /* c */ import c from 'r';\n", "import a from 'p';\nimport b from 'q'\n/* c */ import c from 'r';\n"],
   ["import a, b from 'p' /* long\ncomment */", "import a from 'p'\nimport b from 'q' /* long\ncomment */"],
   ["import a, b from 'p';", "import a from 'p';\nimport b from 'q'"],
+  ["import a, b from 'p'\nimport c from 'r'\n", "import a from 'p'\nimport b from 'q'\nimport c from 'r'\n"],
+  ["import a, b from 'p' /* keep */\nimport c from 'r'\n", "import a from 'p' /* keep */\nimport b from 'q'\nimport c from 'r'\n"],
 ])('row 15 splits before a construct or beside a tail comment, case %#', async (source, expected) => {
   for (const eol of ['\n', '\r\n']) {
     const ending = source.includes('\n') ? eol : '\n';
@@ -78,10 +81,11 @@ it.each([
 });
 
 it.each([
-  ['\n', '/* keep */'], ['\r\n', '/* keep */'], ['\n', '/* keep */ /* also keep */'], ['\r\n', '/* keep */ /* also keep */'],
-])('row 16 leaves short comments ahead of a continuing tail, case %#', async (eol, short) => {
-  await exact("import a, b from 'p' " + short + ' /* long' + eol + 'comment */',
-    "import a from 'p' " + short + eol + "import b from 'q' /* long" + eol + 'comment */', 'b', { project: 'q' });
+  ['\n', '/* keep */', ' '], ['\r\n', '/* keep */', ' '],
+  ['\n', '/* keep */  /* also keep */', '\t  '], ['\r\n', '/* keep */  /* also keep */', '\t  '],
+])('row 16 leaves short comments ahead of a continuing tail, case %#', async (eol, short, gap) => {
+  await exact("import a, b from 'p' " + short + gap + '/* long' + eol + 'comment */',
+    "import a from 'p' " + short + eol + "import b from 'q'" + gap + '/* long' + eol + 'comment */', 'b', { project: 'q' });
 });
 
 const incompleteDeclarations = ["import { b from 'p'\n", "import b 'p'\n", 'import b from\n'];
