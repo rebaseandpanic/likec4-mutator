@@ -189,6 +189,8 @@ The fields of each operation are described in [Batch mutations format](batch-mut
 
 `add-kind`, `add-tag`, `add-color` and the four `add-global-*` commands accept `--block '{"file":"spec.c4","index":1}'` to select the second [block of the required type](write-behavior.md#placement-and-file-choice). A separate `--file` must agree.
 
+For `add-element`, `add-relationship` and `move-element`, use `--block '{"file":"model.c4","index":1}'` for top-level placement. A move to the top level uses `--unset-parent`. See [model blocks](model.md#choosing-a-model-block).
+
 ### Editing addressed imports
 
 Copy the item's `address` object from `list-imports --json` into

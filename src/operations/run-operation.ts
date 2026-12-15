@@ -111,6 +111,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     case 'addElement': {
       const m = mutation;
       const createdFqn = mutator.addElement(m.parent ?? null, {
+        block: m.block,
         name: m.id,
         kind: m.kind,
         declarationForm: m.declarationForm,
@@ -133,6 +134,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const m = mutation;
       return done(
         mutator.addRelationship(m.source, m.target, m.label, {
+          block: m.block,
           extend: m.extend,
           textPlacement: m.textPlacement,
           tagsPlacement: m.tagsPlacement,
@@ -518,7 +520,7 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     }
     case 'moveElement': {
       const m = mutation;
-      const result = mutator.moveElement(m.fqn, { parent: m.parent, file: m.file, extend: m.extend });
+      const result = mutator.moveElement(m.fqn, { block: m.block, parent: m.parent, file: m.file, extend: m.extend });
       return done(result, [`  moveElement: moved '${m.fqn}' to '${result.fqn}'`]);
     }
     case 'removeRelationship': {

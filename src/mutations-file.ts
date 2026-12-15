@@ -97,6 +97,7 @@ export interface LinkSpec {
 
 export interface AddElementMutation {
   op: 'addElement';
+  block?: BlockAddress;
   /** FQN of the parent element; absent (or empty) adds a model-level element */
   parent?: string;
   kind: string;
@@ -120,6 +121,7 @@ export interface AddElementMutation {
 
 export interface AddRelationshipMutation extends RelationshipPlacements {
   op: 'addRelationship';
+  block?: BlockAddress;
   source: string;
   target: string;
   extend?: ExtendAddress;
@@ -765,6 +767,7 @@ export interface RenameElementMutation {
 /** `moveElement` (lc4m-15.30 US-3): the library's `moveElement(fqn, { parent, file })`. */
 export interface MoveElementMutation {
   op: 'moveElement';
+  block?: BlockAddress;
   fqn: string;
   /** The new parent's FQN, or `null` for the top level of a `model` block */
   parent: string | null;
@@ -1794,7 +1797,7 @@ export const MUTATION_FIELDS = {
   addLibraryIcon: { name: reqStr, file: str },
   removeLibraryIcon: { name: str, file: str, address: json },
   renameLibraryIcon: { name: str, file: str, address: json, newName: reqStr },
-  addElement: {
+  addElement: { block: json,
     parent: str,
     kind: reqStr,
     id: reqStr,
@@ -1829,7 +1832,7 @@ export const MUTATION_FIELDS = {
   },
   removeElement: { fqn: reqStr, cascade: presence },
   renameElement: { fqn: reqStr, newName: reqStr },
-  moveElement: { fqn: reqStr, parent: reqNullStr, file: str, extend: json },
+  moveElement: { block: json, fqn: reqStr, parent: reqNullStr, file: str, extend: json },
   addKind: {
     block: json,
     type: reqStr,
@@ -1888,7 +1891,7 @@ export const MUTATION_FIELDS = {
   removeElementExtend: { fqn: reqStr, file: reqStr, occurrence: num },
   updateRelationshipExtend: { ...relationshipExtendFields, ...extendPatchFields },
   removeRelationshipExtend: relationshipExtendFields,
-  addRelationship: {
+  addRelationship: { block: json,
     source: reqStr,
     target: reqStr,
     extend: json,

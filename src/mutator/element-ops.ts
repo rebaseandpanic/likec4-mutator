@@ -9,7 +9,7 @@ import type { ParsedDocument } from '../parser/types.js';
 import { buildFqnIndex, readStrictFqnRef } from '../query/fqn.js';
 import type { ExtendElementNode } from '../query/workspace-index.js';
 import type { ExtendRelationNode } from '../query/relation-extends.js';
-import type { ExtendAddress } from '../query/types.js';
+import type { BlockAddress, ExtendAddress } from '../query/types.js';
 import {
   markdownAsString, markdownOrString, readMarkdownOrString, readTitleText, removeIndent, toSingleLine,
   unescapeKeepingSlash, type MarkdownOrString,
@@ -218,6 +218,8 @@ export interface AddElementOpts {
    * is used (see {@link LikeC4Mutator.addElement}).  Not written as text.
    */
   file?: string;
+  /** An existing model block. Supplying a parent or extension with it fails on `block`. */
+  block?: BlockAddress;
   /** Put the child inside this authored extension of its parent. */
   extend?: ExtendAddress;
 }

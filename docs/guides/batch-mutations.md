@@ -24,6 +24,8 @@ An I/O error during publication can leave some files already written.
 
 Use `block` with `addKind`, `addTag`, `addColor` and the four global adds to choose an existing [destination](write-behavior.md#placement-and-file-choice). For example, `{"op":"addTag","name":"beta","block":{"file":"spec.c4","index":1}}` selects the second specification.
 
+Top-level `addElement`, `addRelationship` and `moveElement` accept an existing model block. For example, `{"op":"moveElement","fqn":"api","parent":null,"block":{"file":"model.c4","index":1}}` moves the declaration to the second model block.
+
 ### addBlock
 
 `{"op":"addBlock","type":"views","file":"views.c4","folder":"Ops"}` appends an empty [top-level block](write-behavior.md#block-occurrences). Supply a type and an editable file. Only views accept an optional single-line folder. If the file had two views blocks, the next mutation can use `"block":{"file":"views.c4","index":2}`. Each address uses the state left by earlier mutations of this batch.

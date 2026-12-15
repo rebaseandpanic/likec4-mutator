@@ -1,5 +1,11 @@
 # Logical model
 
+## Choosing a model block
+
+`addElement(null, { name: 'api', kind: 'service', block })`, `addRelationship('api', 'db', undefined, { block })` and `moveElement('api', { parent: null, block })` accept an [address](write-behavior.md#placement-and-file-choice) such as `{ file: 'model.c4', index: 1 }`. It selects the second model block, including its scope for short names. It cannot be combined with nested placement, an extension or a parent.
+
+A move between blocks of one file transfers the declaration and its comments even if the FQN stays the same. Moving a root to its current block returns `{ changedFiles: [], fqn }`. Lifting a child to that block's top level changes its FQN and updates its references. Without an address a move that changes neither parent nor file still fails.
+
 ## Library icons
 
 `listLibraryIcons()` lists authored `likec4lib` declarations in file and source order, followed by the installed built-in names. Use `{ kind: 'custom' }` or `{ kind: 'builtin' }` to filter the list. A custom record includes its physical file, source range, and occurrence address. A shared file contributes each declaration once to the workspace. Each active project sees the same names.

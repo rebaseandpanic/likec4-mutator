@@ -603,6 +603,8 @@ export interface MoveElementTarget {
    * omitted.  Not accepted with a parent, whose declaration decides the file.
    */
   file?: string;
+  /** Select an existing model block for a top-level move. Incompatible with a parent or extension. */
+  block?: BlockAddress;
   /** Put the child inside this authored extension of its new parent. */
   extend?: ExtendAddress;
 }
@@ -1723,6 +1725,10 @@ export class LikeC4Mutator {
    *
    * @param parentFqn - FQN of the parent element, or '' / null for model level
    * @param opts      - Properties for the new element
+   * An optional `block` (CLI `--block`, batch `block`) selects a top-level model
+   * block and its scope. A parent, extension or conflicting file fails on `block`.
+   * Address errors name the offending field. Destination failures use a supplied
+   * `file`, otherwise `block`. Moving to the current top-level block changes no files.
    */
   addElement(parentFqn: string | null, opts: AddElementOpts): string {
     const placementField = elementPlacementField(readElementTextPlacement(opts.textPlacement, false));
@@ -1732,12 +1738,15 @@ export class LikeC4Mutator {
     checkStyle(opts.style, 'element', this.workspace);
     checkBodyIcon(opts.bodyIcon, this.workspace);
     checkMetadata(opts.metadata);
+    const addressed = opts.block === undefined ? undefined : checkPlacementAddress('model', opts.block,
+      { file: opts.file, nested: !!parentFqn || opts.extend !== undefined }, this.documents, this.editableScope());
     const selected = opts.extend === undefined ? undefined : this.logicalExtendPlacement(parentFqn, opts);
     if (parentFqn && opts.file !== undefined) {
       throw new InvalidWriteError('file', `'file' is accepted for a model-level element only; a child goes into the file of its parent '${parentFqn}'`);
     }
     // A root element goes to `file`, else to the default file (FR-021, D62).
-    const placement = parentFqn ? undefined : chooseBlockPlacement('model', this.editableDocuments(), opts.file);
+    const placement = parentFqn ? undefined : addressed ? addressedPlacement('model', addressed)
+      : chooseBlockPlacement('model', this.editableDocuments(), opts.file);
     const filename = selected?.address.file ?? (placement ? placement.file : this.findFileContaining(parentFqn!));
     if (!filename) {
       if (this.boundProject) throw new InvalidWriteError('parent', `no editable declaration for '${parentFqn}' in this project`);
@@ -1771,7 +1780,8 @@ export class LikeC4Mutator {
     const snapshot = this.snapshot();
     try {
       const write = () => this.applyEdit(filename, edit, 'name');
-      if (placementField) refusedOn(placementField, write);
+      if (addressed) refusedOn(destinationField(true, opts.file !== undefined, 'name'), write);
+      else if (placementField) refusedOn(placementField, write);
       else write();
       this.rejectChangedReferences(before, new Map([[filename, insertedRanges(doc.fullText, [edit])]]), fqn);
     } catch (err) {
@@ -2195,16 +2205,22 @@ export class LikeC4Mutator {
    * @param fqn    - FQN of the element to move
    * @param target - The new parent, or `null` and optionally the file, for the top level
    * @returns The new FQN and the files that changed.
+   * An optional `block` (CLI `--block`, batch `block`) selects a top-level model
+   * block and its scope. A parent, extension or conflicting file fails on `block`.
+   * Address errors name the offending field. Destination failures use a supplied
+   * `file`, otherwise `block`. Moving to the current top-level block changes no files.
    */
   moveElement(fqn: string, target: MoveElementTarget): MoveElementResult {
     if (target.extend !== undefined) checkReferenceForm(fqn, 'fqn');
-    const selected = target.extend === undefined ? undefined : this.logicalExtendPlacement(target.parent, target);
+    const selected = target.extend === undefined || target.block !== undefined ? undefined : this.logicalExtendPlacement(target.parent, target);
     const file = selected ? this.workspace.declarationName(fqn)?.file ?? null : this.findFileContaining(fqn);
     const declaration = file === null ? undefined : buildFqnIndex(this.document(file).ast).get(fqn)?.node;
     if (file === null || !declaration?.$cstNode) {
       throw new InvalidWriteError('fqn', selected ? `expected one authored declaration of '${fqn}'` : `no element '${fqn}' is declared in a loaded file`);
     }
     const parent = target.parent;
+    const addressed = target.block === undefined ? undefined : checkPlacementAddress('model', target.block,
+      { file: target.file, nested: parent !== null || target.extend !== undefined }, this.documents, this.editableScope());
     if (parent !== null && target.file !== undefined) {
       throw new InvalidWriteError('file', `'file' is accepted for a move to the top level only; under '${parent}' the element goes into the file of its declaration`);
     }
@@ -2218,7 +2234,7 @@ export class LikeC4Mutator {
       if (parentFile === null) throw new InvalidWriteError('parent', `no element '${parent}' is declared in a loaded file`);
       destination = parentFile;
     } else {
-      destination = target.file ?? file;
+      destination = addressed?.file ?? target.file ?? file;
     }
     this.requireEditable(file, 'fqn');
     if (selected) {
@@ -2230,7 +2246,9 @@ export class LikeC4Mutator {
     const oldParent = dot === -1 ? null : fqn.slice(0, dot);
     const field = parent === null && target.file !== undefined ? 'file' : 'parent';
     if (selected && declaration.$container === selected.block.node.body) return { fqn, changedFiles: [] };
-    if (!selected && parent === oldParent && destination === file) {
+    const syntaxField = destinationField(!!addressed, target.file !== undefined, field);
+    if (addressed && declaration.$container === addressed.node) return { fqn, changedFiles: [] };
+    if (!selected && !addressed && parent === oldParent && destination === file) {
       throw new InvalidWriteError(field, `moving '${fqn}' there changes neither its parent nor its file`);
     }
     const name = fqn.slice(dot + 1);
@@ -2246,7 +2264,7 @@ export class LikeC4Mutator {
       const [relative] = relativeValues(declaration);
       if (relative) {
         throw new InvalidWriteError(
-          field,
+          syntaxField,
           `the ${relative.kind} '${relative.value}' at '${file}:${this.position(file, relative.offset).line}' is resolved relative to '${file}' ` +
             `and would point elsewhere from '${destination}'`,
         );
@@ -2269,7 +2287,7 @@ export class LikeC4Mutator {
       const parentNode = buildFqnIndex(destinationDoc.ast).get(parent)!.node;
       inserts = BodyInsertions.forDeclaration(parentNode, destinationDoc.fullText, getNodeIndent(parentNode, destinationDoc.fullText));
     } else if (!selected) {
-      const placement = chooseBlockPlacement('model', this.editableDocuments(), destination);
+      const placement = addressed ? addressedPlacement('model', addressed) : chooseBlockPlacement('model', this.editableDocuments(), destination);
       const block = placement.block as { $cstNode?: Parameters<typeof BodyInsertions.forBlock>[0] } | undefined;
       if (block?.$cstNode) inserts = BodyInsertions.forBlock(block.$cstNode, destinationDoc.fullText, getNodeIndent(block, destinationDoc.fullText));
     }
@@ -2283,7 +2301,7 @@ export class LikeC4Mutator {
     }
     if (!sameFile) edits.set(file, [cutEdit]);
 
-    const changedFiles = this.rewriteReferences(sigma, edits, { field, action: `moving '${fqn}' to '${newFqn}'` }, {
+    const changedFiles = this.rewriteReferences(sigma, edits, { field, syntaxField, action: `moving '${fqn}' to '${newFqn}'` }, {
       file,
       offset: declaration.$cstNode.offset,
       end: declaration.$cstNode.end,
@@ -3264,6 +3282,10 @@ export class LikeC4Mutator {
    * @param target - Target element identifier
    * @param label  - Optional relationship label
    * @param opts   - Optional property bag
+   * An optional `block` (CLI `--block`, batch `block`) selects a top-level model
+   * block and its scope. A parent, extension or conflicting file fails on `block`.
+   * Address errors name the offending field. Destination failures use a supplied
+   * `file`, otherwise `block`. Moving to the current top-level block changes no files.
    */
   addRelationship(
     source: string,
@@ -3286,6 +3308,8 @@ export class LikeC4Mutator {
       placement?: 'top' | 'nested';
       /** The loaded file of a `top` relationship (FR-021 default when absent) */
       file?: string;
+      /** Choose the top-level model scope of both endpoints. */
+      block?: BlockAddress;
       /** Put an implicit-source relationship in this authored extension of its source element. */
       extend?: ExtendAddress;
       /** Accept that an existing `extend a -> b` block of the same identity applies to the new relationship (D83) */
@@ -3319,20 +3343,22 @@ export class LikeC4Mutator {
     }
     checkTags(opts?.tags, this.workspace);
     checkStyle(opts?.style, 'relationship', this.workspace);
-    const { placement: _placement, file: _file, shared: _shared, extend: _extend, ...written } = opts ?? {};
+    const addressed = opts?.block === undefined ? undefined : checkPlacementAddress('model', opts.block,
+      { file: opts.file, nested: placementKind === 'nested' || address !== undefined }, this.documents, this.editableScope());
+    const { placement: _placement, file: _file, shared: _shared, extend: _extend, block: _block, ...written } = opts ?? {};
     if (address !== undefined) {
       const selected = selectAuthoredElementExtend(this.workspace, this.documents, this.editableFiles, source, address, 'source', 'extend');
       this.addImplicitRelationshipInExtend(source, target, label, written, selected, opts?.shared === true);
       return;
     }
     // `file`, else the default file (FR-021, D62): its first `model` block, else a new one.
-    const placement = placementKind === 'top'
+    const placement = addressed ? addressedPlacement('model', addressed) : placementKind === 'top'
       ? chooseBlockPlacement('model', this.editableDocuments(), opts?.file)
       : chooseBlockPlacement('model', this.documents, undefined);
     const filename = placement.file;
     const doc = this.document(filename);
     // The endpoints link from the top level of the chosen model block, as LikeC4 links them.
-    const sourceRef = this.resolveWritten(doc, filename, source, 'source', { model: 0 });
+    const sourceRef = this.resolveWritten(doc, filename, source, 'source', { model: addressed?.index ?? 0 });
     const sourceFqn = sourceRef.fqn;
     const sourceFile = placementKind === 'nested' ? this.findFileContaining(sourceFqn) : filename;
     if (sourceFile === null) throw new InvalidWriteError('source', 'a nested relationship needs a local source declaration');
@@ -3342,7 +3368,7 @@ export class LikeC4Mutator {
     const resolver = new DocumentReferenceResolver(sourceDoc.ast, this.workspace);
     const targetRef = sourceNode && this.boundProject
       ? resolver.resolveInputInModel(target, sourceNode)
-      : this.resolveWritten(doc, filename, target, 'target', { model: 0 });
+      : this.resolveWritten(doc, filename, target, 'target', { model: addressed?.index ?? 0 });
     if (!targetRef) throw new InvalidWriteError('target', `'${target}' does not resolve inside the body of '${sourceFqn}'`);
     const targetFqn = targetRef.fqn;
     // LikeC4 rejects a relationship between an element and itself or one of
@@ -3359,7 +3385,7 @@ export class LikeC4Mutator {
     }
     if (placementKind === 'top') {
       if (!opts?.shared) this.rejectExtendedIdentity(sourceFqn, targetFqn, this.newRelationTitle(doc, label), opts?.kind, opts?.bidirectional === true);
-      refusedOn('file', () => this.applyEdit(filename, addRelationshipEdit(doc, sourceRef.spelling, targetRef.spelling, label, written, placement)));
+      refusedOn(destinationField(!!addressed, opts?.file !== undefined, 'file'), () => this.applyEdit(filename, addRelationshipEdit(doc, sourceRef.spelling, targetRef.spelling, label, written, placement)));
       return;
     }
     if (!sourceNode) throw new Error(`Internal error: no declaration of '${sourceFqn}'`);
@@ -9316,7 +9342,7 @@ export class LikeC4Mutator {
   private rewriteReferences(
     sigma: Substitution,
     declarationEdits: ReadonlyMap<string, readonly TextEdit[]>,
-    write: { field: string; action: string },
+    write: { field: string; action: string; syntaxField?: string },
     moved?: ElementMovePlan,
   ): string[] {
     const catalogue = this.referenceCatalogue();
@@ -9436,7 +9462,7 @@ export class LikeC4Mutator {
 
     const state = this.snapshot();
     try {
-      refusedOn(write.field, () => step(edits));
+      refusedOn(write.syntaxField ?? write.field, () => step(edits));
       if (moved) {
         const declaration = buildFqnIndex(parsed.get(moved.destination)!.ast).get(moved.fqn)?.node.$cstNode;
         if (!declaration) {
@@ -9513,7 +9539,7 @@ export class LikeC4Mutator {
           const form = writtenForm(old.entry, catalogue, now.entry, current, sigma, (t) => fullText(t, sigma, instanceElement),
             original && (candidate => sameReferenceLocation(original, candidate, carryDeclaration!)), authored !== undefined);
           if (!form) {
-            if (original) throw projectReferenceError(this.boundProject!.id, write.field, old.entry);
+            if (original) throw projectReferenceError(this.boundProject!.id, old.entry.importBinding ? write.syntaxField ?? write.field : write.field, old.entry);
             throw new InvalidWriteError(
               write.field,
               `${write.action}: the ${old.role} '${old.text}' at '${old.file}:${old.entry.line}' cannot be rewritten — ` +
@@ -9524,7 +9550,7 @@ export class LikeC4Mutator {
           if (authored && form.edits.length > 0) sites.set(old, now.entry);
           addEditGroup(passEdits, now.file, form.edits);
         }
-        refusedOn(write.field, () => step(passEdits));
+        refusedOn(write.syntaxField ?? write.field, () => step(passEdits));
       }
       const carry = this.boundProject && currentCopyLocations();
       const exact = carry && carryMovedDeclarations(carry, movedDeclarations);
@@ -9560,7 +9586,7 @@ export class LikeC4Mutator {
         substitute: sigma,
       };
       const verifyStaged = authored ? authored.verify : this.boundProject ? verify : undefined;
-      const changedFiles = refusedOn(write.field, () => this.applyEditGroups(composed, write.field, movedDeclarations, verifyStaged, undefined, authoredCheck));
+      const changedFiles = refusedOn(write.syntaxField ?? write.field, () => this.applyEditGroups(composed, write.field, movedDeclarations, verifyStaged, undefined, authoredCheck));
       if (!this.boundProject && !authored) verify(this.referenceSnapshot(), this.referenceCatalogue(), this.documents, this.workspace, this.deployments);
       return changedFiles;
     } catch (err) {
