@@ -70,6 +70,8 @@ For bound elements, `inferTechnologyFromIcon` defaults to `true`. If technology 
 
 ## Writing
 
+`addKind`, `addTag` and `addColor` accept an existing [block address](write-behavior.md#placement-and-file-choice). For example, `mutator.addTag('beta', { block: { file: 'spec.c4', index: 1 } })` appends to the second specification in that file.
+
 Kinds and tags are declared and their defaults changed with their own calls:
 
 ```typescript

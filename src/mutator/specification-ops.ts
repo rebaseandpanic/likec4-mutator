@@ -2,6 +2,7 @@ import { AstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import type { SpecificationDeclarationType } from '../parser/grammar.js';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
+import type { BlockAddress } from '../query/types.js';
 import { BodyInsertions } from './body-layout.js';
 import {
   elementStyleEntries, escapeString, formatLinkUrl, formatTag, generateStyleBlock,
@@ -24,6 +25,8 @@ export interface KindLink {
 
 export interface AddTagOpts {
   file?: string;
+  /** Select an existing specification block by file and zero-based index. */
+  block?: BlockAddress;
   color?: string;
 }
 
@@ -35,6 +38,8 @@ export interface UpdateTagPatch {
 export interface AddKindOpts {
   /** The loaded file whose first `specification` block takes the kind; FR-021 default when absent */
   file?: string;
+  /** Select an existing specification block by file and zero-based index. */
+  block?: BlockAddress;
   title?: TextInput;
   /** Element and deployment node kinds only (LikeC4's grammar has no relationship kind summary) */
   summary?: TextInput;

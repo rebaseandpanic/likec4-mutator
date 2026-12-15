@@ -214,7 +214,7 @@ const { predicateGroups, styles } = mutator.getGlobals();
 
 ## Global block
 
-The definitions of `global { }` blocks are written by name. Four adds write a new definition at the end of the first `global` block of the chosen file and return `{ changedFiles }`:
+The four global adds return `{ changedFiles }` and use the first global block of the chosen file by default. Pass an existing [block address](write-behavior.md#placement-and-file-choice) to append elsewhere. For example, `mutator.addGlobalStyle('hot', { targets: '*', style: { color: 'red' } }, { block: { file: 'globals.c4', index: 1 } })` selects the second global block.
 
 - `addGlobalPredicateGroup(name, predicates, opts?)` — `predicateGroup <name> { … }` with `include` / `exclude` rules (`{ kind, expression }`), checked as predicates of an element view;
 - `addGlobalDynamicPredicateGroup(name, predicates, opts?)` — `dynamicPredicateGroup <name> { … }` with `include` rules, checked as predicates of a dynamic view;

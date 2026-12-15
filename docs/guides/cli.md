@@ -187,6 +187,8 @@ Standalone writes default to in-place. Select the editable project with `--proje
 
 The fields of each operation are described in [Batch mutations format](batch-mutations.md#batch-mutations-format); `likec4-mutator <command> --help` lists the flags of a command.
 
+`add-kind`, `add-tag`, `add-color` and the four `add-global-*` commands accept `--block '{"file":"spec.c4","index":1}'` to select the second [block of the required type](write-behavior.md#placement-and-file-choice). A separate `--file` must agree.
+
 ### Editing addressed imports
 
 Copy the item's `address` object from `list-imports --json` into

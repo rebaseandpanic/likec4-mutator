@@ -45,10 +45,19 @@ Shared contributions remain available for reads. An explicit file or a structura
 destination outside the editable set raises an `InvalidWriteError`. If any destination
 in a multi-file edit is ineligible, the entire edit is rejected before publishing changes.
 
+To override the defaults below, pass `block: { file, index }` on a supported write. It selects an existing editable occurrence of the required type. The index starts at zero. An invalid address fails on `block` or its fields. A different `file`, a conflicting views folder or a nested destination fails on `block`. The operation checks names and references in the selected scope and keeps its usual rules for previously unresolved references. Destination errors such as damaged syntax use `file` when supplied separately and `block` otherwise. Content errors retain their own fields.
+
+| Writes with an explicit `block` | Destination |
+| --- | --- |
+| `addKind`, `addTag`, `addColor` | End of the selected `specification` |
+| `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup`, `addGlobalStyle`, `addGlobalStyleGroup` | End of the selected `global`, with that file's imports |
+
+Without an address the defaults are as follows.
+
 | Write | With `file` | Without `file` |
 | --- | --- | --- |
 | model-level `addElement`, top-level `addRelationship` | the first `model` block of that file, else a new one at its end | the default file for a `model` block |
-| `addKind`, `addTag` | the first `specification` block of that file, else a new one | the default file for a `specification` block |
+| `addKind`, `addTag`, `addColor` | the first `specification` block of that file, else a new one | the default file for a `specification` block |
 | `addView` | the first `views` block of that file, else a new one; with `folder`, the first block of that file with the folder, else a new one | the default file for a `views` block; with `folder`, the block of that folder in it, else a new one |
 | `updateView` with `folder` | — | the first `views` block of the view's own file with that folder, else a new one at its end; `updateView` never changes a view's file (`moveView` does) |
 | `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup`, `addGlobalStyle`, `addGlobalStyleGroup` | the first `global` block of that file, else a new one | the default file for a `global` block |

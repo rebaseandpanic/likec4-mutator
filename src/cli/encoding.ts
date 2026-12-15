@@ -334,7 +334,7 @@ export function normalizeWriteFileSelectors(mutation: Mutation, separator: strin
   if ('extend' in normalized && normalized.extend) {
     normalized.extend = { ...normalized.extend, file: canonical(normalized.extend.file) };
   }
-  if ('block' in normalized) normalized.block = { ...normalized.block, file: canonical(normalized.block.file) };
+  if ('block' in normalized && normalized.block) normalized.block = { ...normalized.block, file: canonical(normalized.block.file) };
   if ('position' in normalized && normalized.position) {
     normalized.position = { ...normalized.position, file: canonical(normalized.position.file) };
   }
@@ -445,7 +445,7 @@ export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, e
  * `mutationFieldPath`).  Other errors are returned unchanged.
  */
 export function asFlagError(err: unknown, op: Mutation['op'], flags: readonly FieldFlag[], options: Readonly<Record<string, unknown>>): unknown {
-  const flagPath = (path: string) => op === 'removeBlock' && path.startsWith('$.block.') ? '$.block' : path;
+  const flagPath = (path: string) => (op === 'removeBlock' || flags.some(f => f.field === 'block' && !f.required)) && path.startsWith('$.block.') ? '$.block' : path;
   if (err instanceof MutationsFileError) return new Error(rejectionText(flags, options, flagPath(err.path), err.detail));
   if (err instanceof InvalidWriteError) {
     return new Error(rejectionText(flags, options, flagPath(mutationFieldPath(op, COMMAND_ROOT, err.field)), writeErrorDetail(op, err, options.extend !== undefined)));

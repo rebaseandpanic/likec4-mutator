@@ -256,11 +256,11 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     }
     case 'addGlobalPredicateGroup': {
       const m = mutation;
-      return done(mutator.addGlobalPredicateGroup(m.name, m.predicates, { ...(m.file !== undefined && { file: m.file }) }));
+      return done(mutator.addGlobalPredicateGroup(m.name, m.predicates, { file: m.file, block: m.block }));
     }
     case 'addGlobalDynamicPredicateGroup': {
       const m = mutation;
-      return done(mutator.addGlobalDynamicPredicateGroup(m.name, m.predicates, { ...(m.file !== undefined && { file: m.file }) }));
+      return done(mutator.addGlobalDynamicPredicateGroup(m.name, m.predicates, { file: m.file, block: m.block }));
     }
     case 'addGlobalStyle': {
       const m = mutation;
@@ -268,13 +268,13 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
         mutator.addGlobalStyle(
           m.name,
           { targets: m.targets, ...(m.style !== undefined && { style: m.style }), ...(m.notation !== undefined && { notation: m.notation }) },
-          { ...(m.file !== undefined && { file: m.file }) },
+          { file: m.file, block: m.block },
         ),
       );
     }
     case 'addGlobalStyleGroup': {
       const m = mutation;
-      return done(mutator.addGlobalStyleGroup(m.name, m.styles, { ...(m.file !== undefined && { file: m.file }) }));
+      return done(mutator.addGlobalStyleGroup(m.name, m.styles, { file: m.file, block: m.block }));
     }
     case 'updateGlobalStyle': {
       const m = mutation;
@@ -482,8 +482,8 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       return done(mutator.updateTag(name, { color }), [`  updateTag: changed the color of the tag '${name}'`]);
     }
     case 'addColor': {
-      const { name, value, file } = mutation;
-      return done(mutator.addColor(name, value, file !== undefined ? { file } : {}), [`  addColor: declared the color '${name}'`]);
+      const { name, value, file, block } = mutation;
+      return done(mutator.addColor(name, value, { file, block }), [`  addColor: declared the color '${name}'`]);
     }
     case 'updateColor': {
       const { name, value } = mutation;

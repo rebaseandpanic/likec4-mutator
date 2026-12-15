@@ -244,6 +244,33 @@ export function blockAt<B extends TopLevelBlockNode>(
 }
 
 /**
+ * Resolve an explicit destination after the operation's ordinary input checks.
+ * Batch shape validation comes first. Check the address shape, loaded file,
+ * editability and index before comparing selectors. Then the caller checks
+ * scope, hierarchy, identity and capture in this block and writes there.
+ * An address never creates a block.
+ */
+export function checkPlacementAddress<B extends TopLevelBlockNode = TopLevelBlockNode>(
+  type: BlockType, block: BlockAddress, selectors: { file?: string; folder?: string | null; nested?: boolean },
+  documents: ReadonlyMap<string, ParsedDocument>, editable: EditableScope | undefined,
+): ResolvedBlock<B> {
+  const resolved = blockAt<B & { folder?: string }>(type, block, documents, editable);
+  if (selectors.file !== undefined && selectors.file !== resolved.file) {
+    throw new InvalidWriteError('block', 'the block and file must name the same file');
+  }
+  if (type === 'views' && selectors.folder !== undefined && viewsFolder(selectors.folder) !== viewsFolder(resolved.node.folder)) {
+    throw new InvalidWriteError('block', 'the folder must match the addressed views block');
+  }
+  if (selectors.nested) throw new InvalidWriteError('block', 'a top-level block cannot select a nested destination');
+  return resolved;
+}
+
+/** Attribute destination failures to the explicit file, then the address, preserving the original field otherwise. */
+export function destinationField(addressed: boolean, fileGiven: boolean, released: string): string {
+  return addressed ? fileGiven ? 'file' : 'block' : released;
+}
+
+/**
  * The placement that appends a construct at the end of the addressed block
  * `resolved` — the shape {@link chooseBlockPlacement} returns for an existing
  * block, so {@link blockInsertEdit} writes it the same way.  An address

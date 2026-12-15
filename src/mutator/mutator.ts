@@ -350,7 +350,7 @@ import {
   insertHopEdits, removeHopEdits, renderViewChain, survivingHopKinds, type ViewChainAddress, type ViewChainFirstSegmentSpec,
   type ViewChainSegmentAddress, type ViewChainSegmentSpec, type ViewChainSpec,
 } from './chain-ops.js';
-import { blockAt, blockInsertEdit, chooseBlockPlacement, emptyBlockEdit, topLevelBlocks, viewsBlockByFolder, viewsFolder, type BlockPlacement, type TopLevelBlockNode } from './block-placement.js';
+import { addressedPlacement, checkPlacementAddress, destinationField, blockAt, blockInsertEdit, chooseBlockPlacement, emptyBlockEdit, topLevelBlocks, viewsBlockByFolder, viewsFolder, type BlockPlacement, type TopLevelBlockNode } from './block-placement.js';
 import {
   addGlobalRuleEdits,
   checkGlobalDefinition,
@@ -1454,6 +1454,11 @@ export class LikeC4Mutator {
     return { changedFiles: refusedOn('block', () => this.applyEditGroups(groups, 'block', undefined, verify)) };
   }
 
+  private additionPlacement(type: 'specification' | 'global', file?: string, block?: BlockAddress): BlockPlacement {
+    if (block === undefined) return chooseBlockPlacement(type, this.editableDocuments(), file);
+    return addressedPlacement(type, checkPlacementAddress(type, block, { file }, this.documents, this.editableScope()));
+  }
+
   private editableScope() {
     return this.editableFiles && { files: this.editableFiles, project: this.boundProject?.id };
   }
@@ -2359,6 +2364,9 @@ export class LikeC4Mutator {
    *  - on `summary`: a summary for a relationship kind;
    *  - on `tags[i]` / `links[i].url`: an undeclared tag, an invalid link;
    *  - on `file`: a file that is not loaded.
+   * With `opts.block` (batch `block`, CLI `--block`), append to that existing block.
+   * Invalid addresses fail on `block` or its fields. A conflicting file fails on
+   * `block`. Destination syntax errors use `file` if supplied, otherwise `block`.
    */
   addKind(type: KindType, name: string, opts: AddKindOpts = {}): SpecificationWriteResult {
     checkKindType(type);
@@ -2367,12 +2375,12 @@ export class LikeC4Mutator {
     }
     this.rejectDeclaredName(type, name);
     this.checkKindDefaults(type, opts, false);
-    const placement = chooseBlockPlacement('specification', this.editableDocuments(), opts.file);
+    const placement = this.additionPlacement('specification', opts.file, opts.block);
     const doc = this.document(placement.file);
     const edit = blockInsertEdit('specification', doc, placement, (indent) =>
       indent + generateKind(type, name, opts, indent, lineEndingOf(doc.fullText)),
     );
-    return this.writeSpecification(new Map([[placement.file, [edit]]]), 'name');
+    return this.writeSpecification(new Map([[placement.file, [edit]]]), 'name', destinationField(opts.block !== undefined, opts.file !== undefined, 'name'));
   }
 
   /**
@@ -2449,6 +2457,9 @@ export class LikeC4Mutator {
    * LikeC4's grammar does not accept for a tag, or a tag declared in a
    * loaded file; on `file`, a file that is not loaded; on `color`, an invalid
    * color literal or reference.
+   * With `opts.block` (batch `block`, CLI `--block`), append to that existing block.
+   * Invalid addresses fail on `block` or its fields. A conflicting file fails on
+   * `block`. Destination syntax errors use `file` if supplied, otherwise `block`.
    */
   addTag(name: string, opts: AddTagOpts = {}): SpecificationWriteResult {
     if (!isSpecificationName('tag', name)) {
@@ -2456,9 +2467,9 @@ export class LikeC4Mutator {
     }
     this.rejectDeclaredName('tag', name);
     const color = opts.color === undefined ? undefined : checkTagColor(opts.color, this.workspace);
-    const placement = chooseBlockPlacement('specification', this.editableDocuments(), opts.file);
+    const placement = this.additionPlacement('specification', opts.file, opts.block);
     const edit = blockInsertEdit('specification', this.document(placement.file), placement, (indent) => indent + generateTag(name, color));
-    return this.writeSpecification(new Map([[placement.file, [edit]]]), 'name');
+    return this.writeSpecification(new Map([[placement.file, [edit]]]), 'name', destinationField(opts.block !== undefined, opts.file !== undefined, 'name'));
   }
 
   /** Edit a tag's optional color in its declaring file; `null` clears it. */
@@ -2469,14 +2480,19 @@ export class LikeC4Mutator {
     return this.writeSpecification(new Map([[file, edits]]), 'color');
   }
 
-  /** Add a named color to a loaded specification, using the normal placement rules. */
-  addColor(name: string, value: string, opts: { file?: string } = {}): SpecificationWriteResult {
+  /**
+   * Add a named color to a loaded specification.
+   * With `opts.block` (batch `block`, CLI `--block`), append to that existing block.
+   * Invalid addresses fail on `block` or its fields. A conflicting file fails on
+   * `block`. Destination syntax errors use `file` if supplied, otherwise `block`.
+   */
+  addColor(name: string, value: string, opts: { file?: string; block?: BlockAddress } = {}): SpecificationWriteResult {
     this.checkColorName(name);
     this.rejectDeclaredName('color', name);
     const literal = checkColorLiteral(value);
-    const placement = chooseBlockPlacement('specification', this.editableDocuments(), opts.file);
+    const placement = this.additionPlacement('specification', opts.file, opts.block);
     const edit = blockInsertEdit('specification', this.document(placement.file), placement, (indent) => `${indent}color ${name} ${literal}`);
-    return this.writeSpecification(new Map([[placement.file, [edit]]]), 'value');
+    return this.writeSpecification(new Map([[placement.file, [edit]]]), 'value', destinationField(opts.block !== undefined, opts.file !== undefined, 'value'));
   }
 
   /** Update the literal of a named color in its declaring file. */
@@ -2791,9 +2807,9 @@ export class LikeC4Mutator {
   }
 
   /** Apply the edit groups of a specification write atomically; a refused edit is an `InvalidWriteError` on `field`. */
-  private writeSpecification(edits: Map<string, TextEdit[]>, field: string): SpecificationWriteResult {
+  private writeSpecification(edits: Map<string, TextEdit[]>, field: string, syntaxField = field): SpecificationWriteResult {
     let changedFiles: string[] = [];
-    refusedOn(field, () => {
+    refusedOn(syntaxField, () => {
       changedFiles = this.applyEditGroups(edits, field);
     });
     return { changedFiles };
@@ -5142,9 +5158,12 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `name` (not one identifier, or used by a
    *   predicate group or dynamic predicate group), `predicates` (none: LikeC4
    *   drops an empty group), `predicates[i].*`, `file`
+   * With `opts.block` (batch `block`, CLI `--block`), append to that existing block.
+   * Invalid addresses fail on `block` or its fields. A conflicting file fails on
+   * `block`. Destination syntax errors use `file` if supplied, otherwise `block`.
    */
-  addGlobalPredicateGroup(name: string, predicates: ViewRuleText[], opts: { file?: string } = {}): GlobalWriteResult {
-    return this.addGlobalDefinition({ type: 'predicateGroup', name, predicates }, opts.file);
+  addGlobalPredicateGroup(name: string, predicates: ViewRuleText[], opts: { file?: string; block?: BlockAddress } = {}): GlobalWriteResult {
+    return this.addGlobalDefinition({ type: 'predicateGroup', name, predicates }, opts.file, opts.block);
   }
 
   /**
@@ -5154,9 +5173,12 @@ export class LikeC4Mutator {
    * `exclude` there), referenced by a dynamic view's `global predicate`.
    *
    * @throws {InvalidWriteError} on `name`, `predicates`, `predicates[i].*` (an `exclude` on `predicates[i].kind`), `file`
+   * With `opts.block` (batch `block`, CLI `--block`), append to that existing block.
+   * Invalid addresses fail on `block` or its fields. A conflicting file fails on
+   * `block`. Destination syntax errors use `file` if supplied, otherwise `block`.
    */
-  addGlobalDynamicPredicateGroup(name: string, predicates: ViewRuleText[], opts: { file?: string } = {}): GlobalWriteResult {
-    return this.addGlobalDefinition({ type: 'dynamicPredicateGroup', name, predicates }, opts.file);
+  addGlobalDynamicPredicateGroup(name: string, predicates: ViewRuleText[], opts: { file?: string; block?: BlockAddress } = {}): GlobalWriteResult {
+    return this.addGlobalDefinition({ type: 'dynamicPredicateGroup', name, predicates }, opts.file, opts.block);
   }
 
   /**
@@ -5170,10 +5192,13 @@ export class LikeC4Mutator {
    *   global style or style group), `targets` (none, or not one list of
    *   element expressions resolving in the global scope), `style.<field>`,
    *   `notation`, `file`
+   * With `opts.block` (batch `block`, CLI `--block`), append to that existing block.
+   * Invalid addresses fail on `block` or its fields. A conflicting file fails on
+   * `block`. Destination syntax errors use `file` if supplied, otherwise `block`.
    */
-  addGlobalStyle(name: string, style: GlobalStyleSpec, opts: { file?: string } = {}): GlobalWriteResult {
+  addGlobalStyle(name: string, style: GlobalStyleSpec, opts: { file?: string; block?: BlockAddress } = {}): GlobalWriteResult {
     if (typeof style !== 'object' || style === null) throw new InvalidWriteError('targets', `${JSON.stringify(style)} is not a global style`);
-    return this.addGlobalDefinition({ type: 'style', name, targets: style.targets, ...(style.style !== undefined && { style: style.style }), ...(style.notation !== undefined && { notation: style.notation }) }, opts.file);
+    return this.addGlobalDefinition({ type: 'style', name, targets: style.targets, ...(style.style !== undefined && { style: style.style }), ...(style.notation !== undefined && { notation: style.notation }) }, opts.file, opts.block);
   }
 
   /**
@@ -5182,9 +5207,12 @@ export class LikeC4Mutator {
    * view `style` rule written in the global scope.
    *
    * @throws {InvalidWriteError} on `name`, `styles` (none: LikeC4 drops an empty group), `styles[i].*`, `file`
+   * With `opts.block` (batch `block`, CLI `--block`), append to that existing block.
+   * Invalid addresses fail on `block` or its fields. A conflicting file fails on
+   * `block`. Destination syntax errors use `file` if supplied, otherwise `block`.
    */
-  addGlobalStyleGroup(name: string, styles: StyleRuleSpec[], opts: { file?: string } = {}): GlobalWriteResult {
-    return this.addGlobalDefinition({ type: 'styleGroup', name, styles }, opts.file);
+  addGlobalStyleGroup(name: string, styles: StyleRuleSpec[], opts: { file?: string; block?: BlockAddress } = {}): GlobalWriteResult {
+    return this.addGlobalDefinition({ type: 'styleGroup', name, styles }, opts.file, opts.block);
   }
 
   /**
@@ -5841,13 +5869,13 @@ export class LikeC4Mutator {
   }
 
   /** Check and write the new definition `spec` into the `global` block chosen for `file` (P10). */
-  private addGlobalDefinition(spec: GlobalDefinitionSpec, file: string | undefined): GlobalWriteResult {
+  private addGlobalDefinition(spec: GlobalDefinitionSpec, file: string | undefined, block?: BlockAddress): GlobalWriteResult {
     checkGlobalName(spec.type, spec.name, this.globals);
-    const placement = chooseBlockPlacement('global', this.editableDocuments(), file);
+    const placement = this.additionPlacement('global', file, block);
     const doc = this.document(placement.file);
     checkGlobalDefinition(spec, (placement.block ?? doc.ast) as ViewAstNode, this.globals, this.viewResolver(), this.workspace);
     const edit = blockInsertEdit('global', doc, placement, (indent) => generateGlobalDefinition(indent, spec));
-    this.writeViewEdits(placement.file, [edit], new Set(), 'name');
+    this.writeViewEdits(placement.file, [edit], new Set(), 'name', undefined, undefined, destinationField(block !== undefined, file !== undefined, 'name'));
     return { changedFiles: [placement.file] };
   }
 
@@ -6689,13 +6717,13 @@ export class LikeC4Mutator {
    */
   private writeViewEdits(
     file: string, edits: TextEdit[], removed: ReadonlySet<object>, field: string,
-    pairing?: PairingOptions, validateCandidate?: () => PairingOptions,
+    pairing?: PairingOptions, validateCandidate?: () => PairingOptions, syntaxField = field,
   ): void {
     const doc = this.document(file);
     const before = this.referenceSnapshot(removed);
     const snapshot = this.snapshot();
     try {
-      refusedOn(field, () => this.applyEditsToFile(file, edits, field));
+      refusedOn(syntaxField, () => this.applyEditsToFile(file, edits, field));
       const copies = this.boundProject ? copiedFileRanges(doc.fullText, edits) : undefined;
       const options = validateCandidate?.() ?? pairing;
       this.rejectChangedReferences(

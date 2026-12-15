@@ -28,7 +28,7 @@ import { checkLogicalRelationshipEndpoint, checkRelationshipExtendPlacement, che
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
-import type { BlockType, DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
+import type { BlockAddress, BlockType, DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
 import {
@@ -342,6 +342,7 @@ export interface AddGlobalPredicateGroupMutation {
   /** `include` / `exclude` rules */
   predicates: ViewRuleText[];
   file?: string;
+  block?: BlockAddress;
 }
 
 export interface AddGlobalDynamicPredicateGroupMutation {
@@ -350,6 +351,7 @@ export interface AddGlobalDynamicPredicateGroupMutation {
   /** `include` rules */
   predicates: ViewRuleText[];
   file?: string;
+  block?: BlockAddress;
 }
 
 export interface AddGlobalStyleMutation {
@@ -359,6 +361,7 @@ export interface AddGlobalStyleMutation {
   style?: ElementStyle;
   notation?: TextInput;
   file?: string;
+  block?: BlockAddress;
 }
 
 export interface AddGlobalStyleGroupMutation {
@@ -367,6 +370,7 @@ export interface AddGlobalStyleGroupMutation {
   /** `style` rules */
   styles: StyleRuleSpec[];
   file?: string;
+  block?: BlockAddress;
 }
 
 export interface UpdateGlobalStyleMutation {
@@ -660,6 +664,7 @@ export interface AddKindMutation {
   type: KindTypeName;
   name: string;
   file?: string;
+  block?: BlockAddress;
   title?: TextInput;
   /** Element and deployment node kinds only */
   summary?: TextInput;
@@ -693,6 +698,7 @@ export interface AddTagMutation {
   op: 'addTag';
   name: string;
   file?: string;
+  block?: BlockAddress;
   color?: string;
 }
 
@@ -707,6 +713,7 @@ export interface AddColorMutation {
   name: string;
   value: string;
   file?: string;
+  block?: BlockAddress;
 }
 
 export interface UpdateColorMutation {
@@ -939,7 +946,7 @@ export type UpdateDeploymentExtendMutation = { op: 'updateDeploymentExtend' } & 
 
 export type Mutation =
   | { op: 'addBlock'; type: BlockType; file: string; folder?: string }
-  | { op: 'removeBlock'; type: BlockType; block: import('./query/types.js').BlockAddress }
+  | { op: 'removeBlock'; type: BlockType; block: BlockAddress }
   | ({ op: 'addImport' } & AddImportOptions)
   | ({ op: 'updateImport'; patch: ImportPatch } & UpdateImportSelector)
   | ({ op: 'removeImport' } & RemoveImportSelector)
@@ -1824,6 +1831,7 @@ export const MUTATION_FIELDS = {
   renameElement: { fqn: reqStr, newName: reqStr },
   moveElement: { fqn: reqStr, parent: reqNullStr, file: str, extend: json },
   addKind: {
+    block: json,
     type: reqStr,
     name: reqStr,
     file: str,
@@ -1850,11 +1858,11 @@ export const MUTATION_FIELDS = {
     notation: nullText,
     multiple: nullBool,
   },
-  addTag: { name: reqStr, file: str, color: str },
+  addTag: { name: reqStr, file: str, block: json, color: str },
   addBlock: { type: reqStr, file: reqStr, folder: str },
   removeBlock: { type: reqStr, block: reqJson },
   updateTag: { name: reqStr, color: reqNullStr },
-  addColor: { name: reqStr, value: reqStr, file: str },
+  addColor: { name: reqStr, value: reqStr, file: str, block: json },
   updateColor: { name: reqStr, value: reqStr },
   removeColor: { name: reqStr },
   renameKind: { type: reqStr, name: reqStr, newName: reqStr },
@@ -2070,10 +2078,10 @@ export const MUTATION_FIELDS = {
   addViewsBlockStyleTarget: { block: reqJson, style: reqJson, target: reqStr, before: json },
   updateViewsBlockStyleTarget: { block: reqJson, address: reqJson, target: reqStr },
   removeViewsBlockStyleTarget: { block: reqJson, address: reqJson },
-  addGlobalPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
-  addGlobalDynamicPredicateGroup: { name: reqStr, predicates: reqJson, file: str },
-  addGlobalStyle: { name: reqStr, targets: reqStr, style: json, notation: text, file: str },
-  addGlobalStyleGroup: { name: reqStr, styles: reqJson, file: str },
+  addGlobalPredicateGroup: { name: reqStr, predicates: reqJson, file: str, block: json },
+  addGlobalDynamicPredicateGroup: { name: reqStr, predicates: reqJson, file: str, block: json },
+  addGlobalStyle: { name: reqStr, targets: reqStr, style: json, notation: text, file: str, block: json },
+  addGlobalStyleGroup: { name: reqStr, styles: reqJson, file: str, block: json },
   updateGlobalStyle: { name: reqStr, patch: reqJson },
   addGlobalRule: { type: reqStr, name: reqStr, rule: reqJson, before: json },
   updateGlobalRule: { type: reqStr, name: reqStr, address: reqJson, rule: reqJson },
@@ -2157,7 +2165,14 @@ export function validateViewSelector(m: JsonObject, path: string): void {
  */
 export function validateMutation(m: JsonObject, path: string): void {
   validateViewSelector(m, path);
-  if (isKnownOp(m.op)) rejectUnknownFields(m, acceptedFields(m.op), path, `op '${m.op}'`);
+  if (isKnownOp(m.op)) {
+    const op = m.op;
+    rejectUnknownFields(m, acceptedFields(op), path, `op '${op}'`);
+    const fields = MUTATION_FIELDS[op];
+    if (m.block !== undefined && 'block' in fields && !('required' in fields.block)) {
+      formChecks(op, path, () => blockAddressShape(m.block));
+    }
+  }
   switch (m.op) {
     case 'addBlock':
       formChecks(m.op, path, () => blockTypeShape(m.type));
