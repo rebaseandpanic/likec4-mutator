@@ -455,6 +455,7 @@ describe('lc4m-15.76: the released refusals come before the unavailability (US-4
       ['address occurrence 0', () => mutator.updateView({ file: CONSUMER, occurrence: 0 }, { title: 'x' }), 'id.occurrence'],
       ['rule address without index', () => mutator.addViewRuleItem('nope', {}, 'app.web'), 'rule.index'],
       ['item that is no text', () => mutator.addViewRuleItem('nope', { index: 0 }, 42 as never), 'item'],
+      ['item patch of a missing id', () => mutator.updateViewRuleItem('nope', { index: 0, item: { index: 0 } }, { expression: 1 } as never), 'patch.expression'],
       ['patch of the one authored view', () => mutator.updateView('main', { order: -1 }), 'order'],
     ];
     for (const [name, write, field] of checks) {
