@@ -30,7 +30,7 @@ import type { CatalogueEntry, CatalogueTarget, ReferenceCatalogue } from '../que
 import type { DeploymentIndex } from '../query/deployment-index.js';
 import { carryReferenceRange, referencePrefix, type ReferenceLocation, type ReferenceRecord, type TextRange } from '../query/reference-snapshot.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
-import { orderedTextEdits, type LineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
+import { orderedTextEdits, sourcePayloadStart, type LineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 
 /** The substitution σ of a rename or move (FR-010). */
 export class Substitution {
@@ -516,4 +516,205 @@ export function carryRewrittenReference(range: TextRange, edits: readonly TextEd
     else return undefined;
   }
   return { offset: range.offset + before, end: range.end + before + inside };
+}
+
+/**
+ * The removal of `constructs` — ranges of `fullText`, each one construct a
+ * write removes (a block, a style block, a color property with its `;`, the
+ * color part of a tag declaration) — with their own comments (rule П3, the
+ * rule of a moved declaration), as one set of non-overlapping edits.
+ *
+ * **Owned range of a construct.**  The construct and:
+ *
+ *  1. every comment inside it — always;
+ *  2. when it stands on lines of its own (only indentation left of its
+ *     first character on its first line, only whitespace and at most one
+ *     comment of LikeC4's lexer right of its last character on its last
+ *     line): also that comment and the comments on whole lines directly
+ *     above it, with no blank line and no code between them and the
+ *     construct ({@link declarationText});
+ *  3. when it shares its first line with code on the left or its last line
+ *     with code on the right (two comments, or code between comments, on
+ *     the right count as code): only the comments inside it.
+ *
+ * A UTF-8 signature at the start of the file counts as nothing.  Every
+ * other comment is kept byte for byte (ИНВ-5).
+ *
+ * **Cuts.**  Owned ranges that overlap, touch or are separated only by
+ * spaces and tabs are cut as one.  A cut of whole lines deletes the lines;
+ * whole-line cuts separated only by blank lines are cut as one, and a blank
+ * line directly above and directly below the cut is not doubled (the one
+ * below goes; at the start of the file the one below, at its end the one
+ * above).  Any other cut takes the spaces and tabs between it and its
+ * neighbours on the line once — never those that touch a `fixed` range —
+ * and leaves one space where its neighbours would otherwise join.  The
+ * edits only delete text or write one space, so line endings and encoding
+ * are kept (ИНВ-6).
+ *
+ * @param constructs - The ranges of the removed constructs (CST ranges)
+ * @param fixed      - Ranges of the other edits of the same write in this file, which the cuts leave alone
+ * @returns The edits, sorted by offset, and the owned range of each construct on `fullText`, in the order given
+ */
+export function ownedRemovalEdits(
+  fullText: string,
+  constructs: readonly TextRange[],
+  fixed: readonly TextRange[] = [],
+): { edits: TextEdit[]; owned: TextRange[] } {
+  const payloadStart = sourcePayloadStart(fullText);
+  // The signature as a space keeps every offset and reads as indentation.
+  const text = payloadStart > 0 ? ' ' + fullText.slice(payloadStart) : fullText;
+  const comments = commentRanges(text);
+  const lines = new LineScan(text, payloadStart);
+  const owned = constructs.map((construct) => ownedRange(text, comments, lines, construct));
+
+  const cuts: Array<TextRange & { wholeLines: boolean }> = [];
+  for (const range of [...owned].sort((a, b) => a.offset - b.offset || a.end - b.end)) {
+    const last = cuts.at(-1);
+    if (last && /^[ \t]*$/.test(text.slice(last.end, Math.max(last.end, range.offset)))) {
+      last.end = Math.max(last.end, range.end);
+    } else {
+      cuts.push({ ...range, wholeLines: false });
+    }
+  }
+  for (const cut of cuts) {
+    cut.wholeLines = /^[ \t]*$/.test(text.slice(lines.start(cut.offset), cut.offset)) && /^[ \t]*$/.test(text.slice(cut.end, lines.contentEnd(cut.end)));
+  }
+
+  const edits: TextEdit[] = [];
+  let lineCut: TextRange | undefined;
+  const flush = (): void => {
+    if (lineCut) edits.push({ ...blankLineRule(text, lines, lineCut, fixed), newText: '' });
+    lineCut = undefined;
+  };
+  for (const cut of cuts) {
+    if (!cut.wholeLines) {
+      flush();
+      edits.push(inlineCut(text, lines, cut, fixed));
+      continue;
+    }
+    const range = wholeLineRange(text, lines, cut);
+    if (lineCut && /^[ \t\r\n]*$/.test(text.slice(lineCut.end, range.offset))) {
+      lineCut.end = range.end;
+    } else {
+      flush();
+      lineCut = range;
+    }
+  }
+  flush();
+  edits.sort((a, b) => a.offset - b.offset);
+  for (const edit of edits) {
+    if (fixed.some((range) => edit.offset < range.end && range.offset < edit.end)) {
+      throw new Error(`internal: the removal [${edit.offset}, ${edit.end}) overlaps another edit of the same write`);
+    }
+  }
+  return { edits, owned };
+}
+
+/** Line boundaries of a text whose payload starts at `payloadStart`. */
+class LineScan {
+  constructor(
+    private readonly text: string,
+    private readonly payloadStart: number,
+  ) {}
+
+  /** Start of the line holding `at`. */
+  start(at: number): number {
+    return Math.max(this.payloadStart, this.text.lastIndexOf('\n', at - 1) + 1);
+  }
+
+  /** Offset of the line break ending the line holding `at`; the text length on the last line. */
+  breakAt(at: number): number {
+    const next = this.text.indexOf('\n', at);
+    return next === -1 ? this.text.length : next;
+  }
+
+  /** End of the content of the line holding `at`, before its `\r\n` or `\n`. */
+  contentEnd(at: number): number {
+    const lineBreak = this.breakAt(at);
+    return lineBreak > at && this.text[lineBreak - 1] === '\r' && lineBreak < this.text.length ? lineBreak - 1 : lineBreak;
+  }
+
+  /** Whether the line from `start` (a line start) to its line break holds only spaces and tabs. */
+  blank(start: number): boolean {
+    return /^[ \t]*\r?$/.test(this.text.slice(start, this.breakAt(start)));
+  }
+}
+
+/** The owned range of `construct` (case 1–3 of {@link ownedRemovalEdits}). */
+function ownedRange(text: string, comments: readonly TextRange[], lines: LineScan, construct: TextRange): TextRange {
+  const { offset, end } = construct;
+  if (!/^[ \t]*$/.test(text.slice(lines.start(offset), offset))) return { offset, end };
+  const lineEnd = lines.contentEnd(end);
+  const right = comments.filter((comment) => comment.offset >= end && comment.offset < lineEnd);
+  let last = end;
+  if (right.length === 1) {
+    const [comment] = right;
+    if (!/^[ \t]*$/.test(text.slice(end, comment!.offset))) return { offset, end };
+    last = comment!.end;
+  } else if (right.length > 1) {
+    return { offset, end };
+  }
+  if (!/^[ \t]*$/.test(text.slice(last, lines.contentEnd(last)))) return { offset, end };
+  // The comments above, by the rule of a moved declaration: the construct is
+  // given up to the end of its line, so only the part above is decided there.
+  const above = declarationText(text, offset, lines.contentEnd(end)).offset;
+  return { offset: Math.min(offset, above), end: last };
+}
+
+/** The whole lines of a cut, with their line breaks. */
+function wholeLineRange(text: string, lines: LineScan, cut: TextRange): TextRange {
+  const start = lines.start(cut.offset);
+  const lineBreak = lines.breakAt(cut.end);
+  if (lineBreak < text.length) return { offset: start, end: lineBreak + 1 };
+  // The last line has no line break: the one ending the line above goes instead.
+  if (start === lines.start(0)) return { offset: start, end: text.length };
+  const previousBreak = start - 1;
+  return { offset: text[previousBreak - 1] === '\r' ? previousBreak - 1 : previousBreak, end: text.length };
+}
+
+/** A whole-line cut, widened by one blank line so that no blank line is doubled. */
+function blankLineRule(text: string, lines: LineScan, cut: TextRange, fixed: readonly TextRange[]): TextRange {
+  const free = (range: TextRange): boolean => !fixed.some((other) => range.offset < other.end && other.offset < range.end);
+  const atStart = cut.offset === lines.start(0);
+  const atEnd = cut.end === text.length;
+  const above = atStart || text[cut.offset - 1] !== '\n' ? undefined : lines.start(cut.offset - 1);
+  const blankAbove = above !== undefined && lines.blank(above);
+  const blankBelow = !atEnd && text[cut.end - 1] === '\n' && lines.blank(cut.end);
+  if (blankBelow && (blankAbove || atStart)) {
+    const lineBreak = lines.breakAt(cut.end);
+    const below = { offset: cut.end, end: lineBreak < text.length ? lineBreak + 1 : text.length };
+    if (free(below)) return { offset: cut.offset, end: below.end };
+  } else if (blankAbove && atEnd && !blankBelow) {
+    const widened = { offset: above!, end: cut.offset };
+    if (free(widened)) return { offset: above!, end: cut.end };
+  }
+  return cut;
+}
+
+/** A cut that shares a line with code: the spaces and tabs around it taken once, a space kept where needed. */
+function inlineCut(text: string, lines: LineScan, cut: TextRange, fixed: readonly TextRange[]): TextEdit {
+  const touches = (from: number, to: number): boolean => fixed.some((range) => from <= range.end && range.offset <= to);
+  const lineStart = lines.start(cut.offset);
+  const lineEnd = lines.contentEnd(cut.end);
+  let left = cut.offset;
+  while (left > lineStart && (text[left - 1] === ' ' || text[left - 1] === '\t')) left--;
+  let right = cut.end;
+  while (right < lineEnd && (text[right] === ' ' || text[right] === '\t')) right++;
+  const leftGap = left > lineStart && left < cut.offset && !touches(left, cut.offset);
+  const rightGap = right > cut.end && !touches(cut.end, right);
+  let start = cut.offset;
+  let stop = cut.end;
+  if (right === lineEnd) {
+    // Only spaces follow on the line: they go, and so does the gap on the left.
+    if (rightGap) stop = right;
+    if (leftGap) start = left;
+  } else if (rightGap) {
+    stop = right;
+  } else if (leftGap) {
+    start = left;
+  }
+  const before = text[start - 1];
+  const after = stop < text.length ? text[stop] : undefined;
+  const join = start > lines.start(0) && before !== undefined && after !== undefined && !/\s/.test(before) && !/\s/.test(after);
+  return { offset: start, end: stop, newText: join ? ' ' : '' };
 }
