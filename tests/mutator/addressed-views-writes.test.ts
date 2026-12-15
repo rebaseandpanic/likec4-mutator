@@ -62,11 +62,11 @@ describe('row 53 physical block changes', () => {
     expect(m.updateView('v', { block })).toEqual({ changedFiles: [file] });
     expect(m.serialize()).toEqual({ ...files, [file]: "views 'Ops' {\n}\nviews 'Ops' {\n  view keep { include * }\n" + view + "}\n" });
     expect(m.listViewsBlocks().map(b => [b.file, b.index, b.views])).toEqual([
-      [file, 0, []], [file, 1, ['keep', 'v']], [other.file, 0, []], [other.file, 1, ['last']],
+      [other.file, 0, []], [other.file, 1, ['last']], [file, 0, []], [file, 1, ['keep', 'v']],
     ]);
     expect(m.updateView('v', { block, title: 'Renamed' })).toEqual({ changedFiles: [file] });
     expect(m.getView('v')?.title).toBe('Renamed');
-    expect(m.listViewsBlocks()[1]?.views).toEqual(['keep', 'v']);
+    expect(m.listViewsBlocks({ file })[1]?.views).toEqual(['keep', 'v']);
     refused(m, 'block', () => m.updateView('v', { block: other, title: 'Lost' }));
   });
 });
