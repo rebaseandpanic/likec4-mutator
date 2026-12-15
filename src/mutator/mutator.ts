@@ -27,6 +27,7 @@ import { DeploymentResolver, type DeploymentTarget } from '../query/deployment-r
 import {
   carryReferenceRange,
   changedContributionReference,
+  changedContributionReferences,
   changedRequiredReference,
   compareReferenceSnapshots,
   pairReferenceSnapshots,
@@ -8249,12 +8250,17 @@ export class LikeC4Mutator {
     if (staged.size === 0) return [];
     const carry = carryLocations(copies, strict !== undefined || authored !== undefined);
     if (this.boundProject) {
-      this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored, verification, { newlyResolved: verify?.newlyResolved === true });
+      this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored, verification);
     }
     else if (verify || strict || authored || verifyProjects) {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
-      verify?.(next.snapshot, next.catalogue, documents, next.workspace, next.deployments);
+      if (typeof verify === 'object') {
+        const changes = verify.compare(next.snapshot).map(change => ({ ...change, project: 'default' }));
+        if (changes.length) throw strictReferenceError(verify, 'default', changes);
+      } else {
+        verify?.(next.snapshot, next.catalogue, documents, next.workspace, next.deployments);
+      }
       verifyProjects?.('default', this.documents, documents, this.workspace, next.workspace, carry);
       // The only interpretation is verified: its refusals precede the other checks, as on the bound path.
       if (typeof verification === 'object') verification.complete();
@@ -8371,7 +8377,6 @@ export class LikeC4Mutator {
     strict?: DeclarationReferenceCheck,
     authored?: AuthoredReferenceCheck,
     verification?: VerifyProjectEdit | ProjectEditVerification,
-    options: { newlyResolved?: boolean } = {},
   ): void {
     const verifyProjects = typeof verification === 'function' ? verification : verification?.each;
     const selectedComparison = typeof verification === 'object' ? verification.selectedComparison : undefined;
@@ -8382,6 +8387,7 @@ export class LikeC4Mutator {
     const workspace = new WorkspaceIndex([...documents].map(([file, parsed]) => ({ file, ast: parsed.ast })), undefined, workspaceKey);
     const indexes = this.buildProjectIndexes(documents, workspace)!;
     const carryDeclaration = carryMovedDeclarations(carry, moved);
+    const changes: StrictReferenceViolation[] = [];
     for (const project of this.projectInventory!) {
       const selected = project.id === this.boundProject!.id;
       const current = new Map(project.files.map(file => [file, this.documents.get(file) ?? this.providerDocuments.get(file)!]));
@@ -8390,7 +8396,7 @@ export class LikeC4Mutator {
         ? { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, deployments: this.deployments, views: this.views }
         : planGeneration(current, this.projectIndexes!.get(project.id), project.id);
       const after = planGeneration(prospective, indexes.get(project.id), project.id);
-      if (selected) verify?.(after.snapshot, after.catalogue, documents, after.workspace, after.deployments);
+      if (selected && typeof verify === 'function') verify(after.snapshot, after.catalogue, documents, after.workspace, after.deployments);
       verifyProjects?.(project.id, current, prospective, before.workspace, after.workspace, carry);
       try {
         if (strict) this.rejectUnprovenDeclarationReferences(before, after, carry, strict, project.id);
@@ -8405,9 +8411,28 @@ export class LikeC4Mutator {
           selectedComparison({ current, prospective }, before, after, carry);
           continue;
         }
-        const offending = changedContributionReference(before.snapshot, after.snapshot, carry, entry =>
+        const protects = (entry: CatalogueEntry) =>
           !isReplacedReference(entry, strict?.replaced) &&
-          (!selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item'), carryDeclaration, options);
+          (!selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item');
+        if (typeof verify === 'object') {
+          // The selected snapshot and the physical check can both report the same shared or imported site.
+          const reported = new Set<CatalogueEntry>();
+          if (selected) {
+            for (const change of verify.compare(after.snapshot)) {
+              changes.push({ ...change, project: project.id });
+              reported.add(change.original);
+            }
+          }
+          for (const { old, current } of changedContributionReferences(
+            before.snapshot, after.snapshot, carry, protects, carryDeclaration, { newlyResolved: true },
+          )) {
+            if (!reported.has(old.entry)) {
+              changes.push({ project: project.id, original: old.entry, before: old.target, after: current?.target });
+            }
+          }
+          continue;
+        }
+        const offending = changedContributionReference(before.snapshot, after.snapshot, carry, protects, carryDeclaration);
         if (!offending) continue;
         throw projectReferenceError(project.id, field, offending.entry);
       } catch (error) {
@@ -8417,6 +8442,7 @@ export class LikeC4Mutator {
     }
     complete?.();
     if (deferred) throw deferred;
+    if (typeof verify === 'object' && changes.length) throw strictReferenceError(verify, this.boundProject!.id, changes);
   }
 
   private applyAuthoredDeclarationUpdate(
@@ -9362,19 +9388,17 @@ export class LikeC4Mutator {
    * snapshot taken now, without the references in `removed`, keeps its target
    * in the staged sources, and none that did not resolve starts resolving.  In
    * a workspace binding the references of the other projects are compared the
-   * same way ({@link rejectUnstableProjectReferences} with `newlyResolved`).
+   * same way before reporting all affected sites together.
    *
    * @param write   - The field the refusal names, the verb and the subject of its message
    * @param removed - AST nodes the write deletes
-   * @throws {InvalidWriteError} on `write.field`, from the returned check
    */
   private strictReferenceCheck(write: { field: string; action: string; subject: string }, removed?: ReadonlySet<object>): VerifyReferenceGeneration {
     const before = this.referenceSnapshot(removed);
-    const verify = (next: ReferenceSnapshot): void => {
-      const [change] = compareReferenceSnapshots(before, next, new Map(), { newlyResolved: true });
-      if (change) throw this.referenceChangeError(change, write.subject, write);
+    return {
+      ...write,
+      compare: next => compareReferenceSnapshots(before, next, new Map(), { newlyResolved: true }),
     };
-    return Object.assign(verify, { newlyResolved: true });
   }
 
   /**
@@ -9770,10 +9794,36 @@ interface MovedDeclarations {
 type VerifyReferenceGeneration = ((
   snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue, documents: ReadonlyMap<string, ParsedDocument>, workspace: WorkspaceIndex,
   deployments: DeploymentIndex,
-) => void) & {
-  /** The write also refuses a reference of another project that starts resolving (see `strictReferenceCheck`) */
-  readonly newlyResolved?: boolean;
-};
+) => void) | StrictReferenceCheck;
+
+interface StrictReferenceCheck {
+  field: string;
+  action: string;
+  subject: string;
+  compare(next: ReferenceSnapshot): ReferenceChange[];
+}
+
+type StrictReferenceViolation = Pick<ReferenceChange, 'original' | 'before' | 'after'> & { project: string };
+
+function strictReferenceError(
+  write: StrictReferenceCheck, selected: string, changes: readonly StrictReferenceViolation[],
+): InvalidWriteError {
+  const related: RelatedConstruct[] = [];
+  const details = changes.map(({ project, original, before, after }) => {
+    const { file, range, description, text } = original;
+    const line = range.line + 1;
+    const column = range.column + 1;
+    related.push({ project, file, line, column, range: { ...range }, construct: 'project-reference' });
+    const prefix = project === selected ? '' : `[${project}] `;
+    const site = `${prefix}${file}:${line}:${column} ${description} '${text}'`;
+    if (!before) return `${site} did not resolve and would link to ${after!.display}`;
+    if (!after) return `${site} would lose its binding to ${before.display}`;
+    if (before.key === after.key) return `${site} would change its physical binding to ${after.display}`;
+    return `${site} links to ${before.display} and would link to ${after.display} instead`;
+  });
+  const effect = changes.every(change => !change.before) ? 'makes an existing reference resolve' : 'changes existing references';
+  return new InvalidWriteError(write.field, `${write.action} '${write.subject}' ${effect}:\n${details.join('\n')}`, related);
+}
 
 /**
  * The refusal of a write that makes a reference resolve that did not

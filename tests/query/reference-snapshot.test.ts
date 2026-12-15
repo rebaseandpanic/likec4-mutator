@@ -18,6 +18,7 @@ import { DeploymentIndex } from '../../src/query/deployment-index.js';
 import { buildReferenceCatalogue } from '../../src/query/reference-catalogue.js';
 import {
   changedContributionReference,
+  changedContributionReferences,
   changedRequiredReference,
   compareReferenceSnapshots,
   pairReferenceSnapshots,
@@ -986,6 +987,28 @@ describe('references that start resolving (lc4m-15.86 row 8)', () => {
     expect(changedContributionReference(before, after, shift, () => true, shift, strict))
       .toMatchObject({ role: 'relationship target', offset: second, target: undefined });
     expect(changedContributionReference(before, after, shift, entry => entry.range.offset !== second, shift, strict)).toBeUndefined();
+  });
+
+  it('retains both original sites that gain a binding when a competing block disappears', () => {
+    const removed = 'model { left = service { worker = service } }\n';
+    const kept = 'model { right = service { worker = service } }\nmodel {\n  a = service\n  a -> worker\n  a -> worker\n}\n';
+    const source = SPEC + removed + kept;
+    const docs = parse({ 'm.c4': source });
+    const before = snapshot(docs, new Set([docs[0]!.ast.models[0]!]));
+    const after = snapshot(parse({ 'm.c4': SPEC + kept }));
+    const strict = { newlyResolved: true };
+    const offsets = [source.indexOf('worker', source.indexOf('a ->')), source.lastIndexOf('worker')];
+    expect(compareReferenceSnapshots(before, after, new Map())).toEqual([]);
+    expect(compareReferenceSnapshots(before, after, new Map(), strict)).toMatchObject(offsets.map(offset => ({
+      file: 'm.c4', role: 'relationship target', text: 'worker', original: { range: { offset, end: offset + 6 } },
+      before: undefined, after: { key: 'element:right.worker' },
+    })));
+    const carried: CarryReferenceLocation = ({ file, range }) => ({
+      file, range: { offset: range.offset - removed.length, end: range.end - removed.length },
+    });
+    const changes = [...changedContributionReferences(before, after, carried, () => true, carried, strict)];
+    expect(changes.map(({ old, current }) => [old.offset, old.target, current?.target?.key]))
+      .toEqual(offsets.map(offset => [offset, undefined, 'element:right.worker']));
   });
 
   it('without a newly resolved reference neither mode reports anything (control)', () => {

@@ -201,6 +201,18 @@ export function changedContributionReference(
   carryDeclaration: CarryReferenceLocation = carry,
   options: { newlyResolved?: boolean } = {},
 ): ReferenceRecord | undefined {
+  return changedContributionReferences(before, after, carry, protects, carryDeclaration, options).next().value?.old;
+}
+
+/** All changed sites, with their prospective bindings, in the original source order. */
+export function* changedContributionReferences(
+  before: ReferenceSnapshot,
+  after: ReferenceSnapshot,
+  carry: CarryReferenceLocation,
+  protects: (entry: CatalogueEntry) => boolean,
+  carryDeclaration: CarryReferenceLocation = carry,
+  options: { newlyResolved?: boolean } = {},
+): Generator<{ old: ReferenceRecord; current: ReferenceRecord | undefined }, void> {
   const key = (file: string, range: TextRange, role: string) => JSON.stringify([file, range.offset, range.end, role]);
   const afterAt = new Map(after.records.map(record => [key(record.file, record.entry.range, record.role), record]));
   for (const old of before.records) {
@@ -209,14 +221,13 @@ export function changedContributionReference(
     if (!location) continue; // the edit explicitly replaced or deleted this span
     const current = afterAt.get(key(location.file, location.range, old.role));
     if (!old.target) {
-      if (current?.target) return old;
+      if (current?.target) yield { old, current };
       continue;
     }
     if (current?.target?.key !== old.target.key ||
       !sameReferenceLocation(old.entry.declaration, current.entry.declaration, carryDeclaration) ||
-      !sameReferenceLocation(old.entry.importBinding, current.entry.importBinding, carry)) return old;
+      !sameReferenceLocation(old.entry.importBinding, current.entry.importBinding, carry)) yield { old, current };
   }
-  return undefined;
 }
 
 /** The text of a location, for maps keyed by it: equal for equal files and ranges. */
