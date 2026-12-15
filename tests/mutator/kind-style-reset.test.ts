@@ -75,7 +75,7 @@ describe.each(['element', 'deploymentNode'] as const)('reset %s kind', type => {
     expect(() => m.updateKind(type, 'service', { style: null })).toThrow(expect.objectContaining({
       name: 'InvalidWriteError', field: 'name', related: [
         { file, line: 2, column: type.length + 4, construct: 'kind-declaration' },
-        { file, line: 6, column: type.length + 4, construct: 'kind-declaration' },
+        { file, line: 7, column: type.length + 4, construct: 'kind-declaration' },
       ],
     }));
     expect(() => m.addKind(type, 'fresh', { style: null as never })).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'style' }));
