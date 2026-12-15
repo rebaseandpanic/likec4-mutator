@@ -22,6 +22,7 @@ Observed with the published CLI: LikeC4 CLI 1.60.0, `likec4 validate --no-layout
 ## Mutator comparison (code reading, base bc2f1e5)
 
 - Directory discovery walks each existing include root of each configured project with the project's normalized `maxDepth`; the walk skips the same five directories and counts LikeC4 extensions only. The include walk is independent of the root walk, as natively.
-- Registration order of configured projects uses the same comparator on config file paths, which orders folders the same way.
+- Registration order of configured projects uses the same comparator on config file paths, not on folders. It differs when one project folder is a prefix of another and a sibling segment sorts after the config file name: `a/likec4.config.json` precedes `a/z/likec4.config.json`, while LikeC4 lists folder `a/z` before `a` when it scans include paths. Registration order assigns ids (`store`, `store-1`) and stays; the warning order follows folders.
+- An include root inside a skipped directory (`node_modules`, `.git`, `.svn`, `.yarn`, `.pnpm`), by its written path or physically through a link, is not walked by the mutator (count 0). LikeC4 filters those names only for child directories and walks such a start directory.
 - Include roots outside the workspace, symlink cycles and two paths to one physical file are refused by the mutator before any count (ws2 `lib/linked` would be refused as an alias), so those native counts have no mutator counterpart.
 - Supplied inputs (`fromFiles`) have no include walk: the native stage does not exist there.
