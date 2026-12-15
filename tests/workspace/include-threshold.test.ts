@@ -218,6 +218,7 @@ it('W10 freezes a silent load until the next directory snapshot', async () => {
   expect(() => { (warnings[0] as { fileCount: number }).fileCount = 9; }).toThrow(TypeError);
   fs.writeFileSync(join(root, 'shared/s3.c4'), model);
   const io = observeIO(root);
+  expect(workspace.projects.map(project => project.id)).toEqual(['app', 'default']);
   for (const { id } of workspace.projects) {
     expect(workspace.select(id).id).toBe(id);
     const bound = workspace.bind(id);
