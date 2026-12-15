@@ -16,7 +16,7 @@ import {
   checkAddImportIntoShape, checkImportPatchShape, checkImportSelectorShape, checkSourceAddressShape,
   type AddImportOptions, type ImportPatch, type RemoveImportSelector, type UpdateImportSelector,
 } from './mutator/import-ops.js';
-import type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
+import type { AddLibraryIconOptions, RemoveLibraryIconSelector, RenameLibraryIconSelector } from './mutator/icon-ops.js';
 import type { SourceAddress } from './workspace/source-address.js';
 import {
   ELEMENT_INLINE_TEXT_KEYS, readElementTextPlacement, readTextInput,
@@ -941,6 +941,7 @@ export type Mutation =
   | ({ op: 'removeImport' } & RemoveImportSelector)
   | ({ op: 'addLibraryIcon' } & AddLibraryIconOptions)
   | ({ op: 'removeLibraryIcon' } & RemoveLibraryIconSelector)
+  | ({ op: 'renameLibraryIcon'; newName: string } & RenameLibraryIconSelector)
   | AddElementMutation
   | AddRelationshipMutation
   | AddViewMutation
@@ -1380,7 +1381,7 @@ function objectAt(obj: JsonObject, key: string, path: string, shape: string, req
   return value;
 }
 
-function occurrenceSelector(m: JsonObject, path: string, op: 'removeImport' | 'removeLibraryIcon'): void {
+function occurrenceSelector(m: JsonObject, path: string, op: 'removeImport' | 'removeLibraryIcon' | 'renameLibraryIcon'): void {
   const kind: SourceAddress['kind'] = op === 'removeImport' ? 'import' : 'icon';
   if (m.address === undefined) {
     if (kind === 'import') requireString(m, 'project', path);
@@ -1781,6 +1782,7 @@ export const MUTATION_FIELDS = {
   removeImport: { project: str, name: str, file: str, address: json },
   addLibraryIcon: { name: reqStr, file: str },
   removeLibraryIcon: { name: str, file: str, address: json },
+  renameLibraryIcon: { name: str, file: str, address: json, newName: reqStr },
   addElement: {
     parent: str,
     kind: reqStr,
@@ -2174,7 +2176,9 @@ export function validateMutation(m: JsonObject, path: string): void {
       return;
     case 'removeImport':
     case 'removeLibraryIcon':
+    case 'renameLibraryIcon':
       occurrenceSelector(m, path, m.op);
+      if (m.op === 'renameLibraryIcon') requireString(m, 'newName', path);
       return;
     case 'addElement':
       for (const key of ['kind', 'id']) requireString(m, key, path);

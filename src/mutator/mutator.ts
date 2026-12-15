@@ -132,8 +132,11 @@ import { randomUUID } from 'node:crypto';
 import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, withLineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { LikeC4Workspace, WorkspaceProject } from '../workspace/workspace.js';
 import { importBindings, readImportDeclarations, type ImportDeclaration } from '../query/import-index.js';
-import { LibraryIconIndex, type LibraryIcon, type LibraryIconUse } from '../query/icon-index.js';
-import { addLibraryIconEdit, removeLibraryIconEdit, type AddLibraryIconOptions, type LibraryIconBlock, type RemoveLibraryIconSelector } from './icon-ops.js';
+import { LibraryIconIndex, type CustomLibraryIcon, type LibraryIcon, type LibraryIconUse } from '../query/icon-index.js';
+import {
+  addLibraryIconEdit, checkRenameLibraryIconInput, isBoundTo, removeLibraryIconEdit, renameBindingViolations, renameLibraryIconEdits,
+  type AddLibraryIconOptions, type LibraryIconBlock, type RemoveLibraryIconSelector, type RenameLibraryIconSelector,
+} from './icon-ops.js';
 import { matchesSourceAddress, type SourceAddress } from '../workspace/source-address.js';
 import {
   addImportEdits, appendImportEdits, checkAddImportIntoShape, checkImportPatchShape, checkImportSelectorShape,
@@ -371,7 +374,7 @@ import {
   type UpdateKindPatch,
   type UpdateTagPatch,
 } from './specification-ops.js';
-import { commentRanges, isDeclarableName, isInheritedColorName, isLibraryIconName, isSingleImport, isSpecificationName, type SpecificationDeclarationType } from '../parser/grammar.js';
+import { commentRanges, isDeclarableName, isInheritedColorName, isLibraryIconName, isSingleImport, isSpecificationName, libraryIconNames, type SpecificationDeclarationType } from '../parser/grammar.js';
 import {
   authoredExtendDocument,
   checkExtendAddress,
@@ -864,13 +867,8 @@ export class LikeC4Mutator {
       throw new InvalidWriteError(field, 'supply an address or a name and optional file');
     }
     const before = this.libraryIcons();
-    const matches = before.declarations.filter(icon => address !== undefined
-      ? address && matchesSourceAddress(address, icon.address)
-      : icon.name === selector?.name && (selector.file === undefined || selector.file === icon.file));
-    if (matches.length !== 1) throw new InvalidWriteError(field, 'the selector must identify one current custom icon declaration');
-    const icon = matches[0]!;
+    const icon = this.selectLibraryIcon(selector, field);
     const { file } = icon;
-    this.requireEditable(file, address !== undefined ? 'address' : 'file');
     const doc = this.document(file);
     const edit = removeLibraryIconEdit(doc, icon);
     const verify: VerifyReferenceGeneration = (_snapshot, _catalogue, documents) => {
@@ -883,15 +881,71 @@ export class LikeC4Mutator {
         if (!location) continue;
         const next = after.get(use.name);
         if (next?.kind === 'custom' && sameReferenceLocation(use.target, next, carry)) continue;
-        const project = this.projectInventory?.find(member => member.files.includes(use.file))?.id ?? 'default';
-        related.push({
-          file: use.file, line: use.range.line + 1, column: use.range.column + 1,
-          project, range: use.range, construct: 'project-reference',
-        });
+        related.push(this.iconUseLocation(use));
       }
       if (related.length > 0) throw new InvalidWriteError(field, `removing '${icon.name}' would change a surviving library icon reference`, related);
     };
     return { changedFiles: refusedOn(field, () => this.applyEditGroups(new Map([[file, [edit]]]), field, undefined, verify)) };
+  }
+
+  /**
+   * Rename one custom declaration by address or unique name and optional file.
+   * Rewrites only references bound to that occurrence across all loaded projects.
+   * Checks selector shape (including address fields), then newName, selection
+   * (address or name) and ownership (address or file). An unchanged name then
+   * returns no changed files. Invalid tokens, built-ins and collisions fail on
+   * newName, inaccessible references on the selector, and capture on newName.
+   * Syntax and remaining binding failures reject the selector before publication.
+   * Derived values such as inferred technology follow the new icon name.
+   */
+  renameLibraryIcon(selector: RenameLibraryIconSelector, newName: string): { changedFiles: string[] } {
+    checkRenameLibraryIconInput(selector, newName);
+    const field = selector.address !== undefined ? 'address' : 'name';
+    const icon = this.selectLibraryIcon(selector, field);
+    if (newName === icon.name) return { changedFiles: [] };
+    if (!isLibraryIconName(newName)) {
+      throw new InvalidWriteError('newName', `${JSON.stringify(newName)} is not one qualified library icon token`);
+    }
+    if (libraryIconNames().has(newName)) throw new InvalidWriteError('newName', `'${newName}' is a built-in library icon`);
+    const before = this.libraryIcons();
+    if (before.hasCustom(newName)) throw new InvalidWriteError('newName', `library icon '${newName}' is already defined`);
+
+    const bound = before.uses.filter(use => isBoundTo(use, icon));
+    const locations = (uses: LibraryIconUse[]) => uses.map(use => this.iconUseLocation(use));
+    const editable = this.editableFiles;
+    if (editable) {
+      const blocked = bound.filter(use => !editable.has(use.file));
+      if (blocked.length) throw new InvalidWriteError(field, `references to '${icon.name}' are not editable`, locations(blocked));
+    }
+    const checkCapture = (uses: LibraryIconUse[]) => {
+      if (uses.length) throw new InvalidWriteError('newName', `'${newName}' would capture existing icon references`, locations(uses));
+    };
+    checkCapture(before.uses.filter(use => use.name === newName && use.target === null));
+
+    const edits = renameLibraryIconEdits(icon, bound, newName);
+    const verify: VerifyReferenceGeneration = (_snapshot, _catalogue, documents) => {
+      const after = this.indexLibraryIcons(documents);
+      const { captured, changed } = renameBindingViolations(before, after, icon, newName, edits);
+      checkCapture(captured);
+      if (changed.length) throw new InvalidWriteError(field, 'renaming would change library icon bindings', locations(changed));
+    };
+    return { changedFiles: refusedOn(field, () => this.applyEditGroups(edits, field, undefined, verify)) };
+  }
+
+  private selectLibraryIcon(selector: RemoveLibraryIconSelector, field: string): CustomLibraryIcon {
+    const address = selector?.address;
+    const matches = this.libraryIcons().declarations.filter(icon => address !== undefined
+      ? address && matchesSourceAddress(address, icon.address)
+      : icon.name === selector?.name && (selector.file === undefined || selector.file === icon.file));
+    if (matches.length !== 1) throw new InvalidWriteError(field, 'the selector must identify one current custom icon declaration');
+    const icon = matches[0]!;
+    this.requireEditable(icon.file, address !== undefined ? 'address' : 'file');
+    return icon;
+  }
+
+  private iconUseLocation({ file, range }: LibraryIconUse): RelatedConstruct {
+    const project = this.projectInventory?.find(member => member.files.includes(file))?.id ?? 'default';
+    return { file, line: range.line + 1, column: range.column + 1, project, range, construct: 'project-reference' };
   }
 
   private libraryIcons(): LibraryIconIndex {

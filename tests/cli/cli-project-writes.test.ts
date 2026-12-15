@@ -492,7 +492,7 @@ model {
 views {
   view overview { include * }
 }
-likec4lib { icons { tech:nested-fixture tech:by-name-fixture } }
+likec4lib { icons { tech:nested-fixture tech:by-name-fixture tech:rename-address tech:rename-name } }
 import { addressed, named } from 'provider'
 `;
 
@@ -514,7 +514,13 @@ it.each(paths.flatMap(kind => [
   const position = { file, line: 5, column: 3 };
   const icons = await invoke(['list-library-icons', '--dir', box.input, '--project', 'app', '--kind', 'custom', '--json']);
   expect([icons.code, icons.stderr]).toEqual([0, '']);
-  const icon = JSON.parse(icons.stdout).find((entry: { name: string }) => entry.name === 'tech:nested-fixture');
+  const toRename = JSON.parse(icons.stdout).find((entry: { name: string }) => entry.name === 'tech:rename-address');
+  const renameAddress = { ...toRename.address, file };
+  const renamed = await mutate(kind, box, { op: 'renameLibraryIcon', address: renameAddress, newName: 'tech:via-address' },
+    ['rename-library-icon', '--address', JSON.stringify(renameAddress), '--new-name', 'tech:via-address']);
+  expect([renamed.code, renamed.stderr]).toEqual([0, '']);
+  const fresh = await invoke(['list-library-icons', '--dir', box.input, '--project', 'app', '--kind', 'custom', '--json']);
+  const icon = JSON.parse(fresh.stdout).find((entry: { name: string }) => entry.name === 'tech:nested-fixture');
   expect(icon).toMatchObject({ name: 'tech:nested-fixture', address: { file: nestedPath } });
   const address = { ...icon.address, file };
 
@@ -543,6 +549,10 @@ it.each(paths.flatMap(kind => [
       mutation: { op: 'removeLibraryIcon', name: 'tech:by-name-fixture', file },
       args: ['remove-library-icon', '--name', 'tech:by-name-fixture', '--file', file],
     },
+    {
+      mutation: { op: 'renameLibraryIcon', name: 'tech:rename-name', file, newName: 'tech:via-name' },
+      args: ['rename-library-icon', '--name', 'tech:rename-name', '--file', file, '--new-name', 'tech:via-name'],
+    },
   ];
   // Consume the address before editing its file, so it still denotes the same bytes.
   const removed = await mutate(kind, box, { op: 'removeLibraryIcon', address },
@@ -569,6 +579,7 @@ it.each(paths.flatMap(kind => [
   expect(written[nestedPath]).toContain('include target');
   expect(written[nestedPath]).not.toContain('tech:nested-fixture');
   expect(written[nestedPath]).not.toContain('tech:by-name-fixture');
+  expect(written[nestedPath]).toContain('tech:via-address tech:via-name');
   expect(written[nestedPath]).not.toContain("from 'provider'");
   expect(written['provider/model.c4']).toBe(providerSource);
   const result = await invoke(['get-element', '--dir', box.input, '--project', 'app', '--fqn', 'extra', '--json']);

@@ -1293,6 +1293,14 @@ const CASES: Case[] = [
     expected: { file: transportFile, edit: () => transportModel },
   },
   {
+    model: 'transportIcon',
+    args: ['rename-library-icon', '--project', 'consumer', '--name', 'tech:parity-mark', '--new-name', 'tech:parity-renamed', '--file', transportFile],
+    mutation: { op: 'renameLibraryIcon', name: 'tech:parity-mark', newName: 'tech:parity-renamed', file: transportFile },
+    call: m => m.renameLibraryIcon({ name: 'tech:parity-mark', file: transportFile }, 'tech:parity-renamed'),
+    output: ["  renameLibraryIcon: renamed 'tech:parity-mark' to 'tech:parity-renamed'"],
+    expected: { file: transportFile, edit: () => 'likec4lib {\n  icons {\n    tech:parity-renamed\n  }\n}\n' + transportModel },
+  },
+  {
     model: 'zones',
     args: ['rename-element', '--fqn', 'shop.db', '--new-name', 'storage'],
     mutation: { op: 'renameElement', fqn: 'shop.db', newName: 'storage' },
@@ -3301,6 +3309,12 @@ const REJECTIONS: Rejection[] = [
     model: 'transport',
     args: ['remove-library-icon', '--project', 'consumer', '--name', 'tech:missing'],
     mutation: { op: 'removeLibraryIcon', name: 'tech:missing' },
+    field: 'name', flag: 'name',
+  },
+  {
+    model: 'transport',
+    args: ['rename-library-icon', '--project', 'consumer', '--name', 'tech:missing', '--new-name', 'tech:other'],
+    mutation: { op: 'renameLibraryIcon', name: 'tech:missing', newName: 'tech:other' },
     field: 'name', flag: 'name',
   },
   ...FLOW_REJECTIONS,

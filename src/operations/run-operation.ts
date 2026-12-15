@@ -8,6 +8,7 @@ import type { CascadedReference, LikeC4Mutator } from '../mutator/mutator.js';
 import { deploymentRelationshipSelector, type Mutation } from '../mutations-file.js';
 import type { ImplicitFlowRemoval, ViewAddress } from '../query/types.js';
 import { selectorText } from '../mutator/view-address.js';
+import { matchesSourceAddress } from '../workspace/source-address.js';
 
 /** What {@link runOperation} did. */
 export interface OperationOutcome {
@@ -91,6 +92,13 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     case 'removeLibraryIcon': {
       const result = mutator.removeLibraryIcon(mutation);
       return done(result, [`  removeLibraryIcon: removed an icon from '${result.changedFiles[0]}'`]);
+    }
+    case 'renameLibraryIcon': {
+      const { address, newName } = mutation;
+      const oldName = address === undefined ? mutation.name : mutator.listLibraryIcons({ kind: 'custom' })
+        .find(icon => icon.kind === 'custom' && matchesSourceAddress(address, icon.address))?.name;
+      const result = mutator.renameLibraryIcon(mutation, newName);
+      return done(result, [`  renameLibraryIcon: renamed '${oldName}' to '${newName}'`]);
     }
     case 'addElement': {
       const m = mutation;
