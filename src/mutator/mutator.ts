@@ -2855,19 +2855,23 @@ export class LikeC4Mutator {
 
   /**
    * Contribute tags, links and metadata to the element `fqn` through an
-   * `extend <fqn> { … }` block in `opts.file` (required, D71; lc4m-15.30
-   * US-10).  When the file already has a block of exactly that target, the
-   * contributions are merged into the first one (FR-050): new tags after
-   * its tags, new links and metadata keys at its end, a tag or link it
-   * already has not repeated.  Otherwise a new block goes to the end of the
-   * file's first `model` block, created when the file has none.  The
+   * `extend <fqn> { … }` block (D71, lc4m-15.30 US-10).
+   * With `opts.block` (CLI `--block`, batch `block`), merge into the first
+   * extension of that target in the selected `model` block or append one
+   * there. An optional `opts.file` must agree with the address.
+   * Without an address, `opts.file` is required. Merge into the first match
+   * in that file or append to its first `model` block, creating it if absent.
+   * A merge adds new tags after existing tags and new links and metadata
+   * keys at the end, without repeating a tag or link (FR-050). The
    * element's reads then include the contributions, merged as LikeC4 merges
    * them (kind defaults, declaration, then blocks in document order).
    *
    * Rejected, with nothing changed (`InvalidWriteError`):
    *  - on `fqn`: not an element declared in a loaded file (LikeC4 would not
    *    resolve the block);
-   *  - on `file`: missing or not a loaded file;
+   *  - on `file`: missing without an address, or not a loaded file;
+   *  - on `block` or its fields: invalid address or conflicting file.
+   *    Destination syntax errors use the supplied `file`, otherwise `block`;
    *  - on `tags[i]`, `links[i].url`, `metadata.<key>`: an undeclared tag, an
    *    invalid link or metadata value; a metadata key the element already
    *    has, in its declaration or in any `extend` block of any loaded file
@@ -2876,10 +2880,6 @@ export class LikeC4Mutator {
    *    tags and links the target block already has.
    *
    * @returns The changed files, and whether an existing block took the contributions.
-   * Pass `file` or `block` (CLI `--block`, batch `block`). Files must agree.
-   * Only the first match inside the selected model block can receive a merge.
-   * Address errors use `block` or its fields. Syntax errors with an address
-   * use the supplied `file`, otherwise `block`.
    */
   addElementExtend(fqn: string, opts: AddElementExtendOpts): AddExtendResult {
     checkReferenceForm(fqn, 'fqn');
@@ -3038,14 +3038,15 @@ export class LikeC4Mutator {
   /**
    * Contribute tags, links and metadata to the model relationship
    * `selector` addresses (the selector of {@link updateRelationship})
-   * through an `extend a -> b { … }` block in `opts.file` (required, D103;
-   * lc4m-15.30 US-10).  The block's identity is the relationship's: its
+   * through an `extend a -> b { … }` block (D103, lc4m-15.30 US-10).
+   * The block's identity is the relationship's: its
    * endpoints as spelled in the destination file, its kind, direction, and own title.
    * A new block defaults to brackets and accepts `kindForm: 'dot'` for a
-   * directed relationship of a declared kind. When the file has a block applying to
-   * that identity, the contributions are merged into the first one
-   * (FR-050); otherwise a new block goes to the end of the file's first
-   * `model` block, created when the file has none.
+   * directed relationship of a declared kind. With `opts.block` (CLI `--block`,
+   * batch `block`), merge into the first match inside the selected `model`
+   * block or append a new extension there. An optional `opts.file` must agree.
+   * Without an address, `opts.file` is required. Merge into its first match
+   * or append to its first `model` block, creating it if absent (FR-050).
    *
    * LikeC4 applies a block to every relationship of its identity, so an
    * identity other relationships share is rejected unless `shared` is set
@@ -3061,17 +3062,13 @@ export class LikeC4Mutator {
    *    the corresponding endpoint at its destination;
    *  - on `shared`: other relationships share the identity and `shared` is
    *    not set; `related` lists them (`construct: 'relationship'`);
-   *  - on `file`, `tags[i]`, `links[i].url`, `metadata.<key>`, `tags`: as
+   *  - on `file`, `block` or its fields, `tags[i]`, `links[i].url`, `metadata.<key>`, `tags`: as
    *    {@link addElementExtend}, the metadata keys being those of the
    *    relationship, of the other relationships of its identity (with
    *    `shared`, the block applies to them too) and of every block applying
    *    to them.
    *
    * @returns The changed files, and whether an existing block took the contributions.
-   * Pass `file` or `block` (CLI `--block`, batch `block`). Files must agree.
-   * Only the first match inside the selected model block can receive a merge.
-   * Address errors use `block` or its fields. Syntax errors with an address
-   * use the supplied `file`, otherwise `block`.
    */
   addRelationshipExtend(selector: RelationshipSelector, opts: AddRelationshipExtendOpts): AddExtendResult {
     if (opts.kindForm !== undefined && opts.kindForm !== 'bracket' && opts.kindForm !== 'dot') {
