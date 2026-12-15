@@ -642,26 +642,36 @@ it.each(AFFECTED_CASES)('lc4m-15.76 V04 records: an affected relationship %s', a
   expect(await workspace.validateModel({ project: 'other' })).toEqual([]);
 });
 
-it('lc4m-15.76 V04 layout: every healthy project is laid out, exactly the selected ones', async () => {
-  const workspace = await family({ top: FAMILY_AFFECTED });
-  const whole = await observe(() => workspace.validateModel());
-  expect(whole.results.map(([project]) => project).sort()).toEqual(['default', 'other', 'provider']);
-  expect(whole.results).toEqual(expect.arrayContaining([
+/** The layout results of the healthy projects when the whole family workspace is checked. */
+function expectHealthyLayout(results: Array<[string | undefined, string[]]>): void {
+  expect(results.map(([project]) => project).sort()).toEqual(['default', 'other', 'provider']);
+  expect(results).toEqual(expect.arrayContaining([
     ['provider', expect.arrayContaining(['providerOverview'])],
     ['other', expect.arrayContaining(['otherOverview'])],
     ['default', []],
   ]));
-  expect([...whole.failures.keys()]).toEqual(['app']);
+}
 
-  const app = await observe(() => workspace.validateModel({ project: 'app' }));
-  expect(app.results).toEqual([]);
-  expect([...app.failures.keys()]).toEqual(['app']);
-  const other = await observe(() => workspace.validateModel({ project: 'other' }));
-  expect(other.results).toEqual([['other', expect.arrayContaining(['otherOverview'])]]);
-  expect(other.failures.size).toBe(0);
+it.each(AFFECTED_CASES)('lc4m-15.76 V04 layout result: an affected relationship %s', async (_name, source) => {
+  const workspace = await family(source);
+  const whole = await observe(() => workspace.validateModel());
+  expectHealthyLayout(whole.results);
+  expect([...whole.failures.keys()]).toEqual(['app']);
+  for (const run of [() => workspace.bind('app').validateModel(), () => workspace.validateModel({ project: 'app' })]) {
+    const exact = await observe(run);
+    expect(exact.results).toEqual([]);
+    expect([...exact.failures.keys()]).toEqual(['app']);
+  }
   const none = await observe(() => workspace.validateModel({ layout: false }));
   expect(none.results).toEqual([]);
   expect(none.failures.size).toBe(0);
+});
+
+it('lc4m-15.76 V04 layout: an exact healthy project is the only one laid out', async () => {
+  const workspace = await family({ top: FAMILY_AFFECTED });
+  const other = await observe(() => workspace.validateModel({ project: 'other' }));
+  expect(other.results).toEqual([['other', expect.arrayContaining(['otherOverview'])]]);
+  expect(other.failures.size).toBe(0);
 });
 
 it('lc4m-15.76 V04 layout: two affected projects give one views record each, the healthy projects are laid out', async () => {
@@ -669,12 +679,7 @@ it('lc4m-15.76 V04 layout: two affected projects give one views record each, the
   const { records, failures, results } = await observe(() => workspace.validateModel());
   expect(records).toHaveLength(2);
   expect(records).toEqual(expect.arrayContaining([viewsRecord('app', failures), viewsRecord('second', failures)]));
-  expect(results.map(([project]) => project).sort()).toEqual(['default', 'other', 'provider']);
-  expect(results).toEqual(expect.arrayContaining([
-    ['provider', expect.arrayContaining(['providerOverview'])],
-    ['other', expect.arrayContaining(['otherOverview'])],
-    ['default', []],
-  ]));
+  expectHealthyLayout(results);
 });
 
 it.each<[string, FamilySource]>([
