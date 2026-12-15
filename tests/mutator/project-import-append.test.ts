@@ -175,7 +175,8 @@ it('row 6 refuses selector conflicts on their first field without writing', asyn
   reject(app, Object.assign([], input), 'into');
   app.updateElement('client', { title: 'Changed' });
   reject(app, input, 'into');
-  reject(LikeC4Mutator.fromFiles({ [a]: files[a] }), input, 'into');
+  const flat = LikeC4Mutator.fromFiles({ [a]: files[a] });
+  reject(flat, { ...input, into: address(flat) }, 'into');
 
   const multiple = await bind({ ...files, [a]: "import keep, spare from 'p'\n" + model, 'q/model.c4': files[p] }, 'app', {
     ...configs, 'q/likec4.config.json': '{name:"q"}',
