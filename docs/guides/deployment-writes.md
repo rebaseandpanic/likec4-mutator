@@ -8,7 +8,7 @@ The examples below run on one workspace. `deployment.c4` declares the environmen
 
 ## Choosing a deployment block
 
-Pass `block: { file: 'ops.c4', index: 1 }` to `addDeploymentNode(null, opts)`, a top-level `addDeploymentRelationship(source, target, opts)` or `moveDeploymentNode(id, { parent: null, block })` to write in the second deployment block. Both endpoints resolve in that scope. A separate file must agree. Nested placement, authored extension destinations and instances do not accept block addresses.
+Pass a [block address](write-behavior.md#placement-and-file-choice) such as `block: { file: 'ops.c4', index: 1 }` to `addDeploymentNode(null, opts)`, a top-level `addDeploymentRelationship(source, target, opts)` or `moveDeploymentNode(id, { parent: null, block })` to write in the second deployment block. Both endpoints resolve in that scope. A separate file must agree. Nested placement, authored extension destinations and instances do not accept block addresses.
 
 A move between blocks in one file transfers the declaration. Lifting a child changes its ID and rewrites affected references. A root already in the selected block returns `{ id, changedFiles: [] }`.
 
@@ -42,7 +42,7 @@ mutator.addDeploymentNode(null, { name: 'stage', kind: 'environment', file: 'dep
 ```
 
 - **A child node without `extend`** goes at the end of the parent's declaration body. The library creates the body if needed. Use `extend` to select a different authored body of that parent. `file` is available for root nodes.
-- **A root node** goes into a `deployment` block. With `file` (one of the loaded files; no file is created): the first `deployment` block of that file, else a new block at the end of that file. Without `file`: the first `deployment` block of the first file in LikeC4's document order that has one; else a new block at the end of the first file (in that order) with a `model` block; else of the first file.
+- **A root node** goes into a `deployment` block. Without a block address, `file` selects the destination (one of the loaded files; no file is created): the first `deployment` block of that file, else a new block at the end of that file. Without `file`: the first `deployment` block of the first file in LikeC4's document order that has one; else a new block at the end of the first file (in that order) with a `model` block; else of the first file.
 - **Rejected**, with nothing changed: a `name` that is not one identifier or is reserved, or whose id is already used by a node or instance of a loaded file — children declared in `extend` blocks included (`name`); a `kind` no specification declares as a deployment node kind (`kind`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); a `parentId` that is not declared, is an instance or is declared more than once (`parent`, naming the declarations); `file` on a child node, or a `file` that is not loaded (`file`).
 - **References stay as they are.** A new node can change how LikeC4 links a reference that is already written: with `prod { inner { x } y }`, `prod.x` links to `prod.inner.x`, the only `x` below `prod`, until `prod.y.x` exists. The write is rejected on `name` when a reference that resolved before — a deployment relationship endpoint, an `instanceOf` target, an `extend` target, a deployment view rule or a reference of the logical model — would then resolve to another target or not at all.
 
@@ -226,7 +226,7 @@ mutator.addDeploymentRelationship(
 );
 ```
 
-`addDeploymentRelationship(source, target, opts?)` uses root placement when both `placement` and `extend` are omitted. Explicit `placement: 'top'` allows `file` and rejects `extend`. Root placement uses the same file and block rules as a root node, including creating a block in the chosen file. Omit `placement` and `file` to select an extension. [Adding nodes](#adding-nodes)
+`addDeploymentRelationship(source, target, opts?)` uses root placement when both `placement` and `extend` are omitted. Explicit `placement: 'top'` allows `file` and `block` and rejects `extend`. Root placement uses the same file and block rules as a root node, including creating a block in the chosen file. Omit `placement` and `file` to select an extension. [Adding nodes](#adding-nodes)
 
 With `placement: 'nested'`, pass the canonical deployment `id` of a unique editable node or instance as `source`. Omit `source.element`, `file` and `extend`. The relationship starts implicitly at the selected declaration. A declaration without a body gets one, including a declaration authored inside an extension. Target references resolve in the declaration body. The write checks both physical bindings and requires the resulting relationship to appear in the deployment reader.
 

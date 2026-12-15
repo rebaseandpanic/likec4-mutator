@@ -321,7 +321,7 @@ For a single-block extension write, supply `--file` and either the element `--fq
 
 For deployment placement, use `--extend '{"file":"ext/eu.c4","occurrence":2}'` with the owner argument of `add-deployment-node` or `add-deployment-instance`. For `add-deployment-relationship` include the owner inside the flag as `"node": "prod.eu"`. The top-level `--file` is exclusive with this placement. [Deployment writes](deployment-writes.md)
 
-`add-deployment-relationship` also accepts `--placement top` with an optional `--file`, or `--placement nested` with an exact deployment declaration in `--source`, for example `--source '{"id":"prod.eu.api"}'`. Both explicit placements reject `--extend`. `--kind-form dot --kind calls` writes a directed `.calls` connector in any placement. [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships)
+`add-deployment-relationship` also accepts `--placement top` with optional `--file` and `--block`, or `--placement nested` with an exact deployment declaration in `--source`, for example `--source '{"id":"prod.eu.api"}'`. Both explicit placements reject `--extend`. `--kind-form dot --kind calls` writes a directed `.calls` connector in any placement. [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships)
 
 Text output of a command is every line `apply` prints for its operation (cascade lines and emptied-`par` lines included), without `apply`'s summary line; when `apply` prints none, one line `<operation>: done`. An unnamed view's creation then prints one more line, `address: <file> #<occurrence>`, the new view's address (`apply` prints the same line). The five older commands keep their own lines (`Created element 'app.api'`, ...); `remove-element --cascade` lists the removed constructs after them, in the form `apply` uses.
 
@@ -385,9 +385,15 @@ when the two names match. With `--json` a same-name success prints
 In place only changed files are written. A separate `--output` receives
 all editable files even when no name changed.
 
-`add-block --type views --file views.c4 --folder Ops` appends an empty [block](write-behavior.md#block-occurrences). Both `--type` and `--file` are required. Only views accept the optional single-line `--folder`. The success line looks like `  addBlock: added a views block {"file":"views.c4","index":1}`. Pass the JSON address to the next command's `--block`, or read `result.block` with `--json`.
+### Block commands
 
-`remove-block --type model --block '{"file":"model.c4","index":0}'` removes the first model block. A dependency refusal on `--block` lists each affected source location. Read the [removal rules](write-behavior.md#block-occurrences) before reusing addresses.
+Use `list-blocks --file views.c4 --type views --json` to find a destination. Copy its `file` and `index` into `--block`. The [placement table](write-behavior.md#placement-and-file-choice) lists every supported operation. An invalid address, including a missing file or index inside it, and incompatible placement flags fail on `--block`. Destination failures use `--file` when supplied separately and `--block` otherwise. A malformed folder fails on `--folder`. A conflicting folder fails on `--block`.
+
+`add-block --type views --file views.c4 --folder Ops` appends an empty [block](write-behavior.md#block-occurrences). Both `--type` and `--file` are required. Only views accept the optional single-line `--folder`. The success line looks like `  addBlock: added a views block {"file":"views.c4","index":1}`. Pass the JSON address to the next command's `--block`, or read `result.block` and `result.changedFiles` with `--json`. An unknown type fails on `--type`, an unavailable or damaged file on `--file` and an invalid folder on `--folder`.
+
+`remove-block --type model --block '{"file":"model.c4","index":0}'` removes the first model block. It prints `  removeBlock: removed the model block model.c4#0`. JSON includes `result.changedFiles`. Both flags are required. An unknown type fails on `--type`. A dependency refusal on `--block` lists each affected source location. Read the [removal rules](write-behavior.md#block-occurrences) before reusing addresses.
+
+An addressed placement keeps the operation's usual output. See [operation lines](batch-mutations.md#placement-output) for the lines shared with `apply`. `add-element` prints `Created element '<fqn>'` and `add-relationship` prints `Relationship '<source>' -> '<target>' added successfully`. Commands without a batch line print `<operation>: done`. Creating or moving an unnamed view also prints its address.
 
 ## Read commands
 

@@ -22,7 +22,9 @@ An I/O error during publication can leave some files already written.
 
 ## Operations
 
-Use `block` with `addKind`, `addTag`, `addColor` and the four global adds to choose an existing [destination](write-behavior.md#placement-and-file-choice). For example, `{"op":"addTag","name":"beta","block":{"file":"spec.c4","index":1}}` selects the second specification.
+The [placement table](write-behavior.md#placement-and-file-choice) lists all writes that accept a top-level `block`. Address errors identify `mutations[i].block`, `.block.file` or `.block.index`. Incompatible selectors fail on `.block`. A destination error uses `.file` when provided and `.block` otherwise. A read such as `listBlocks` has no batch operation.
+
+Use `block` with `addKind`, `addTag`, `addColor`, `addGlobalPredicateGroup`, `addGlobalDynamicPredicateGroup`, `addGlobalStyle` and `addGlobalStyleGroup` to choose an existing [destination](write-behavior.md#placement-and-file-choice). For example, `{"op":"addTag","name":"beta","block":{"file":"spec.c4","index":1}}` selects the second specification.
 
 Top-level `addElement`, `addRelationship` and `moveElement` accept an existing model block. For example, `{"op":"moveElement","fqn":"api","parent":null,"block":{"file":"model.c4","index":1}}` moves the declaration to the second model block.
 
@@ -32,11 +34,29 @@ For `addElementExtend`, `addRelationshipExtend` and `addDeploymentExtend`, give 
 
 ### addBlock
 
-`{"op":"addBlock","type":"views","file":"views.c4","folder":"Ops"}` appends an empty [top-level block](write-behavior.md#block-occurrences). Supply a type and an editable file. Only views accept an optional single-line folder. If the file had two views blocks, the next mutation can use `"block":{"file":"views.c4","index":2}`. Each address uses the state left by earlier mutations of this batch.
+`{"op":"addBlock","type":"views","file":"views.c4","folder":"Ops"}` appends an empty [top-level block](write-behavior.md#block-occurrences). Supply a type and an editable file. Only views accept an optional single-line folder. If the file had two views blocks, the next mutation can use `"block":{"file":"views.c4","index":2}`. Each address uses the state left by earlier mutations of this batch. Invalid type, file and folder values point to `mutations[i].type`, `mutations[i].file` and `mutations[i].folder` respectively. Success prints `  addBlock: added a views block {"file":"views.c4","index":2}` in this example.
 
 ### removeBlock
 
-`{"op":"removeBlock","type":"model","block":{"file":"m.c4","index":0}}` removes the first model block and its own comments. The next model block in that file now has index 0. Other types and files keep their indices. An invalid type or address or a [dependency refusal](write-behavior.md#block-occurrences) aborts the entire batch.
+`{"op":"removeBlock","type":"model","block":{"file":"m.c4","index":0}}` removes the first model block and its own comments. The next model block in that file now has index 0. Other types and files keep their indices. An invalid type or address or a [dependency refusal](write-behavior.md#block-occurrences) aborts the entire batch. The paths are `mutations[i].type`, `mutations[i].block` and the corresponding address fields. Dependencies are reported on `mutations[i].block` with their source locations. Success prints `  removeBlock: removed the model block m.c4#0`.
+
+### Placement output
+
+An explicit address leaves the usual success lines and results unchanged. The following examples show the lines before the batch summary.
+
+```text
+  addKind: declared the element kind 'service'
+  addTag: declared the tag 'beta'
+  addColor: declared the color 'brand'
+  addElement: created 'api'
+  moveElement: moved 'app.api' to 'api'
+  addElementExtend: added an extend block of 'api' in 'model.c4'
+  addRelationshipExtend: merged into the extend block of 'api' -> 'db' in 'model.c4'
+  addDeploymentNode: created 'prod'
+address: views.c4 #1
+```
+
+Both model extension operations report `added an extend block` or `merged into the extend block` and the effective file. Only creating or moving an unnamed view prints the address line. Other placing writes add no operation line, including deployment moves, relationship additions, node extensions and global additions.
 
 ### addImport
 
@@ -145,7 +165,7 @@ Omit the field to inherit the kind or target summary.
 `addElement` accepts `textPlacement` with `inline` or `body` for each supplied
 `title`, `summary` or `technology`. Earlier inline slots must be filled.
 
-Adds a new element inside a parent, or at model level when `parent` is absent. All fields except `op`, `kind`, `id` are optional. Without `title`, LikeC4 shows the kind's title, else the name. `file` (a loaded file name, exactly as loaded) chooses the file of a model-level element — its first `model` block, else a new one at its end; without it the default file is used (see [Placement and file choice](write-behavior.md#placement-and-file-choice)). `file` together with `parent` fails on `mutations[i].file`: a child goes into the file of its parent.
+Adds a new element inside a parent, or at model level when `parent` is absent. All fields except `op`, `kind`, `id` are optional. Without `title`, LikeC4 shows the kind's title, else the name. Without `block`, `file` (a loaded file name, exactly as loaded) chooses the file of a model-level element — its first `model` block, else a new one at its end; without it the default file is used (see [Placement and file choice](write-behavior.md#placement-and-file-choice)). `file` together with `parent` fails on `mutations[i].file`: a child goes into the file of its parent.
 
 ```json
 {
@@ -306,7 +326,7 @@ Moves an element under `parent` (an element FQN), or with `"parent": null` to th
 
 For `addRelationshipExtend`, optional `kindForm: "dot"` requests a dot connector on creation for a directed relationship of a declared kind. `"bracket"` and omission use the default connector. A merge keeps the existing connector. Explicit dot requests fail on `source` when native applicability cannot be proved. [Creating blocks](model.md#creating-blocks)
 
-Contribute through an `extend` block, as the library's `addElementExtend(fqn, { file, … })` and `addRelationshipExtend(selector, { file, … })` do (see [Creating blocks](model.md#creating-blocks)). `addRelationshipExtend` takes the selector fields of `updateRelationship` (`source`, `target`, `matchKind`, `matchTitle`, `matchBidirectional`, `position`) and `shared`. A rejection fails on `mutations[i].<field>` and nothing is written.
+Contribute through an `extend` block, as the library's `addElementExtend(fqn, { file?, block?, … })` and `addRelationshipExtend(selector, { file?, block?, … })` do (see [Creating blocks](model.md#creating-blocks)). `addRelationshipExtend` takes the selector fields of `updateRelationship` (`source`, `target`, `matchKind`, `matchTitle`, `matchBidirectional`, `position`) and `shared`. A rejection fails on `mutations[i].<field>` and nothing is written.
 
 ```json
 [
@@ -372,7 +392,7 @@ Use `"textPlacement": { "description": "inline", "technology": "body" }` to plac
 
 For implicit-source placement in an existing extension of `source`, supply `"extend": { "file": "ext/ops.c4", "occurrence": 2 }`. Omit `placement` or use `"placement": "nested"`. Use the file inside `extend`. The target can be a canonical imported identity visible in that file. An existing contribution requires `"shared": true`. A set whose membership cannot be established fails on `mutations[i].source`. [Relationship placement](model.md#relationship-forms-and-placement)
 
-Adds a relationship between two elements. All fields except `op`, `source`, `target` are optional. It is written at the end of the first `model` block of the first file, in LikeC4's document order, that has one; else in a new `model` block at the end of the first file. The fields `kind`, `kindForm` (`bracket` or `dot`), `bidirectional`, `placement` (`top` or `nested`), `file` and `shared` are those of the library (see [Relationship forms and placement](model.md#relationship-forms-and-placement)); a rejection fails on `mutations[i].<field>` and nothing is written.
+Adds a relationship between two elements. All fields except `op`, `source`, `target` are optional. By default it is written at the end of the first `model` block of the first file, in LikeC4's document order, that has one; else in a new `model` block at the end of the first file. The fields `kind`, `kindForm` (`bracket` or `dot`), `bidirectional`, `placement` (`top` or `nested`), `file`, `block` and `shared` are those of the library (see [Relationship forms and placement](model.md#relationship-forms-and-placement)); a rejection fails on `mutations[i].<field>` and nothing is written.
 
 ```json
 [
@@ -430,7 +450,7 @@ More than one match fails with the path of the mutation's `source` and lists eve
 
 `steps` is an optional array of [authored steps, chains and flows](dynamic-view-steps.md#writing-chains) for `type: "dynamic"`. The statements are checked and appended in their given order before a trailing layout directive. A shape error names `mutations[i].steps` or a nested field such as `mutations[i].steps[0].segments`. A rejected statement rolls back the creation and rejects the entire batch.
 
-Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `op`, `id`, `type`; `target`, `extends`, `title`, `description`, `tags` (an array of declared tags), `links` (an array of `{ url, label? }`), `variant` (`"diagram"` or `"sequence"`, dynamic views only), `includes`, `autoLayout` (a string, or `null` for none), `file` and `folder` (a string, or `null` for a block without folder) are optional, with the meaning and checks of the library's `addView` (see [Adding views](views.md#adding-views)).
+Adds a new view. Type can be `element`, `dynamic`, or `deployment`. Required: `op`, `id`, `type`; `target`, `extends`, `title`, `description`, `tags` (an array of declared tags), `links` (an array of `{ url, label? }`), `variant` (`"diagram"` or `"sequence"`, dynamic views only), `includes`, `autoLayout` (a string, or `null` for none), `file`, `block` and `folder` (a string, or `null` for a block without folder) are optional, with the meaning and checks of the library's `addView` (see [Adding views](views.md#adding-views)).
 
 ```json
 {
@@ -551,7 +571,7 @@ The SDK also exposes changes to an instance's `element` through
 | `addDeploymentNode` | `parent` (optional: without it the node is a root node) | `addDeploymentNode(parent ?? null, opts)` |
 | `updateDeploymentNode` | `id` | `updateDeploymentNode(id, patch)` |
 | `renameDeploymentNode` | `id`, `newName` | `renameDeploymentNode(id, newName)` |
-| `moveDeploymentNode` | `id`, `parent`, optional `extend` or root `file` | `moveDeploymentNode(id, target)` |
+| `moveDeploymentNode` | `id`, `parent`, optional `extend` or root `file` and `block` | `moveDeploymentNode(id, target)` |
 | `removeDeploymentNode` | `id`, `cascade` | `removeDeploymentNode(id, { cascade })` |
 | `addDeploymentInstance` | `node` | `addDeploymentInstance(node, opts)` |
 | `updateDeploymentInstance` | `id` | `updateDeploymentInstance(id, patch)` |
@@ -561,7 +581,7 @@ The SDK also exposes changes to an instance's `element` through
 | `addDeploymentRelationship` | `source`, `target` | `addDeploymentRelationship(source, target, opts)` |
 | `updateDeploymentRelationship` | `source`, `target`, `matchKind`, `matchTitle` | `updateDeploymentRelationship({ source, target, kind: matchKind, title: matchTitle }, patch)` |
 | `removeDeploymentRelationship` | `source`, `target`, `matchKind`, `matchTitle` | `removeDeploymentRelationship({ source, target, kind: matchKind, title: matchTitle })` |
-| `addDeploymentExtend` | `node` | `addDeploymentExtend(node, { file, tags, links, metadata })` |
+| `addDeploymentExtend` | `node` | `addDeploymentExtend(node, { file?, block?, tags, links, metadata })` |
 | `removeDeploymentExtend` | — | `removeDeploymentExtend({ node, file, occurrence })` |
 
 - `source` and `target` are endpoint objects `{ "id": ..., "element": ... }`: `id` is the deployment id of a node or instance, `element` (optional) the FQN of an element inside the instance's element. Other keys of an endpoint are rejected (`mutations[i].source.x`).
