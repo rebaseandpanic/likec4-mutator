@@ -68,6 +68,7 @@ it.each([
 it.each([
   ["import a, b from 'p'; // keep", "import a from 'p'; // keep\nimport b from 'q'"],
   ["import a, b from 'p'; import c from 'r'; // c\n", "import a from 'p';\nimport b from 'q'\nimport c from 'r'; // c\n"],
+  ["import a, b from 'p'; import c from 'r'; // c", "import a from 'p';\nimport b from 'q'\nimport c from 'r'; // c"],
   ["import a, b from 'p'; /* c */ import c from 'r';\n", "import a from 'p';\nimport b from 'q'\n/* c */ import c from 'r';\n"],
   ["import a, b from 'p' /* long\ncomment */", "import a from 'p'\nimport b from 'q' /* long\ncomment */"],
   ["import a, b from 'p';", "import a from 'p';\nimport b from 'q'"],
