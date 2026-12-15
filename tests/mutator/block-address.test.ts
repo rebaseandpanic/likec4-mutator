@@ -171,6 +171,7 @@ describe('blockAt refuses an address that names no editable block (row 2)', () =
     // Two faults at once: the earlier check decides the field.
     { name: 'unknown key and a bad file', address: { file: 7, index: 0, extra: true }, field: 'block.extra' },
     { name: 'bad file shape and a bad index', address: { file: 7, index: -1 }, field: 'block.file' },
+    { name: 'unloaded file and a negative index', address: { file: 'other/other.c4', index: -1 }, field: 'block.index' },
     { name: 'unloaded file and an index out of range', address: { file: 'other/other.c4', index: 9 }, field: 'block.file' },
     { name: 'read-only file and an index out of range', address: { file: 'shared/shared.c4', index: 9 }, field: 'block.file' },
   ])('$name → $field', ({ address, field }) => {
