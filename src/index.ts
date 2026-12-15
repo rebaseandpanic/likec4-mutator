@@ -122,7 +122,7 @@ export { WorkspaceProjectError } from './workspace/registry.js';
 export type { SourceAddress } from './workspace/source-address.js';
 export type { ImportDeclaration, ImportItem, ImportTarget } from './query/import-index.js';
 export type { CustomLibraryIcon, LibraryIcon, LibraryIconUse } from './query/icon-index.js';
-export type { AddLibraryIconOptions, RemoveLibraryIconSelector } from './mutator/icon-ops.js';
+export type { AddLibraryIconOptions, RemoveLibraryIconSelector, RenameLibraryIconSelector } from './mutator/icon-ops.js';
 export type { AddImportOptions, ImportPatch, RemoveImportSelector, UpdateImportSelector } from './mutator/import-ops.js';
 export { RelationshipAmbiguityError } from './mutator/relationship-selector.js';
 export type { RelationshipExtendSelector } from './mutator/relationship-selector.js';

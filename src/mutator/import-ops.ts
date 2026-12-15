@@ -42,7 +42,7 @@ function describeValue(value: unknown): string {
   return `a ${typeof value}`;
 }
 
-function requireObject(value: unknown, field: string, shape: string): Record<string, unknown> {
+export function requireObject(value: unknown, field: string, shape: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new InvalidWriteError(field,
       value === undefined ? `required ${shape} is missing` : `expected ${shape}, got ${describeValue(value)}`);
