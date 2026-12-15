@@ -72,9 +72,11 @@ The approach stays in the library icon write path:
 | 8 | every bound use is in an editable file (related locations) | `field` |
 | 9 | no dangling use of `newName` anywhere (related locations) | `newName` |
 | 10 | every edited file parses | `field` |
-| 11 | INV-1 binding verification (related locations) | `newName` for a capture, else `field` |
+| 11 | INV-1 binding verification (related locations): a defensive final check before publication; steps 6–9 refuse every public input known to the plan that could change a binding | `newName` for a capture, else `field` |
 
-**Related locations** (steps 8, 9, 11): the SDK `InvalidWriteError.related` holds one entry per physical reference with project, file, line, column and range of the source before the call; `apply` and the CLI print the same entries through `writeErrorDetail`, one `  [<project>] <file>:<line>:<column>` line each, the released form of `removeLibraryIcon` (no range, no new format).
+INV-1 preservation is proven by the rename gates (every reference other than the bound ones keeps its name and binding after each successful rename), not by triggering step 11; the gates require no public input that reaches step 11.
+
+**Related locations** (steps 8, 9, and step 11 by construction through the same helpers): the SDK `InvalidWriteError.related` holds one entry per physical reference with project, file, line, column and range of the source before the call; `apply` and the CLI print the same entries through `writeErrorDetail`, one `  [<project>] <file>:<line>:<column>` line each, the released form of `removeLibraryIcon` (no range, no new format).
 
 ## Key design decisions
 
@@ -125,7 +127,7 @@ No new dependency.
 ### T003 · renameLibraryIcon in the SDK, apply and the CLI
 - Paths: `src/mutator/mutator.ts` (`selectLibraryIcon`, `iconUseLocation`, `renameLibraryIcon`), `src/mutations-file.ts`, `src/operations/run-operation.ts`, `src/cli/encoding.ts`.
 - Requirements: US-1 … US-5, D1 … D6, INV-1 … INV-5, INV-7, SC-001 … SC-007, FOR-PLAN backlog.
-- Gate (class): rewrite exactness in every `icon` placement, files and line endings; duplicates, shadowed and built-in-shadowing declarations, the backslash pair; every refusal of SC-004 on its field in the order of checks with related locations and unchanged source; location parity of every reference refusal on three surfaces (range in the SDK, the released `[project] file:line:column` lines in `apply` and the CLI), several references in one file included; shape parity on three surfaces for inputs with several defects and an empty `name` or `newName`, also in the second operation of a batch; the no-op; batch atomicity, later operations and address staleness; derived technology; released icon writes unchanged.
+- Gate (class): rewrite exactness in every `icon` placement, files and line endings; duplicates, shadowed and built-in-shadowing declarations, the backslash pair; every refusal of SC-004 on its field in the order of checks with related locations and unchanged source; INV-1 shown by the unchanged bindings of every other reference after each rename (no input required to reach the final binding verification); location parity of the non-editable and dangling-capture refusals on three surfaces (range in the SDK, the released `[project] file:line:column` lines in `apply` and the CLI), several references in one file included; shape parity on three surfaces for inputs with several defects and an empty `name` or `newName`, also in the second operation of a batch; the no-op; batch atomicity, later operations and address staleness; derived technology; released icon writes unchanged.
 
 ### Phase Polish — documentation
 
@@ -164,6 +166,7 @@ No new dependency.
 
 - `validateModel()` without a workspace project loads files in the order they were passed and can bind a duplicated icon name differently from the reads · discovered limitation · carrier lc4m-69; T004 writes the guides' note of US-2.
 - ОСТ-spec-1 · MAJOR · the round 3 fixes of the specification (US-1 postconditions on a real change, the order within a file, flat admission, same-name reads, INV-6, SC-002, SC-005) were not re-read by a specification critic · owner round limit · носитель: критика плана, круг 1; absorbed by T002 (order within a file and admission) and T003 (postconditions and no-op).
+- The final binding verification of `renameLibraryIcon` (refusal step 11, T003) has no reachable public input known to the plan · defensive check · mutation survivors inside it are judged at Stage 7 as possibly unproductive.
 - ОСТ-plan-1 · MAJOR · the corrections of the plan and the upward repair of the specification after the single plan critique (the walk order of US-2 and SC-002; empty `name` / `newName` and the field order of US-4 and SC-006; transport locations of US-3; the V01 limit and the colliding workspace pair of T002; the CHANGELOG IDs of T004) were not re-read by a plan critic · owner round limit · carrier: test plan critique, round 1.
 
 ## Spec traceability
