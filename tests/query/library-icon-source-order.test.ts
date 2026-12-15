@@ -6,22 +6,22 @@ const literal = 'app/a\\a.c4';
 const configs = { 'app/likec4.config.json': '{name:"app"}' };
 const declaration = (name: string) => `likec4lib { icons { ${name} } }\n`;
 
-function pair(first: string, name: string) {
+function pair(first: string, name: string, second = literal) {
   return {
-    [literal]: declaration(name) + `model { second = service { icon ${name} } }\n`,
+    [second]: declaration(name) + `model { second = service { icon ${name} } }\n`,
     [first]: declaration(name) + `specification { element service }\nmodel { first = service { icon ${name} } }\n`,
   };
 }
 
-function expectPair(app: LikeC4Mutator, first: string, name: string) {
+function expectPair(app: LikeC4Mutator, first: string, name: string, second = literal) {
   expect(app.getLibraryIcon(name)).toMatchObject({ kind: 'custom', file: first, name });
   expect(app.listLibraryIcons({ kind: 'custom' })).toMatchObject([
     { file: first, name, address: { file: first } },
-    { file: literal, name, address: { file: literal } },
+    { file: second, name, address: { file: second } },
   ]);
   const target = { kind: 'custom', file: first, name };
   expect(app.listLibraryIconUses()).toMatchObject([
-    { file: first, name, target }, { file: literal, name, target },
+    { file: first, name, target }, { file: second, name, target },
   ]);
 }
 
@@ -33,10 +33,15 @@ it.skipIf(sep === '\\').each([
   expectPair(workspace.bind('app'), first, name);
 });
 
-it('I03 orders flat icon bindings independently of insertion order', () => {
-  const files = pair('app/a/z.c4', 'tech:order-dup');
-  expectPair(LikeC4Mutator.fromFiles(files), 'app/a/z.c4', 'tech:order-dup');
-  expectPair(LikeC4Mutator.fromFiles(Object.fromEntries(Object.entries(files).reverse())), 'app/a/z.c4', 'tech:order-dup');
+it.each([
+  { first: 'app/a/z.c4', second: literal },
+  // Both digit runs round to the same Number. Code units break the natural-order tie.
+  { first: 'a9007199254740992.c4', second: 'a9007199254740993.c4' },
+])('I03 orders flat icon bindings independently of insertion order for $first', ({ first, second }) => {
+  const name = 'tech:order-dup';
+  const files = pair(first, name, second);
+  expectPair(LikeC4Mutator.fromFiles(files), first, name, second);
+  expectPair(LikeC4Mutator.fromFiles(Object.fromEntries(Object.entries(files).reverse())), first, name, second);
 });
 
 it('I04 preserves the walk order of interleaved model and deployment blocks', () => {
