@@ -248,7 +248,7 @@ it.each([false, true])('W16 separates validation errors from warnings with JSON 
 
 it('W16 reports the empty inventory after a counted include', async () => {
   const root = disk({
-    'p/.likec4rc': '{name:"p",include:{paths:["../shared"],fileThreshold:1},exclude:["**/shared/**"]}',
+    'p/.likec4rc': '{name:"p",include:{paths:["../shared"],fileThreshold:1},exclude:["**/*.c4"]}',
     ...shared,
   });
   const result = await invoke(root, ['validate']);
