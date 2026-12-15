@@ -58,6 +58,8 @@ interface Fixture {
   negatives?: string[];
   /** Authored ids whose file no write may change (a parse error, or read-only in the project): selected, but the write is refused */
   unwritable?: string[];
+  /** The read's refusal carries the message of LikeC4's own failure on the same sources */
+  nativeMessage?: boolean;
 }
 
 /** One project `app` with `implicitViews: true`. */
@@ -85,6 +87,44 @@ const materialize = (name: string, kind: string, relation: string, expected: Fix
   ],
   select: 'consumer',
   expected,
+});
+
+/** A specification with element kind `system`, deployment node kind `zone` and `kinds`. */
+const DZ = (kinds = '') => `specification {\n  element system\n  deploymentNode zone\n${kinds}}\n`;
+/** The provider of lc4m-15.76: `remote` with a child `leaf` and a child `mid` that has its own `leaf`. */
+const REMOTE = DZ() + 'model {\n  remote = system {\n    leaf = system\n    mid = system {\n      leaf = system\n    }\n  }\n}\n';
+
+/** Where the consumer of {@link descendant} writes its deployment relationships, and what it adds. */
+interface DescendantSource {
+  /** Lines at the top level of the `deployment` block */
+  top?: string;
+  /** Lines in the body of the node `prod` */
+  prod?: string;
+  /** One line in the body of the instance `prod.replica` */
+  replica?: string;
+  /** Text after the `deployment` block */
+  after?: string;
+  /** Lines added to the `model` block */
+  model?: string;
+  /** Lines added to the specification */
+  kinds?: string;
+  /** Declare `prod.deep = instanceOf remote.mid` (default true) */
+  deep?: boolean;
+}
+
+/** The consumer `app`: imports `remote`, has `local`, `prod` hosts an instance of `remote` and of `remote.mid`, `origin` is a plain zone. */
+const descendantSource = ({ top = '', prod = '', replica, after = '', model = '', kinds = '', deep = true }: DescendantSource): string =>
+  "import remote from 'provider'\n" + DZ(kinds) + `model {\n  local = system\n${model}}\n` +
+  'deployment {\n  prod = zone {\n    replica = instanceOf remote' + (replica === undefined ? '' : ` {\n      ${replica}\n    }`) + '\n' +
+  (deep ? '    deep = instanceOf remote.mid\n' : '') + prod + '  }\n  origin = zone\n' + top + '}\n' + after;
+
+/** lc4m-15.76: the consumer `app` with implicit views, bound, beside `provider`. */
+const descendant = (name: string, source: DescendantSource, expected: Fixture['expected']): Fixture => ({
+  name,
+  projects: [{ name: 'provider', files: { 'a.c4': REMOTE } }, { name: 'app', implicitViews: true, files: { 'b.c4': descendantSource(source) } }],
+  select: 'app',
+  expected,
+  nativeMessage: expected === 'failed',
 });
 
 /**
@@ -314,6 +354,33 @@ const FIXTURES: Fixture[] = [
   },
   { name: 'parseModel: the child of a root node toString of an undeclared kind (audit)', flat: { 'a.c4': DSP + 'deployment {\n  toString = undeclared {\n    y = node\n  }\n}\n' }, expected: 'failed' },
   { name: 'parseModel: a deployment relationship to a node toString of an undeclared kind (audit)', flat: { 'a.c4': DSP + 'deployment {\n  n = node\n  toString = undeclared\n  n -> toString\n}\n' }, expected: 'failed' },
+  // lc4m-15.76: LikeC4 looks up the element a deployment relationship steps into through an instance without its project.
+  descendant('lc4m-15.76: a top-level relationship to an imported descendant through an instance, impl', { top: '  origin -> prod.replica.leaf\n' }, 'failed'),
+  descendant('lc4m-15.76: a top-level relationship from an imported descendant through an instance, impl', { top: '  prod.replica.leaf -> origin\n' }, 'failed'),
+  descendant('lc4m-15.76: a relationship through an instance of an imported descendant, impl', { top: '  origin -> prod.deep.leaf\n' }, 'failed'),
+  descendant('lc4m-15.76: a relationship from an imported descendant through an instance of an imported descendant, impl', { top: '  prod.deep.leaf -> origin\n' }, 'failed'),
+  descendant('lc4m-15.76: a relationship in the body of a node, impl', { prod: '    origin -> replica.leaf\n' }, 'failed'),
+  descendant('lc4m-15.76: a relationship in the body of the instance, impl', { replica: 'origin -> replica.leaf' }, 'failed'),
+  descendant('lc4m-15.76: a relationship in the body of an extend, impl', { after: 'deployment {\n  extend prod {\n    origin -> prod.replica.leaf\n  }\n}\n' }, 'failed'),
+  descendant('lc4m-15.76: a relationship with two affected ends, impl', { top: '  prod.replica.leaf -> prod.deep.leaf\n' }, 'failed'),
+  descendant('lc4m-15.76: two affected relationships, impl', { top: '  origin -> prod.replica.leaf\n  origin -> prod.deep.leaf\n' }, 'failed'),
+  descendant('lc4m-15.76: a kept relationship to the instance declared before an affected one, impl', { top: '  origin -> prod.replica\n  origin -> prod.replica.leaf\n' }, 'failed'),
+  descendant('lc4m-15.76 control: a relationship to the instance of an imported element, impl', { top: '  origin -> prod.replica\n' }, ['index', '__local']),
+  descendant('lc4m-15.76 control: a relationship to the instance of an imported descendant, impl', { top: '  origin -> prod.deep\n' }, ['index', '__local']),
+  descendant(
+    'lc4m-15.76 control: a relationship to a descendant of a local element through an instance, impl',
+    { model: '  svc = system {\n    part = system\n  }\n', prod: '    box = instanceOf svc\n', top: '  origin -> prod.box.part\n' },
+    ['index', '__local', '__svc', '__svc_part'],
+  ),
+  descendant(
+    'lc4m-15.76 control: a local root remote shadows the import, impl',
+    { model: '  remote = system {\n    leaf = system\n  }\n', deep: false, top: '  origin -> prod.replica.leaf\n' },
+    ['index', '__local', '__remote', '__remote_leaf'],
+  ),
+  descendant('lc4m-15.76 control: the source node of an undeclared kind drops the relationship, impl', { top: '  ghost = cache\n  ghost -> prod.replica.leaf\n' }, ['index', '__local']),
+  descendant('lc4m-15.76 control: the target node of an undeclared kind drops the relationship, impl', { top: '  ghost = cache\n  prod.replica.leaf -> ghost\n' }, ['index', '__local']),
+  descendant('lc4m-15.76: the source node of a declared kind keeps the relationship, impl', { kinds: '  deploymentNode cache\n', top: '  ghost = cache\n  ghost -> prod.replica.leaf\n' }, 'failed'),
+  descendant('lc4m-15.76: the target node of a declared kind keeps the relationship, impl', { kinds: '  deploymentNode cache\n', top: '  ghost = cache\n  prod.replica.leaf -> ghost\n' }, 'failed'),
 ];
 
 /** The fixture's mutator, and the native outcome of the same sources. */
@@ -356,7 +423,9 @@ describe('P3 classifies ids as LikeC4 generates them (R072)', SLOW, () => {
     const { mutator, native } = await load(fixture);
     if (fixture.expected === 'failed') {
       expect(native.kind).toBe('failed');
-      await expect(mutator.listComputedViews()).rejects.toBeInstanceOf(GeneratedViewsUnavailableError);
+      const read = mutator.listComputedViews();
+      await expect(read).rejects.toBeInstanceOf(GeneratedViewsUnavailableError);
+      if (fixture.nativeMessage) await expect(read).rejects.toMatchObject({ detail: native.kind === 'failed' ? native.message : undefined });
     } else {
       expect(native).toMatchObject({ kind: 'views' });
       expect(native.kind === 'views' && native.views.map((view) => view.id)).toEqual(fixture.expected);

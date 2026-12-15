@@ -56,7 +56,12 @@
  *     fails — and a local one its element object finds through
  *     `Object.prototype`), the element of a kept deployed instance (never
  *     checked by the builder), and the element a kept deployment
- *     relationship steps into.  It also asserts deployment types the
+ *     relationship steps into.  That element is looked up by its FQN
+ *     without the `@project.` prefix: the parser's instance branch
+ *     (`parseFqnRef`, `{ deployment, element }`) drops the project, so a
+ *     descendant of an imported element reached through a local instance
+ *     is never found and the project's model is unbuildable; a local
+ *     element keeps its FQN.  It also asserts deployment types the
  *     builder does not: the parent of a kept deployment element is a node,
  *     and a relationship endpoint that steps into an element is an
  *     instance — both reachable when a later declaration of a duplicated
@@ -87,7 +92,7 @@ import { compareNaturalHierarchically, sortParentsFirst } from '@likec4/core/uti
 import { DeploymentIndex, type DeploymentAstNode } from './deployment-index.js';
 import { DeploymentResolver, type DeploymentTarget } from './deployment-resolver.js';
 import { readContribution } from './extend-merge.js';
-import { forEachElementDeclaration, readStrictFqnRef } from './fqn.js';
+import { forEachElementDeclaration, readStrictFqnRef, splitImportedFqn } from './fqn.js';
 import type { UnmodelledName } from './unmodelled.js';
 import type { ViewDeclaration, ViewIndex } from './view-index.js';
 import { DocumentReferenceResolver, type WorkspaceDocumentAst, type WorkspaceIndex } from './workspace-index.js';
@@ -417,7 +422,8 @@ interface ParsedDeployment {
  * - each relationship whose two deployment ids the object finds is added:
  *   its endpoints must be own entries, and one that steps into an element
  *   must be an instance (`… is not a deployed instance`) whose element the
- *   model has.
+ *   model has, looked up by its FQN without the `@project.` prefix as the
+ *   parser hands it over (an imported descendant is never found).
  *
  * The object is built in the builder's order with the same
  * `sortParentsFirst`, so the type an id ends with is the type LikeC4 gives
@@ -461,7 +467,10 @@ function deploymentThrows(selected: GeneratedViewsSelected, model: ReadonlySet<s
   const throws = (endpoint: DeploymentTarget): boolean => {
     const target = own(endpoint.deployment);
     if (target === undefined) return true;
-    return endpoint.element !== undefined && (target.type !== 'instance' || !model.has(endpoint.element));
+    if (endpoint.element === undefined) return false;
+    // `parseFqnRef` drops the project on the instance branch: an imported element is looked up by its provider-local FQN.
+    const lookup = splitImportedFqn(endpoint.element)?.localFqn ?? endpoint.element;
+    return target.type !== 'instance' || !model.has(lookup);
   };
   return index.relations().some((relation) => {
     const endpoints = resolver.relationEndpoints(relation);

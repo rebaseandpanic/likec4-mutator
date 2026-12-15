@@ -12,7 +12,7 @@
  * (`listComputedViews`) for the states before and after a write.
  */
 import { describe, expect, it } from 'vitest';
-import { InvalidWriteError, LikeC4Mutator, LikeC4Workspace, ViewIdentityError } from '../../src/index.js';
+import { GeneratedViewsUnavailableError, InvalidWriteError, LikeC4Mutator, LikeC4Workspace, ViewIdentityError } from '../../src/index.js';
 import { runDeploymentWrite } from '../helpers/deployment-cli.js';
 import { parsedViews } from '../helpers/likec4-model.js';
 
@@ -340,5 +340,241 @@ describe('renaming into a generated id is accepted (R080)', SLOW, () => {
     mutator.renameView('main', '__app');
     expect(mutator.getView('__app')).toMatchObject({ id: '__app' });
     expect((await mutator.listComputedViews()).map((view) => view.id)).not.toContain('__app');
+  });
+});
+
+// lc4m-15.76 (US-4, SC-005, SC-006, ИНВ-2): a kept deployment relationship that steps through a local instance
+// into a descendant of an imported element leaves LikeC4 without the project's model.
+
+const DZ = (kinds = '') => `specification {\n  element system\n  deploymentNode zone\n${kinds}}\n`;
+/** The provider: `remote` with a child `leaf` and a child `mid` that has its own `leaf`. */
+const REMOTE = DZ() + 'model {\n  remote = system {\n    leaf = system\n    mid = system {\n      leaf = system\n    }\n  }\n}\n';
+const PROD = '    replica = instanceOf remote\n    deep = instanceOf remote.mid\n';
+const AFFECTED = '  origin -> prod.replica.leaf\n';
+const CONSUMER = 'app/m.c4';
+const REPLICA_LEAF = { id: 'prod.replica', element: '@provider.remote.leaf' };
+const DEEP_LEAF = { id: 'prod.deep', element: '@provider.remote.mid.leaf' };
+
+interface ConsumerSource {
+  /** Lines at the top level of the `deployment` block */
+  deployment?: string;
+  /** The body of the node `prod` */
+  prod?: string;
+  /** Lines added to the `model` block */
+  model?: string;
+  /** Lines added to the specification */
+  kinds?: string;
+  /** Text after the `deployment` block */
+  views?: string;
+}
+
+/**
+ * The consumer `app` with implicit views: imports `remote`, has `local`
+ * (no view of it) and `app.web`, `app.api`; `prod` hosts instances of
+ * `remote` and `remote.mid`, `origin` is a plain zone.
+ */
+const consumerSource = ({ deployment = AFFECTED, prod = PROD, model = '', kinds = '', views = VIEWS }: ConsumerSource = {}): string =>
+  "import remote from 'provider'\n" + DZ(kinds) + `model {\n  local = system\n  app = system {\n    web = system\n    api = system\n  }\n${model}}\n` +
+  `deployment {\n  prod = zone {\n${prod}  }\n  origin = zone\n${deployment}}\n` + views;
+
+/** The workspace of `provider`, the consumer `app` and the healthy third project `other`. */
+function affectedWorkspace(source: ConsumerSource = {}): Promise<LikeC4Workspace> {
+  const files: Files = {
+    'provider/p.c4': REMOTE,
+    [CONSUMER]: consumerSource(source),
+    'app/n.c4': 'model {\n}\n',
+    'other/o.c4': S + 'views {\n  view otherView {\n    include *\n  }\n}\n',
+  };
+  const configs: Files = {
+    'provider/likec4.config.json': JSON.stringify({ name: 'provider' }),
+    'app/likec4.config.json': JSON.stringify({ name: 'app', implicitViews: true }),
+    'other/likec4.config.json': JSON.stringify({ name: 'other' }),
+  };
+  return LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs });
+}
+
+const consumer = async (source: ConsumerSource = {}): Promise<LikeC4Mutator> => (await affectedWorkspace(source)).bind('app');
+
+/** LikeC4 cannot compute the project's views, and a write by `index` or `nope` is refused as unavailable. */
+async function expectUnavailable(mutator: LikeC4Mutator): Promise<void> {
+  await expect(mutator.listComputedViews()).rejects.toBeInstanceOf(GeneratedViewsUnavailableError);
+  expectIdentityRefusal(mutator, () => mutator.updateView('index', { title: 'x' }), 'generated-views-unavailable');
+  expectIdentityRefusal(mutator, () => mutator.updateView('nope', { title: 'x' }), 'generated-views-unavailable');
+}
+
+/** LikeC4 generates `index`; a write by it is `generated-view`, by `nope` the released "no such view". */
+async function expectBase(mutator: LikeC4Mutator): Promise<void> {
+  expect((await mutator.listComputedViews()).map((view) => view.id)).toContain('index');
+  expectIdentityRefusal(mutator, () => mutator.updateView('index', { title: 'x' }), 'generated-view');
+  expectNoSuchView(mutator, () => mutator.updateView('nope', { title: 'x' }));
+}
+
+/** Every write that selects a view by `id`: {@link writes}, the conversion, and the items and targets of rules. */
+function selectingWrites(id: string, file: string): Array<[string, (m: LikeC4Mutator) => unknown]> {
+  return [
+    ...writes(id, file),
+    ['updateView type', (m) => m.updateView(id, { type: 'dynamic' })],
+    ['addViewRuleItem', (m) => m.addViewRuleItem(id, { index: 0 }, 'app.web')],
+    ['updateViewRuleItem', (m) => m.updateViewRuleItem(id, { index: 0, item: { index: 0 } }, { expression: 'app.web' })],
+    ['removeViewRuleItem', (m) => m.removeViewRuleItem(id, { index: 0, item: { index: 0 } })],
+    ['addViewRuleTarget', (m) => m.addViewRuleTarget(id, { index: 0 }, 'app.web')],
+    ['updateViewRuleTarget', (m) => m.updateViewRuleTarget(id, { index: 0, target: { index: 0 } }, 'app.web')],
+    ['removeViewRuleTarget', (m) => m.removeViewRuleTarget(id, { index: 0, target: { index: 0 } })],
+  ];
+}
+
+describe('lc4m-15.76: every selecting write by an id without an authored declaration is unavailable (SC-005)', SLOW, () => {
+  it('healthy side: the implicit __local is generated and refused as generated-view', async () => {
+    const mutator = await consumer({ deployment: '' });
+    expect((await mutator.listComputedViews()).map((view) => view.id)).toContain('__local');
+    expectIdentityRefusal(mutator, () => mutator.updateView('__local', { title: 'x' }), 'generated-view');
+  });
+
+  it.each(['index', 'nope', '__local'])('affected, %s: every selecting write is refused on id as generated-views-unavailable', async (id) => {
+    const mutator = await consumer();
+    const before = mutator.serialize();
+    for (const [op, write] of selectingWrites(id, 'n.c4')) {
+      const error = refusal(() => write(mutator));
+      expect(error, op).toBeInstanceOf(ViewIdentityError);
+      expect(error, op).toMatchObject({ field: 'id', reason: 'generated-views-unavailable' });
+    }
+    expect(mutator.serialize()).toEqual(before);
+  });
+});
+
+describe('lc4m-15.76: the released refusals come before the unavailability (US-4)', SLOW, () => {
+  const VIEWS_WITH_DUPLICATES = VIEWS + 'views {\n  view dup {\n    include *\n  }\n  view dup {\n    include *\n  }\n  view index\n}\n';
+
+  it('the empty selector, a duplicated id, the address and argument shape keep their refusals', async () => {
+    const mutator = await consumer({ views: VIEWS_WITH_DUPLICATES });
+    const before = mutator.serialize();
+    expectNoSuchView(mutator, () => mutator.updateView('', { title: 'x' }));
+    const checks: Array<[string, () => unknown, string]> = [
+      ['duplicated id', () => mutator.updateView('dup', { title: 'x' }), 'id'],
+      ['address without occurrence', () => mutator.updateView({ file: CONSUMER } as never, { title: 'x' }), 'id'],
+      ['address occurrence 0', () => mutator.updateView({ file: CONSUMER, occurrence: 0 }, { title: 'x' }), 'id.occurrence'],
+      ['rule address without index', () => mutator.addViewRuleItem('nope', {}, 'app.web'), 'rule.index'],
+      ['item that is no text', () => mutator.addViewRuleItem('nope', { index: 0 }, 42 as never), 'item'],
+      ['patch of the one authored view', () => mutator.updateView('main', { order: -1 }), 'order'],
+    ];
+    for (const [name, write, field] of checks) {
+      const error = refusal(write);
+      expect(error, name).toBeInstanceOf(InvalidWriteError);
+      expect(error, name).not.toBeInstanceOf(ViewIdentityError);
+      expect(error, name).toMatchObject({ field });
+    }
+    expect(mutator.serialize()).toEqual(before);
+  });
+
+  it('the one authored declaration with a body (main) and without one (view index) is selected and written', async () => {
+    const mutator = await consumer({ views: VIEWS_WITH_DUPLICATES });
+    mutator.updateView('main', { title: 'Main' });
+    mutator.updateView('index', { title: 'Edited' });
+    expect(mutator.getView('main')).toMatchObject({ title: 'Main' });
+    expect(mutator.getView('index')).toMatchObject({ id: 'index', title: 'Edited' });
+  });
+});
+
+describe('lc4m-15.76: writes that select no view by a missing id are not refused (US-4 Unchanged)', SLOW, () => {
+  const UNNAMED = VIEWS + 'views {\n  view {\n    include *\n  }\n  view {\n    include app\n  }\n}\n';
+
+  it('creation, the new name of a rename, extends, navigateTo, block styles, globals and an unnamed view address', async () => {
+    const mutator = await consumer({ views: UNNAMED, model: '  app.web -> app.api\n' });
+    mutator.addView({ id: 'fresh', type: 'element' });
+    expect(mutator.getView('fresh')).toMatchObject({ id: 'fresh' });
+    mutator.addView({ id: 'child', type: 'element', extends: 'main' });
+    expect(mutator.getView('child')).toMatchObject({ id: 'child' });
+    mutator.updateRelationship({ source: 'app.web', target: 'app.api' }, { navigateTo: 'd' });
+    expect(mutator.getRelationships().find((relation) => relation.sourceFqn === 'app.web')).toMatchObject({ targetFqn: 'app.api', navigateTo: { text: 'd', target: 'd' } });
+    mutator.addViewsBlockStyle({ file: CONSUMER, index: 0 }, { kind: 'style', targets: 'app', style: { color: 'green' } });
+    mutator.addGlobalStyle('accent', { targets: 'app', style: { color: 'green' } }, { file: CONSUMER });
+
+    const unnamed = mutator.listViews().filter((view) => view.id === null).map((view) => view.address!);
+    expect(unnamed).toHaveLength(2);
+    mutator.updateView(unnamed[1]!, { title: 'Second' });
+    expect(mutator.getView(unnamed[1]!)).toMatchObject({ title: 'Second' });
+    expect(mutator.getView(unnamed[0]!)).not.toMatchObject({ title: 'Second' });
+
+    mutator.renameView('main', 'index');
+    expect(mutator.getView('index')).toMatchObject({ id: 'index' });
+    expect(mutator.getView('main')).toBeNull();
+  });
+});
+
+describe('lc4m-15.76: each state after a deployment write is decided as the reads see it (SC-006)', SLOW, () => {
+  it('two affected ends: a title patch and replacing the source keep it unavailable, replacing the target too restores the base', async () => {
+    const mutator = await consumer({ deployment: '  prod.replica.leaf -> prod.deep.leaf\n' });
+    await expectUnavailable(mutator);
+    mutator.updateDeploymentRelationship({ source: REPLICA_LEAF, target: DEEP_LEAF }, { title: 'Patched' });
+    await expectUnavailable(mutator);
+    mutator.updateDeploymentRelationship({ source: REPLICA_LEAF, target: DEEP_LEAF }, { identity: { source: { id: 'origin' } } });
+    await expectUnavailable(mutator);
+    mutator.updateDeploymentRelationship({ source: { id: 'origin' }, target: DEEP_LEAF }, { identity: { target: { id: 'prod.replica' } } });
+    await expectBase(mutator);
+  });
+
+  it('two affected relationships: removing one keeps it unavailable, removing the other restores the base', async () => {
+    const mutator = await consumer({ deployment: '  origin -> prod.replica.leaf\n  origin -> prod.deep.leaf\n' });
+    await expectUnavailable(mutator);
+    mutator.removeDeploymentRelationship({ source: { id: 'origin' }, target: REPLICA_LEAF });
+    await expectUnavailable(mutator);
+    mutator.removeDeploymentRelationship({ source: { id: 'origin' }, target: DEEP_LEAF });
+    await expectBase(mutator);
+  });
+
+  it('a kept relationship to the instance declared before an affected one: removing the affected one restores the base', async () => {
+    const mutator = await consumer({ deployment: '  origin -> prod.replica\n  origin -> prod.replica.leaf\n' });
+    await expectUnavailable(mutator);
+    mutator.removeDeploymentRelationship({ source: { id: 'origin' }, target: REPLICA_LEAF });
+    await expectBase(mutator);
+    expect(mutator.listDeploymentRelationships().map(({ source, target }) => [source, target])).toEqual([[{ id: 'origin' }, { id: 'prod.replica' }]]);
+  });
+
+  it('removing the instance with the affected relationship in its body restores the base', async () => {
+    const mutator = await consumer({ deployment: '', prod: '    replica = instanceOf remote {\n      origin -> replica.leaf\n    }\n    deep = instanceOf remote.mid\n' });
+    await expectUnavailable(mutator);
+    mutator.removeDeploymentInstance('prod.replica', { cascade: true });
+    await expectBase(mutator);
+  });
+
+  it('removing the node an affected relationship starts at restores the base', async () => {
+    const mutator = await consumer();
+    await expectUnavailable(mutator);
+    mutator.removeDeploymentNode('origin', { cascade: true });
+    await expectBase(mutator);
+  });
+
+  it.each([
+    ['source', '  ghost = cache\n  ghost -> prod.replica.leaf\n'],
+    ['target', '  ghost = cache\n  prod.replica.leaf -> ghost\n'],
+  ])('an end in a node of an undeclared kind as %s drops the relationship until addKind declares the kind', async (_role, deployment) => {
+    const mutator = await consumer({ deployment });
+    await expectBase(mutator);
+    mutator.addKind('deploymentNode', 'cache', { file: CONSUMER });
+    await expectUnavailable(mutator);
+  });
+
+  it('adding an affected relationship to a healthy consumer is written, and makes every id unavailable (D1)', async () => {
+    const mutator = await consumer({ deployment: '' });
+    await expectBase(mutator);
+    mutator.addDeploymentRelationship({ id: 'origin' }, REPLICA_LEAF, { file: CONSUMER });
+    expect(mutator.listDeploymentRelationships().map(({ target }) => target)).toEqual([REPLICA_LEAF]);
+    await expectUnavailable(mutator);
+  });
+
+  it('an invalid custom colour keeps every id unavailable after the affected relationship is removed', async () => {
+    const mutator = await consumer({ views: VIEWS + BAD_COLOUR });
+    await expectUnavailable(mutator);
+    mutator.removeDeploymentRelationship({ source: { id: 'origin' }, target: REPLICA_LEAF });
+    await expectUnavailable(mutator);
+  });
+});
+
+describe('lc4m-15.76: each bound project decides on its own sources', SLOW, () => {
+  it('app is unavailable, provider and other keep the base classification and their reads', async () => {
+    const workspace = await affectedWorkspace();
+    await expectUnavailable(workspace.bind('app'));
+    await expectBase(workspace.bind('provider'));
+    await expectBase(workspace.bind('other'));
   });
 });
