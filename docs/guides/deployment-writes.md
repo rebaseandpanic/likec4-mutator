@@ -239,6 +239,8 @@ Each endpoint is `{ id, element? }`, the form `listDeploymentRelationships` repo
 
 For a descendant of an imported instance target, pass the canonical FQN in `element` and the deployment id in `id`. Direct references to logical elements fail on `source.id` or `target.id`.
 
+Such a write succeeds and links, and the deployment reads keep reporting that end by its canonical FQN with the project. LikeC4 1.60.0, however, cannot compute the project's model while it keeps the relationship in the model (both deployment ends are in the model). This affects validation with layout ([Semantic validation](library.md#semantic-validation)), the generated-view reads, and writes that pass the earlier refusals and select a view by a non-empty id without an authored declaration, which are refused with `generated-views-unavailable` ([Writes by a generated id](views.md#writes-by-a-generated-id)). A relationship LikeC4 drops because an end lies in a node of an undeclared kind has no such effect until the kind is declared. The ordinary behaviour returns when the last affected end of the last such relationship is gone (each affected end replaced, or the relationship removed) and no other unavailability cause remains. An end that stops at the instance itself or reaches a descendant of a local element is not affected.
+
 ```typescript
 mutator.addDeploymentRelationship({ id: 'prod.eu.vm2.web' }, { id: 'prod.eu.vm1.db' }, {
   kind: 'calls',

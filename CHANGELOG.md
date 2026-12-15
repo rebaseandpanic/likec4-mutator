@@ -12,6 +12,7 @@
 ### Fixed
 
 - Library icon reads and removal protection now resolve duplicate declarations in LikeC4 source order, including POSIX file names containing a literal backslash. [Library icons](docs/guides/model.md#library-icons) (lc4m-15.74, lc4m-15.74.2.2.2)
+- A write that passes the earlier refusals and selects a view by a non-empty id without an authored declaration in the selected project is now refused with `generated-views-unavailable` instead of `generated-view` or "no such view" when the sources it sees hold a deployment relationship that steps through a local instance into an imported descendant and that LikeC4 keeps in the model (both deployment ends in the model). LikeC4 1.60.0 cannot compute that project's model, as validation and the generated-view reads already report. [Writes by a generated id](docs/guides/views.md#writes-by-a-generated-id) (lc4m-15.76, lc4m-15.76.2.2.1, lc4m-15.76.2.2.3)
 
 ## [0.24.0] - 2026-12-14
 

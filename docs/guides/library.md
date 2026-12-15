@@ -440,10 +440,35 @@ Separate occurrences, other projects' reports, and other errors are retained.
 A layout failure carries its project ID and can be reported alongside results
 from the other projects. With `layout: false`, language diagnostics still run.
 
-LikeC4 1.60.0 can link a deployment relationship through an instance of an
-imported element to a descendant while its model builder fails to find that
-descendant. The failure is reported for the affected project's `views` step.
-Use `layout: false` for language diagnostics alone.
+A deployment relationship can step through a local instance of an imported
+element (the imported element or one of its descendants) into a descendant of
+that element, at the top of `deployment`, in the body of a node or instance or
+in an `extend` body, as source or target. Such a relationship is written and
+passes language checking, and the deployment reads report that end by its
+canonical FQN with the project (`@provider.remote.leaf`). LikeC4's model builder
+then looks the descendant up without the project and does not find it, so while
+LikeC4 keeps the relationship in the model (both deployment ends are among the
+model's deployment elements) the project's model cannot be computed:
+
+- with `{ layout: false }` the result has no record for it; language diagnostics
+  are reported alone;
+- with layout, the affected project gets one unlocated record
+  (`origin: 'views'`, its `project`, no `file` or position) with LikeC4's message,
+  for the exact project and for the whole workspace; the other projects are
+  computed and laid out;
+- CLI `validate` prints that record as a line with the project prefix and
+  without a file position, and exits 1.
+
+A relationship LikeC4 drops (an end in a node of an undeclared kind) has no such
+effect until the kind is declared. An end that stops at the instance itself or
+reaches a descendant of a local element is not affected. The boundary is lifted
+by replacing each affected end. It is reproduced on the pinned LikeC4 1.60.0; in
+1.61.1 only the same reference-parsing branch is confirmed, without running the
+computation. In that project the generated-view reads reject, and writes that
+pass the earlier refusals and select a view by a non-empty id without an
+authored declaration are refused with `generated-views-unavailable`: see
+[Generated views](views.md#generated-views) and
+[Adding deployment relationships](deployment-writes.md#adding-deployment-relationships).
 
 A source-only mutator from `LikeC4Mutator.fromFiles` returns every language-service
 error with its original location and omits `project` on all records. It returns
