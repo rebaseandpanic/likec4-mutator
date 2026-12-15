@@ -468,7 +468,9 @@ by replacing each affected end. It is reproduced on the pinned LikeC4 1.60.0; in
 1.61.1 only the same reference-parsing branch is confirmed, without running the
 computation. In that project the generated-view reads reject, and writes that
 pass the earlier refusals and select a view by a non-empty id without an
-authored declaration are refused with `generated-views-unavailable`: see
+authored declaration in the selected project are refused with
+`generated-views-unavailable` while the selected project's sources the write
+sees (earlier steps of the same batch included) hold such a relationship: see
 [Generated views](views.md#generated-views) and
 [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships).
 
