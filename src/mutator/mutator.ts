@@ -368,6 +368,7 @@ import {
   type GlobalStyleSpec,
 } from './global-ops.js';
 import {
+  colorNameRange,
   customColorReferences,
   generateKind,
   generateTag,
@@ -593,6 +594,21 @@ export interface AddExtendResult {
 export interface SpecificationWriteResult {
   /** Files whose text changed, in the order the files were loaded; nothing is written to disk */
   changedFiles: string[];
+}
+
+interface ColorSite {
+  file: string;
+  offset: number;
+  end: number;
+  editable: boolean;
+  place: RelatedConstruct;
+}
+
+interface ColorSites {
+  declarations: Array<ColorSite & { node: ReturnType<typeof specificationDeclarations>[number] }>;
+  references: Array<ColorSite & ReturnType<typeof customColorReferences>[number]>;
+  imports: RelatedConstruct[];
+  unrecovered: RelatedConstruct[];
 }
 
 /** Where {@link LikeC4Mutator.moveElement} moves an element. */
@@ -2548,6 +2564,101 @@ export class LikeC4Mutator {
     return this.writeSpecification(new Map([[file, [edit]]]), 'value');
   }
 
+  /**
+   * Rename one custom color and all typed uses in the library, via `rename-color`
+   * or in a `renameColor` batch operation. Strings, markdown, comments, keywords,
+   * theme tokens and the color literal stay untouched.
+   * @throws {InvalidWriteError} on `name` for a missing, duplicate or read-only
+   * declaration or read-only use, on `newName` for an invalid or occupied name,
+   * capture or invalid result. Imports and unrecovered text block either name.
+   */
+  renameColor(name: string, newName: string): SpecificationWriteResult {
+    const sites = this.colorSites(name);
+    const declaration = this.selectedColor(name, sites);
+    this.checkColorEdits(name, sites);
+    this.checkColorName(newName, 'newName');
+    const next = this.colorSites(newName);
+    if (next.declarations.length) {
+      this.rejectColorPlaces('newName', `color '${newName}' is already declared`, next.declarations.map(d => d.place));
+    }
+    const occupied = [...next.references.map(r => r.place), ...next.imports, ...next.unrecovered];
+    if (occupied.length) this.rejectColorPlaces('newName', `cannot capture '${newName}'`, occupied);
+    const edits = new Map<string, TextEdit[]>();
+    for (const { file, offset, end } of [declaration, ...sites.references]) {
+      const group = edits.get(file) ?? [];
+      group.push({ offset, end, newText: newName });
+      edits.set(file, group);
+    }
+    const verify = this.strictReferenceCheck({ field: 'newName', action: 'renaming', subject: `color '${name}'` });
+    return this.writeSpecification(edits, 'newName', 'newName', verify);
+  }
+
+  private colorSites(name: string): ColorSites {
+    const sites: ColorSites = { declarations: [], references: [], imports: [], unrecovered: [] };
+    const projects = this.projectInventory ?? [{ id: undefined, files: [...this.documents.keys()] }];
+    for (const { id, files } of projects) {
+      const local = id === this.boundProject?.id;
+      const documents = new Map(files.map(file => [file, this.documents.get(file) ?? this.providerDocuments.get(file)!]));
+      const { views, workspace } = local
+        ? { views: this.views, workspace: this.workspace }
+        : planGeneration(documents, this.projectIndexes!.get(id!), id);
+      const sources = [...documents].map(([file, parsed]) => ({ file, parsed }));
+      const globals = local ? this.globals : new GlobalsIndex(sources.map(({ file, parsed }) => ({ file, ast: parsed.ast })), workspace.fileKey);
+      const place = (file: string, offset: number, construct: RelatedConstruct['construct']): RelatedConstruct => {
+        const { view } = this.viewAt(file, offset, views);
+        const viewsBlock = view === undefined ? this.viewsBlockAt(file, offset, views) : undefined;
+        return { ...this.position(file, offset), construct, ...(!local && { project: id }),
+          ...(view !== undefined && { view }), ...(viewsBlock && { viewsBlock }), ...this.globalAt(file, offset, globals) };
+      };
+      for (const { file, parsed } of sources) {
+        const editable = local && (!this.editableFiles || this.editableFiles.has(file));
+        for (const node of specificationDeclarations(parsed.ast, 'color', name)) {
+          const range = colorNameRange(node);
+          sites.declarations.push({ file, node, ...range, editable, place: place(file, range.offset, 'color-declaration') });
+        }
+        for (const ref of customColorReferences(parsed.ast, name)) {
+          sites.references.push({ file, ...ref, editable,
+            place: place(file, ref.offset, ref.icon ? 'icon-color-reference' : 'color-reference') });
+        }
+        for (const declaration of readImportDeclarations(parsed, file, id ?? 'default', undefined, this.projectIndexes)) {
+          for (const item of declaration.items) {
+            if (item.name === name) sites.imports.push(place(file, item.range.offset, 'import-item'));
+          }
+        }
+      }
+      const inventory = unmodelledInventory(sources, views, id !== undefined);
+      for (const hit of affectedNameHits(inventory, new Set([name]), 'element')) {
+        if (hit.place === 'unrecovered') sites.unrecovered.push(place(hit.file, hit.segments[0]!.offset, 'unrecovered'));
+      }
+    }
+    return sites;
+  }
+
+  private selectedColor(name: string, sites: ColorSites) {
+    const [declaration, ...more] = sites.declarations;
+    if (!declaration) throw new InvalidWriteError('name', `no color '${name}' is declared in a loaded file`);
+    if (more.length) this.rejectColorPlaces('name', `duplicate color '${name}'`, sites.declarations.map(d => d.place));
+    return declaration;
+  }
+
+  private checkColorEdits(name: string, sites: ColorSites): void {
+    const blocked = [...sites.declarations, ...sites.references].filter(site => !site.editable).map(site => site.place);
+    blocked.push(...sites.imports, ...sites.unrecovered);
+    if (blocked.length) this.rejectColorPlaces('name', `cannot edit every use of color '${name}'`, blocked);
+  }
+
+  private rejectColorPlaces(field: string, detail: string, places: RelatedConstruct[]): never {
+    throw new InvalidWriteError(field, `${detail}: ${this.placesDetail(places)}`, places);
+  }
+
+  private placesDetail(places: readonly RelatedConstruct[]): string {
+    return places.map(({ construct, file, line, column, project, view, viewsBlock, global }) => {
+      const context = view ? ` (view ${view})` : global ? ` (${global.type} ${global.name})`
+        : viewsBlock ? ` (views ${viewsBlock.file}#${viewsBlock.index})` : '';
+      return `${project ? `[${project}] ` : ''}${construct} at ${file}:${line}:${column}${context}`;
+    }).join(', ');
+  }
+
   /** Remove an unused named color after checking references in all loaded sources. */
   removeColor(name: string): SpecificationWriteResult {
     const declaration = this.soleDeclaration('color', name);
@@ -2573,9 +2684,9 @@ export class LikeC4Mutator {
     return this.writeRemoval(declaration, true);
   }
 
-  private checkColorName(name: string): void {
+  private checkColorName(name: string, field = 'name'): void {
     if (!isSpecificationName('color', name) || isInheritedColorName(name)) {
-      throw new InvalidWriteError('name', `${JSON.stringify(name)} cannot be used as a LikeC4 custom color name`);
+      throw new InvalidWriteError(field, `${JSON.stringify(name)} cannot be used as a LikeC4 custom color name`);
     }
   }
 
@@ -2851,10 +2962,10 @@ export class LikeC4Mutator {
   }
 
   /** Apply the edit groups of a specification write atomically; a refused edit is an `InvalidWriteError` on `field`. */
-  private writeSpecification(edits: Map<string, TextEdit[]>, field: string, syntaxField = field): SpecificationWriteResult {
+  private writeSpecification(edits: Map<string, TextEdit[]>, field: string, syntaxField = field, verify?: VerifyReferenceGeneration): SpecificationWriteResult {
     let changedFiles: string[] = [];
     refusedOn(syntaxField, () => {
-      changedFiles = this.applyEditGroups(edits, field);
+      changedFiles = this.applyEditGroups(edits, field, undefined, verify);
     });
     return { changedFiles };
   }

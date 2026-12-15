@@ -4,6 +4,8 @@
 
 ### Added
 
+- Rename a custom color and all typed uses with `renameColor` in the library or batch, or `rename-color` in the CLI. (lc4m-15.37, lc4m-15.86.2.4.2)
+
 - Select a views block when adding, updating or moving a view, including moves between blocks with the same folder. (lc4m-15.35, lc4m-15.86.2.3.9)
 
 - Place root deployment nodes, top-level relationships and root moves in an existing deployment block. (lc4m-15.35, lc4m-15.86.2.3.8)

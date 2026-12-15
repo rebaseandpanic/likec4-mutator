@@ -94,7 +94,12 @@ export interface RelatedConstruct {
   /** Contribution and zero-based source range for a project reference. */
   project?: string;
   range?: import('../query/types.js').SourceRange;
+  /** Enclosing named view, shared styles block or global definition for a palette use. */
+  view?: string;
+  viewsBlock?: { file: string; index: number };
+  global?: { type: GlobalType; name: string };
   construct:
+    | 'import-item' | 'unrecovered'
     | 'deployment-path' | 'extend-block' | 'where-condition' | 'relationship'
     | 'kind-declaration' | 'tag-declaration' | 'color-declaration'
     | 'color-reference' | 'icon-color-reference' | 'syntax-diagnostic' | 'project-reference';

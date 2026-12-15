@@ -733,6 +733,12 @@ export interface UpdateColorMutation {
   value: string;
 }
 
+export interface RenameColorMutation {
+  op: 'renameColor';
+  name: string;
+  newName: string;
+}
+
 export interface RemoveColorMutation {
   op: 'removeColor';
   name: string;
@@ -988,6 +994,7 @@ export type Mutation =
   | UpdateTagMutation
   | AddColorMutation
   | UpdateColorMutation
+  | RenameColorMutation
   | RemoveColorMutation
   | RenameKindMutation
   | RemoveKindMutation
@@ -1881,6 +1888,7 @@ export const MUTATION_FIELDS = {
   updateTag: { name: reqStr, color: reqNullStr },
   addColor: { name: reqStr, value: reqStr, file: str, block: json },
   updateColor: { name: reqStr, value: reqStr },
+  renameColor: { name: reqStr, newName: reqStr },
   removeColor: { name: reqStr },
   renameKind: { type: reqStr, name: reqStr, newName: reqStr },
   removeKind: { type: reqStr, name: reqStr },
@@ -2343,6 +2351,7 @@ export function validateMutation(m: JsonObject, path: string): void {
     case 'removeColor':
       requireString(m, 'name', path);
       return;
+    case 'renameColor':
     case 'renameTag':
       requireString(m, 'name', path);
       requireString(m, 'newName', path);

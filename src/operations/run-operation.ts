@@ -492,6 +492,10 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const { name, value } = mutation;
       return done(mutator.updateColor(name, value), [`  updateColor: changed the color '${name}'`]);
     }
+    case 'renameColor': {
+      const { name, newName } = mutation;
+      return done(mutator.renameColor(name, newName), [`  renameColor: renamed the color '${name}' to '${newName}'`]);
+    }
     case 'removeColor': {
       const { name } = mutation;
       return done(mutator.removeColor(name), [`  removeColor: removed the color '${name}'`]);

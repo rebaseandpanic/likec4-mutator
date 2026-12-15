@@ -8,7 +8,7 @@
 import { stepGuards, type ComputedEdge as UpstreamComputedEdge, type DynamicViewFlow, type Step } from '@likec4/core/types';
 import type { LikeC4ProjectConfigInput } from '@likec4/config';
 import { createLanguageServices, NoFileSystem, NoLikeC4ManualLayouts } from '@likec4/language-server/module';
-import { AstUtils, isReference, URI, type AstNode, type CstNode, type LangiumDocument } from 'langium';
+import { AstUtils, GrammarUtils, isReference, URI, type AstNode, type CstNode, type LangiumDocument, type Reference } from 'langium';
 import { expect } from 'vitest';
 import type { MetadataMap } from '../../src/index.js';
 import { checkLikeC4 } from '../../src/validation/likec4-check.js';
@@ -2138,6 +2138,146 @@ export async function linkedKindReferences(
     result.push(...found.sort((a, b) => a.offset - b.offset));
   }
   return result;
+}
+
+/** Inputs with ambiguous, read-only or uncertain palette sites. Columns are one-based. */
+export const paletteDeclaration = 'specification { color brand #abc }\n';
+const paletteConfig = { 'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}' };
+const paletteView = 'views { view v { style * { color brand } } }\n';
+const paletteGlobal = 'global { style hero * { iconColor brand } }\n';
+const otherProject = { 'app/likec4.config.json': '{"name":"app"}', 'other/likec4.config.json': '{"name":"other"}' };
+const declared = { construct: 'color-declaration', line: 1, column: 23 };
+export const paletteNameCases = [
+  { label: 'missing', files: { 'a.c4': 'specification {}' }, places: [] },
+  { label: 'duplicate', files: { 'a.c4': paletteDeclaration, 'b.c4': paletteDeclaration },
+    places: [{ ...declared, file: 'a.c4' }, { ...declared, file: 'b.c4' }] },
+  { label: 'shared declaration', configs: paletteConfig, files: { 'app/a.c4': 'model {}', 'shared/b.c4': paletteDeclaration },
+    places: [{ ...declared, file: 'shared/b.c4' }] },
+  { label: 'shared uses', configs: paletteConfig, files: { 'app/a.c4': paletteDeclaration, 'shared/b.c4': paletteView + paletteGlobal },
+    places: [
+      { file: 'shared/b.c4', line: 1, column: 34, construct: 'color-reference', view: 'v' },
+      { file: 'shared/b.c4', line: 2, column: 35, construct: 'icon-color-reference', global: { type: 'style', name: 'hero' } },
+    ] },
+  { label: 'other project', configs: otherProject, files: { 'app/a.c4': paletteDeclaration, 'other/o.c4': paletteView },
+    places: [{ file: 'other/o.c4', line: 1, column: 34, construct: 'color-reference', view: 'v', project: 'other' }] },
+  { label: 'import', files: { 'a.c4': paletteDeclaration, 'b.c4': "import brand, branded from 'p'\n" },
+    places: [{ file: 'b.c4', line: 1, column: 8, construct: 'import-item' }] },
+  { label: 'unrecovered', files: { 'a.c4': paletteDeclaration, 'b.c4': 'model {\n  a -> -> brand\n}\n' },
+    places: [{ file: 'b.c4', line: 2, column: 11, construct: 'unrecovered' }] },
+] as const;
+
+export const paletteNewNameCases = [
+  { newName: 'two words', extra: '', places: [] },
+  { newName: 'blue', extra: '', places: [] },
+  { newName: 'constructor', extra: '', places: [] },
+  { newName: 'brand', extra: '', places: [{ ...declared, file: 'a.c4' }] },
+  { newName: 'taken', extra: 'specification { color taken #123 }', places: [{ ...declared, file: 'b.c4' }] },
+  { newName: 'free', extra: 'views { view v { style * { color free } } }',
+    places: [{ file: 'b.c4', line: 1, column: 34, construct: 'color-reference', view: 'v' }] },
+  { newName: 'imported', extra: "import imported, importedLong from 'p'\n",
+    places: [{ file: 'b.c4', line: 1, column: 8, construct: 'import-item' }] },
+  { newName: 'lost', extra: 'model {\n  a -> -> lost\n}\n',
+    places: [{ file: 'b.c4', line: 2, column: 11, construct: 'unrecovered' }] },
+] as const;
+
+/** Color sites shared by the rename, replacement and cascade examples. */
+export function paletteSources(token: string, declaration: string) {
+  return {
+    's.c4': `specification {
+  color accent #456
+  tag core { color ${token} }
+  element service { style { color ${token} iconColor ${token} } }
+  relationship calls { color ${token} line dashed }
+  deploymentNode host { style { color ${token} iconColor ${token} } }
+${declaration}}
+`,
+    'm.c4': `model {
+  a = service 'dashed' {
+    description '''
+      **dashed**
+    '''
+    style { color ${token}; color ${token}; iconColor ${token} }
+  }
+  b = service { style { color blue } } // dashed
+  a -[calls]-> b { style { color ${token} } }
+  extend a { -> b 'nested' { style { color ${token} } } }
+}
+deployment {
+  host prod {
+    style { color ${token} iconColor ${token} }
+    one = instanceOf a { style { color ${token} iconColor ${token} } }
+    host two
+    one -> two { style { color ${token} } }
+  }
+  extend prod { two -> one { style { color ${token} } } }
+}
+`,
+    'v.c4': `views {
+  style a { color ${token} iconColor ${token} }
+  view landscape {
+    include a with { color ${token} iconColor ${token} }
+    include a -> b with { color ${token} }
+    group 'Services' {
+      color ${token}
+      include b
+    }
+    style b { color ${token} iconColor ${token} }
+  }
+  dynamic view flowView {
+    a -> b 'Step' { color ${token} }
+    loop {
+      a -> b 'Loop' { color ${token} }
+    }
+  }
+  deployment view placement {
+    include prod
+    style prod { color ${token} iconColor ${token} }
+  }
+}
+`,
+    'g.c4': `global {
+  predicateGroup hostFilter {
+    include a with { color ${token} iconColor ${token} }
+  }
+  style highlighted a { color ${token} iconColor ${token} }
+  styleGroup contained {
+    style b { color ${token} iconColor ${token} }
+  }
+}
+`,
+  };
+}
+
+interface LinkedColor {
+  file: string;
+  offset: number;
+  text: string;
+  customColor?: { file: string; offset: number; end: number } | null;
+  themeColor?: string;
+}
+
+/** Observe LikeC4's actual color grammar branch and linked declaration at each token. */
+export async function linkedColorReferences(files: Record<string, string>): Promise<LinkedColor[]> {
+  const { documents } = await buildWorkspace(files);
+  const colors: LinkedColor[] = [];
+  for (const document of documents) {
+    const file = fileName(document);
+    for (const node of AstUtils.streamAst(document.parseResult.value)) {
+      if (!['ColorProperty', 'IconColorProperty', 'SpecificationTag'].includes(node.$type)) continue;
+      const { customColor, themeColor } = node as AstNode & { customColor?: Reference<AstNode>; themeColor?: string };
+      if (customColor) {
+        const token = customColor.$refNode!;
+        const target = customColor.ref;
+        const range = target?.$cstNode;
+        colors.push({ file, offset: token.offset, text: token.text, customColor: target && range
+          ? { file: fileName(AstUtils.getDocument(target)), offset: range.offset, end: range.end } : null });
+      } else if (themeColor) {
+        const token = GrammarUtils.findNodeForProperty(node.$cstNode, 'themeColor')!;
+        colors.push({ file, offset: token.offset, text: token.text, themeColor });
+      }
+    }
+  }
+  return colors.sort((a, b) => a.file.localeCompare(b.file) || a.offset - b.offset);
 }
 
 // ----- styles, warnings, the accepted-write bundle and σ images ------------

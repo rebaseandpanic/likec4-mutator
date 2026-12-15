@@ -213,15 +213,30 @@ export function updateTagColorEdits(node: KindNode, doc: ParsedDocument, value: 
   return layout.apply([]);
 }
 
+/** The name, excluding both the declaration keyword and the color literal. */
+export function colorNameRange(node: KindNode): { offset: number; end: number } {
+  const name = GrammarUtils.findNodeForProperty(node.name?.$cstNode as CstNode | undefined, 'name');
+  if (!name) throw new Error('Internal error: a color declaration without a name position');
+  return { offset: name.offset, end: name.end };
+}
+
+interface CustomColorReference {
+  offset: number;
+  end: number;
+  icon: boolean;
+  node: AstNode & { $type: 'ColorProperty' | 'IconColorProperty' | 'SpecificationTag' };
+}
+
 /** Typed uses of a custom color, including those in ASTs of opaque constructs. */
-export function customColorReferences(ast: AstNode, name: string): Array<{ offset: number; icon: boolean }> {
+export function customColorReferences(ast: AstNode, name: string): CustomColorReference[] {
   const reflection = getServices().shared.AstReflection;
-  const references: Array<{ offset: number; icon: boolean }> = [];
+  const references: CustomColorReference[] = [];
   for (const node of AstUtils.streamAst(ast)) {
     for (const info of AstUtils.streamReferences(node)) {
       if (info.reference.$refText !== name || reflection.getReferenceType(info) !== 'CustomColor') continue;
       const cst = GrammarUtils.findNodeForProperty(node.$cstNode, info.property) ?? node.$cstNode;
-      if (cst) references.push({ offset: cst.offset, icon: node.$type === 'IconColorProperty' });
+      if (cst) references.push({ offset: cst.offset, end: cst.end, icon: node.$type === 'IconColorProperty',
+        node: node as CustomColorReference['node'] });
     }
   }
   return references.sort((a, b) => a.offset - b.offset);

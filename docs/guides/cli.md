@@ -105,6 +105,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `updateTag` | `update-tag` |
 | `addColor` | `add-color` |
 | `updateColor` | `update-color` |
+| `renameColor` | `rename-color` |
 | `removeColor` | `remove-color` |
 | `renameKind` | `rename-kind` |
 | `removeKind` | `remove-kind` |
@@ -188,6 +189,8 @@ Standalone writes default to in-place. Select the editable project with `--proje
 The fields of each operation are described in [Batch mutations format](batch-mutations.md#batch-mutations-format); `likec4-mutator <command> --help` lists the flags of a command.
 
 `add-kind`, `add-tag`, `add-color` and the four `add-global-*` commands accept `--block '{"file":"spec.c4","index":1}'` to select the second [block of the required type](write-behavior.md#placement-and-file-choice). A separate `--file` must agree.
+
+`rename-color --name brand --new-name accent` changes the [palette declaration and typed uses](specification.md#palette-and-tag-colors). A refusal identifies `--name` or `--new-name` and lists affected locations, including the project for a use outside the selected project.
 
 `update-kind --type element --name service --unset-style` removes all style blocks and their own comments. Use `--type deploymentNode` for a deployment node kind. A relationship kind or combining the reset with `--style` fails on `--unset-style`. With no style block, the reset alone succeeds with an empty `changedFiles` list. The success line remains `  updateKind: changed the element kind 'service'` for this example.
 

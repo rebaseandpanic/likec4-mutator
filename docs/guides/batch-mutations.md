@@ -357,7 +357,9 @@ Select an authored deployment extension with `node`, `file` and optional `occurr
 
 `updateDeploymentRelationship` accepts `identity` with optional `source`, `target`, `kind`, `kindForm` and `bidirectional`. The endpoint objects in `identity` resolve in the selected declaration's original scope. Use `"kind": null` inside `identity` to clear the kind. The top-level endpoints, `matchKind`, `matchTitle` and `address` select the original relationship in the state produced by earlier operations. [Updating deployment relationships](deployment-writes.md#updating-deployment-relationships)
 
-### addKind, updateKind, addTag, updateTag, addColor, updateColor, removeColor
+### addKind, updateKind, addTag, updateTag, addColor, updateColor, renameColor, removeColor
+
+`{"op":"renameColor","name":"brand","newName":"accent"}` renames the declaration and all [typed uses](specification.md#palette-and-tag-colors). Refusals identify `mutations[i].name` or `mutations[i].newName` and report affected locations. The whole batch rolls back.
 
 `{"op":"updateKind","type":"element","name":"service","style":null}` removes every style block and its own comments. This also works for deployment node kinds. A reset alone with no blocks changes no files. A relationship kind or an `addKind` with `"style":null` fails on `mutations[i].style`. An object such as `"style":{"color":null}` clears only the specified fields.
 
