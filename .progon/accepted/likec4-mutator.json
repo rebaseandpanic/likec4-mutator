@@ -109429,6 +109429,50 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-15T10:07:33Z",
+      "digest": "sha256:94c73a5021bde263c643a5e5ee5a2bb2c70de414a60c6c297ea31098c6f071dc",
+      "fingerprint": {
+        "file": "src/workspace/registry.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7e449a91bacf2346ccab65b38067c6c57a256709022d643d5c9db9c317777ff3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'/'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 55,
+            "line": 17,
+            "start": 52
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/workspace/registry.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/registry.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r94c73a5021bde263c643a5e5ee5a2bb2c70de414a60c6c297ea31098c6f071dc",
+      "readable": {
+        "file": "src/workspace/registry.ts",
+        "line": 18,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'/'"
+      },
+      "reason": "Not worth a test: only a workspace or project folder at the filesystem root '/' reaches the || '/' branch; a test would have to write LikeC4 configs into the VM's root directory.",
+      "run": "likec4-mutator-mutation-20261215-093101-fa3c"
+    },
+    {
       "date": "2026-12-06T07:37:09Z",
       "digest": "sha256:e562c78233490c72473b82e6a7cf3a43343d1f5c00bec3de98f4f3b7e46baf49",
       "fingerprint": {
@@ -109603,6 +109647,50 @@
       },
       "reason": "The implicit project is not a configured include owner. Extra internal include entries or visits for that project do not create contributions or change the reported inventory.",
       "run": "likec4-mutator-mutation-20261205-162101-712c"
+    },
+    {
+      "date": "2026-12-15T10:07:30Z",
+      "digest": "sha256:0aecdb81567e528b11be01cef8e56a3e9edeab29d31cc62cc4470b9dd3b35960",
+      "fingerprint": {
+        "file": "src/workspace/registry.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7e449a91bacf2346ccab65b38067c6c57a256709022d643d5c9db9c317777ff3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 23,
+            "line": 123,
+            "start": 21
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/workspace/registry.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/workspace/registry.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r0aecdb81567e528b11be01cef8e56a3e9edeab29d31cc62cc4470b9dd3b35960",
+      "readable": {
+        "file": "src/workspace/registry.ts",
+        "line": 124,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "Equivalent: the implicit project has includeRoots [], so discovery never indexes its includePaths; any array value there is unobservable.",
+      "run": "likec4-mutator-mutation-20261215-093101-fa3c"
     },
     {
       "date": "2026-12-06T07:42:26Z",
