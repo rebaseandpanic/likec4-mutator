@@ -110,7 +110,7 @@ export function buildProgram(io: CliIO, options: BuildProgramOptions = {}): CliP
         const mutationsFile = parseMutationsFile(JSON.parse(mutationsRaw));
 
         // Load source files and create mutator
-        const workspace = await loadWorkspace(opts.dir);
+        const workspace = await loadWorkspace(opts.dir, io.stderr);
         const mutator = workspace.bind(opts.project);
 
         // Apply each mutation in order and collect its result lines. A value

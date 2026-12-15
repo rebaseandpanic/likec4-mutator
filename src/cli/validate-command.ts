@@ -34,7 +34,7 @@ export function addValidateCommand(program: Command, context: OperationCommandCo
     .option('--json', 'Output the records as a JSON array')
     .action(context.action(async (opts: { dir: string; project?: string; layout: boolean; json?: boolean }) => {
       try {
-        const workspace = await loadWorkspace(opts.dir);
+        const workspace = await loadWorkspace(opts.dir, io.stderr);
         const selected = opts.project === undefined ? undefined : workspace.select(opts.project);
         const sourceCount = Object.keys(workspace.sources).length;
         if (sourceCount === 0) {

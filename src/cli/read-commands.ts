@@ -448,7 +448,7 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
         const args = entry.form === 'none' ? [] : entry.form === 'address' ? [given[flags[0].field]] : [given];
         // A view selector is checked before the workspace is loaded (P6).
         if (entry.form === 'address' && flags[0].kind === 'viewSelector') args[0] = readViewSelector(flags, opts, args[0]);
-        const workspace = await loadWorkspace(opts.dir);
+        const workspace = await loadWorkspace(opts.dir, io.stderr);
         const mutator = workspace.bind(opts.project);
         const method = sourceMode && opts.source ? 'getElementSource' : entry.method;
         // Awaited so that an asynchronous read (the generated views) is printed and fails here too.
@@ -487,7 +487,7 @@ export function addReadCommands(program: Command, context: OperationCommandConte
     .option('--json', 'Output the project inventory as JSON')
     .action(context.action(async (opts: { dir: string; json?: boolean }) => {
       try {
-        const { projects } = await loadWorkspace(opts.dir);
+        const { projects } = await loadWorkspace(opts.dir, io.stderr);
         if (opts.json) io.stdout.write(JSON.stringify(projects, null, 2) + '\n');
         else for (const project of projects) {
           io.stdout.write(`${project.id}  (${project.root || '.'})\n`);
@@ -506,7 +506,7 @@ export function addReadCommands(program: Command, context: OperationCommandConte
     .option('--json', 'Output the effective configuration as JSON')
     .action(context.action(async (opts: { dir: string; project?: string; json?: boolean }) => {
       try {
-        const workspace = await loadWorkspace(opts.dir);
+        const workspace = await loadWorkspace(opts.dir, io.stderr);
         const project = workspace.select(opts.project);
         if (opts.json) io.stdout.write(JSON.stringify(project.config, null, 2) + '\n');
         else for (const line of fields([

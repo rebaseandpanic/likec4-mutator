@@ -151,7 +151,7 @@ function addOperationCommand(program: Command, op: Mutation['op'], context: Oper
         const fields = { op, ...decodeFieldOptions(flags, opts) };
         validateMutation(fields, COMMAND_ROOT);
         const mutation = fields as Mutation;
-        const workspace = await loadWorkspace(opts.dir);
+        const workspace = await loadWorkspace(opts.dir, io.stderr);
         const mutator = workspace.bind(opts.project);
         const outcome = runOperation(mutator, normalizeWriteFileSelectors(mutation));
         writeWorkspaceOutput(workspace, mutator, opts.output);

@@ -5,9 +5,10 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, lstatSync } from 'node:fs';
 import { dirname, resolve, relative, extname, sep } from 'node:path';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
-import { likec4FileExtensions } from '../workspace/discovery.js';
+import { likec4FileExtensions, type WorkspaceWarning } from '../workspace/discovery.js';
 import { fileIdentity, isWithinPath, physicalOutputFile, physicalOutputPath, WorkspacePaths } from '../workspace/paths.js';
 import { getDirectoryInputs, LikeC4Workspace } from '../workspace/workspace.js';
+import type { CliWriter } from './program.js';
 
 export { likec4FileExtensions } from '../workspace/discovery.js';
 
@@ -16,11 +17,25 @@ export function likec4FileExtensionList(): string {
   return likec4FileExtensions().join(', ');
 }
 
-/** Load the directory snapshot used by project-aware CLI commands. */
-export async function loadWorkspace(dir: string): Promise<LikeC4Workspace> {
+function escapeWarningValue(value: string): string {
+  return value.replace(/[\p{Cc}\u2028\u2029]/gu, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
+function warningLine(warning: WorkspaceWarning): string {
+  const directory = escapeWarningValue(warning.includeDirectory || '.');
+  return `Warning: [${warning.code}] Loaded ${warning.fileCount} files from include path ${directory} `
+    + `(project: ${escapeWarningValue(warning.project)}) (threshold: ${warning.fileThreshold}). `
+    + 'Large include directories may slow workspace loading. '
+    + 'Consider adjusting "include.fileThreshold" or "include.maxDepth" in the project configuration.\n';
+}
+
+/** Load the directory snapshot and report its warnings only after a successful load. */
+export async function loadWorkspace(dir: string, stderr: CliWriter): Promise<LikeC4Workspace> {
   const absDir = resolve(dir);
   if (!existsSync(absDir)) throw new Error(`Directory not found: ${absDir}`);
-  return LikeC4Workspace.fromDirectory(absDir);
+  const workspace = await LikeC4Workspace.fromDirectory(absDir);
+  for (const warning of workspace.warnings) stderr.write(warningLine(warning));
+  return workspace;
 }
 
 /**
