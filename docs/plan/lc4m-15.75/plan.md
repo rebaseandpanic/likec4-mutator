@@ -25,17 +25,17 @@ The approach adds no disk pass (D1, «Значимые НФ-ограничени
 | --- | --- | --- |
 | Include walk | `src/workspace/discovery.ts` · `discover()` include loop (`project.includeRoots.entries()`, `root.missing`, `input.scanInclude(root, project.includeDepth)`), `discoverDirectory` (`scanInclude` = `paths.walk(isLikeC4Source, root.key, depth)`), `discoverSupplied` (`scanInclude: () => []`) | N = length of the walk the loop already runs (D1, US-3). |
 | Registration | `src/workspace/registry.ts` · `registerWorkspaceProjects` (`LikeC4ProjectConfigOps.normalizeInclude`, `manager.registerProject(...)` → `result.includeConfig`), `RegisteredProject`, `compareConfigPaths = compareNaturalHierarchically('/', true)` | T and the written paths; the LikeC4 folder order. |
-| Walk | `src/workspace/paths.ts` · `WorkspacePaths.walk` (skipped names, `maxDepth`, `entries` cache, alias and cycle refusals), `WorkspaceCandidate.key` | What N counts and where it is 0; no extra I/O (cached `readdir`). |
+| Walk | `src/workspace/paths.ts` · `WorkspacePaths.walk` (skipped names, `maxDepth`, `entries` cache, alias and cycle refusals), `WorkspaceCandidate.key` | What N counts and where it is 0; N = `included.length` of the walk already run, no I/O beyond the base (the `entries` cache holds only `readdir` entry lists). |
 | Snapshot | `src/workspace/workspace.ts` · `LikeC4Workspace` (private constructor freezes `projects`, `sources`), `fromDirectory`, `fromFiles`, `select`, `bind`, `validateModel` | `warnings` next to `projects` (D2, ИНВ-6). |
 | Exports | `src/index.ts` · `export type { SuppliedWorkspaceInput } from './workspace/discovery.js'` | Same pattern for `WorkspaceWarning`. |
 | CLI loading | `src/cli/files.ts` · `loadWorkspace(dir)`; callers `src/cli/program.ts` (`apply`), `src/cli/operation-commands.ts` (operation commands), `src/cli/validate-command.ts`, `src/cli/read-commands.ts` (`list-projects`, `get-project-config`, read commands); `CliWriter` / `CliIO` of `program.ts` (`import type { CliIO } from './program.js'` already in `operation-commands.ts`) | One print site for every directory-loading command (US-5, SC-003). |
 
 **Facts used by the plan** (checked in the installed code):
 - `WorkspaceManager.scanProjectIncludePaths` (1.60.0) warns when `files.length > includeConfig.fileThreshold`, iterating `getAllIncludePaths()`: projects in `ProjectsManager` order, include paths in declared order, no de-duplication.
-- `ProjectsManager` orders projects by `ensureProjectsOrder` = `compareNaturalHierarchically("/", true)` over `withoutTrailingSlash(folderUri.path)`; the mutator registers each project with `folderUri: URI.file(root.physicalPath)`, and `registry.ts` already holds the same comparator as `compareConfigPaths`.
+- `ProjectsManager` orders projects by `ensureProjectsOrder` → `compareUri(a, b) = compare(withoutTrailingSlash(a.path), withoutTrailingSlash(b.path))` with `compare = compareNaturalHierarchically("/", true)` (`ProjectsManager.mjs` lines 42–43); the mutator registers each project with `folderUri: URI.file(root.physicalPath)`, and `registry.ts` already holds the same comparator as `compareConfigPaths`. `withoutTrailingSlash` is `ufo`'s (a transitive dependency, not a direct one): without query handling it drops one trailing `/` and returns `/` for an empty result — so a Windows volume root `/c:/` compares as `/c:` and the POSIX root `/` stays `/`.
 - `ProjectsManager.all` may move a configured default project id first, so it is not used for the order.
 - `registerProject` returns the project with `includeConfig` = `LikeC4ProjectConfigOps.normalizeInclude(config.include)`; `fileThreshold` is an integer 1..10000, default 30. The include path schema has no transform: `config.include.paths[i]` is the authored string (a trailing `/` kept), index-aligned with `includeRoots`.
-- `WorkspacePaths.walk` returns distinct files (an alias throws), skips a start directory inside `node_modules`/`.git`/`.svn`/`.yarn`/`.pnpm` (empty result) and reuses `readdir` results cached per directory, so a repeated include path does not read the disk again.
+- `WorkspacePaths.walk` returns distinct files (an alias throws), skips a start directory inside `node_modules`/`.git`/`.svn`/`.yarn`/`.pnpm` (empty result) and caches only the `readdir` entry list per directory (`entries`), so a repeated include path reuses the directory entry lists while `locate`, `realpath` and `lstat` calls repeat as in the base. Counting adds no I/O relative to the base: N is `included.length` of the walk the base already runs.
 - `locateDirectory` keys an include root relative to the workspace root (`''` for the root); a missing root is `{ missing: true }` and skipped by the loop; a non-directory throws (load fails as now).
 
 ## Invariant gate
@@ -78,7 +78,7 @@ All fields `readonly`; `interface WorkspaceWarning`.
 | --- | --- | --- |
 | **N is the length of the include walk the discovery loop already runs** (`included.length` in `discover()`); a missing root is skipped as now; a root in a skipped directory walks to `[]`. | D1, ИНВ-2, «Значимые НФ-ограничения»: one walk gives membership and N; the parity boundary of US-3 falls out of the walk. | A separate counting pass (spec «Отклонённые альтернативы»); counting after `exclude` or membership (spike fact 4). |
 | **The include loop keeps its order; the records are sorted after it** by `compareProjectFolders` (stable `Array.prototype.sort`, so one project's records keep declared order). | ИНВ-4 needs the LikeC4 order; ИНВ-5 needs today's error precedence (which alias or include refusal is thrown first depends on the loop order). | Iterating projects in folder order inside the loop. |
-| **`compareProjectFolders(a, b)` in `registry.ts`**: `compareConfigPaths` over `URI.file(<physicalPath>).path` of the two project roots — the comparator and the URI LikeC4's `ProjectsManager` uses for the projects this module registers. | ИНВ-4 by construction; ids and the project list keep registration order (US-2). | `manager.all` (a configured default project id may be moved first); `getAllIncludePaths()` (would need remapping each native URI to the walk that produced N); comparing workspace keys (lexical, differs from the registered physical folder through a link). |
+| **`compareProjectFolders(a, b)` in `registry.ts`**: `compareConfigPaths` over the project-folder sort key of the two project roots — the key is the registered `URI.file(<physicalPath>).path` with LikeC4's `withoutTrailingSlash` rule applied (one trailing `/` removed; an empty result becomes `/`, so the POSIX root stays `/`), implemented as a module-local function (no new dependency; `ufo` is not a direct dependency). Exactly the key and comparator of `ProjectsManager.compareUri` for the projects this module registers. | ИНВ-4 by construction, including a volume-root folder whose URI path ends with the separator (`/c:/`); ids, the project list, registration order and the walk order unchanged (US-2). | `manager.all` (a configured default project id may be moved first); `getAllIncludePaths()` (would need remapping each native URI to the walk that produced N); comparing workspace keys (lexical, differs from the registered physical folder through a link). |
 | **T from `result.includeConfig.fileThreshold`** of `registerProject` (as `includeDepth` takes `maxDepth`), stored as `RegisteredProject.includeThreshold`; **written paths** stored as `RegisteredProject.includePaths` (`include.paths` of the normalized include, index-aligned with `includeRoots`). | ИНВ-3: the normalized LikeC4 value, default 30. The written string is what US-1 requires, without reaching into the config snapshot in discovery. | Reading `config.include.fileThreshold` (the default is applied by the normalizer). |
 | **Records built in `discover()`** for both discovery forms; `fromFiles` gets `[]` because its include walk returns no file and T ≥ 1. | One code path (D4, US-6); no special branch to drift. | A separate `warnings: []` in `discoverSupplied`. |
 | **The CLI prints in `loadWorkspace(dir, stderr)`**, the single helper every directory-loading command calls once. | US-5 and SC-003 «каждая точка загрузки» by construction: a command cannot load without printing, nor print twice; a failing load throws before printing; a later failure keeps the printed lines. | Printing in each command (five copies); printing in the program wrapper (has no workspace). |
@@ -104,14 +104,14 @@ No new dependency.
 ### T001 · WorkspaceWarning records from the include walks of directory discovery
 - Paths: `src/workspace/registry.ts` (`RegisteredProject.includePaths`, `includeThreshold`, `compareProjectFolders`), `src/workspace/discovery.ts` (`WorkspaceWarning`, `DiscoveredWorkspace.warnings`, record building in `discover()`), `src/workspace/workspace.ts` (`LikeC4Workspace.warnings`), `src/index.ts` (type export).
 - Requirements: US-1, US-2, US-3, US-4, US-6, D1, D2, D4, D5, D6, ИНВ-1 … ИНВ-6, SC-001, SC-002, SC-004.
-- Gate (class): build and lint green; for every (project, include position) of a directory load a record exists exactly when the walk's file count exceeds the normalized threshold, with all eight fields of the contract; order by project folder as LikeC4 (nested folder before its prefix, registration ids unchanged), then declared position; repeated and shared paths give separate records; no record for N ≤ T, missing paths, no include, no configs, include into a skipped directory, `fromFiles`, or a failing load; projects, ids, files, sources, errors and read/write/validation results equal to the base on the same input; records frozen and unchanged by `select`, `bind`, writes and `validateModel`.
+- Gate (class): build and lint green; for every (project, include position) of a directory load a record exists exactly when the walk's file count exceeds the normalized threshold, with all eight fields of the contract; order by project folder as LikeC4 (the sort key with LikeC4's trailing-slash rule; nested folder before its prefix, also when the prefix's URI path ends with the separator, e.g. a volume root; registration ids unchanged), then declared position; N = `included.length` of the walk already run, without I/O beyond the base; repeated and shared paths give separate records; no record for N ≤ T, missing paths, no include, no configs, include into a skipped directory, `fromFiles`, or a failing load; projects, ids, files, sources, errors and read/write/validation results equal to the base on the same input; records frozen and unchanged by `select`, `bind`, writes and `validateModel`.
 
 ### Phase US-5 — the CLI line
 
 ### T002 · CLI prints one stderr line per workspace warning after a directory load
 - Paths: `src/cli/files.ts` (`loadWorkspace(dir, stderr)`, line format, escaping), `src/cli/program.ts`, `src/cli/operation-commands.ts`, `src/cli/validate-command.ts`, `src/cli/read-commands.ts` (callers pass `io.stderr`).
 - Requirements: US-5, D3, D5, D6, ИНВ-5, SC-003.
-- Gate (class): build and lint green; for every directory-loading command (reads, `list-projects`, `get-project-config`, operation commands, `apply`, `validate`) on the same input stdout, exit code and written files equal to the base and stderr differs exactly by the record lines, one physical line each, in SDK order, even when the command fails after loading; no line when the command fails before or during loading; `--project` does not change the set; control characters in names escaped.
+- Gate (class): build and lint green; for every directory-loading command (reads, `list-projects`, `get-project-config`, operation commands, `apply`, `validate`), in each output mode and with each selector that command supports (`--json` and `--project` only where the command has them), on the same input stdout, exit code and written files equal to the base and stderr differs exactly by the record lines, one physical line each, in SDK order, even when the command fails after loading; no line when the command fails before or during loading — an option the command does not support (e.g. `apply --json`, `list-projects --project`) is refused by commander before loading with the base stderr; where `--project` exists, the selection does not change the lines; control characters in names escaped.
 
 ### Phase Polish — documentation
 
@@ -136,18 +136,22 @@ No new dependency.
 ## Delivery strategy
 
 - MVP: T001 + T002. STOP & VALIDATE after T001 with the narrow unit run of the workspace tests, and after T002 with the narrow run of the CLI tests, through Progon (commands from `## Тестирование`).
-- T003, then the final check of the batch: full unit run and `npm run lint`, then mutation on the diff of the whole work — command from the project's `## Тестирование` section.
+- T003, then the final check of the batch: full unit run and `npm run lint`; after a green unit run, mutation on the diff of the whole work with the base fixed to the run's start point bc2f1e5 — the mutation command from the project's `## Тестирование` section with `--since bc2f1e5`, as that section prescribes when a release is already in `origin/main` (the default base `origin/HEAD` would also mutate the 16 `src/` files of lc4m-15.74). Before waiting for mutants, compare the base Progon prints (`mutation: the diff since the fork point <commit> of <ref>`) with bc2f1e5; a different commit — cancel and fix the call.
 
 ## Risks and rollback
 
-- Order relies on the mutator registering projects with the same folder URIs that LikeC4 compares; `compareProjectFolders` reads them from the same `root.physicalPath`, and the T001 gate compares with the spike fixtures' native order.
+- Order relies on the mutator registering projects with the same folder URIs that LikeC4 compares; `compareProjectFolders` builds its key from the same `root.physicalPath` with LikeC4's trailing-slash rule, and the T001 gate compares with the spike fixtures' native order.
 - A change of the include loop's order would change which refusal is reported first; T001 only adds a counter in the loop and sorts afterwards.
 - Every CLI command's stderr changes on directories with large includes; tools that treat any stderr as failure will see it — documented in T003 (exit code and stdout unchanged).
 - Rollback: one commit per task on the feature branch; revert the group. Nothing is persisted.
 
 ## Known residuals
 
-—
+| id | Item | Class | Carrier |
+| --- | --- | --- | --- |
+| ОСТ-P1 | The T001 project-folder sort key with LikeC4's trailing-separator rule (volume root `/c:/` → `/c:`) is not re-checked by a plan critic. | MAJOR, fix not re-reviewed | Stage 4 test critic (the order class with a prefix ending in the separator), Stage 6 review of T001 |
+| ОСТ-P2 | The T002 gate restricted to the modes and selectors each loading command supports is not re-checked by a plan critic. | MAJOR, fix not re-reviewed | Stage 4 test critic, Stage 6 review of T002 |
+| ОСТ-P3 | The final mutation base fixed to bc2f1e5 is not re-checked by a plan critic. | MAJOR, fix not re-reviewed | Stage 7: compare the base Progon prints with bc2f1e5 before reading mutants |
 
 ## Spec traceability
 
@@ -163,7 +167,7 @@ No new dependency.
 | ИНВ-5 | T001, T002 |
 | Integration points and contracts | T001 (SDK, export, config), T002 (CLI) |
 | Edge cases | T001 (record), T002 (escaping) |
-| Значимые НФ-ограничения | T001 (no extra I/O), T002 (relative paths) |
+| Значимые НФ-ограничения | T001 (no I/O beyond the base walk), T002 (relative paths) |
 | SC-001, SC-002, SC-004 | T001 |
 | SC-003 | T002 |
 | Scope «документация» | T003 |
