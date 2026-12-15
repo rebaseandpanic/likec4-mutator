@@ -80,6 +80,7 @@ it('row 27 rejects malformed selector and patch fields before reading the model'
   const icon = app.listLibraryIcons().find(item => item.name === 'tech:sample')!.address;
   expect(icon).toBeDefined();
   for (const [input, patch, field] of [
+    [null, {}, 'address'], [[], {}, 'address'],
     [selector, undefined, 'patch'], [selector, null, 'patch'], [selector, [], 'patch'], [selector, 'name', 'patch'],
     [selector, { bad: true }, 'patch.bad'], [selector, { project: 1 }, 'patch.project'],
     [selector, Object.defineProperty({}, 'name', { value: 1 }), 'patch.name'],
@@ -88,9 +89,22 @@ it('row 27 rejects malformed selector and patch fields before reading the model'
     [{ address: icon }, null, 'address.kind'], [{ name: 'remote' }, null, 'project'],
     [{ address: { ...selector.address, bogus: true } }, {}, 'address.bogus'],
     [{ ...selector, project: 'p' }, {}, 'address'],
+    [{ ...selector, name: 'remote' }, {}, 'address'],
+    [{ ...selector, file: a }, {}, 'address'],
     [{ name: 'remote' }, {}, 'project'], [{ project: 'p' }, {}, 'name'],
     [{ project: 'p', name: 'remote', file: 42 }, {}, 'file'],
   ] as const) refusal(app, input, patch, field);
+  for (const [invalid, field] of [
+    [{ project: '' }, 'project'], [{ project: 7 }, 'project'],
+    [{ file: '' }, 'file'], [{ file: undefined }, 'file'],
+    [{ offset: '7' }, 'offset'], [{ offset: -1 }, 'offset'],
+    [{ end: '8' }, 'end'], [{ end: selector.address.offset }, 'end'],
+    [{ fingerprint: 'bad' }, 'fingerprint'],
+    [{ revision: { issuer: '', version: 0 } }, 'revision.issuer'],
+    [{ revision: { issuer: 'other', version: 0.5 } }, 'revision.version'],
+  ] as const) {
+    refusal(app, { address: { ...selector.address, ...invalid } }, {}, `address.${field}`);
+  }
 });
 
 it('row 29 checks provider writability, unique roots and local name collisions in order', async () => {
