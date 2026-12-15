@@ -1424,6 +1424,14 @@ const CASES: Case[] = [
   },
   {
     model: 'palette',
+    args: ['rename-color', '--name', 'accent', '--new-name', 'ink'],
+    mutation: { op: 'renameColor', name: 'accent', newName: 'ink' },
+    output: ["  renameColor: renamed the color 'accent' to 'ink'"],
+    call: (m) => m.renameColor('accent', 'ink'),
+    expected: { file: 'palette.c4', edit: (source) => source.replace('color accent #abcdef', 'color ink #abcdef') },
+  },
+  {
+    model: 'palette',
     args: ['remove-color', '--name', 'accent'],
     mutation: { op: 'removeColor', name: 'accent' },
     output: ["  removeColor: removed the color 'accent'"],
@@ -3355,6 +3363,7 @@ const REJECTIONS: Rejection[] = [
   { model: 'palette', args: ['update-tag', '--name', 'live', '--color', 'missingInk'], mutation: { op: 'updateTag', name: 'live', color: 'missingInk' }, field: 'color', flag: 'color' },
   { model: 'palette', args: ['add-color', '--name', 'ink', '--value', '#xxxyyy'], mutation: { op: 'addColor', name: 'ink', value: '#xxxyyy' }, field: 'value', flag: 'value' },
   { model: 'palette', args: ['update-color', '--name', 'accent', '--value', 'rgb(256,1,2)'], mutation: { op: 'updateColor', name: 'accent', value: 'rgb(256,1,2)' }, field: 'value', flag: 'value' },
+  { model: 'palette', args: ['rename-color', '--name', 'missingInk', '--new-name', 'ink'], mutation: { op: 'renameColor', name: 'missingInk', newName: 'ink' }, field: 'name', flag: 'name' },
   { model: 'palette', args: ['remove-color', '--name', 'missingInk'], mutation: { op: 'removeColor', name: 'missingInk' }, field: 'name', flag: 'name' },
   { model: 'zones', args: ['rename-kind', '--type', 'element', '--name', 'worker', '--new-name', 'a.b'], mutation: { op: 'renameKind', type: 'element', name: 'worker', newName: 'a.b' }, field: 'newName', flag: 'new-name' },
   { model: 'zones', args: ['remove-kind', '--type', 'element', '--name', 'nope'], mutation: { op: 'removeKind', type: 'element', name: 'nope' }, field: 'name', flag: 'name' },
