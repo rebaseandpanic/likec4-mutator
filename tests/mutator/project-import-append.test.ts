@@ -270,3 +270,11 @@ it.each([
   const app = await bind(source);
   reject(app, { project, name, into: address(app) }, field);
 });
+
+it('row 48 refuses a reserved name even when it is a recovered provider root', async () => {
+  const app = await bind({
+    ...files, [other]: "import this from 'p'\n", [p]: files[p] + 'model { this = service }\n',
+  });
+  expect(app.listImports().find(entry => entry.file === other)?.items[0]?.target?.fqn).toBe('@p.this');
+  reject(app, { project: 'p', name: 'this', into: address(app) }, 'name');
+});
