@@ -392,6 +392,7 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 | `get-specification` | `getSpecification` | — |
 | `list-views` | `listViews` | `--type`, `--file` |
 | `list-views-blocks` | `listViewsBlocks` | `--file` |
+| `list-blocks` | `listBlocks` | `--type`, `--file` |
 | `get-globals` | `getGlobals` | — |
 | `get-view` | `getView` | `--id` or `--view-address` |
 | `list-computed-views` | `listComputedViews` | — |
@@ -423,6 +424,8 @@ likec4-mutator get-element --dir ./c4 --fqn app.api --json
 likec4-mutator get-element --dir ./c4 --fqn app.api --source
 likec4-mutator list-views --dir ./c4 --type dynamic --json
 ```
+
+`list-blocks` prints `<file>#<index>  <type>` and a quoted folder for a views block with a folder. An empty list prints `No blocks found`. Use `--json` for the [block records](write-behavior.md#block-occurrences) including source ranges. Both filters are optional and combine. An unknown `--type` exits 1.
 
 ## validate
 

@@ -22,6 +22,14 @@ A trailing line comment becomes a standalone comment with its original
 indentation and line ending. When replacement links occupy that slot, they
 are written before the comment in the requested order.
 
+## Block occurrences
+
+`listBlocks({ type?, file? })` lists the top-level `specification`, `model`, `deployment`, `views` and `global` blocks of the selected project, including shared files and empty blocks. Files follow LikeC4 document order. Each file's blocks follow source order across types.
+
+Each result includes `type`, the address fields `{ file, index }` and `sourceRange` (zero-based offset, exclusive end, line and column). A `views` block also reports its folder when nonblank. The zero-based index counts blocks of the same type in that file, so a `model` and a `views` block can both have index 0. A views address agrees with `listViewsBlocks()`.
+
+Pass either filter, both, or neither. An unknown file returns `[]`. An unknown type raises `InvalidWriteError` on `type`.
+
 ## Placement and file choice
 
 The library writes only the files it was given. A `file` option must equal a loaded file name exactly; no file is created, and a `file` that is not loaded is rejected on `file`. LikeC4's document order, used below, orders files by path, naturally and segment by segment (`a/x.c4` before `a.c4`, `ext9.c4` before `ext10.c4`). It is not the order the files were loaded in.

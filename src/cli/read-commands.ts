@@ -239,6 +239,17 @@ export const READ_COMMANDS = [
     render: listed('views', (v) => [v.id ?? (v.address ? addressText(v.address) : '<unnamed>'), `[${v.type}]`, ...quoted(v.title), `(${v.file})`].join('  ')),
   }),
   read({
+    command: 'list-blocks',
+    method: 'listBlocks',
+    description: 'List top-level blocks in document and source order',
+    form: 'filter',
+    params: [
+      { name: 'type', description: 'Filter by block type: specification, model, deployment, views or global' },
+      { name: 'file', description: 'Filter by the loaded file the block is written in' },
+    ],
+    render: listed('blocks', b => [`${b.file}#${b.index}`, b.type, ...quoted(b.folder)].join('  ')),
+  }),
+  read({
     command: 'list-views-blocks',
     method: 'listViewsBlocks',
     description: 'List the views blocks with their folder, shared styles and views, optionally of one file',
@@ -468,6 +479,10 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
         }
         return 0;
       } catch (err) {
+        if (entry.method === 'listBlocks' && err instanceof InvalidWriteError) {
+          io.stderr.write(`Error: --${err.field}: ${err.detail}\n`);
+          return 1;
+        }
         if (err instanceof GeneratedViewsUnavailableError) {
           io.stderr.write(`Error: [${err.reason}] ${err.detail}\n`);
           return 1;

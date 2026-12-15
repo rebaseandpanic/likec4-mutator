@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- List [top-level blocks](docs/guides/write-behavior.md#block-occurrences) with their addresses and source ranges using `listBlocks` or `list-blocks`. (lc4m-15.35, lc4m-15.86.2.3.1)
+
 ## [0.25.0] - 2026-12-15
 
 ### Added

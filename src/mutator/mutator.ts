@@ -12,6 +12,7 @@ import { DeploymentIndex, type DeploymentAstNode, type DeploymentDeclaration, ty
 import { GLOBAL_AST_TYPES, GLOBAL_NAMESPACE, GlobalsIndex, isNonEmptyGlobal } from '../query/globals-index.js';
 import { ViewIndex, type ViewAstNode, type ViewDeclaration, type ViewRuleEntry, type ViewStepBlockPart, type ViewStepParent, type ViewStepStatementEntry, type ViewsBlockNode } from '../query/view-index.js';
 import { buildViewInfo, buildViewsBlockInfo } from '../query/view-query.js';
+import { toSourceRange } from '../query/source-range.js';
 import { buildGlobalsInfo } from '../query/globals-query.js';
 import { contributesSteps, ViewReferenceResolver } from '../query/view-resolver.js';
 import {
@@ -108,6 +109,8 @@ import type {
   ViewInfo,
   ComputedViewInfo,
   ViewsBlockInfo,
+  BlockInfo,
+  BlockType,
   GlobalsInfo,
   ViewRuleAddress,
   ViewAddress,
@@ -344,7 +347,7 @@ import {
   insertHopEdits, removeHopEdits, renderViewChain, survivingHopKinds, type ViewChainAddress, type ViewChainFirstSegmentSpec,
   type ViewChainSegmentAddress, type ViewChainSegmentSpec, type ViewChainSpec,
 } from './chain-ops.js';
-import { blockInsertEdit, chooseBlockPlacement, viewsBlockByFolder, viewsFolder, type BlockPlacement } from './block-placement.js';
+import { blockInsertEdit, chooseBlockPlacement, topLevelBlocks, viewsBlockByFolder, viewsFolder, type BlockPlacement, type TopLevelBlockNode } from './block-placement.js';
 import {
   addGlobalRuleEdits,
   checkGlobalDefinition,
@@ -455,6 +458,8 @@ import type {
 } from './rule-specs.js';
 import {
   compositeAddressShape,
+  BLOCK_TYPES,
+  blockTypeShape,
   globalTargetListShape,
   globalNameShape,
   globalTypeShape,
@@ -1411,6 +1416,28 @@ export class LikeC4Mutator {
 
   private generatedViewsProject(): GeneratedViewsProject | undefined {
     return this.boundProject && this.projectInventory ? { projects: this.projectInventory, project: this.boundProject.id } : undefined;
+  }
+
+  /**
+   * List top-level blocks in LikeC4 document order, then source order,
+   * including empty blocks and shared files. Each index counts only blocks
+   * of its type in its file. A views block includes its nonblank folder.
+   *
+   * @param opts.type - Only blocks of this type
+   * @param opts.file - Only blocks of this loaded file (exact name)
+   * @throws {InvalidWriteError} on `type` for an unknown block type
+   */
+  listBlocks(opts?: { type?: BlockType; file?: string }): BlockInfo[] {
+    if (opts?.type !== undefined) blockTypeShape(opts.type, 'type');
+    const types = opts?.type === undefined ? BLOCK_TYPES : [opts.type];
+    return this.views.documents.flatMap(({ file }) => {
+      if (file === undefined || (opts?.file !== undefined && opts.file !== file)) return [];
+      const doc = this.document(file);
+      return types.flatMap(type => topLevelBlocks<TopLevelBlockNode & { folder?: string }>(doc, type).map((node, index) => {
+        const folder = type === 'views' ? viewsFolder(node.folder) : undefined;
+        return { type, file, index, sourceRange: toSourceRange(node.$cstNode), ...(folder !== undefined && { folder }) };
+      })).sort((a, b) => a.sourceRange.offset - b.sourceRange.offset);
+    });
   }
 
   /**
