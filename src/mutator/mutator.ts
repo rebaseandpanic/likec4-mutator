@@ -1460,7 +1460,17 @@ export class LikeC4Mutator {
 
   private additionPlacement(type: 'specification' | 'global', file?: string, block?: BlockAddress): BlockPlacement {
     if (block === undefined) return chooseBlockPlacement(type, this.editableDocuments(), file);
-    return addressedPlacement(type, checkPlacementAddress(type, block, { file }, this.documents, this.editableScope()));
+    const resolved = checkPlacementAddress(type, block, { file }, this.documents, this.editableScope());
+    if (type === 'specification') this.checkDestinationSyntax(resolved.file, file !== undefined);
+    return addressedPlacement(type, resolved);
+  }
+
+  /** A recovered AST can name a block whose closing brace is missing. Check
+   * after validating the content and selectors, before planning body edits. */
+  private checkDestinationSyntax(file: string, fileGiven: boolean): void {
+    const doc = this.document(file);
+    const errors = this.fileErrors(file, doc.fullText, doc);
+    if (errors.length) throw new InvalidWriteError(fileGiven ? 'file' : 'block', errors.join('\n'));
   }
 
   private editableScope() {
@@ -1782,6 +1792,7 @@ export class LikeC4Mutator {
       );
       return fqn;
     }
+    if (addressed) this.checkDestinationSyntax(filename, opts.file !== undefined);
     const edit = addElementEdit(doc, parentFqn, opts, placement);
     const before = this.referenceSnapshot();
     const snapshot = this.snapshot();
@@ -2288,6 +2299,7 @@ export class LikeC4Mutator {
     const cut = buildRemovalEdit(source.fullText, moved.offset, moved.end);
     const cutEdit: TextEdit = { offset: cut.offset, end: cut.end, newText: cut.newText };
     const destinationDoc = this.document(destination);
+    if (addressed) this.checkDestinationSyntax(destination, target.file !== undefined);
     const sameFile = destination === file;
     let inserts = selected?.inserts;
     if (!selected && parent !== null) {
@@ -3248,6 +3260,7 @@ export class LikeC4Mutator {
       throw new InvalidWriteError('tags', 'nothing to add: no tag, link or metadata key the extend block does not already have');
     }
     const doc = this.document(file);
+    if (addressed) this.checkDestinationSyntax(file, fileGiven);
     const edits = target
       ? mergeIntoExtendEdits(target.node as Parameters<typeof mergeIntoExtendEdits>[0], doc, added)
       : [blockInsertEdit('model', doc, addressed ? addressedPlacement('model', addressed) : chooseBlockPlacement('model', this.editableDocuments(), file), (indent) => generate(indent, added))];
@@ -3407,6 +3420,7 @@ export class LikeC4Mutator {
     }
     if (placementKind === 'top') {
       if (!opts?.shared) this.rejectExtendedIdentity(sourceFqn, targetFqn, this.newRelationTitle(doc, label), opts?.kind, opts?.bidirectional === true);
+      if (addressed) this.checkDestinationSyntax(filename, opts?.file !== undefined);
       refusedOn(destinationField(!!addressed, opts?.file !== undefined, 'file'), () => this.applyEdit(filename, addRelationshipEdit(doc, sourceRef.spelling, targetRef.spelling, label, written, placement)));
       return;
     }
@@ -4069,6 +4083,7 @@ export class LikeC4Mutator {
 
     const steps = 'steps' in opts ? opts.steps : undefined;
     checkInitialViewSteps(steps, opts.type);
+    if (addressed) this.checkDestinationSyntax(filename, opts.file !== undefined);
     const { file: _file, block: _block, folder: _folder, steps: _steps, ...view } = opts as
       AddViewOpts | (AddUnnamedViewOpts & { steps?: never });
     const edit = addViewEdit(
@@ -4193,10 +4208,7 @@ export class LikeC4Mutator {
     );
     const doc = this.document(file);
     const before = doc.fullText;
-    if (addressed) {
-      const errors = this.fileErrors(file, before, doc);
-      if (errors.length) throw new InvalidWriteError('block', errors.join('\n'));
-    }
+    if (addressed) this.checkDestinationSyntax(file, false);
     const edits = updateViewEdits(doc, view, addressed ? { ...patch, folder: addressed.node.folder ?? null } : patch);
     const header = clauses.headerChanges || finalType !== view.type ? this.viewHeaderChange(view, file, clauses, finalType, patch) : undefined;
     const snapshot = this.snapshot();
@@ -4551,6 +4563,7 @@ export class LikeC4Mutator {
     if (view.id !== undefined) check.rejectDeclaredViewId(view.id, [file], 'file', key);
 
     const destination = this.document(file);
+    if (addressed) this.checkDestinationSyntax(file, options.file !== undefined);
     const eol = lineEndingOf(destination.fullText);
     const carried = declarationText(source.fullText, cst.offset, cst.end);
     const cut = buildRemovalEdit(source.fullText, carried.offset, carried.end);
@@ -5948,6 +5961,7 @@ export class LikeC4Mutator {
     const placement = this.additionPlacement('global', file, block);
     const doc = this.document(placement.file);
     checkGlobalDefinition(spec, (placement.block ?? doc.ast) as ViewAstNode, this.globals, this.viewResolver(), this.workspace);
+    if (block) this.checkDestinationSyntax(placement.file, file !== undefined);
     const edit = blockInsertEdit('global', doc, placement, (indent) => generateGlobalDefinition(indent, spec));
     this.writeViewEdits(placement.file, [edit], new Set(), 'name', undefined, undefined, destinationField(block !== undefined, file !== undefined, 'name'));
     return { changedFiles: [placement.file] };
@@ -6905,6 +6919,7 @@ export class LikeC4Mutator {
     } else {
       const placement = addressed ? addressedPlacement('deployment', addressed) : chooseDeploymentPlacement(this.editableDocuments(), opts.file);
       filename = placement.file;
+      if (addressed) this.checkDestinationSyntax(filename, opts.file !== undefined);
       edit = deploymentInsertEdit(this.document(filename), placement, snippet(filename));
     }
 
@@ -7151,6 +7166,7 @@ export class LikeC4Mutator {
       const node = owner.node as Parameters<typeof BodyInsertions.forDeclaration>[0];
       inserts = BodyInsertions.forDeclaration(node, doc.fullText, getNodeIndent(node, doc.fullText), undefined, lineEnding);
     }
+    if (addressed) this.checkDestinationSyntax(destination, target.file !== undefined);
     if (root?.$cstNode) inserts = BodyInsertions.forBlock(root.$cstNode, doc.fullText, getNodeIndent(root, doc.fullText), lineEnding);
     const moved = renderMovedDeclaration(text, inserts?.innerIndent ?? '  ', lineEnding, source);
     const edits = new Map<string, TextEdit[]>();
@@ -7904,6 +7920,7 @@ export class LikeC4Mutator {
     const snippet = (indent: string): string =>
       generateDeploymentRelationship({ indent, ...props, source: from.text, target: to.text }, lineEndingOf(doc.fullText));
     if (!selected) {
+      if (addressed) this.checkDestinationSyntax(file, opts.file !== undefined);
       const write = () => this.applyEdit(file, deploymentInsertEdit(doc, placement!, snippet));
       if (addressed) refusedOn(destinationField(true, opts.file !== undefined, 'file'), write);
       else write();
@@ -8165,6 +8182,7 @@ export class LikeC4Mutator {
     nodeDeclaration(this.deployments, nodeId, 'node');
     const placement = opts.block === undefined ? chooseDeploymentPlacement(this.editableDocuments(), opts.file)
       : addressedPlacement('deployment', checkPlacementAddress('deployment', opts.block, { file: opts.file }, this.documents, this.editableScope()));
+    if (opts.block) this.checkDestinationSyntax(placement.file, opts.file !== undefined);
     const snippet = (indent: string): string =>
       generateDeploymentExtend({ indent, node: nodeId, tags: opts.tags, links: opts.links, metadata: opts.metadata });
     const write = () => this.applyEdit(placement.file, deploymentInsertEdit(this.document(placement.file), placement, snippet));

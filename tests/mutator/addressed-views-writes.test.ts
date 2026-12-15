@@ -183,6 +183,10 @@ describe('row 56 cross-file destinations', slow, () => {
     const move = (m: LikeC4Mutator) => m.moveView('v', { ...there, block: other });
     const broken = LikeC4Mutator.fromFiles({ ...files, [other.file]: dest + bad });
     refused(broken, field, () => move(broken));
+    const unclosed = LikeC4Mutator.fromFiles({ ...files, [other.file]: "views {}\nviews 'Team' {\n" });
+    refused(unclosed, field, () => move(unclosed));
+    refused(unclosed, 'block.index', () => unclosed.moveView('v', { ...there, block: { ...other, index: 2 } }));
+    refused(unclosed, 'block', () => unclosed.moveView('v', { ...there, block: other, folder: 'Other' }));
     const duplicate = LikeC4Mutator.fromFiles({ ...files, [other.file]: dest + 'views { view v { } }\n' });
     refused(duplicate, 'id', () => move(duplicate));
     for (const body of ['link ../docs/x.md\n    include *', 'include *\n    style app { icon ./x.png }']) {

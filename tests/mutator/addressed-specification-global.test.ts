@@ -66,12 +66,14 @@ describe.each(additions)('$op', ({ op, body, field, add }) => {
 
   // The generators validate each supplied token or parse the rule before insertion.
   // Damage in the source exercises the same syntax boundary as a malformed candidate.
-  it.each([empty + empty + 'model {', empty + start + '  @@@\n}\n'])('keeps content and destination fields distinct (row 30) %#', source => {
+  const unclosed = start + (type === 'specification' ? '  tag old\n' : '  style old * { color red }\n');
+  it.each([empty + empty + 'model {', empty + start + '  @@@\n}\n', empty + unclosed])('keeps content and destination fields distinct (row 30) %#', source => {
     const m = LikeC4Mutator.fromFiles({ [file]: source });
     expect(m.listBlocks({ type })).toHaveLength(2);
     for (const [opts, invalid, expected] of [
       [{ block }, false, 'block'], [{ block, file }, false, 'file'],
-      [{ block: { file, index: 2 } }, false, 'block.index'], [{ block }, true, field],
+      [{ block: { file, index: 2 } }, false, 'block.index'], [{ block, file: 'other.c4' }, false, 'block'],
+      [{ block }, true, field],
     ] as const) {
       expect(() => add(m, 'fresh', opts, invalid)).toThrow(expect.objectContaining({ field: expected }));
       expect(m.serialize()[file]).toBe(source);

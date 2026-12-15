@@ -94,7 +94,13 @@ describe('row 58 addressed views through commands and apply', slow, () => {
       { ...files, [file]: 'views { view v { link ../docs/x.md\n include * } }\n' },
       { ...files, [file]: 'views { view v { include *\n style * { icon ./x.png } } }\n' },
       { ...files, [remote.file]: files[remote.file] + 'model { ]] }\n' },
+      { ...files, [remote.file]: "views {}\nviews 'Team' {\n" },
     ]) await reject(input, 'move-view', args, mutation, field);
+    const unclosed = { ...files, [remote.file]: "views {}\nviews 'Team' {\n" };
+    const missing = { ...remote, index: 2 };
+    await reject(unclosed, 'move-view', [...id, ...address(missing), ...flags],
+      { ...mutation, block: missing }, 'block.index', 'block');
+    await reject(unclosed, 'move-view', [...args, '--folder', 'Other'], { ...mutation, folder: 'Other' }, 'block');
   });
 
   it.each([

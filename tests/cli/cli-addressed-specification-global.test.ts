@@ -52,6 +52,21 @@ describe.each(cases)('%s and %s (row 33)', (op, command, fields, body) => {
   });
 });
 
+it.each([
+  [block, undefined, 'block', 'block'], [block, file, 'file', 'file'],
+  [{ file, index: 2 }, file, 'block.index', 'block'], [block, 'b.c4', 'block', 'block'],
+] as const)('rejects an unclosed specification on %j with file %s (row 33)', async (address, explicit, path, flag) => {
+  const source = { [file]: 'specification {}\nspecification {\n  tag old\n', 'b.c4': 'specification {}\n' };
+  const flags = ['--name', 'fresh', '--block', JSON.stringify(address), ...(explicit ? ['--file', explicit] : [])];
+  const cli = await run(source, { command: 'add-tag', flags, output: 'existing' });
+  const batch = await run(source, { mutations: [{ op: 'addTag', name: 'fresh', block: address, file: explicit }], output: 'existing' });
+  expect(cli.stderr).toContain('--' + flag + ':');
+  expect(batch.stderr).toContain('mutations[0].' + path + ':');
+  for (const result of [cli, batch]) {
+    expect([result.code, result.stdout, result.files, result.output]).toEqual([1, '', source, { 'sentinel.txt': 'keep' }]);
+  }
+});
+
 it('uses the address created by addBlock and checks late shapes before early semantics (row 33)', async () => {
   const files = { [file]: 'specification {}\n' };
   const add = { op: 'addBlock', type: 'specification', file };
