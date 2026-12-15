@@ -1,11 +1,36 @@
 import { execSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
 const FIXTURE_DIR = resolve(import.meta.dirname, '..', 'fixtures', 'minimal');
+
+it('passes a list-blocks JSON address to a standalone write (row 12)', { timeout: 90_000 }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lc4m-blocks-'));
+  const run = (command: string, ...args: string[]) => spawnSync('npx', ['tsx', 'src/cli.ts', command, '--dir', dir, ...args], {
+    cwd: PROJECT_ROOT, encoding: 'utf-8', timeout: 30_000,
+  });
+  try {
+    const file = 'chosen.c4';
+    const empty = 'specification {\n}\n';
+    const prefix = 'model {}\n' + empty;
+    writeFileSync(join(dir, file), prefix + empty);
+    writeFileSync(join(dir, 'other.c4'), empty);
+    const list = run('list-blocks', '--type', 'specification', '--file', file, '--json');
+    expect(list.status, list.stderr).toBe(0);
+    const blocks = JSON.parse(list.stdout);
+    expect(blocks).toMatchObject([{ type: 'specification', file, index: 0 }, { type: 'specification', file, index: 1 }]);
+    const { file: destination, index } = blocks[1];
+    const write = run('add-tag', '--name', 'fresh', '--block', JSON.stringify({ file: destination, index }));
+    expect(write.status, write.stderr).toBe(0);
+    expect(readFileSync(join(dir, file), 'utf-8')).toBe(prefix + 'specification {\n  tag fresh\n}\n');
+    expect(readFileSync(join(dir, 'other.c4'), 'utf-8')).toBe(empty);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function runCli(args: string): string {
   return execSync(`npx tsx src/cli.ts ${args}`, {
