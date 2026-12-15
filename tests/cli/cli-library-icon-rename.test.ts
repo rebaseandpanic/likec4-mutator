@@ -77,26 +77,29 @@ async function addresses(box: Box): Promise<SourceAddress[]> {
 }
 
 it.each(['address', 'name'])('I23 matches SDK, batch and CLI text, JSON and bytes by %s', async kind => {
-  const box = sandbox(files);
-  const [address] = await addresses(box);
+  const earlier = { 'app/a.c4': library('tech:earlier') };
+  const input = { ...files, ...earlier };
+  const box = sandbox(input);
+  const [first, address] = await addresses(box);
+  expect([first.file, address.file]).toEqual(['app/a.c4', icons]);
   const selector = kind === 'address' ? { address } : { name: old, file: icons };
   const args = kind === 'address' ? ['--address', JSON.stringify(address)] : ['--name', old, '--file', icons];
   for (const newName of [next, old]) {
     const app = (await LikeC4Workspace.fromDirectory(box.input)).bind('app');
     const result = app.renameLibraryIcon(selector, newName);
-    expect(app.serialize()).toEqual(sources(newName));
+    expect(app.serialize()).toEqual({ ...sources(newName), ...earlier });
     const line = `  renameLibraryIcon: renamed '${old}' to '${newName}'\n`;
-    const batch = sandbox(files);
+    const batch = sandbox(input);
     expect(await batch.apply([{ op: 'renameLibraryIcon', ...selector, newName }])).toEqual({
       code: 0, stderr: '', stdout: line + 'Applied 1 mutation(s) successfully\n',
     });
-    const single = sandbox(files);
+    const single = sandbox(input);
     expect(await single.run(command, ...args, '--new-name', newName)).toEqual({ code: 0, stderr: '', stdout: line });
-    const json = sandbox(files);
+    const json = sandbox(input);
     const output = await json.run(command, ...args, '--new-name', newName, '--json');
     expect([output.code, output.stderr]).toEqual([0, '']);
     expect(JSON.parse(output.stdout)).toEqual({ operation: 'renameLibraryIcon', result });
-    for (const written of [batch, single, json]) expect(tree(written.input)).toEqual({ ...config, ...sources(newName) });
+    for (const written of [batch, single, json]) expect(tree(written.input)).toEqual({ ...input, ...sources(newName) });
   }
 });
 
