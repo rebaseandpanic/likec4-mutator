@@ -1534,7 +1534,11 @@ export class LikeC4Mutator {
         }
         for (const declaration of readImportDeclarations(parsed, file, id ?? 'default', undefined, this.projectIndexes)) {
           for (const item of declaration.items) {
-            if (specNames.has(item.name) || (!local && declaration.project === selected && elements.has(item.name))) {
+            if (type === 'model' && id === undefined && names.has(item.name)) {
+              // Flat imports have no provider map. Match the local name of
+              // every removed element, as removeElement does for imports.
+              place(file, item.range.offset, 'global-or-import', item.range.end);
+            } else if (specNames.has(item.name) || (!local && declaration.project === selected && elements.has(item.name))) {
               place(file, item.range.offset, 'import-item', item.range.end);
             }
           }

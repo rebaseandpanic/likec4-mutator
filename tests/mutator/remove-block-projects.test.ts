@@ -55,18 +55,31 @@ describe('provider and consumer dependencies (row 24)', () => {
     ]));
   });
 
-  it('distinguishes an unrelated provider and flat imports', async () => {
+  it('allows an import from an unrelated provider', async () => {
     const files = { ...plain, [foreign]: "import app from 'other'\n", 'other/o.c4': spec + declaration };
     const bound = await bind(files, { ...consumerConfigs, 'other/.likec4rc': '{name:"other"}' });
     bound.removeBlock('model', first);
     expect(bound.serialize()).toEqual({ ...files, [file]: spec });
-    const flat = LikeC4Mutator.fromFiles({ ...plain, [foreign]: imported });
-    flat.removeBlock('model', first);
-    expect(flat.serialize()).toEqual({ [file]: spec, [foreign]: imported });
-    const linked = LikeC4Mutator.fromFiles({ ...plain, [foreign]: imported + 'model { b = service b -> app }' });
-    expect(denied(linked)).toHaveProperty('references', [
-      { file: foreign, line: 2, column: 26, role: 'relationship-endpoint', cascadable: false },
-    ]);
+  });
+
+  const flatImport = { file: foreign, line: 1, column: 8, role: 'global-or-import', cascadable: false };
+  it.each([
+    ['root', declaration, imported, [flatImport]],
+    ['nested', 'model { host = service { app = service } }\n', imported, [flatImport]],
+    ['root and relationship', declaration, imported + 'model { b = service b -> app }', [
+      flatImport, { file: foreign, line: 2, column: 26, role: 'relationship-endpoint', cascadable: false },
+    ]],
+  ] as const)('protects flat imports by exact name and reports every site (%s)', (_, model, source, expected) => {
+    const failure = denied(LikeC4Mutator.fromFiles({ [file]: spec + model, [foreign]: source }));
+    expect(failure).toBeInstanceOf(ReferencedRemovalError);
+    expect((failure as ReferencedRemovalError).references).toEqual(expected);
+  });
+
+  it('keeps a longer import name while removing the flat model block', () => {
+    const source = "import application from 'provider'\n";
+    const flat = LikeC4Mutator.fromFiles({ ...plain, [foreign]: source });
+    expect(flat.removeBlock('model', first)).toEqual({ changedFiles: [file] });
+    expect(flat.serialize()).toEqual({ [file]: spec, [foreign]: source });
   });
 
   it('reports syntax damage in the consumer', async () => {
