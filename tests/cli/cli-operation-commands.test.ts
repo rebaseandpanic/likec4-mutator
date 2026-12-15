@@ -1211,6 +1211,23 @@ const FLOW_CASES: Case[] = [
 
 const CASES: Case[] = [
   {
+    model: 'folders',
+    args: ['add-block', '--type', 'views', '--file', 'model.c4'],
+    mutation: { op: 'addBlock', type: 'views', file: 'model.c4' },
+    output: ['  addBlock: added a views block {"file":"model.c4","index":3}'],
+    call: m => m.addBlock('views', 'model.c4'),
+    expected: { file: 'model.c4', edit: source => source + '\nviews {\n}\n',
+      result: { changedFiles: ['model.c4'], block: { file: 'model.c4', index: 3 } } },
+  },
+  {
+    model: 'folders',
+    args: ['remove-block', '--type', 'views', '--block', '{"file":"model.c4","index":2}'],
+    mutation: { op: 'removeBlock', type: 'views', block: { file: 'model.c4', index: 2 } },
+    output: ['  removeBlock: removed the views block model.c4#2'],
+    call: m => m.removeBlock('views', { file: 'model.c4', index: 2 }),
+    expected: { file: 'model.c4', edit: source => source.replace("views 'Team' {\n}\n", '') },
+  },
+  {
     model: 'authoredExtends',
     args: ['update-element-extend', '--fqn', 'app', ...authoredFlags, '--tags', 'updated'],
     mutation: { op: 'updateElementExtend', ...authoredElement, ...authoredPatch },
@@ -3251,6 +3268,18 @@ const FLOW_REJECTIONS: Rejection[] = [
 ];
 
 const REJECTIONS: Rejection[] = [
+  {
+    model: 'folders',
+    args: ['add-block', '--type', 'model', '--file', 'model.c4', '--folder', 'Ops'],
+    mutation: { op: 'addBlock', type: 'model', file: 'model.c4', folder: 'Ops' },
+    field: 'folder', flag: 'folder',
+  },
+  {
+    model: 'folders',
+    args: ['remove-block', '--type', 'views', '--block', '{"file":"model.c4","index":3}'],
+    mutation: { op: 'removeBlock', type: 'views', block: { file: 'model.c4', index: 3 } },
+    field: 'block.index', flag: 'block',
+  },
   {
     model: 'authoredExtends',
     args: ['update-element-extend', '--fqn', 'app', '--file', 'ext.c4', '--tags', 'updated'],
