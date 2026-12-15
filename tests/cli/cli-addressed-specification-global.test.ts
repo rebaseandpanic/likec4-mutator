@@ -7,16 +7,16 @@ const predicates = [{ kind: 'include', expression: '*' }];
 const style = { color: 'red' };
 const styles = [{ kind: 'style', targets: '*', style }];
 const cases = [
-  ['addKind', 'add-kind', { type: 'element' }, '  element fresh\n'],
-  ['addTag', 'add-tag', {}, '  tag fresh\n'],
-  ['addColor', 'add-color', { value: '#3366ff' }, '  color fresh #3366ff\n'],
-  ['addGlobalPredicateGroup', 'add-global-predicate-group', { predicates }, '  predicateGroup fresh {\n    include *\n  }\n'],
-  ['addGlobalDynamicPredicateGroup', 'add-global-dynamic-predicate-group', { predicates }, '  dynamicPredicateGroup fresh {\n    include *\n  }\n'],
-  ['addGlobalStyle', 'add-global-style', { targets: '*', style }, '  style fresh * {\n    color red\n  }\n'],
-  ['addGlobalStyleGroup', 'add-global-style-group', { styles }, '  styleGroup fresh {\n    style * {\n      color red\n    }\n  }\n'],
+  ['addKind', 'add-kind', { type: 'element' }, '  element fresh\n', "  addKind: declared the element kind 'fresh'"],
+  ['addTag', 'add-tag', {}, '  tag fresh\n', "  addTag: declared the tag 'fresh'"],
+  ['addColor', 'add-color', { value: '#3366ff' }, '  color fresh #3366ff\n', "  addColor: declared the color 'fresh'"],
+  ['addGlobalPredicateGroup', 'add-global-predicate-group', { predicates }, '  predicateGroup fresh {\n    include *\n  }\n', null],
+  ['addGlobalDynamicPredicateGroup', 'add-global-dynamic-predicate-group', { predicates }, '  dynamicPredicateGroup fresh {\n    include *\n  }\n', null],
+  ['addGlobalStyle', 'add-global-style', { targets: '*', style }, '  style fresh * {\n    color red\n  }\n', null],
+  ['addGlobalStyleGroup', 'add-global-style-group', { styles }, '  styleGroup fresh {\n    style * {\n      color red\n    }\n  }\n', null],
 ] as const;
 
-describe.each(cases)('%s and %s (row 33)', (op, command, fields, body) => {
+describe.each(cases)('%s and %s (row 33)', (op, command, fields, body, line) => {
   const type = op.startsWith('addGlobal') ? 'global' : 'specification';
   const empty = type + ' {\n}\n';
   const files = { [file]: empty + empty };
@@ -25,11 +25,10 @@ describe.each(cases)('%s and %s (row 33)', (op, command, fields, body) => {
   const mutation = { op, name: 'fresh', ...fields };
 
   it('appends in the second block and keeps the success line', async () => {
-    const base = await run(files, { command, flags: args });
     const cli = await run(files, { command, flags: [...args, '--block', JSON.stringify(block)] });
     const batch = await run(files, { mutations: [{ ...mutation, block }] });
-    expect(base.code).toBe(0);
-    expect(cli.stdout).toEqual(base.stdout);
+    expect(cli.stdout).toBe((line ?? op + ': done') + '\n');
+    expect(batch.stdout).toBe((line === null ? '' : line + '\n') + 'Applied 1 mutation(s) successfully\n');
     for (const result of [cli, batch]) {
       expect(result.code).toBe(0);
       expect(result.files[file]).toBe(empty + type + ' {\n' + body + '}\n');
