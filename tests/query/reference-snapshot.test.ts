@@ -17,6 +17,7 @@ import { C4Parser } from '../../src/parser/parser.js';
 import { DeploymentIndex } from '../../src/query/deployment-index.js';
 import { buildReferenceCatalogue } from '../../src/query/reference-catalogue.js';
 import {
+  changedContributionReference,
   changedRequiredReference,
   compareReferenceSnapshots,
   pairReferenceSnapshots,
@@ -332,7 +333,7 @@ describe('change detection and internal errors (row 31)', () => {
     );
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ file: 'm.c4', role: 'instanceOf target', text: 'app.x' });
-    expect(changes[0]!.before.key).toBe(keyOf({ model: 'app.inner.x' }));
+    expect(changes[0]!.before?.key).toBe(keyOf({ model: 'app.inner.x' }));
     expect(changes[0]!.after?.key).toBe(keyOf({ model: 'app.x' }));
   });
 
@@ -392,7 +393,7 @@ describe('change detection and internal errors (row 31)', () => {
     );
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ file: 'm.c4', text: 'p.i.x' });
-    expect(changes[0]!.before.key).toBe(keyOf({ deployment: 'p.i', element: 'app.inner.x' }));
+    expect(changes[0]!.before?.key).toBe(keyOf({ deployment: 'p.i', element: 'app.inner.x' }));
     expect(changes[0]!.after?.key).toBe(keyOf({ deployment: 'p.i', element: 'app.x' }));
 
     // Through the public API the addition is rejected and nothing changes.
@@ -609,7 +610,7 @@ views {
 
     const changes = compareReferenceSnapshots(snapshot(parse(FILES_PRE)), snapshot(parse(FILES_POST)), new Map());
     expect(
-      changes.map((c) => ({ role: c.role, text: c.text, before: c.before.key, after: c.after?.key })),
+      changes.map((c) => ({ role: c.role, text: c.text, before: c.before?.key, after: c.after?.key })),
     ).toEqual(
       cases.map((c, i) => ({ role: c.snapshotRole, text: c.text, before: viewKeyOf(linked[i]![0]!), after: viewKeyOf(linked[i]![1]!) })),
     );
@@ -693,7 +694,7 @@ views {
       snapshot(parse({ 'm.c4': STYLED_WRITTEN })),
       new Map([['m.c4', [{ offset, end: offset + ROOT.length }]]]),
     );
-    expect(changes.map((c) => ({ role: c.role, text: c.text, before: c.before.key, after: c.after?.key }))).toEqual([
+    expect(changes.map((c) => ({ role: c.role, text: c.text, before: c.before?.key, after: c.after?.key }))).toEqual([
       { role: 'views style target', text: 'api', before: viewKeyOf(linked[0]!), after: viewKeyOf(linked[1]!) },
     ]);
 
@@ -736,7 +737,7 @@ views {
     expect(linked).toEqual([{ view: 'flow' }, null]);
 
     const changes = compareReferenceSnapshots(snapshot(parse({ 'm.c4': NAVIGATING })), snapshot(parse({ 'm.c4': RETYPED })), new Map());
-    expect(changes.map((c) => ({ role: c.role, text: c.text, before: c.before.key, after: c.after?.key }))).toEqual([
+    expect(changes.map((c) => ({ role: c.role, text: c.text, before: c.before?.key, after: c.after?.key }))).toEqual([
       { role: 'relationship navigateTo', text: 'flow', before: viewKeyOf(linked[0]!), after: viewKeyOf(linked[1]!) },
     ]);
   });
@@ -845,8 +846,103 @@ views {
       ['g1', null],
     ]);
     const changes = compareReferenceSnapshots(snapshot(parse(pre)), snapshot(parse(post)), new Map());
-    expect(changes.map((c) => [c.role, c.text, c.before.key, c.after?.key])).toEqual([
+    expect(changes.map((c) => [c.role, c.text, c.before?.key, c.after?.key])).toEqual([
       ['global predicate reference', 'g1', 'global:predicate:g1', undefined],
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Row 8 of lc4m-15.86: references that start resolving (`newlyResolved`)
+// ---------------------------------------------------------------------------
+
+describe('references that start resolving (lc4m-15.86 row 8)', () => {
+  // `a -> ghost 'kept'` does not resolve until `ghost` is declared; the
+  // equal text in n.c4 resolves to b.ghost before and after.  The write
+  // inserts the declaration above the survivors (shifting them) with a
+  // reference of its own, and deletes `a -> ghost 'gone'`.
+  const REMOVED_LINE = "  a -> ghost 'gone'\n";
+  const INSERTED = "  ghost = service\n  ghost -> a 'new'\n";
+  const PRE = `${SPEC}model {\n  a = service\n${REMOVED_LINE}  a -> ghost 'kept'\n}\n`;
+  const POST = `${SPEC}model {\n${INSERTED}  a = service\n  a -> ghost 'kept'\n}\n`;
+  const SCOPED = "model {\n  b = service {\n    ghost = service\n    c = service\n    c -> ghost 'scoped'\n  }\n}\n";
+  const BEFORE = { 'm.c4': PRE, 'n.c4': SCOPED };
+  const AFTER = { 'm.c4': POST, 'n.c4': SCOPED };
+  const insertedAt = POST.indexOf(INSERTED);
+  const INSERTED_RANGES = new Map([['m.c4', [{ offset: insertedAt, end: insertedAt + INSERTED.length }]]]);
+  const removedAt = PRE.indexOf(REMOVED_LINE);
+
+  /** PRE offsets of m.c4 carried to POST: shifted by the insertion and the removal; none inside the removed line. */
+  const carry: CarryReferenceLocation = (location) => {
+    if (location.file !== 'm.c4') return location;
+    const at = (offset: number) =>
+      offset < insertedAt ? offset : offset < removedAt ? offset + INSERTED.length : offset + INSERTED.length - REMOVED_LINE.length;
+    const { offset, end } = location.range;
+    if (offset < removedAt + REMOVED_LINE.length && end > removedAt) return undefined;
+    return { ...location, range: { ...location.range, offset: at(offset), end: at(end) } };
+  };
+
+  /** The PRE snapshot without the deleted relationship, and the POST one. */
+  function snapshots() {
+    const pre = parse(BEFORE);
+    const gone = topLevel(pre, 'models', 'Relation', 0);
+    return { before: snapshot(pre, new Set([gone])), plain: snapshot(pre), after: snapshot(parse(AFTER)) };
+  }
+
+  it('the sources: LikeC4 links "ghost" in m.c4 only after the write, and in n.c4 to b.ghost on both sides', async () => {
+    await expectValidLikeC4(AFTER);
+    const ghostTargets = async (files: Record<string, string>) =>
+      (await linkedCatalogueReferences(files)).filter((r) => r.text === 'ghost' && r.role === 'relationship-endpoint').map((r) => [r.file, r.target]);
+    expect(await ghostTargets(BEFORE)).toEqual([
+      ['m.c4', null],
+      ['m.c4', null],
+      ['n.c4', { model: 'b.ghost' }],
+    ]);
+    // The source of the inserted `ghost -> a`, then the survivor.
+    expect(await ghostTargets(AFTER)).toEqual([
+      ['m.c4', { model: 'ghost' }],
+      ['m.c4', { model: 'ghost' }],
+      ['n.c4', { model: 'b.ghost' }],
+    ]);
+  });
+
+  it('compareReferenceSnapshots reports the newly resolved survivor only with the option', () => {
+    const { before, after } = snapshots();
+    expect(compareReferenceSnapshots(before, after, INSERTED_RANGES)).toEqual([]);
+    const changes = compareReferenceSnapshots(before, after, INSERTED_RANGES, { newlyResolved: true });
+    expect(changes).toHaveLength(1);
+    const [change] = changes;
+    expect(change).toMatchObject({ file: 'm.c4', role: 'relationship target', text: 'ghost' });
+    expect(change!.before).toBeUndefined();
+    expect(change!.after?.key).toBe(keyOf({ model: 'ghost' }));
+    const kept = PRE.indexOf("ghost 'kept'");
+    expect(change!.original.range).toMatchObject({ offset: kept, end: kept + 'ghost'.length });
+  });
+
+  it('the references of removed nodes and of the inserted text are not reported in either mode', () => {
+    const { before, after } = snapshots();
+    // Only the survivor `ghost` of m.c4 is in the snapshot before; the inserted references pair with nothing.
+    expect(before.records.filter((r) => r.file === 'm.c4' && r.text === 'ghost').map((r) => r.offset)).toEqual([PRE.indexOf("ghost 'kept'")]);
+    for (const options of [{}, { newlyResolved: true }]) {
+      const reported = compareReferenceSnapshots(before, after, INSERTED_RANGES, options).map((c) => c.original.range.offset);
+      expect(reported.every((offset) => offset === PRE.indexOf("ghost 'kept'"))).toBe(true);
+    }
+  });
+
+  it('changedContributionReference returns the newly resolved record only with the option', () => {
+    const { plain, after } = snapshots();
+    const protects = () => true;
+    expect(changedContributionReference(plain, after, carry, protects)).toBeUndefined();
+    const found = changedContributionReference(plain, after, carry, protects, carry, { newlyResolved: true });
+    const kept = PRE.indexOf("ghost 'kept'");
+    expect(found).toBeDefined();
+    expect(found!.target).toBeUndefined();
+    expect(found).toMatchObject({ file: 'm.c4', role: 'relationship target', text: 'ghost', offset: kept });
+  });
+
+  it('without a newly resolved reference neither mode reports anything (control)', () => {
+    const { plain } = snapshots();
+    expect(compareReferenceSnapshots(plain, plain, new Map(), { newlyResolved: true })).toEqual([]);
+    expect(changedContributionReference(plain, plain, (location) => location, () => true, undefined, { newlyResolved: true })).toBeUndefined();
   });
 });
