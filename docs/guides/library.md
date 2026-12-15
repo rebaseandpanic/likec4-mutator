@@ -283,6 +283,26 @@ adds a qualified custom name to an editable file. `removeLibraryIcon` accepts an
 address or a unique `{ name, file? }` selector. Any use that would lose its binding
 or resolve elsewhere blocks removal, including uses in other projects.
 
+`renameLibraryIcon(selector, newName)` accepts a `RenameLibraryIconSelector`
+and returns `{ changedFiles }`. It rewrites one custom declaration and all its
+bound references, preserving other bindings. The SDK, batch and CLI check
+selector fields before `newName`. An empty `name` or `newName` counts as missing.
+
+| Check in order | `InvalidWriteError.field` |
+| --- | --- |
+| Selector object, then either a required name and optional string file or an exclusive icon address with valid nested fields | `address` for a non-object or mixed selector, `name`, `file`, `address` or `address.<key>` (including `address.kind` for an import) |
+| Required non-empty new name string | `newName` |
+| Exactly one current custom declaration, then file ownership | `address` or `name`, then `address` or `file` |
+| Same name | Success with `changedFiles: []` and unchanged addresses |
+| One token, then no built-in or custom name conflict | `newName` |
+| All bound uses editable, then no capture of unresolved uses | `address` or `name`, then `newName` |
+| Edited files parse and every binding is preserved | `address` or `name`, with capture on `newName` |
+
+For reference failures, `error.related` gives the project, file, one-based
+line and column, and original source range of each offending use. See
+[Renaming a library icon](model.md#renaming-a-library-icon) for duplicate
+selection, derived technology and the file order shared with removal.
+
 Copy an occurrence's JSON `address` from the corresponding read to use it with a
 fresh CLI invocation or another binding of the same project. The address records
 the selected project, canonical relative file, offsets and source fingerprint.

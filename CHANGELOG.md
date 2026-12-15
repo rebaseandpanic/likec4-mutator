@@ -6,6 +6,11 @@
 
 - Append a provider root to an addressed bare or braced import declaration through the SDK, CLI or batch. The declaration keeps its form, comments and terminators. [Imports](docs/guides/model.md#imports) (lc4m-15.72, lc4m-67.2.2.1, lc4m-67.2.2.3, lc4m-67.2.3.1, lc4m-67.2.3.8)
 - Replace one import occurrence's root or provider with `updateImport`, `update-import` or a batch operation. Provider changes preserve the full relative paths of bound references and the receivers of unchanged relationship extensions. [Replacing an import](docs/guides/model.md#replacing-an-import) (lc4m-15.73, lc4m-67.2.2.1, lc4m-67.2.2.3, lc4m-67.2.3.2, lc4m-67.2.3.3, lc4m-67.2.3.8)
+- Rename a custom library icon and all its bound references with `renameLibraryIcon`, `rename-library-icon` or a batch operation. [Renaming a library icon](docs/guides/model.md#renaming-a-library-icon) (lc4m-15.74, lc4m-15.74.2.2.1, lc4m-15.74.2.2.3, lc4m-15.74.2.2.4)
+
+### Fixed
+
+- Library icon reads and removal protection now resolve duplicate declarations in LikeC4 source order, including POSIX file names containing a literal backslash. [Library icons](docs/guides/model.md#library-icons) (lc4m-15.74, lc4m-15.74.2.2.2)
 
 ## [0.24.0] - 2026-12-14
 

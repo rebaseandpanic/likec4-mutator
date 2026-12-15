@@ -8,7 +8,62 @@
 
 `addLibraryIcon({ name, file? })` adds a qualified token and makes it available to subsequent writes on the same instance. Without a file, it uses the first editable file with a `likec4lib` block, then the first editable file with a `model` block, then the first editable file, in LikeC4's file order. It rejects built-in names and any existing custom declaration with the same name.
 
-`removeLibraryIcon({ address })` removes an occurrence returned by `listLibraryIcons`. `removeLibraryIcon({ name, file? })` requires a unique matching custom declaration. It removes an empty library wrapper with its last icon and reports a use that would lose or change its binding. Both methods return `{ changedFiles }`.
+The first custom declaration of a name wins across all loaded projects, ahead
+of any built-in. Both lists use LikeC4's hierarchical natural file order,
+breaking ties by code unit. Only `/` separates segments. On POSIX, `app/a/z.c4`
+precedes `app/a\a.c4`, and `app/a/a.c4` and `app/a\a.c4` are distinct workspace
+files. Within each file declarations follow the text. Uses follow the parsed
+tree, visiting top-level block kinds in order of first appearance, then each
+kind's blocks in text order. For example, `model`, `deployment`, `model` yields
+the two model blocks' uses followed by the deployment uses.
+
+`LikeC4Mutator.fromFiles` uses that same icon order regardless of input order.
+It still rejects names that represent the same virtual path, including
+`app/a/a.c4` together with `app/a\a.c4`. Without a workspace project,
+`validateModel()` loads files in input order and can silently resolve a
+duplicate differently from the reads.
+
+`removeLibraryIcon({ address })` removes an occurrence returned by `listLibraryIcons`. `removeLibraryIcon({ name, file? })` requires a unique matching custom declaration. It removes an empty library wrapper with its last icon and protects the bindings above. In the POSIX example, a use of the duplicated name blocks removal from `app/a/z.c4` and allows removal from `app/a\a.c4`. Both add and remove return `{ changedFiles }`.
+
+### Renaming a library icon
+
+```ts
+const { changedFiles } = mutator.renameLibraryIcon(
+  { name: 'tech:team-cache', file: 'app/icons.c4' },
+  'bootstrap:team-cache',
+)
+```
+
+Use a unique custom name, optionally narrowed by file, or pass `{ address }`
+from `listLibraryIcons` to choose one occurrence. A custom declaration can
+shadow a built-in and still be selected. Built-ins alone have no address and
+cannot be renamed.
+
+The declaration stays in its block. Every bound `icon` reference moves with it,
+including those in kind styles, deployment, views, shared and global styles,
+and `with` bodies. Only name tokens change. Comments, line endings, URI and
+path values, `none` and authored technology stay intact. Inferred technology
+follows the new name when enabled. In this example the inferred `Team Cache`
+disappears because the new icon uses the `bootstrap` prefix.
+
+Renaming the first duplicate leaves the next declaration available under the
+old name. Renaming a shadowed declaration changes only its own name. The
+result lists each changed file once.
+
+Checks run in order. The selector field below is `address` or `name`.
+
+1. Check the selector shape and then `newName` as described in the [library guide](library.md#import-declarations-and-source-addresses).
+2. Match exactly one custom declaration (selector field), then check that its file is editable (`address` or `file`). The same name now succeeds with `changedFiles: []`, even with uses in another project.
+3. Check `newName` for a single token, then a built-in conflict, then a custom declaration anywhere in the workspace. The prefix is `aws:`, `azure:`, `bootstrap:`, `gcp:` or `tech:`, followed by zero or more letters, digits, underscores or hyphens. Spaces and comments are invalid.
+4. Reject bound uses outside the editable files on the selector field. Reject capture of any unresolved use of the new name on `newName`, including in another project.
+5. Parse every edited file, including any pre-existing errors, and verify all reference bindings before publication. Syntax and other binding failures use the selector field. Capture uses `newName`.
+
+Reference failures report each offending occurrence at its original position,
+once per physical use. The CLI prints `[project] file:line:column`, using the
+first project listing a shared file. A refusal changes no files or addresses.
+After a change, refresh addresses for the declaration file and every rewritten
+file. Addresses in untouched files remain current. See the [revision and
+content rules](library.md#import-declarations-and-source-addresses).
 
 ## Imports
 

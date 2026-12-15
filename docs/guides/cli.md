@@ -70,6 +70,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `removeImport` | `remove-import` |
 | `addLibraryIcon` | `add-library-icon` |
 | `removeLibraryIcon` | `remove-library-icon` |
+| `renameLibraryIcon` | `rename-library-icon` |
 | `addElement` | `add-element` |
 | `updateElement` | `update-element` |
 | `removeElement` | `remove-element` |
@@ -326,6 +327,30 @@ the occurrence's JSON address from `list-imports --json` or
 file. An edit to a different file leaves the address usable. A library icon use
 that blocks removal is reported with its project and source location.
 [Import and icon batch fields](batch-mutations.md#addimport)
+
+### Renaming a library icon
+
+```sh
+likec4-mutator rename-library-icon --dir ./c4 --project app \
+  --name tech:team-cache --file app/icons.c4 --new-name bootstrap:team-cache
+```
+
+Choose one custom declaration with `--name` and optional `--file`, or use
+`--address <json>` from `list-library-icons --json` alone as the selector.
+The command accepts host separators in `--file` and `address.file`.
+The selector is checked first, then `--new-name`. Empty `--name` and
+`--new-name` values count as missing. Errors identify the relevant flag
+or nested field such as `--address.kind`. Each offending reference gets
+its own `  [project] file:line:column` line on stderr. The full range is
+available in the SDK. A refusal writes nothing and leaves stdout empty.
+
+The command rewrites the declaration and all its bound uses. See
+[selection, conflicts and derived values](model.md#renaming-a-library-icon).
+Text output is `  renameLibraryIcon: renamed '<old>' to '<new>'`, including
+when the two names match. With `--json` a same-name success prints
+`{"operation":"renameLibraryIcon","result":{"changedFiles":[]}}`.
+In place only changed files are written. A separate `--output` receives
+all editable files even when no name changed.
 
 ## Read commands
 

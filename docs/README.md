@@ -6,7 +6,7 @@ Use the [quick start](../README.md#quick-start) for installation and first examp
 | --- | --- |
 | Use the TypeScript library, read a model or serialize an edit | [Library API](guides/library.md) |
 | Discover projects, inspect configuration or select an exact project | [Workspace configuration](guides/library.md#project-configuration-files) · [CLI project selection](guides/cli.md#project-selection) |
-| Read or edit imports and library icons | [Imports and source addresses](guides/library.md#import-declarations-and-source-addresses) · [Batch append](guides/batch-mutations.md#addimport) · [Batch replacement](guides/batch-mutations.md#updateimport) |
+| Read or edit imports and library icons | [Imports and source addresses](guides/library.md#import-declarations-and-source-addresses) · [Batch append](guides/batch-mutations.md#addimport) · [Batch replacement](guides/batch-mutations.md#updateimport) · [Rename a library icon](guides/model.md#renaming-a-library-icon) · [Batch rename](guides/batch-mutations.md#renamelibraryicon) |
 | Export an editable project and validate the result with its configuration | [Apply a configured overlay](guides/cli.md#apply-a-configured-overlay) |
 | Update a CLI or TypeScript reader for 0.16.0 | [Read and type migration](guides/library.md#migrating-to-0160) · [Changelog](../CHANGELOG.md#0160---2026-12-05) |
 | Compare syntax and semantic validation | [Library validation](guides/library.md#semantic-validation) · [CLI validation](guides/cli.md#validate) |

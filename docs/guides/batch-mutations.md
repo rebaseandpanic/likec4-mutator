@@ -85,6 +85,36 @@ alone from `list-library-icons --json`. Removal preserves surviving icon
 resolutions across projects. A blocking use is reported with its project and
 source location. The source address rules are the same as for import removal.
 
+### renameLibraryIcon
+
+```json
+{
+  "op": "renameLibraryIcon",
+  "name": "tech:team-cache",
+  "file": "app/icons.c4",
+  "newName": "bootstrap:team-cache"
+}
+```
+
+Supply a unique custom `name` and optional `file`, or replace both with the
+declaration's `address` from `list-library-icons --json`. All operations are
+checked for shape before the first runs. Errors identify `mutations[i].name`
+then `mutations[i].file` for a name selector, or `mutations[i].address` for
+mixed selectors and `mutations[i].address.<key>` for bad address fields.
+`mutations[i].newName` is checked last for shape. An empty name or new name
+counts as missing.
+
+The [rename checks](model.md#renaming-a-library-icon) then run against the
+current batch state. A refusal reports the field under `mutations[i]` and
+prints one `  [project] file:line:column` line per offending reference.
+No files or success lines are published for a refused batch.
+
+Later operations see the renamed declaration and rewritten uses. The old name
+remains usable only if another declaration or a built-in supplies it.
+Every success, including a same-name operation, prints
+`  renameLibraryIcon: renamed '<old>' to '<new>'` before the batch summary.
+A separate output receives the editable files in their final batch state.
+
 ### addElement
 
 To add a child in an authored extension, supply `parent` and `"extend": { "file": "ext/ops.c4", "occurrence": 2 }`. Use `extend.file` for this placement. The top-level `file` is exclusive with `extend`. An error identifies the applicable field, including `mutations[i].extend.file` and `mutations[i].extend.occurrence`. [Adding and moving children](model.md#adding-and-moving-children-into-an-extension)
