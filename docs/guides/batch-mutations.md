@@ -365,6 +365,8 @@ Select an authored deployment extension with `node`, `file` and optional `occurr
 
 `{"op":"updateKind","type":"element","name":"service","style":null}` removes every style block and its own comments. This also works for deployment node kinds. A reset alone with no blocks changes no files. A relationship kind or an `addKind` with `"style":null` fails on `mutations[i].style`. An object such as `"style":{"color":null}` clears only the specified fields.
 
+The [comment rule](write-behavior.md#block-occurrences) applies to both a whole style reset and a color cascade. The examples print `updateKind: changed the element kind 'service'`, `renameColor: renamed the color 'brand' to 'accent'` or `removeColor: removed the color 'brand'`. A nonempty cascade adds `removeColor: cascade removed` followed by each original `file:line:column (role)`. For structured `changedFiles` and `cascaded` results, use the [single-operation CLI](cli.md) with `--json`.
+
 `updateKind` link replacements preserve matched separators and keep comments
 at their former slots. [Specification defaults](specification.md#writing)
 

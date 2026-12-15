@@ -104,6 +104,8 @@ mutator.updateKind('element', 'service', { style: null });
 
 For an element or deployment node kind, `updateKind` with `style: null` removes every style block and its [own comments](write-behavior.md#block-occurrences). Other properties and comments stay in place. With no block to remove, the reset alone returns `{ changedFiles: [] }`. Other patch fields still apply. A field patch such as `style: { color: null }` keeps the first block even when empty. A relationship kind rejects a whole reset on `style`, as does `addKind` for any kind. Duplicate declarations prevent selection on `name`.
 
+The CLI accepts `update-kind --type element --name service --unset-style`. A relationship kind or a simultaneous `--style` fails on `--unset-style`. The batch form is `{"op":"updateKind","type":"element","name":"service","style":null}` and rejects a relationship reset on `mutations[i].style`. Both examples print `updateKind: changed the element kind 'service'`.
+
 An `updateKind` link replacement keeps matched separators from that kind.
 Replacement links are appended at the usual kind insertion point. Each old
 trailing comment stays at its original slot on a line of its own, ahead of
@@ -125,6 +127,8 @@ A palette declaration takes a hexadecimal color, `rgb(...)` or `rgba(...)`. Hexa
 
 The check covers all loaded projects. A missing or duplicate declaration or a read-only declaration or use rejects `name`. An invalid, inherited, theme or already declared name, a previously unresolved use of the new name or a result that fails to parse rejects `newName`. An exact import item or unrecovered text naming either value rejects its field. Affected places appear in both `detail` and `related`. A refusal leaves all files unchanged.
 
+The CLI command `rename-color --name brand --new-name accent` and the batch operation `{"op":"renameColor","name":"brand","newName":"accent"}` print `renameColor: renamed the color 'brand' to 'accent'`. The [CLI](cli.md) reports errors on `--name` or `--new-name`. A [batch](batch-mutations.md) reports `mutations[i].name` or `mutations[i].newName`.
+
 ### Removing a color in use
 
 With no options or `{ cascade: false }`, `removeColor('brand')` still rejects a used color. Choose one strategy to remove a used color.
@@ -135,6 +139,8 @@ With no options or `{ cascade: false }`, `removeColor('brand')` still rejects a 
 Both strategies remove the declaration exactly as an ordinary removal does and return `changedFiles`. Only a cascade returns `cascaded`, an array with one entry per removed reference token or `[]` for an unused color. Each entry includes the original `file`, one-based `line` and `column`, `role` (`color-reference` or `icon-color-reference`) and the enclosing `view`, `viewsBlock` or `global` when applicable.
 
 An invalid replacement or a replacement combined with `cascade: true` rejects `replacement`. A missing or duplicate source color, read-only declaration or use, exact import item, unrecovered use or damaged syntax in any checked project rejects `name`. Places appear in `related` and `detail`. A refusal writes nothing.
+
+Use `remove-color --name brand` with `--replacement accent` or `--cascade`. In a batch, add `"replacement":"accent"` or `"cascade":true` to `{"op":"removeColor","name":"brand"}`. Both print `removeColor: removed the color 'brand'`. A nonempty cascade adds `removeColor: cascade removed` followed by the comma-separated `file:line:column (role)` entries.
 
 The equivalent CLI flags are `add-color --name brand --value '#3b82f6'`, `update-color --name brand --value 'rgba(59, 130, 246, 0.5)'`, `remove-color --name brand`, `add-tag --name critical --color brand` and `update-tag --name critical --unset-color`. For kinds, use `--style` JSON, `--notation` or `--notation-text`, `--unset-notation` on update, and `--multiple true|false` or `--unset-multiple` for relationship kinds.
 

@@ -196,6 +196,10 @@ The fields of each operation are described in [Batch mutations format](batch-mut
 
 `update-kind --type element --name service --unset-style` removes all style blocks and their own comments. Use `--type deploymentNode` for a deployment node kind. A relationship kind or combining the reset with `--style` fails on `--unset-style`. With no style block, the reset alone succeeds with an empty `changedFiles` list. The success line remains `  updateKind: changed the element kind 'service'` for this example.
 
+The palette examples print `renameColor: renamed the color 'brand' to 'accent'` and `removeColor: removed the color 'brand'`. A missing, duplicate or read-only color or uneditable use fails on `--name`. Invalid or occupied new names fail on `--new-name`. An invalid replacement fails on `--replacement` even when the color has no uses. The [comment rule](write-behavior.md#block-occurrences) applies to both a cascade and a whole kind style reset.
+
+All three commands return `result.changedFiles` with `--json`. Each removed use in `result.cascaded` includes the original `file`, `line`, `column`, `role` and applicable `view`, `viewsBlock` or `global` context.
+
 For `add-element`, `add-relationship` and `move-element`, use `--block '{"file":"model.c4","index":1}'` for top-level placement. A move to the top level uses `--unset-parent`. See [model blocks](model.md#choosing-a-model-block).
 
 For `add-element-extend`, `add-relationship-extend` and `add-deployment-extend`, give `--file` or `--block <json>`. If you give both, the files must agree.

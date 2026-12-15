@@ -89,7 +89,6 @@ The [coverage matrix](docs/likec4-coverage.md) lists support by DSL operation fo
 
 ### Declarations and relationships
 
-- Palette rename or removal of a referenced color and clearing entire kind style blocks remain pending. [Specification](docs/likec4-coverage.md#specification)
 - Explicit positional placement covers logical element title, summary and technology. An opaque fourth string stays in place, and an edit that would shift it is refused. Editing repeated metadata by occurrence remains pending. [Declaration text](docs/guides/text-and-metadata.md#declaration-text-removal-and-placement) · [Shared properties](docs/likec4-coverage.md#shared-fragments-and-values)
 
 ### Views, rules and flows
