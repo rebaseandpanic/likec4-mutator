@@ -311,8 +311,12 @@ function decodeFlag(flag: FieldFlag, options: Readonly<Record<string, unknown>>)
     case 'tags':
       return decodeTags(text);
     case 'json':
-    case 'nullableJson':
       return decodeJson(flag.flag, text);
+    case 'nullableJson': {
+      const decoded = decodeJson(flag.flag, text);
+      if (decoded === null) throw flagError(flag.flag, 'expected an object, got null');
+      return decoded;
+    }
   }
 }
 

@@ -2323,7 +2323,8 @@ export function validateMutation(m: JsonObject, path: string): void {
       const patch = m.op === 'updateKind';
       for (const key of fields) optionalText(m, key, path, patch);
       const styleTarget = m.type === 'relationship' ? 'relationship' : 'element';
-      if (!patch || m.style !== null) optionalStyle(m, path, styleTarget, patch);
+      const resetStyle = patch && (m.type === 'element' || m.type === 'deploymentNode') && m.style === null;
+      if (!resetStyle) optionalStyle(m, path, styleTarget, patch);
       if (!patch || m.multiple !== null) optionalBoolean(m, 'multiple', path);
       if (!patch) optionalString(m, 'file', path);
       else requirePatchField(m, path, [...fields, 'tags', 'links', 'style', 'multiple']);

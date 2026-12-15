@@ -36,4 +36,28 @@ describe('kind style reset (row 61)', () => {
       expect([r.code, r.stdout, r.files, r.output]).toEqual([1, '', files, { 'sentinel.txt': 'keep' }]);
     }
   });
+
+  it('checks the relationship reset before lookup and before earlier semantic errors', async () => {
+    const files = { [file]: 'specification { element service { style { color red } } }\n' };
+    const cli = await run(files, { command, flags: flags('relationship') });
+    expect(cli.stderr).toContain('--unset-style:');
+    expect([cli.code, cli.stdout, cli.files]).toEqual([1, '', files]);
+    for (const prior of [[], [{ op: 'removeColor', name: 'missing' }]]) {
+      const r = await run(files, { mutations: [...prior, reset('relationship')] });
+      expect(r.stderr).toContain(`mutations[${prior.length}].style:`);
+      expect([r.code, r.stdout, r.files]).toEqual([1, '', files]);
+    }
+  });
+
+  it.each(['element', 'deploymentNode'])('requires the dedicated flag to reset %s', async type => {
+    const files = { [file]: 'specification { ' + type + ' service { style { color red } } }\n' };
+    const args = ['--type', type, '--name', 'service', '--style', 'null'];
+    for (const [cmd, extra, field] of [
+      [command, [], '--style:'], [command, ['--unset-style'], '--unset-style:'], ['add-kind', [], '--style:'],
+    ] as const) {
+      const r = await run(files, { command: cmd, flags: [...args, ...extra] });
+      expect(r.stderr).toContain(field);
+      expect([r.code, r.stdout, r.files]).toEqual([1, '', files]);
+    }
+  });
 });
