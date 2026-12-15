@@ -123,6 +123,11 @@ it('row 29 checks provider writability, unique roots and local name collisions i
   refusal(duplicate, selected(duplicate, a, 'duplicate'), { project: 'dups' }, 'patch.project');
   const self = await open({ [a]: "import remote from 'app'\n" + head.replace("import remote, keep from 'p'\n", '') });
   refusal(self, selected(self), { name: 'client' }, 'patch.name');
+  const reserved = await open({
+    [b]: "import this from 'p'\n", 'p/main.c4': base['p/main.c4'] + 'model { this = service }\n',
+  });
+  expect(reserved.listImports().find(entry => entry.file === b)?.items[0]?.target?.fqn).toBe('@p.this');
+  refusal(reserved, selected(reserved), { name: 'this' }, 'patch.name');
   const unloaded = await open({ [a]: "import remote from 'missing'\n" + head.replace("import remote, keep from 'p'\n", '') });
   const unresolved = selected(unloaded);
   refusal(unloaded, unresolved, { name: 'renamed' }, 'patch.name');
