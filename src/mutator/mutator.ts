@@ -7415,7 +7415,9 @@ export class LikeC4Mutator {
         const resolver = new DeploymentResolver(current.deployments, current.workspace);
         const rebound = container && resolver.resolveElementInput(entry.target.model, container);
         if (!rebound || rebound.fqn !== entry.target.model) {
-          throw projectReferenceError(project, field, entry, 'cannot reach its original logical provider in the destination');
+          const lostImport = entry.importBinding !== undefined && entry.file !== now.file &&
+            current.catalogue.physicalTarget(now).kind === 'none';
+          throw projectReferenceError(project, lostImport ? syntaxField : field, entry, 'cannot reach its original logical provider in the destination');
         }
         const candidate = [...ids.values()].flatMap(id => current.deployments.declarations(id)).find(d => d.node === container);
         if (!candidate) throw projectReferenceError(project, field, entry, 'has no identifiable moved instance');

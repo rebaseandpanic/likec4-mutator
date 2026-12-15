@@ -54,6 +54,28 @@ it('keeps the id and silent batch output for an empty move (row 50)', async () =
   expect(JSON.parse(json.stdout)).toEqual({ operation: move.op, result: { changedFiles: [], id: 'west' } });
 });
 
+it.each([
+  [undefined, 'block'], ['app/to.c4', 'file'],
+] as const)('reports a lost instance import on the destination with file %s (row 50)', async (explicit, field) => {
+  const destination = { file: 'app/to.c4', index: 0 };
+  const input = {
+    'provider/likec4.config.json': '{"name":"provider"}', 'app/likec4.config.json': '{"name":"app"}',
+    'provider/m.c4': 'specification { element service }\nmodel { remote = service }\n',
+    'app/source.c4': "import remote from 'provider'\n" + spec + 'deployment { zone origin { instanceOf remote } }\n',
+    [destination.file]: 'deployment {}\n',
+  };
+  const flags = ['--id', 'origin', '--unset-parent', '--block', JSON.stringify(destination), ...(explicit ? ['--file', explicit] : [])];
+  const mutation = { op: 'moveDeploymentNode', id: 'origin', parent: null, block: destination, file: explicit };
+  const options = ['--project', 'app'];
+  const cli = await run(input, { command: 'move-deployment-node', flags, output: 'existing' }, options);
+  const batch = await run(input, { mutations: [mutation], output: 'existing' }, options);
+  expect(cli.stderr).toContain('--' + field + ':');
+  expect(batch.stderr).toContain('mutations[0].' + field + ':');
+  for (const r of [cli, batch]) {
+    expect([r.code, r.stdout, r.files, r.output]).toEqual([1, '', input, { 'sentinel.txt': 'keep' }]);
+  }
+});
+
 it('keeps a missing parent error on parent (row 50)', async () => {
   const cli = await run(files, { command: 'move-deployment-node', flags: ['--id', 'west', '--parent', 'absent'] });
   const batch = await run(files, { mutations: [{ ...move, parent: 'absent' }] });

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { LikeC4Mutator, type BlockAddress } from '../../src/index.js';
+import { LikeC4Mutator, LikeC4Workspace, type BlockAddress } from '../../src/index.js';
 import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
 import { expectDeploymentDecodeError } from '../helpers/deployment-cli.js';
 
@@ -100,6 +100,24 @@ it.each(['icon ./icon.svg', 'link ./doc.md'])('names the destination for a relat
   const m = LikeC4Mutator.fromFiles({ [file]: spec + left + right, 'from.c4': 'deployment { zone moved { ' + property + ' } }' });
   denied(m, 'block', () => m.moveDeploymentNode('moved', { parent: null, block }));
   denied(m, 'file', () => m.moveDeploymentNode('moved', { parent: null, file, block }));
+});
+
+it.each([
+  ['', {}, 'block'], ['', { file: 'app/to.c4' }, 'file'],
+  ["import remote from 'other'\n", {}, 'parent'], ["import remote from 'other'\n", { file: 'app/to.c4' }, 'file'],
+] as const)('distinguishes a lost instance import from a changed provider with %j and %j (row 48)', async (imports, options, field) => {
+  const provider = 'specification { element service }\nmodel { remote = service }\n';
+  const destination = { file: 'app/to.c4', index: 0 };
+  const files = {
+    'provider/m.c4': provider, 'other/m.c4': provider,
+    'app/source.c4': "import remote from 'provider'\n" + spec + 'deployment { zone origin { instanceOf remote } }\n',
+    [destination.file]: imports + 'deployment {}\n',
+  };
+  const configs = Object.fromEntries(['app', 'provider', 'other'].map(name => [name + '/.likec4rc', JSON.stringify({ name })]));
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  expect(m.getDeploymentInstance('origin.remote')?.element).toBe('@provider.remote');
+  denied(m, field, () => m.moveDeploymentNode('origin', { parent: null, block: destination, ...options }));
+  expect(m.getDeploymentInstance('origin.remote')?.element).toBe('@provider.remote');
 });
 
 it.each([undefined, first])('keeps the ordinary deployment capture policy (row 49) %#', async block => {
