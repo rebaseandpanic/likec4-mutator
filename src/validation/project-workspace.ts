@@ -1,11 +1,9 @@
-import { compareNaturalHierarchically } from '@likec4/core/utils';
 import { URI, UriUtils, stream, type LangiumDocument } from 'langium';
 import { createIsolatedServices } from '../parser/services.js';
-import { compareWorkspaceKeys } from '../workspace/paths.js';
+import { compareSourceOrder } from '../workspace/paths.js';
 import type { WorkspaceProject } from '../workspace/workspace.js';
 
 export const VALIDATION_ROOT = URI.parse('file:///workspace');
-const compareSourceKeys = compareNaturalHierarchically('/');
 
 export async function initializeValidationServices() {
   const services = createIsolatedServices().likec4;
@@ -68,7 +66,7 @@ export async function buildProjectWorkspace(sources: Readonly<Record<string, str
     })).toArray().sort((a, b) => {
       if (a.file === undefined) return b.file === undefined ? 0 : 1;
       if (b.file === undefined) return -1;
-      return compareSourceKeys(a.file, b.file) || compareWorkspaceKeys(a.file, b.file);
+      return compareSourceOrder(a.file, b.file);
     });
     return stream(icons)
       .distinct(({ description, file }) => file === undefined ? description : JSON.stringify([file, description.path]))

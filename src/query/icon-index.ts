@@ -1,10 +1,10 @@
 import { AstUtils, type AstNode, type CstNode } from 'langium';
 import { libraryIconNames } from '../parser/grammar.js';
 import type { ParsedDocument } from '../parser/types.js';
+import { compareSourceOrder } from '../workspace/paths.js';
 import { sourceFingerprint, type SourceAddress } from '../workspace/source-address.js';
 import { toSourceRange } from './source-range.js';
 import type { SourceRange } from './types.js';
-import { mergeOrder } from './workspace-index.js';
 
 export interface CustomLibraryIcon {
   readonly kind: 'custom';
@@ -42,11 +42,8 @@ export class LibraryIconIndex {
     project: string,
     revision: (file: string) => SourceAddress['revision'],
   ) {
-    const ordered = mergeOrder([...documents].map(([file, { ast }]) => ({ file, ast })));
     const uses: Array<Omit<LibraryIconUse, 'target'>> = [];
-    for (const indexed of ordered) {
-      const file = indexed.file!;
-      const doc = documents.get(file)!;
+    for (const [file, doc] of [...documents].sort(([a], [b]) => compareSourceOrder(a, b))) {
       const icons = (doc.ast as { likec4lib?: Array<{ icons: IconDeclaration[] }> }).likec4lib ?? [];
       const declarations = icons.flatMap(block => block.icons);
       if (declarations.length > 0) {

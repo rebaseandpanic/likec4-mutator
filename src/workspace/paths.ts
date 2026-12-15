@@ -1,5 +1,6 @@
 import { lstatSync, readlinkSync, readdirSync, realpathSync, type BigIntStats, type Dirent } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from 'node:path';
+import { compareNaturalHierarchically } from '@likec4/core/utils';
 
 const excludedDirectories = new Set(['node_modules', '.git', '.svn', '.yarn', '.pnpm']);
 const pathSeparator = sep === '\\' ? /[\\/]/ : '/';
@@ -91,6 +92,13 @@ export function physicalOutputFile(root: string, key: string): PhysicalPath {
 
 export function compareWorkspaceKeys(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+const compareSourceKeys = compareNaturalHierarchically('/');
+
+/** Physical LikeC4 source keys already use slash separators. */
+export function compareSourceOrder(a: string, b: string): number {
+  return compareSourceKeys(a, b) || compareWorkspaceKeys(a, b);
 }
 
 export class WorkspacePaths {

@@ -1,0 +1,75 @@
+import { sep } from 'node:path';
+import { expect, it } from 'vitest';
+import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+
+const literal = 'app/a\\a.c4';
+const configs = { 'app/likec4.config.json': '{name:"app"}' };
+const declaration = (name: string) => `likec4lib { icons { ${name} } }\n`;
+
+function pair(first: string, name: string) {
+  return {
+    [literal]: declaration(name) + `model { second = service { icon ${name} } }\n`,
+    [first]: declaration(name) + `specification { element service }\nmodel { first = service { icon ${name} } }\n`,
+  };
+}
+
+function expectPair(app: LikeC4Mutator, first: string, name: string) {
+  expect(app.getLibraryIcon(name)).toMatchObject({ kind: 'custom', file: first, name });
+  expect(app.listLibraryIcons({ kind: 'custom' })).toMatchObject([
+    { file: first, name, address: { file: first } },
+    { file: literal, name, address: { file: literal } },
+  ]);
+  const target = { kind: 'custom', file: first, name };
+  expect(app.listLibraryIconUses()).toMatchObject([
+    { file: first, name, target }, { file: literal, name, target },
+  ]);
+}
+
+it.skipIf(sep === '\\').each([
+  { row: 'I01', first: 'app/a/z.c4', name: 'tech:order-dup' },
+  { row: 'I02', first: 'app/a/a.c4', name: 'tech:order-pair' },
+])('$row orders physical declarations and uses starting with $first', async ({ first, name }) => {
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: pair(first, name), configs });
+  expectPair(workspace.bind('app'), first, name);
+});
+
+it('I03 orders flat icon bindings independently of insertion order', () => {
+  const files = pair('app/a/z.c4', 'tech:order-dup');
+  expectPair(LikeC4Mutator.fromFiles(files), 'app/a/z.c4', 'tech:order-dup');
+  expectPair(LikeC4Mutator.fromFiles(Object.fromEntries(Object.entries(files).reverse())), 'app/a/z.c4', 'tech:order-dup');
+});
+
+it('I04 preserves the walk order of interleaved model and deployment blocks', () => {
+  const app = LikeC4Mutator.fromFiles({
+    'm.c4': `model { a = service { icon tech:one } }
+deployment { zone b { style { icon tech:two } } }
+model { c = service { icon tech:three } }`,
+    'd.c4': `deployment { zone x { style { icon tech:four } } }
+model { y = service { icon tech:five } }
+deployment { zone z { style { icon tech:six } } }`,
+  });
+  expect(app.listLibraryIconUses({ file: 'm.c4' }).map(use => use.name)).toEqual(['tech:one', 'tech:three', 'tech:two']);
+  expect(app.listLibraryIconUses({ file: 'd.c4' }).map(use => use.name)).toEqual(['tech:four', 'tech:six', 'tech:five']);
+});
+
+it.skipIf(sep === '\\')('I05 protects only the first physical declaration from removal', async () => {
+  const name = 'tech:order-dup';
+  const first = 'app/a/z.c4';
+  const files = {
+    [literal]: declaration(name), [first]: declaration(name),
+    'app/model.c4': 'model { a = service { icon tech:order-dup } }\n',
+  };
+  const app = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const icon = app.getLibraryIcon(name);
+  if (icon?.kind !== 'custom') throw new Error('Expected a custom declaration');
+  const related = [{
+    project: 'app', file: 'app/model.c4', construct: 'project-reference', line: 1, column: 28,
+    range: { line: 0, column: 27, offset: 27, end: 41 },
+  }];
+  for (const [field, selector] of [['address', { address: icon.address }], ['name', { name, file: first }]] as const) {
+    expect(() => app.removeLibraryIcon(selector)).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field, related }));
+    expect(app.serialize()).toEqual(files);
+  }
+  expect(app.removeLibraryIcon({ name, file: literal })).toEqual({ changedFiles: [literal] });
+  expect(app.listLibraryIconUses()).toMatchObject([{ name, target: { kind: 'custom', file: first } }]);
+});

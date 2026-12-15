@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { LikeC4Model } from '@likec4/core/model';
 import { isLikeC4Builtin } from '@likec4/language-server/likec4lib';
@@ -80,6 +80,33 @@ function nativeFiles(services: Services, witnesses: Files) {
     return { document, file: matches[0][0], project: ProjectsManager.ownerProjectId(document) };
   }).toArray();
 }
+
+it.skipIf(sep === '\\').each([
+  { first: 'app/a/z.c4', name: 'tech:order-dup' },
+  { first: 'app/a/a.c4', name: 'tech:order-pair' },
+])('I06 native links and the icon read select $first before a literal backslash', async ({ first, name }) => {
+  const other = 'app/a\\a.c4';
+  const library = `likec4lib { icons { ${name} } }\n`;
+  const workspace = await input({
+    [other]: library + `model { second = service { icon ${name} } }`,
+    [first]: library + `specification { element service }\nmodel { first = service { icon ${name} } }`,
+  }, { 'app/likec4.config.json': '{name:"app"}' });
+  expect(workspace.bind('app').getLibraryIcon(name)).toMatchObject({ kind: 'custom', file: first });
+  const linked: (string | undefined)[] = [];
+  probe.built = services => {
+    const native = nativeFiles(services, { [first]: 'first = service', [other]: 'second = service' });
+    for (const { document } of native) {
+      for (const node of AstUtils.streamAst(document.parseResult.value)) {
+        if (node.$type !== 'IconProperty') continue;
+        const { libicon } = node as AstNode & { libicon: Reference<AstNode> };
+        const target = libicon.ref && AstUtils.getDocument(libicon.ref);
+        linked.push(native.find(entry => entry.document === target)?.file);
+      }
+    }
+  };
+  await workspace.validateModel({ layout: false });
+  expect(linked).toEqual([first, first]);
+});
 
 it.each([
   { shared: 'shared/node_modules/common.c4', filter: false, repetitions: 1 },
