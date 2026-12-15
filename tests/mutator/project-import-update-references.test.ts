@@ -268,6 +268,41 @@ it.each([false, true])('row 24 counts only effective contributions (declared tag
   }
 });
 
+it.each([
+  ['', {}], ["metadata { owner 'ops' }", { owner: 'ops' }],
+] as const)('row 24 distinguishes empty and metadata-only extensions, case %#', async (body, metadata) => {
+  const files = { ...sources, [a]: sources[a] + 'model { client -> remote }\n', [b]: extend('p', body) };
+  const expected = { ...files, [a]: files[a].replace(importP, importQ) };
+  for (const [text, expectedMetadata] of [[files, metadata], [expected, {}]] as const) {
+    const { app } = await nativeLogicalProjects(text, projects(text));
+    expect(app?.relations).toHaveLength(1);
+    expect(app?.relations[0]?.metadata ?? {}).toEqual(expectedMetadata);
+  }
+  const app = await bind(files);
+  if (body) denied(app, { project: 'q' }, 'patch.project', location(files, b, 'extend client'));
+  else {
+    expect(app.updateImport(address(app), { project: 'q' })).toEqual({ changedFiles: [a] });
+    expect(app.serialize()).toEqual(expected);
+  }
+});
+
+it('row 24 retains a nonempty unchanged contribution when its receiver moves within the edited file', async () => {
+  const body = appModel + 'model { client -> spare }\n';
+  const files = {
+    ...sources, [a]: "import remote, spare from 'p'\n" + body,
+    [b]: "import spare from 'p'\nmodel { extend client -> spare { #active } }\n",
+  };
+  const expected = { ...files, [a]: "import spare from 'p'\nimport remote from 'q'\n" + body };
+  for (const source of [files, expected]) {
+    const { app } = await nativeLogicalProjects(source, projects(source));
+    expect(app?.relations).toHaveLength(1);
+    expect(app?.relations[0]).toMatchObject({ file: a, offset: source[a].indexOf('client -> spare'), tags: ['active'] });
+  }
+  const app = await bind(files);
+  expect(app.updateImport(address(app), { project: 'q' })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(expected);
+});
+
 it('row 24 permits a contribution whose endpoints follow the replaced occurrence', async () => {
   const relation = '\nmodel { client -> remote }\n';
   const files = {
