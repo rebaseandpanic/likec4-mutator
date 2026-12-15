@@ -232,8 +232,8 @@ None.
 ## Known residuals
 
 - `validateModel()` without a workspace project loads files in the order they were passed, not in source order, and can bind a duplicated icon name differently from the reads; it is pre-existing and out of scope (US-2). Class: discovered limitation · carrier: lc4m-69 (discovered from lc4m-15.74) and the guides' note of US-2.
+- ОСТ-spec-1 · MAJOR · the round 3 fixes of the specification (US-1 postconditions only on a real change; US-2 order within a file kept as in 0.24.0 and only the relative order of files changes; flat admission of file names unchanged; US-4 same-name reads unchanged; INV-6; SC-002; SC-005) were not re-read by a specification critic. Class: owner round limit · carrier: plan critique round 1.
 
 ## FOR-PLAN backlog
 
 - Empty `newName`: the shared required-string check (`src/mutations-file.ts` `requireString`) treats `""` as missing, so in `apply` it is a shape refusal before the first operation runs; the plan keeps this released behaviour and tests it (critic r3 [FOR-PLAN]).
-- Spec residual ОСТ-spec-1: the round 3 fixes (US-1, US-2 order within a file, flat admission, US-4 no-op reads, INV-6, SC-002, SC-005) are not re-read by a spec critic; the plan critic checks them against the plan.
