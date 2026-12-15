@@ -1,0 +1,13 @@
+<!-- выдержка -->
+- Several `likec4lib` blocks in one file, or the same name declared twice in one file: the address selects one declaration; the first in source order is the binding one.
+- Duplicate declarations in `app/a/z.c4` and `app/a\a.c4` on a POSIX host: `app/a/z.c4` is first by source order; the reads and the rename bind to it, as LikeC4 does.
+- A shared file read by two projects holds a bound reference: one related location, reported with the first project listing that file.
+- Technology inference from icons is enabled and an element relies on it: after renaming `tech:team-cache` to `bootstrap:team-cache` the inferred technology follows the new name by LikeC4's rules.
+- The selected declaration is the only one of a block: the block stays, with the new name.
+- A bound reference written in a `with` body of a view rule, a global style or a deployment node: rewritten like any other bound reference.
+- A file that holds both the declaration and bound references: one changed file, reported once.
+- A file of another project uses an icon that the selected project declares: that reference is bound through the global icon scope, so the rename is refused (US-3).
+- Renaming to a name a later operation of the same batch declares: the later `addLibraryIcon` is refused by its released check.
+- Renaming back and forth within one batch: each call is checked against the state the previous one left.
+- The selected declaration's file has an unrelated syntax error: refused (US-3).
+- Concurrency: the mutator is a synchronous in-memory model; a stale address after another write is refused by the released address rules.

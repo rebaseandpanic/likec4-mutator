@@ -1,0 +1,8 @@
+<!-- выдержка -->
+- **INV-1 · Binding preservation.** For every icon reference in every loaded file, of every project: a bound reference is, after the write, written with the new name and bound to the renamed declaration; every other reference keeps its written name and its binding (the same declaration, the same built-in, or dangling). A violation refuses the call with the reference's project and location.
+- **INV-2 · Name validity.** After a write that changes the name, the new name is one token, no other custom declaration and no built-in icon has it.
+- **INV-3 · Editable scope.** A write edits only editable files of the selected project.
+- **INV-4 · Minimal text.** A write changes only the selected declaration's name and the names of bound references. Every other byte of every file stays.
+- **INV-5 · Transport parity.** The SDK, `apply` and the CLI accept the same inputs, produce the same text and refuse on the same fields.
+- **INV-6 · Released behaviour.** The icon reads, `addLibraryIcon`, `removeLibraryIcon`, the icon value checks of other writes and every other write behave as in 0.24.0, except for files whose names the released icon index ordered differently from LikeC4's source order: there duplicate declarations bind as LikeC4 binds them, the removal protection follows that binding, and the icon lists follow that order (D7, US-2); in a workspace project on a POSIX host, a pair of file names the released icon index refused as one path is read as two files; the order of declarations and references within one file and the admission of file names without a workspace project are unchanged.
+- **INV-7 · Atomicity.** A refused call, or an `apply` batch with a refused operation, publishes nothing.
