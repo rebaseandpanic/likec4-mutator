@@ -68,7 +68,7 @@ None: one expression in an existing function, no new layer, no new dependency.
 ### Phase US-4 — the write decision (D3)
 
 ### T001 · Generated-view write decision looks up a deployment endpoint element as LikeC4 does
-- Paths: `src/query/generated-views.ts` (`deploymentThrows` → inner `throws(endpoint)`: element lookup by `splitImportedFqn(endpoint.element)?.localFqn ?? endpoint.element` in `model`; import of `splitImportedFqn` from `./fqn.js`; module JSDoc throw point 3 and the `deploymentThrows` JSDoc bullet on relationship endpoints).
+- Paths: `src/query/generated-views.ts` (`deploymentThrows` → inner `throws(endpoint)`: element lookup by `splitImportedFqn(endpoint.element)?.localFqn ?? endpoint.element` in `model`; import of `splitImportedFqn` from `./fqn.js`; module JSDoc throw point 3 and the `deploymentThrows` JSDoc bullet on relationship endpoints). No other product code changes; the US-4 test rows the matrix embeds into T001 are written in the same commit, including the comparison of the write decision with the reads on the same sources (ИНВ-2, pattern `tests/query/generated-views-equivalence.test.ts:354–404`); standalone checks of US-1 … US-3 stay with T002.
 - Requirements: US-4, D1, D3, ИНВ-2, SC-005, SC-006; edge cases of US-4.
 - Gate (class): `npm run build` and `npm run lint` green; for every write that selects a view by a non-empty id without an authored declaration in the selected project and passes the released refusals, in every channel (SDK `id`, CLI selector path, `apply` `mutations[i]` selector path): `ViewIdentityError` reason `generated-views-unavailable` exactly when the sources the operation sees hold at least one affected relationship (kept by LikeC4, at least one affected end, in any written place, as source or target) or another released unavailability cause; otherwise the base classification (`generated-view` / "no such view"); `apply` publishes nothing and changes no file on the refusal; the batch transitions of US-4 and SC-006; other projects of the workspace decided on their own sources; the write decision agrees with the reads on the US-1, US-3 and US-4 fixtures (ИНВ-2); all released generated-view and deployment-relationship behaviour unchanged.
 
@@ -77,14 +77,15 @@ None: one expression in an existing function, no new layer, no new dependency.
 ### T002 · [TEST] Validation, CLI validate and generated-view reads on the imported-descendant fixtures
 - Paths: `tests/workspace/project-validation.test.ts`, `tests/cli/cli-validate.test.ts`, `tests/query/computed-views-read.test.ts`, `tests/cli/cli-computed-views.test.ts` (the matrix of Stage 4 assigns the rows; these are the files that already hold the V01 and generated-view read cases).
 - Requirements: US-1, US-2, US-3, D2, ИНВ-1, ИНВ-3, SC-001, SC-002, SC-003, SC-004.
-- Gate (class): every row assigned by the matrix is green on the unchanged product: the US-1 fixture family (consumer, provider, independent third project; affected relationship as source and as target, at the top level, in an instance or node body and in an `extend` body; the shadowing control; the undeclared-kind exclusion and its re-inclusion) gives exactly the records of US-1 per selection and layout mode, CLI `validate` the output and exit codes of US-2, the reads the results of US-3.
+- Gate (class): every row assigned by the matrix is green on the unchanged product, with two separate checks per case of the US-1 fixture family (consumer, provider, independent third project; the affected relationship of spec US-1 as source and as target, at the top level, in an instance or node body and in an `extend` body; the shadowing control; the undeclared-kind exclusion and its re-inclusion): (1) **records** — exactly the records of US-1 per selection and layout mode; (2) **layout result per project** — each healthy project yields its own distinguishable diagrams in the result of the real layout step, the set of laid-out projects is exact for each selection (whole workspace: every healthy project; exact selection: only the selected one), and there is no layout result at all with `layout: false`; with several affected projects, one `views` record per affected project and the healthy project's layout result kept. CLI `validate` gives the output and exit codes of US-2, the reads the results of US-3.
+- Limit of the V01 pattern (`tests/workspace/project-validation.test.ts:259–298`), to be named and not inherited: it has two projects only (no independent third project); the `probe.layout` hook of the wrapper (lines 40–44) calls `computedModel` before the real `diagrams`, so on a failure it can stop the check before `diagrams` and on success it does not prove the layout finished — layout is observed with `probe.layoutResult` (after `diagrams`) without enabling `probe.layout`; `targetReference` (lines 64–73) inspects only `target`, so a binding check for the source case selects the affected end itself, not the target.
 
 ### Phase Polish — documentation
 
 ### T003 · Upstream boundary in the guides, coverage matrix, coverage audit and CHANGELOG
 - Paths: `docs/guides/library.md`, `docs/guides/views.md`, `docs/guides/deployment-writes.md`, `docs/likec4-coverage.md`, `docs/plan/lc4m-15.32.5/coverage-audit.md`, `CHANGELOG.md`.
 - Requirements: US-5, SC-007; the scope «Документация».
-- Gate (class): `npm run lint` green; each fact of the US-5 list is found in the library, views and deployment-writes guides, each surface of US-1 … US-4 named; no matrix or audit row lists lc4m-15.76 as an exception; the audit section states the upstream boundary; a `[Unreleased]` `### Fixed` entry with lc4m-15.76 and the full Skein IDs of the subtasks; every new or changed link resolves.
+- Gate (class): `npm run lint` green; each fact of the US-5 list is found in the library, views and deployment-writes guides, each surface of US-1 … US-4 named; every statement of the `generated-views-unavailable` refusal — guides, matrix, audit and the CHANGELOG entry — is limited to the affected relationship of spec US-1 (kept by LikeC4 in the model: both deployment ends in the model) and holds on both sides of the SC-006 transition (end in a node of an undeclared kind → `generated-view`; after `addKind` → `generated-views-unavailable`); the guides tie the return of the ordinary classification to the removal of the last affected end of the last such relationship with no other unavailability cause; no matrix or audit row lists lc4m-15.76 as an exception; the audit section states the upstream boundary; a `[Unreleased]` `### Fixed` entry with lc4m-15.76 and the full Skein IDs of the subtasks; every new or changed link resolves.
 
 ## Streams and groups
 
@@ -112,7 +113,10 @@ None: one expression in an existing function, no new layer, no new dependency.
 
 ## Known residuals
 
-None.
+Plan critique was limited to one round by the owner; the round's must-fix were applied but not re-critiqued.
+
+- ОСТ-P1 · MAJOR · T002 gate may accept a validation that skips the layout of healthy projects unless the layout result is observed per project after the real `diagrams` call (V01 limits: two projects, `probe.layout` before `diagrams`, `targetReference` sees only the target). Applied in T002; carrier: test-plan critique (Stage 4), wave review (Stage 6).
+- ОСТ-P2 · MAJOR · T003 could promise the `generated-views-unavailable` refusal for a relationship LikeC4 drops (an end in a node of an undeclared kind), in the guides or the CHANGELOG entry. Applied in T003 with both sides of the SC-006 transition in the gate; carrier: wave review (Stage 6).
 
 ## Spec traceability
 
