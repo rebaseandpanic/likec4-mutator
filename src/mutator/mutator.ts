@@ -945,7 +945,7 @@ export class LikeC4Mutator {
 
   private iconUseLocation({ file, range }: LibraryIconUse): RelatedConstruct {
     const project = this.projectInventory?.find(member => member.files.includes(file))?.id ?? 'default';
-    return { file, line: range.line + 1, column: range.column + 1, project, range, construct: 'project-reference' };
+    return { file, line: range.line + 1, column: range.column + 1, project, range: { ...range }, construct: 'project-reference' };
   }
 
   private libraryIcons(): LibraryIconIndex {

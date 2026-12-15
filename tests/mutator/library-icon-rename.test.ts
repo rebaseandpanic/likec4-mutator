@@ -309,10 +309,17 @@ it('I19 reports all dangling references at their original coordinates', async ()
     [reader]: 'model { a = service { icon tech:unmet } b = service { icon tech:unmet } }\n',
   }, { ...config, 'reader/likec4.config.json': '{name:"reader"}' });
   const address = custom(app, live).address;
-  expect(refusal(app, { address }, unmet, 'newName')).toEqual([
+  const related = refusal(app, { address }, unmet, 'newName');
+  expect(related).toEqual([
     { ...readerUnmet, file: model, project: 'app', column: 59, range: { line: 0, column: 58, offset: 58, end: 68 } },
     readerUnmet,
     { ...readerUnmet, column: 60, range: { line: 0, column: 59, offset: 59, end: 69 } },
+  ]);
+  const range = related?.[0]?.range;
+  if (!range) throw new Error('Expected a range for the first dangling reference');
+  range.offset++;
+  expect(app.listLibraryIconUses({ file: model, name: unmet })).toMatchObject([
+    { range: { line: 0, column: 58, offset: 58, end: 68 } },
   ]);
   expect(app.renameLibraryIcon({ address }, fresh).changedFiles.sort()).toEqual([icons, model]);
 });
