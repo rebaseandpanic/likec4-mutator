@@ -28,7 +28,7 @@ import { checkLogicalRelationshipEndpoint, checkRelationshipExtendPlacement, che
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
-import type { DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
+import type { BlockType, DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
 import {
@@ -65,6 +65,7 @@ import {
   ruleAddressShape,
   targetTextShape,
   viewsBlockAddressShape,
+  blockTypeShape,
 } from './mutator/part-inputs.js';
 import {
   InvalidWriteError,
@@ -936,6 +937,7 @@ export interface RemoveDeploymentExtendMutation {
 export type UpdateDeploymentExtendMutation = { op: 'updateDeploymentExtend' } & DeploymentExtendSelector & ExtendContributionPatch;
 
 export type Mutation =
+  | { op: 'addBlock'; type: BlockType; file: string; folder?: string }
   | ({ op: 'addImport' } & AddImportOptions)
   | ({ op: 'updateImport'; patch: ImportPatch } & UpdateImportSelector)
   | ({ op: 'removeImport' } & RemoveImportSelector)
@@ -1847,6 +1849,7 @@ export const MUTATION_FIELDS = {
     multiple: nullBool,
   },
   addTag: { name: reqStr, file: str, color: str },
+  addBlock: { type: reqStr, file: reqStr, folder: str },
   updateTag: { name: reqStr, color: reqNullStr },
   addColor: { name: reqStr, value: reqStr, file: str },
   updateColor: { name: reqStr, value: reqStr },
@@ -2153,6 +2156,11 @@ export function validateMutation(m: JsonObject, path: string): void {
   validateViewSelector(m, path);
   if (isKnownOp(m.op)) rejectUnknownFields(m, acceptedFields(m.op), path, `op '${m.op}'`);
   switch (m.op) {
+    case 'addBlock':
+      formChecks(m.op, path, () => blockTypeShape(m.type));
+      requireString(m, 'file', path);
+      optionalString(m, 'folder', path);
+      return;
     case 'addImport':
       if (m.into !== undefined) {
         formChecks('addImport', path, () => checkAddImportIntoShape(m));

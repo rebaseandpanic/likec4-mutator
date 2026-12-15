@@ -77,6 +77,10 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
     addressLines,
   });
   switch (mutation.op) {
+    case 'addBlock': {
+      const result = mutator.addBlock(mutation.type, mutation.file, mutation);
+      return done(result, [`  addBlock: added a ${mutation.type} block ${JSON.stringify(result.block)}`]);
+    }
     case 'addImport':
       return done(mutator.addImport(mutation), [`  addImport: imported '${mutation.name}' from '${mutation.project}'`]);
     case 'updateImport': {

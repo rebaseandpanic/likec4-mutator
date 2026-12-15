@@ -87,6 +87,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `apply` operation | Command |
 | --- | --- |
 | `addImport` | `add-import` |
+| `addBlock` | `add-block` |
 | `updateImport` | `update-import` |
 | `removeImport` | `remove-import` |
 | `addLibraryIcon` | `add-library-icon` |
@@ -372,6 +373,8 @@ when the two names match. With `--json` a same-name success prints
 `{"operation":"renameLibraryIcon","result":{"changedFiles":[]}}`.
 In place only changed files are written. A separate `--output` receives
 all editable files even when no name changed.
+
+`add-block --type views --file views.c4 --folder Ops` appends an empty [block](write-behavior.md#block-occurrences). Both `--type` and `--file` are required. Only views accept the optional single-line `--folder`. The success line looks like `  addBlock: added a views block {"file":"views.c4","index":1}`. Pass the JSON address to the next command's `--block`, or read `result.block` with `--json`.
 
 ## Read commands
 

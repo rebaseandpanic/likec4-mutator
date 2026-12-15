@@ -110,6 +110,7 @@ import type {
   ComputedViewInfo,
   ViewsBlockInfo,
   BlockInfo,
+  BlockAddress,
   BlockType,
   GlobalsInfo,
   ViewRuleAddress,
@@ -347,7 +348,7 @@ import {
   insertHopEdits, removeHopEdits, renderViewChain, survivingHopKinds, type ViewChainAddress, type ViewChainFirstSegmentSpec,
   type ViewChainSegmentAddress, type ViewChainSegmentSpec, type ViewChainSpec,
 } from './chain-ops.js';
-import { blockInsertEdit, chooseBlockPlacement, topLevelBlocks, viewsBlockByFolder, viewsFolder, type BlockPlacement, type TopLevelBlockNode } from './block-placement.js';
+import { blockInsertEdit, chooseBlockPlacement, emptyBlockEdit, topLevelBlocks, viewsBlockByFolder, viewsFolder, type BlockPlacement, type TopLevelBlockNode } from './block-placement.js';
 import {
   addGlobalRuleEdits,
   checkGlobalDefinition,
@@ -1438,6 +1439,28 @@ export class LikeC4Mutator {
         return { type, file, index, sourceRange: toSourceRange(node.$cstNode), ...(folder !== undefined && { folder }) };
       })).sort((a, b) => a.sourceRange.offset - b.sourceRange.offset);
     });
+  }
+
+  /**
+   * Append an empty block to an editable file and return its address for
+   * subsequent writes. Also available as CLI `add-block` and batch `addBlock`.
+   * @throws {InvalidWriteError} on `type` for an unknown type, `file` for an
+   * unloaded, read-only or invalid file, or `folder` for a multiline folder
+   * or a folder on a block other than views.
+   */
+  addBlock(type: BlockType, file: string, opts: { folder?: string } = {}): { changedFiles: string[]; block: BlockAddress } {
+    blockTypeShape(type);
+    checkFile(file, this.documents.keys());
+    this.requireEditable(file);
+    if (opts.folder !== undefined && type !== 'views') throw new InvalidWriteError('folder', 'only a views block can have a folder');
+    checkViewsFolder(opts.folder);
+    const doc = this.document(file);
+    const index = topLevelBlocks(doc, type).length;
+    const changedFiles = refusedOn('file', () => {
+      this.checkEditedDocument(file, doc.fullText, doc);
+      return this.applyEditGroups(new Map([[file, [emptyBlockEdit(type, doc, opts.folder)]]]), 'file');
+    });
+    return { changedFiles, block: { file, index } };
   }
 
   /**

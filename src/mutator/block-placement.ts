@@ -148,10 +148,19 @@ export function blockInsertEdit(
     return withLineEnding([edit], eol)[0]!;
   }
   const lineBreak = keep ? eol : '\n';
+  return appendBlock(keyword, fullText, header?.folder, snippet('  ') + lineBreak, lineBreak, keep);
+}
+
+/** Append an empty top-level block, using the same separator and quoting as a populated block. */
+export function emptyBlockEdit(type: BlockType, doc: ParsedDocument, folder?: string): TextEdit {
+  return appendBlock(type, doc.fullText, folder, '', lineEndingOf(doc.fullText), true);
+}
+
+function appendBlock(keyword: BlockKeyword, fullText: string, name: string | undefined, body: string, lineBreak: string, keep: boolean): TextEdit {
   const separator = fullText.length === sourcePayloadStart(fullText) ? '' : /\r?\n$/.test(fullText) ? lineBreak : lineBreak.repeat(2);
-  const folder = header?.folder !== undefined ? ` '${escapeString(header.folder)}'` : '';
-  const newText = `${separator}${keyword}${folder} {${lineBreak}${snippet('  ')}${lineBreak}}${lineBreak}`;
-  return withLineEnding([{ offset: fullText.length, end: fullText.length, newText, preserveLineEndings: keep }], eol)[0]!;
+  const folder = name !== undefined ? ` '${escapeString(name)}'` : '';
+  const newText = `${separator}${keyword}${folder} {${lineBreak}${body}}${lineBreak}`;
+  return withLineEnding([{ offset: fullText.length, end: fullText.length, newText, preserveLineEndings: keep }], lineEndingOf(fullText))[0]!;
 }
 
 /**

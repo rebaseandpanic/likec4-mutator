@@ -30,6 +30,8 @@ Each result includes `type`, the address fields `{ file, index }` and `sourceRan
 
 Pass either filter, both, or neither. An unknown file returns `[]`. An unknown type raises `InvalidWriteError` on `type`.
 
+`addBlock(type, file, { folder? })` appends an empty block after the existing content, preserving the file's line ending. It returns `{ changedFiles, block: { file, index } }`. The index is the previous count of blocks of that type in this file. Earlier addresses stay valid. Unknown types fail on `type`, unloaded, read-only or syntactically invalid files on `file`, and multiline folders or folders for types other than `views` on `folder`.
+
 ## Placement and file choice
 
 The library writes only the files it was given. A `file` option must equal a loaded file name exactly; no file is created, and a `file` that is not loaded is rejected on `file`. LikeC4's document order, used below, orders files by path, naturally and segment by segment (`a/x.c4` before `a.c4`, `ext9.c4` before `ext10.c4`). It is not the order the files were loaded in.

@@ -22,6 +22,10 @@ An I/O error during publication can leave some files already written.
 
 ## Operations
 
+### addBlock
+
+`{"op":"addBlock","type":"views","file":"views.c4","folder":"Ops"}` appends an empty [top-level block](write-behavior.md#block-occurrences). Supply a type and an editable file. Only views accept an optional single-line folder. If the file had two views blocks, the next mutation can use `"block":{"file":"views.c4","index":2}`. Each address uses the state left by earlier mutations of this batch.
+
 ### addImport
 
 Adds a named root element import to an editable file of the selected project.
