@@ -106,10 +106,18 @@ export interface RelatedConstruct {
  * place name `<construct>:<context>` (see {@link KindPlaceRole}, D128); or
  * `unrecovered` for a name in text the parser could not recover.
  */
-export type RemovalReferenceRole = CatalogueRole | KindPlaceRole | 'unrecovered';
+export type RemovalReferenceRole = CatalogueRole | KindPlaceRole | 'unrecovered'
+  /** A typed color use, including a tag color, or an icon color. */
+  | 'color-reference' | 'icon-color-reference'
+  /** A relationship extension losing its last receiver, or one whose matches cannot be established. */
+  | 'extend-receiver' | 'unprovable-extend-match'
+  /** Damaged syntax prevents establishing the dependencies of a block. */
+  | 'syntax-diagnostic';
 
 /** One reference listed by a {@link ReferencedRemovalError}; positions are 1-based. */
 export interface RemovalReference {
+  /** The consuming project when a block removal affects another project. */
+  project?: string;
   file: string;
   line: number;
   column: number;

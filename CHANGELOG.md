@@ -4,6 +4,8 @@
 
 ### Added
 
+- Remove a top-level block with dependency checks across projects in the library, CLI and batches. (lc4m-15.35, lc4m-15.86.2.3.3)
+
 - Append an empty block and obtain its address with `addBlock`, `add-block` or a batch. (lc4m-15.35, lc4m-15.86.2.3.2)
 
 - List [top-level blocks](docs/guides/write-behavior.md#block-occurrences) with their addresses and source ranges using `listBlocks` or `list-blocks`. (lc4m-15.35, lc4m-15.86.2.3.1)

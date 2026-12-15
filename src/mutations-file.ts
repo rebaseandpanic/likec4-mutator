@@ -66,6 +66,7 @@ import {
   targetTextShape,
   viewsBlockAddressShape,
   blockTypeShape,
+  blockAddressShape,
 } from './mutator/part-inputs.js';
 import {
   InvalidWriteError,
@@ -938,6 +939,7 @@ export type UpdateDeploymentExtendMutation = { op: 'updateDeploymentExtend' } & 
 
 export type Mutation =
   | { op: 'addBlock'; type: BlockType; file: string; folder?: string }
+  | { op: 'removeBlock'; type: BlockType; block: import('./query/types.js').BlockAddress }
   | ({ op: 'addImport' } & AddImportOptions)
   | ({ op: 'updateImport'; patch: ImportPatch } & UpdateImportSelector)
   | ({ op: 'removeImport' } & RemoveImportSelector)
@@ -1850,6 +1852,7 @@ export const MUTATION_FIELDS = {
   },
   addTag: { name: reqStr, file: str, color: str },
   addBlock: { type: reqStr, file: reqStr, folder: str },
+  removeBlock: { type: reqStr, block: reqJson },
   updateTag: { name: reqStr, color: reqNullStr },
   addColor: { name: reqStr, value: reqStr, file: str },
   updateColor: { name: reqStr, value: reqStr },
@@ -2160,6 +2163,12 @@ export function validateMutation(m: JsonObject, path: string): void {
       formChecks(m.op, path, () => blockTypeShape(m.type));
       requireString(m, 'file', path);
       optionalString(m, 'folder', path);
+      return;
+    case 'removeBlock':
+      formChecks(m.op, path, () => {
+        blockTypeShape(m.type);
+        blockAddressShape(m.block);
+      });
       return;
     case 'addImport':
       if (m.into !== undefined) {

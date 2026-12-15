@@ -32,6 +32,10 @@ Pass either filter, both, or neither. An unknown file returns `[]`. An unknown t
 
 `addBlock(type, file, { folder? })` appends an empty block after the existing content, preserving the file's line ending. It returns `{ changedFiles, block: { file, index } }`. The index is the previous count of blocks of that type in this file. Earlier addresses stay valid. Unknown types fail on `type`, unloaded, read-only or syntactically invalid files on `file`, and multiline folders or folders for types other than `views` on `folder`.
 
+`removeBlock(type, { file, index })` removes the block and its own comments and returns `{ changedFiles }`. The file stays loaded even when empty. Only later blocks of the same type in that file move down one index. Comments immediately above and a trailing comment ending on the same line go with a block on its own lines. A note after two blocks on one line stays.
+
+Empty and comment-only blocks need no reference check. Otherwise the operation checks every loaded project. External uses of declarations, including imports, specification names and colors, deployment paths, views and global definitions, prevent removal. So does an extension losing its last matching relationship. `ReferencedRemovalError` lists all such sites and any dependency that cannot be ruled out, including damaged syntax. Nothing cascades. A surviving reference changing target or gaining a target raises `InvalidWriteError` with the original sites in `related`. Both errors use `block`. Invalid selectors fail on `type`, `block`, `block.file` or `block.index`.
+
 ## Placement and file choice
 
 The library writes only the files it was given. A `file` option must equal a loaded file name exactly; no file is created, and a `file` that is not loaded is rejected on `file`. LikeC4's document order, used below, orders files by path, naturally and segment by segment (`a/x.c4` before `a.c4`, `ext9.c4` before `ext10.c4`). It is not the order the files were loaded in.

@@ -88,6 +88,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | --- | --- |
 | `addImport` | `add-import` |
 | `addBlock` | `add-block` |
+| `removeBlock` | `remove-block` |
 | `updateImport` | `update-import` |
 | `removeImport` | `remove-import` |
 | `addLibraryIcon` | `add-library-icon` |
@@ -375,6 +376,8 @@ In place only changed files are written. A separate `--output` receives
 all editable files even when no name changed.
 
 `add-block --type views --file views.c4 --folder Ops` appends an empty [block](write-behavior.md#block-occurrences). Both `--type` and `--file` are required. Only views accept the optional single-line `--folder`. The success line looks like `  addBlock: added a views block {"file":"views.c4","index":1}`. Pass the JSON address to the next command's `--block`, or read `result.block` with `--json`.
+
+`remove-block --type model --block '{"file":"model.c4","index":0}'` removes the first model block. A dependency refusal on `--block` lists each affected source location. Read the [removal rules](write-behavior.md#block-occurrences) before reusing addresses.
 
 ## Read commands
 

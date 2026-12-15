@@ -81,6 +81,10 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const result = mutator.addBlock(mutation.type, mutation.file, mutation);
       return done(result, [`  addBlock: added a ${mutation.type} block ${JSON.stringify(result.block)}`]);
     }
+    case 'removeBlock': {
+      const { type, block } = mutation;
+      return done(mutator.removeBlock(type, block), [`  removeBlock: removed the ${type} block ${block.file}#${block.index}`]);
+    }
     case 'addImport':
       return done(mutator.addImport(mutation), [`  addImport: imported '${mutation.name}' from '${mutation.project}'`]);
     case 'updateImport': {

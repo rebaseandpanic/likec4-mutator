@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { LikeC4Mutator, LikeC4Workspace, ReferencedRemovalError, type BlockType, type RemovalReference } from '../../src/index.js';
+import { linkedCatalogueReferences } from '../helpers/likec4-model.js';
+
+const file = 'app/m.c4';
+const first = { file, index: 0 };
+const spec = 'specification { element service deploymentNode zone tag active }\n';
+const config = { 'app/.likec4rc': '{name:"app"}' };
+
+async function open(source: string, bound: boolean, other: Record<string, string> = {}) {
+  const files = { [file]: source, ...other };
+  return bound ? (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs: config })).bind('app')
+    : LikeC4Mutator.fromFiles(files);
+}
+
+function refused(m: LikeC4Mutator, type: BlockType, index = 0) {
+  const before = m.serialize();
+  const blocks = m.listBlocks();
+  try {
+    m.removeBlock(type, { file, index });
+    throw new Error('expected dependency refusal');
+  } catch (error) {
+    expect(error).toBeInstanceOf(ReferencedRemovalError);
+    const failure = error as ReferencedRemovalError;
+    expect(failure.field).toBe('block');
+    expect(m.serialize()).toEqual(before);
+    expect(m.listBlocks()).toEqual(blocks);
+    expect(failure.references.length).toBeGreaterThan(0);
+    for (const ref of failure.references) {
+      expect(failure.detail).toContain(ref.role + ' at ' + ref.file + ':' + ref.line + ':' + ref.column);
+    }
+    return failure.references;
+  }
+}
+
+function site(role: RemovalReference['role'], line: number, column: number, context: Partial<RemovalReference> = {}) {
+  return { file, line, column, role, cascadable: false, ...context };
+}
+
+describe.each([false, true])('removeBlock dependencies, bound = %s', bound => {
+  it('collects all physical model uses in source order (row 19)', async () => {
+    const source = spec + [
+      'model { extend app { api = service } }',
+      'model { app = service b = service b -> app.api }',
+      'deployment { zone prod { x = instanceOf app y = instanceOf app.api }',
+      '  prod.x.api -> prod.y',
+      '}',
+      'views {',
+      '  view v of app.api {',
+      '    include app.api',
+      '    style app.api { color red }',
+      '    rank same { app.api }',
+      '  }',
+      '  dynamic view d { b -> app.api }',
+      '}',
+      'global { style s app.api { color red } }',
+    ].join('\n');
+    expect(refused(await open(source, bound), 'model')).toEqual([
+      site('relationship-endpoint', 3, 40),
+      site('instance-of', 4, 60),
+      site('deployment-relationship-endpoint', 5, 3),
+      site('view-of', 8, 13, { view: 'v' }),
+      site('predicate-item', 9, 13, { view: 'v' }),
+      site('style-target', 10, 11, { view: 'v' }),
+      site('rank-target', 11, 17, { view: 'v' }),
+      site('step-endpoint', 13, 25, { view: 'd' }),
+      site('style-target', 15, 18, { global: { type: 'style', name: 's' } }),
+    ]);
+  });
+
+  it('reports extension targets and the last relationship receiver (row 20)', async () => {
+    const source = spec + 'model { a = service b = service }\nmodel { a -> b }\nmodel {\n  extend a { #active }\n  extend a -> b { #active }\n}\n';
+    expect(refused(await open(source, bound), 'model', 1)).toEqual([site('extend-receiver', 6, 3)]);
+    const both = await open(source + 'model { a -> b }\n', bound);
+    both.removeBlock('model', { file, index: 1 });
+    expect(both.serialize()[file]).toBe(source.replace('model { a -> b }\n', '') + 'model { a -> b }\n');
+    const element = await open(spec + 'model { a = service }\nmodel { extend a { #active } }\n', bound);
+    expect(refused(element, 'model')).toEqual([site('extend-element-target', 3, 16)]);
+    const uncertain = await open(spec + 'model { a = service }\nmodel { a -> missing }\nmodel { extend a -> missing { #active } }\n', bound);
+    expect(refused(uncertain, 'model', 1)).toEqual([site('unprovable-extend-match', 4, 9)]);
+  });
+
+  it('protects nodes, instances and paths through an instance (row 21)', async () => {
+    const source = spec + 'model { app = service { api = service } }\n'
+      + 'deployment { zone prod { x = instanceOf app } }\n'
+      + 'deployment {\n  zone dev\n  prod.x.api -> dev\n  extend prod { #active }\n}\n'
+      + 'views { deployment view d {\n  include prod, prod.x\n} }\n';
+    expect(refused(await open(source, bound), 'deployment')).toEqual([
+      site('deployment-relationship-endpoint', 6, 3), site('extend-node-target', 7, 10),
+      site('predicate-item', 10, 11, { view: 'd' }), site('predicate-item', 10, 17, { view: 'd' }),
+    ]);
+  });
+
+  it('protects extended views and navigation targets (row 21)', async () => {
+    const source = spec + 'model { a = service }\nviews { view base { include * } }\n'
+      + 'views {\n  view v extends base {\n    include a with { navigateTo base }\n  }\n}';
+    expect(refused(await open(source, bound), 'views')).toEqual([
+      site('view-extends', 5, 18, { view: 'v' }), site('navigate-to', 6, 33, { view: 'v' }),
+    ]);
+  });
+
+  it('retains view and block context for global references (row 21)', async () => {
+    const source = spec + 'model { a = service }\nglobal { predicateGroup g { include a } style s * { color red } }\n'
+      + 'views {\n  global style s\n  view v {\n    global predicate g\n    global style s\n  }\n}\n';
+    expect(refused(await open(source, bound), 'global')).toEqual([
+      site('global-reference', 5, 16, { viewsBlock: first }), site('global-reference', 7, 22, { view: 'v' }),
+      site('global-reference', 8, 18, { view: 'v' }),
+    ]);
+  });
+
+  it('uses the physical declaration even with identical logical names (row 23)', async () => {
+    const other = 'app/n.c4';
+    const uses = 'model { b = service b -> a }\n';
+    const a = 'model { a = service }\n';
+    for (const where of [file, other]) {
+      const files = { [file]: spec + a, [other]: a };
+      files[where] += uses;
+      const links = await linkedCatalogueReferences(files, { declarationLocations: true });
+      expect(links.find(r => r.text === 'a')?.declaration).toEqual({ file: where, offset: files[where].indexOf('a = service') });
+      const m = await open(files[file], bound, { [other]: files[other] });
+      if (where === file) expect(refused(m, 'model')).toEqual([site('relationship-endpoint', 3, 26)]);
+      else {
+        m.removeBlock('model', first);
+        expect(m.serialize()).toEqual({ ...files, [file]: spec });
+      }
+    }
+    const unknown = await open(spec + a + 'model { extend a { #active } }\n', bound, { [other]: a });
+    expect(refused(unknown, 'model')).toEqual([site('extend-element-target', 3, 16)]);
+  });
+});
+
+it('lists named uses, typed colors and exact import tokens despite duplicate declarations (row 22)', async () => {
+  const source = "import brand, branded from 'p'\nspecification { element service tag hot color brand #3366ff }\n"
+    + 'specification { element service }\nmodel {\n  a = service {\n    #hot\n    style { color brand iconColor brand }\n  }\n}\n';
+  expect(refused(await open(source, false), 'specification')).toEqual([
+    site('import-item', 1, 8), site('declaration:element', 5, 7), site('tags:element', 6, 5),
+    site('color-reference', 7, 19), site('icon-color-reference', 7, 35),
+  ]);
+  const unused = await open('specification { element service }\nspecification { element service }\n', false);
+  unused.removeBlock('specification', first);
+  expect(unused.serialize()[file]).toBe('specification { element service }\n');
+});
+
+it('includes names in unrecovered text (row 22)', async () => {
+  const m = await open('specification { deploymentNode vm }\nmodel {\n  a -> -> vm\n}\n', false);
+  expect(refused(m, 'specification')).toContainEqual(site('unrecovered', 3, 11));
+});
+
+it('reports the physical shared source in the selected project (row 23)', async () => {
+  const files = { [file]: spec + 'model { app = service }\n', 'shared/s.c4': 'views { view v of app { include * } }' };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files,
+    configs: { 'app/.likec4rc': '{name:"app",include:{paths:["../shared"]}}' } });
+  expect(refused(workspace.bind('app'), 'model')).toEqual([site('view-of', 1, 19, { file: 'shared/s.c4', view: 'v' })]);
+});

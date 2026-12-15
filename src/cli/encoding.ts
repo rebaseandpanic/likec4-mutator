@@ -445,9 +445,10 @@ export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, e
  * `mutationFieldPath`).  Other errors are returned unchanged.
  */
 export function asFlagError(err: unknown, op: Mutation['op'], flags: readonly FieldFlag[], options: Readonly<Record<string, unknown>>): unknown {
-  if (err instanceof MutationsFileError) return new Error(rejectionText(flags, options, err.path, err.detail));
+  const flagPath = (path: string) => op === 'removeBlock' && path.startsWith('$.block.') ? '$.block' : path;
+  if (err instanceof MutationsFileError) return new Error(rejectionText(flags, options, flagPath(err.path), err.detail));
   if (err instanceof InvalidWriteError) {
-    return new Error(rejectionText(flags, options, mutationFieldPath(op, COMMAND_ROOT, err.field), writeErrorDetail(op, err, options.extend !== undefined)));
+    return new Error(rejectionText(flags, options, flagPath(mutationFieldPath(op, COMMAND_ROOT, err.field)), writeErrorDetail(op, err, options.extend !== undefined)));
   }
   return err;
 }

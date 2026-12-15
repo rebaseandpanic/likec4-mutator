@@ -26,6 +26,10 @@ An I/O error during publication can leave some files already written.
 
 `{"op":"addBlock","type":"views","file":"views.c4","folder":"Ops"}` appends an empty [top-level block](write-behavior.md#block-occurrences). Supply a type and an editable file. Only views accept an optional single-line folder. If the file had two views blocks, the next mutation can use `"block":{"file":"views.c4","index":2}`. Each address uses the state left by earlier mutations of this batch.
 
+### removeBlock
+
+`{"op":"removeBlock","type":"model","block":{"file":"m.c4","index":0}}` removes the first model block and its own comments. The next model block in that file now has index 0. Other types and files keep their indices. An invalid type or address or a [dependency refusal](write-behavior.md#block-occurrences) aborts the entire batch.
+
 ### addImport
 
 Adds a named root element import to an editable file of the selected project.

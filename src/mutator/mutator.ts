@@ -67,6 +67,7 @@ import { readKindSpec } from '../query/kind-specs.js';
 import {
   DocumentReferenceResolver,
   WorkspaceIndex,
+  mergeOrder,
   extendOccurrences,
   resolveReferenceText,
   resolveRelations,
@@ -77,6 +78,7 @@ import { buildRemovalEdit, collectLeaves, composeEdits, removalEditsForRanges, t
 import {
   carryRewrittenReference,
   declarationText,
+  ownedRemovalEdits,
   elementSubstitution,
   expectedPrefix,
   fullText,
@@ -348,7 +350,7 @@ import {
   insertHopEdits, removeHopEdits, renderViewChain, survivingHopKinds, type ViewChainAddress, type ViewChainFirstSegmentSpec,
   type ViewChainSegmentAddress, type ViewChainSegmentSpec, type ViewChainSpec,
 } from './chain-ops.js';
-import { blockInsertEdit, chooseBlockPlacement, emptyBlockEdit, topLevelBlocks, viewsBlockByFolder, viewsFolder, type BlockPlacement, type TopLevelBlockNode } from './block-placement.js';
+import { blockAt, blockInsertEdit, chooseBlockPlacement, emptyBlockEdit, topLevelBlocks, viewsBlockByFolder, viewsFolder, type BlockPlacement, type TopLevelBlockNode } from './block-placement.js';
 import {
   addGlobalRuleEdits,
   checkGlobalDefinition,
@@ -1413,6 +1415,193 @@ export class LikeC4Mutator {
   async getComputedView(id: string): Promise<ComputedViewInfo | null> {
     const views = await this.listComputedViews();
     return views.find(view => view.id === id) ?? null;
+  }
+
+  /**
+   * Remove one top-level block, its contents and its own comments. The file
+   * stays loaded. Later blocks of this type in this file shift down by one.
+   * No external use is cascaded, including imports, extensions, specification
+   * uses and references through deployment instances.
+   *
+   * @throws {ReferencedRemovalError} on `block` for external or unprovable dependencies
+   * @throws {InvalidWriteError} on `type` or the address for an invalid selector,
+   * or on `block` if a survivor changes binding or the result has syntax errors
+   */
+  removeBlock(type: BlockType, block: BlockAddress): { changedFiles: string[] } {
+    blockTypeShape(type);
+    const { file, index, node, document } = blockAt<ViewAstNode>(type, block, this.documents, this.editableScope());
+    const range = node.$cstNode;
+    if (!range) throw new InvalidWriteError('block', 'the selected block has no source range');
+    const { edits, owned } = ownedRemovalEdits(document.fullText, [range]);
+    const groups = new Map([[file, edits]]);
+    const empty = !Object.entries(node).some(([key, value]) => !key.startsWith('$') &&
+      (Array.isArray(value) ? value.length > 0 : value !== null && typeof value === 'object'));
+    if (empty && !document.errors.some(error => error.offset >= range.offset && error.offset <= range.end)) {
+      return { changedFiles: refusedOn('block', () => this.applyEditGroups(groups, 'block', undefined, 'syntaxOnly')) };
+    }
+    const subject = `${type} block ${file}#${index}`;
+    const references = this.blockRemovalReferences(type, { file, range: owned[0]! }, node, edits);
+    if (references.length) {
+      const places = references.map(ref => {
+        const project = ref.project ? `[${ref.project}] ` : '';
+        const context = ref.view ? ` (view ${ref.view})` : ref.global ? ` (${ref.global.type} ${ref.global.name})`
+          : ref.viewsBlock ? ` (views ${ref.viewsBlock.file}#${ref.viewsBlock.index})` : '';
+        return `${project}${ref.role} at ${ref.file}:${ref.line}:${ref.column}${context}`;
+      });
+      throw new ReferencedRemovalError('block', `${subject} cannot be removed while its content is used: ${places.join('; ')}`, references);
+    }
+    const verify = this.strictReferenceCheck({ field: 'block', action: 'removing', subject }, new Set([node]));
+    return { changedFiles: refusedOn('block', () => this.applyEditGroups(groups, 'block', undefined, verify)) };
+  }
+
+  private editableScope() {
+    return this.editableFiles && { files: this.editableFiles, project: this.boundProject?.id };
+  }
+
+  private blockRemovalReferences(type: BlockType, cut: ReferenceLocation, node: ViewAstNode, edits: readonly TextEdit[]): RemovalReference[] {
+    const inside = (site: ReferenceLocation) => site.file === cut.file && isWithin(site.range, cut.range);
+    const contains = (decl: { file?: string; node: TopLevelBlockNode }) =>
+      decl.file === cut.file && !!decl.node.$cstNode && isWithin(decl.node.$cstNode, cut.range);
+    const elements = new Set<string>();
+    forEachElementDeclaration(this.document(cut.file).ast, (element, fqn) => {
+      if (element.$cstNode && isWithin(element.$cstNode, cut.range)) elements.add(fqn);
+    });
+    const deployments = new Set(this.deployments.ids().filter(id => this.deployments.declarations(id).some(contains)));
+    const views = new Set(this.views.declarations().filter(contains).flatMap(view => view.id ? [view.id] : []));
+    const globals = this.globals.definitions().filter(contains);
+    const spec = type === 'specification' ? blockSpecificationNames(node) : [];
+    const specNames = new Set(spec.map(d => d.name));
+    const names = new Set([...specNames, ...views, ...globals.map(d => d.name),
+      ...[...elements, ...deployments].map(id => id.slice(id.lastIndexOf('.') + 1))]);
+    const found = new Map<string, RemovalReference>();
+    const selected = this.boundProject?.id;
+    const projects = this.projectInventory ?? [{ id: undefined, files: [...this.documents.keys()] }];
+    for (const { id, files } of projects) {
+      const documents = new Map(files.map(file => [file, this.documents.get(file) ?? this.providerDocuments.get(file)!]));
+      const local = id === selected;
+      const generation = local
+        ? { catalogue: this.referenceCatalogue(), views: this.views, workspace: this.workspace }
+        : planGeneration(documents, this.projectIndexes!.get(id!), id);
+      const { catalogue, workspace } = generation;
+      const includesCut = documents.has(cut.file);
+      const sources = [...documents].map(([file, parsed]) => ({ file, parsed }));
+      const definitions = local ? this.globals : new GlobalsIndex(sources.map(({ file, parsed }) => ({ file, ast: parsed.ast })), workspace.fileKey);
+      const add = (ref: RemovalReference, end?: number) => {
+        const position = [id, ref.file, ref.line, ref.column, end, ref.role];
+        found.set(JSON.stringify(position), local ? ref : { ...ref, project: id });
+      };
+      const place = (file: string, offset: number, role: RemovalReference['role'], end?: number) => {
+        if (file === cut.file && offset >= cut.range.offset && offset < cut.range.end) return;
+        add({ ...this.position(file, offset), role, cascadable: false,
+          ...this.viewAt(file, offset, generation.views), ...this.globalAt(file, offset, definitions) }, end);
+      };
+
+      for (const entry of catalogue.entries()) {
+        if (inside(entry) || entry.role === 'import-item' || entry.node.$type === 'Imported') continue;
+        const binding = catalogue.physicalBinding(entry, true);
+        if (binding ? !binding.some(inside) : !this.possibleBlockTarget(entry, catalogue, includesCut, elements, deployments, views, globals)) continue;
+        add(this.removalReference(entry, false, generation.views), entry.end);
+      }
+      if (spec.length) {
+        const uses = kindPlaces(sources, generation.views).filter(p => spec.some(d => p.name === d.name &&
+          (d.type === 'tag' ? p.kindType === 'tag' : d.type !== 'color' && namesKindOf(p, d.type))));
+        for (const site of this.kindUseSites(uses, generation.views, definitions)) {
+          if (site.reference.file !== cut.file || site.offset < cut.range.offset || site.offset >= cut.range.end) add(site.reference);
+        }
+      }
+      for (const { file, parsed } of sources) {
+        for (const error of parsed.errors) {
+          const { line, column } = hasPosition(error.line) && hasPosition(error.column) ? error : endOfFile(parsed.fullText);
+          add({ file, line, column, role: 'syntax-diagnostic', cascadable: false });
+        }
+        if (!parsed.errors.length && checkBraceBalance(parsed.fullText) !== null) {
+          add({ file, ...endOfFile(parsed.fullText), role: 'syntax-diagnostic', cascadable: false });
+        }
+        for (const { type, name } of spec) {
+          if (type !== 'color') continue;
+          for (const use of customColorReferences(parsed.ast, name)) {
+            place(file, use.offset, use.icon ? 'icon-color-reference' : 'color-reference');
+          }
+        }
+        for (const declaration of readImportDeclarations(parsed, file, id ?? 'default', undefined, this.projectIndexes)) {
+          for (const item of declaration.items) {
+            if (specNames.has(item.name) || (!local && declaration.project === selected && elements.has(item.name))) {
+              place(file, item.range.offset, 'import-item', item.range.end);
+            }
+          }
+        }
+      }
+      if (names.size) {
+        const inventory = unmodelledInventory(sources, generation.views, id !== undefined);
+        for (const hit of affectedNameHits(inventory, names, 'element')) {
+          if (hit.place !== 'unrecovered') continue;
+          const offset = hit.segments[0]!.offset;
+          const tag = documents.get(hit.file)!.fullText[offset - 1] === '#';
+          place(hit.file, tag ? offset - 1 : offset, 'unrecovered');
+        }
+      }
+      if (type === 'model' && includesCut) {
+        for (const ref of this.blockExtensionReferences(cut, elements, edits, workspace, documents, id)) add(ref);
+      }
+    }
+    const order = mergeOrder([...this.documents, ...this.providerDocuments].map(([file, doc]) => ({ file, ast: doc.ast })), this.workspace.fileKey);
+    const rank = new Map(order.map(({ file }, index) => [file, index]));
+    return [...found.values()].sort((a, b) => rank.get(a.file)! - rank.get(b.file)! || a.line - b.line || a.column - b.column);
+  }
+
+  /** Missing physical evidence is relevant only for a declaration the cut could remove.
+   * An unresolved short element name can acquire a target and is checked on the staged sources. */
+  private possibleBlockTarget(
+    entry: CatalogueEntry, catalogue: ReferenceCatalogue, includesCut: boolean, elements: ReadonlySet<string>,
+    deployments: ReadonlySet<string>, views: ReadonlySet<string>, globals: ReturnType<GlobalsIndex['definitions']>,
+  ): boolean {
+    const target = entry.target;
+    if (!target) {
+      if (!includesCut || catalogue.physicalTarget(entry).kind !== 'ambiguous') return false;
+      if (entry.role === 'view-extends' || entry.role === 'navigate-to') return views.has(entry.text);
+      return (elements.has(entry.text) && !this.workspace.declarationName(entry.text)) ||
+        (deployments.has(entry.text) && this.deployments.declarations(entry.text).length > 1);
+    }
+    if ('view' in target) return includesCut && views.has(target.view);
+    if ('global' in target) return includesCut && globals.some(d =>
+      d.name === target.global.name && GLOBAL_NAMESPACE[d.type] === target.global.namespace);
+    if ('deployment' in target && includesCut && [...deployments].some(id => isSameOrDescendant(target.deployment, id))) return true;
+    const fqn = 'model' in target ? target.model : target.element;
+    if (!fqn) return false;
+    const imported = splitImportedFqn(fqn);
+    return imported ? imported.project === this.boundProject?.id && elements.has(imported.localFqn) : includesCut && elements.has(fqn);
+  }
+
+  private blockExtensionReferences(
+    cut: ReferenceLocation, owned: ReadonlySet<string>, edits: readonly TextEdit[], workspace: WorkspaceIndex,
+    documents: ReadonlyMap<string, ParsedDocument>, project: string | undefined,
+  ): RemovalReference[] {
+    const { file, range } = cut;
+    const before = this.authoredRelationshipIndex(workspace, documents);
+    const affected = before.extensionsAffectedByRemoval(file, range, owned);
+    if (!affected.length) return [];
+    const source = documents.get(file)!.fullText;
+    const carry = carryLocations(new Map([[file, copiedFileRanges(source, edits)]]), true);
+    const staged = new Map(this.documents).set(file, this.parser.parse(applyEdits(source, [...edits])));
+    const selected = new WorkspaceIndex([...staged].map(([file, doc]) => ({ file, ast: doc.ast })), undefined, this.workspace.fileKey);
+    const next = project === undefined ? selected : this.buildProjectIndexes(staged, selected)!.get(project)!;
+    const after = this.authoredRelationshipIndex(next, new Map(documents).set(file, staged.get(file)!));
+    const refs: RemovalReference[] = [];
+    for (const block of affected) {
+      const old = before.recipients(block.file, block.node);
+      const cst = block.node.$cstNode;
+      const site = cst && carry({ file: block.file, range: cst });
+      const survivor = site && after.extensionAt(site.file, site.range);
+      const current = survivor && after.recipients(survivor.file, survivor.node);
+      const { line, column } = authoredRelationshipLocation(block);
+      const at = { file: block.file, line, column, cascadable: false };
+      if (!old.complete || !current?.complete) {
+        refs.push({ ...at, role: 'unprovable-extend-match' });
+      } else if (old.members.length && !current.members.length) {
+        refs.push({ ...at, role: 'extend-receiver' });
+      }
+    }
+    return refs;
   }
 
   private generatedViewsProject(): GeneratedViewsProject | undefined {
@@ -2489,16 +2678,7 @@ export class LikeC4Mutator {
     if (uses.length === 0 && unique.length === 0) return;
     const documentOrder = new Map(this.referenceCatalogue().documents.map(({ file }, i) => [file, i]));
     const references = [
-      ...uses.map((place) => ({
-        offset: place.offset,
-        reference: {
-          ...this.position(place.file, place.offset),
-          role: place.role,
-          cascadable: false,
-          ...this.viewAt(place.file, place.offset),
-          ...this.globalAt(place.file, place.offset),
-        } as RemovalReference,
-      })),
+      ...this.kindUseSites(uses),
       ...unique.map((hit) => {
         // A tag use is positioned at its `#`, as at a modelled place; the inventory holds the name after it.
         const offset = hit.segments[0]!.offset;
@@ -2513,6 +2693,16 @@ export class LikeC4Mutator {
       `${subject} cannot be removed while it is used: ${references.map((ref) => `${ref.role} at ${ref.file}:${ref.line}:${ref.column}`).join('; ')}`,
       references,
     );
+  }
+
+  private kindUseSites(uses: readonly KindPlace[], views = this.views, globals = this.globals) {
+    return uses.map(place => ({
+      offset: place.offset,
+      reference: {
+        ...this.position(place.file, place.offset), role: place.role, cascadable: false,
+        ...this.viewAt(place.file, place.offset, views), ...this.globalAt(place.file, place.offset, globals),
+      },
+    }));
   }
 
   /** Write a kind or tag rename: the declaration's name token and the name of each place in `places`, one write per file. */
@@ -8277,7 +8467,7 @@ export class LikeC4Mutator {
    * @returns The files whose text changed, in load order.
    */
   private applyEditGroups(
-    editsByFile: Map<string, TextEdit[]>, field = 'file', moved?: MovedDeclarations, verify?: VerifyReferenceGeneration,
+    editsByFile: Map<string, TextEdit[]>, field = 'file', moved?: MovedDeclarations, verify?: VerifyReferenceGeneration | 'syntaxOnly',
     strict?: DeclarationReferenceCheck, authored?: AuthoredReferenceCheck,
     verification?: VerifyProjectEdit | ProjectEditVerification,
   ): string[] {
@@ -8299,10 +8489,10 @@ export class LikeC4Mutator {
     }
     if (staged.size === 0) return [];
     const carry = carryLocations(copies, strict !== undefined || authored !== undefined);
-    if (this.boundProject) {
+    if (verify !== 'syntaxOnly' && this.boundProject) {
       this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored, verification);
     }
-    else if (verify || strict || authored || verifyProjects) {
+    else if (verify !== 'syntaxOnly' && (verify || strict || authored || verifyProjects)) {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
       if (typeof verify === 'object') {
@@ -8928,8 +9118,8 @@ export class LikeC4Mutator {
   }
 
   /** The {@link RemovalReference} of catalogue entry `entry`. */
-  private removalReference(entry: CatalogueEntry, cascadable: boolean): RemovalReference {
-    const block = entry.role === 'global-reference' && entry.view === undefined ? this.viewsBlockAt(entry.file, entry.offset) : undefined;
+  private removalReference(entry: CatalogueEntry, cascadable: boolean, views = this.views): RemovalReference {
+    const block = entry.role === 'global-reference' && entry.view === undefined ? this.viewsBlockAt(entry.file, entry.offset, views) : undefined;
     const definition = enclosingGlobal(entry.node);
     return {
       ...this.position(entry.file, entry.offset),
@@ -8942,8 +9132,8 @@ export class LikeC4Mutator {
   }
 
   /** `{ global }` with the definition whose text in `file` holds `offset` (D184); empty outside `global { }`. */
-  private globalAt(file: string, offset: number): { global?: { type: GlobalType; name: string } } {
-    const definition = this.globals.definitions().find((d) => {
+  private globalAt(file: string, offset: number, globals = this.globals): { global?: { type: GlobalType; name: string } } {
+    const definition = globals.definitions().find((d) => {
       const cst = d.node.$cstNode;
       return d.file === file && cst !== undefined && cst.offset <= offset && offset < cst.end;
     });
@@ -8951,8 +9141,8 @@ export class LikeC4Mutator {
   }
 
   /** The address `{ file, index }` of the `views` block of `file` whose text holds `offset`; undefined outside one. */
-  private viewsBlockAt(file: string, offset: number): { file: string; index: number } | undefined {
-    const blocks = this.views.blocks().filter((block) => block.file === file);
+  private viewsBlockAt(file: string, offset: number, views = this.views): { file: string; index: number } | undefined {
+    const blocks = views.blocks().filter((block) => block.file === file);
     const index = blocks.findIndex((block) => {
       const cst = block.node.$cstNode;
       return cst !== undefined && cst.offset <= offset && offset < cst.end;
@@ -8976,8 +9166,8 @@ export class LikeC4Mutator {
   }
 
   /** `{ view }` with the id of the named view whose declaration holds `offset` of `file`; empty outside named views. */
-  private viewAt(file: string, offset: number): { view?: string } {
-    const view = this.views.declarations().find((declaration) => {
+  private viewAt(file: string, offset: number, views = this.views): { view?: string } {
+    const view = views.declarations().find((declaration) => {
       const cst = declaration.node.$cstNode;
       return declaration.file === file && cst !== undefined && cst.offset <= offset && offset < cst.end;
     });
@@ -8986,7 +9176,7 @@ export class LikeC4Mutator {
 
   /** The 1-based line and column of `offset` in the current text of `file`. */
   private position(file: string, offset: number): { file: string; line: number; column: number } {
-    const text = this.document(file).fullText;
+    const text = this.providerDocuments.get(file)?.fullText ?? this.document(file).fullText;
     let line = 1;
     let lineStart = 0;
     for (let i = 0; i < offset && i < text.length; i++) {
@@ -9953,6 +10143,20 @@ interface DeploymentIdentityChange {
   edits: Map<string, TextEdit[]>;
   rename?: { range: TextRange; name: string; implicit?: boolean };
   move?: DeploymentIdentityMove;
+}
+
+function blockSpecificationNames(block: ViewAstNode): Array<{ type: SpecificationDeclarationType; name: string }> {
+  const result: Array<{ type: SpecificationDeclarationType; name: string }> = [];
+  for (const [type, property, owner] of [
+    ['element', 'elements', 'kind'], ['relationship', 'relationships', 'kind'],
+    ['deploymentNode', 'deploymentNodes', 'kind'], ['tag', 'tags', 'tag'], ['color', 'colors', 'name'],
+  ] as const) {
+    for (const declaration of (block[property] ?? []) as Record<string, { name?: string }>[]) {
+      const name = declaration[owner]?.name;
+      if (name) result.push({ type, name });
+    }
+  }
+  return result;
 }
 
 function referenceSiteKey({ file, range }: ReferenceLocation): string {
