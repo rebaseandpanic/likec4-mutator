@@ -617,6 +617,15 @@ function viewsRecord(project: string, failures: Map<string | undefined, string>)
 const languageRecord = (project: string, file: string) =>
   ({ origin: 'language-services', project, file, line: expect.any(Number), column: expect.any(Number), message: expect.any(String) });
 
+/** The 1-based position of the one occurrence of `word` in `text`. */
+function positionOf(text: string, word: string): { line: number; column: number } {
+  const at = text.indexOf(word);
+  expect(at, word).toBeGreaterThanOrEqual(0);
+  expect(text.indexOf(word, at + 1), word).toBe(-1);
+  const lines = text.slice(0, at).split('\n');
+  return { line: lines.length, column: lines.at(-1)!.length + 1 };
+}
+
 const AFFECTED_CASES: Array<[string, FamilySource]> = [
   ['as target at the top level, instance of the imported root', { top: FAMILY_AFFECTED }],
   ['as source at the top level, instance of the imported root', { top: '  prod.replica.leaf -> origin\n' }],
@@ -702,7 +711,7 @@ it.each([
 ])('lc4m-15.76 V04: an end in a node of an undeclared kind as %s gives the kind record alone until addKind declares it', async (_role, top) => {
   const workspace = await family({ top });
   const app = workspace.bind('app');
-  const kind = languageRecord('app', 'app/model.c4');
+  const kind = { ...languageRecord('app', 'app/model.c4'), ...positionOf(familyConsumer('app', { top }), 'cache') };
   expect(await app.validateModel({ layout: false })).toEqual([kind]);
   const before = await observe(() => app.validateModel());
   expect(before.records).toEqual([kind]);
