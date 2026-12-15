@@ -76,18 +76,31 @@ export interface TextRange {
   end: number;
 }
 
-/** A surviving reference that a write re-targeted or left unresolved. */
-export interface ReferenceChange {
+/**
+ * A surviving reference that a write re-targeted or left unresolved, or —
+ * with {@link PairingOptions.newlyResolved} — that did not resolve before
+ * the write and resolves after it.
+ */
+export type ReferenceChange = {
   file: string;
   role: string;
   text: string;
   /** The source of the reference before the write. */
   original: CatalogueEntry;
-  /** What it linked to before the write */
-  before: ReferenceTarget;
-  /** What it links to after the write; undefined when it no longer resolves */
-  after: ReferenceTarget | undefined;
-}
+} & (
+  | {
+      /** What it linked to before the write */
+      before: ReferenceTarget;
+      /** What it links to after the write; undefined when it no longer resolves */
+      after: ReferenceTarget | undefined;
+    }
+  | {
+      /** It did not resolve before the write */
+      before: undefined;
+      /** What it links to after the write */
+      after: ReferenceTarget;
+    }
+);
 
 export type ReferenceLocation = { file: string; range: TextRange };
 export type CarryReferenceLocation = (old: ReferenceLocation) => ReferenceLocation | undefined;
@@ -175,21 +188,30 @@ export function sameReferenceLocation(
     next.range.offset === current.range.offset && next.range.end === current.range.end;
 }
 
-/** Compare contributed references by source site and exact bound source tokens. */
+/**
+ * Compare contributed references by source site and exact bound source
+ * tokens.  With `options.newlyResolved`, a protected reference that did not
+ * resolve before and resolves at its carried site after is returned too.
+ */
 export function changedContributionReference(
   before: ReferenceSnapshot,
   after: ReferenceSnapshot,
   carry: CarryReferenceLocation,
   protects: (entry: CatalogueEntry) => boolean,
   carryDeclaration: CarryReferenceLocation = carry,
+  options: { newlyResolved?: boolean } = {},
 ): ReferenceRecord | undefined {
   const key = (file: string, range: TextRange, role: string) => JSON.stringify([file, range.offset, range.end, role]);
   const afterAt = new Map(after.records.map(record => [key(record.file, record.entry.range, record.role), record]));
   for (const old of before.records) {
-    if (!old.target || !protects(old.entry)) continue;
+    if ((!old.target && !options.newlyResolved) || !protects(old.entry)) continue;
     const location = carry({ file: old.file, range: old.entry.range });
     if (!location) continue; // the edit explicitly replaced or deleted this span
     const current = afterAt.get(key(location.file, location.range, old.role));
+    if (!old.target) {
+      if (current?.target) return old;
+      continue;
+    }
     if (current?.target?.key !== old.target.key ||
       !sameReferenceLocation(old.entry.declaration, current.entry.declaration, carryDeclaration) ||
       !sameReferenceLocation(old.entry.importBinding, current.entry.importBinding, carry)) return old;
@@ -417,6 +439,12 @@ export interface PairingOptions {
   carriedOffset?: (record: ReferenceRecord) => number | undefined;
   /** Compare binding data that is independent of the resolved target's semantic key. */
   sameBinding?: (old: ReferenceRecord, current: ReferenceRecord) => boolean;
+  /**
+   * Also report a surviving reference that did not resolve before the write
+   * and resolves after it (ИНВ-4 of block removal and of the palette writes;
+   * no other write asks for it)
+   */
+  newlyResolved?: boolean;
 }
 
 /**
@@ -515,7 +543,9 @@ export function pairReferenceSnapshots(
  * The surviving references of `before` whose target in `after` is not the
  * expected one (see {@link pairReferenceSnapshots} for the pairing):
  * re-targeted or left unresolved.  References that did not resolve before
- * are not considered: a write does not change them.
+ * are not considered: a write does not change them — except with
+ * `options.newlyResolved`, where one that resolves after the write is
+ * reported with `before` undefined.
  *
  * @param insertedRanges - Per file, the ranges of the post-write text that
  *                         the write inserted or rewrote
@@ -529,7 +559,12 @@ export function compareReferenceSnapshots(
 ): ReferenceChange[] {
   const changes: ReferenceChange[] = [];
   for (const [old, record] of pairReferenceSnapshots(before, after, insertedRanges, options)) {
-    if (old.target === undefined) continue;
+    if (old.target === undefined) {
+      if (options.newlyResolved && record.target !== undefined) {
+        changes.push({ file: old.file, role: old.role, text: old.text, original: old.entry, before: undefined, after: record.target });
+      }
+      continue;
+    }
     const expected = options.expectedTarget ? options.expectedTarget(old) : old.target.key;
     if (record.target?.key !== expected || options.sameBinding?.(old, record) === false) {
       changes.push({ file: old.file, role: old.role, text: old.text, original: old.entry, before: old.target, after: record.target });

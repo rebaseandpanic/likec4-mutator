@@ -36,6 +36,7 @@ import {
   takeReferenceSnapshot,
   type CarryReferenceLocation,
   type PairingOptions,
+  type ReferenceChange,
   type ReferenceLocation,
   type ReferenceRecord,
   type ReferenceSnapshot,
@@ -8247,7 +8248,9 @@ export class LikeC4Mutator {
     }
     if (staged.size === 0) return [];
     const carry = carryLocations(copies, strict !== undefined || authored !== undefined);
-    if (this.boundProject) this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored, verification);
+    if (this.boundProject) {
+      this.rejectUnstableProjectReferences(staged, carry, field, moved, verify, strict, authored, verification, { newlyResolved: verify?.newlyResolved === true });
+    }
     else if (verify || strict || authored || verifyProjects) {
       const documents = new Map([...this.documents, ...staged]);
       const next = planGeneration(documents);
@@ -8368,6 +8371,7 @@ export class LikeC4Mutator {
     strict?: DeclarationReferenceCheck,
     authored?: AuthoredReferenceCheck,
     verification?: VerifyProjectEdit | ProjectEditVerification,
+    options: { newlyResolved?: boolean } = {},
   ): void {
     const verifyProjects = typeof verification === 'function' ? verification : verification?.each;
     const selectedComparison = typeof verification === 'object' ? verification.selectedComparison : undefined;
@@ -8403,7 +8407,7 @@ export class LikeC4Mutator {
         }
         const offending = changedContributionReference(before.snapshot, after.snapshot, carry, entry =>
           !isReplacedReference(entry, strict?.replaced) &&
-          (!selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item'), carryDeclaration);
+          (!selected || !this.editableFiles!.has(entry.file) || entry.importBinding !== undefined || entry.role === 'import-item'), carryDeclaration, options);
         if (!offending) continue;
         throw projectReferenceError(project.id, field, offending.entry);
       } catch (error) {
@@ -9245,6 +9249,7 @@ export class LikeC4Mutator {
         });
         if (!change) return;
         if (this.boundProject) throw projectReferenceError(this.boundProject.id, write.field, change.original);
+        if (change.before === undefined) throw newlyResolvedReferenceError(write.field, write.action, change);
         throw new InvalidWriteError(
           write.field,
           `${write.action} changes what an existing reference links to: the ${change.role} '${change.text}' in '${change.file}' ` +
@@ -9326,16 +9331,50 @@ export class LikeC4Mutator {
   ): void {
     const [change] = compareReferenceSnapshots(before, this.referenceSnapshot(), inserted, pairing);
     if (!change) return;
-    if (this.boundProject) throw projectReferenceError(this.boundProject.id, write.field, change.original);
-    throw new InvalidWriteError(
+    throw this.referenceChangeError(change, fqn, write);
+  }
+
+  /**
+   * The refusal of a write that changed what the surviving reference of
+   * `change` links to — or, for a reference that did not resolve before,
+   * that made it resolve; in a workspace binding the error of a project
+   * reference (see {@link projectReferenceError}).
+   *
+   * @param subject - The name the write is about, quoted in the message
+   */
+  private referenceChangeError(change: ReferenceChange, subject: string, write: { field: string; action: string }): InvalidWriteError {
+    if (this.boundProject) return projectReferenceError(this.boundProject.id, write.field, change.original);
+    if (change.before === undefined) return newlyResolvedReferenceError(write.field, `${write.action} '${subject}'`, change);
+    return new InvalidWriteError(
       write.field,
-      `${write.action} '${fqn}' changes what an existing reference links to: the ${change.role} '${change.text}' in '${change.file}' ` +
+      `${write.action} '${subject}' changes what an existing reference links to: the ${change.role} '${change.text}' in '${change.file}' ` +
         `links to ${change.before.display} and would ${
           change.after === undefined
             ? 'no longer resolve (LikeC4 would report: Could not resolve reference)'
             : `link to ${change.after.display} instead`
         }`,
     );
+  }
+
+  /**
+   * The strict reference check of a block removal or a palette write (ИНВ-4),
+   * a `verify` of {@link applyEditGroups}: every surviving reference of the
+   * snapshot taken now, without the references in `removed`, keeps its target
+   * in the staged sources, and none that did not resolve starts resolving.  In
+   * a workspace binding the references of the other projects are compared the
+   * same way ({@link rejectUnstableProjectReferences} with `newlyResolved`).
+   *
+   * @param write   - The field the refusal names, the verb and the subject of its message
+   * @param removed - AST nodes the write deletes
+   * @throws {InvalidWriteError} on `write.field`, from the returned check
+   */
+  private strictReferenceCheck(write: { field: string; action: string; subject: string }, removed?: ReadonlySet<object>): VerifyReferenceGeneration {
+    const before = this.referenceSnapshot(removed);
+    const verify = (next: ReferenceSnapshot): void => {
+      const [change] = compareReferenceSnapshots(before, next, new Map(), { newlyResolved: true });
+      if (change) throw this.referenceChangeError(change, write.subject, write);
+    };
+    return Object.assign(verify, { newlyResolved: true });
   }
 
   /**
@@ -9728,10 +9767,26 @@ interface MovedDeclarations {
   names: ReadonlyMap<number, { original: TextRange; current: ReferenceLocation }>;
 }
 
-type VerifyReferenceGeneration = (
+type VerifyReferenceGeneration = ((
   snapshot: ReferenceSnapshot, catalogue: ReferenceCatalogue, documents: ReadonlyMap<string, ParsedDocument>, workspace: WorkspaceIndex,
   deployments: DeploymentIndex,
-) => void;
+) => void) & {
+  /** The write also refuses a reference of another project that starts resolving (see `strictReferenceCheck`) */
+  readonly newlyResolved?: boolean;
+};
+
+/**
+ * The refusal of a write that makes a reference resolve that did not
+ * resolve before it (ИНВ-4).
+ *
+ * @param what - The verb of the write and its subject, as the message starts
+ */
+function newlyResolvedReferenceError(field: string, what: string, change: ReferenceChange & { before: undefined }): InvalidWriteError {
+  return new InvalidWriteError(
+    field,
+    `${what} makes an existing reference resolve: the ${change.role} '${change.text}' in '${change.file}' did not resolve and would link to ${change.after.display}`,
+  );
+}
 
 type VerifyProjectEdit = (
   project: string, current: ReadonlyMap<string, ParsedDocument>, prospective: ReadonlyMap<string, ParsedDocument>,
