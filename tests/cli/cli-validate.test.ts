@@ -11,6 +11,7 @@
 import { rmSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
+import { LikeC4Workspace, type ValidationRecord } from '../../src/index.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 
 import { GHOST, validationDirectory } from '../helpers/validation-models.js';
@@ -226,5 +227,95 @@ describe('row 42: validate locates a syntax error at the end of a file', SLOW, (
     expect(JSON.parse(result.stdout)).toEqual([
       expect.objectContaining({ project: 'default', file: 'model.c4', line: 21, column: 1, origin: 'language-services', message: expect.any(String) }),
     ]);
+  });
+});
+
+// lc4m-15.76 (US-2, SC-003, ИНВ-3): the US-1 family through the CLI — `provider`, the consumer `app`, `other`.
+const FAMILY_SPEC = 'specification {\n  element system\n  deploymentNode zone\n}\n';
+const familyFiles = (deployment: string, prod: string, appModel = '', otherModel = ''): Record<string, string> => ({
+  'provider/likec4.config.json': '{"name":"provider"}',
+  'provider/model.c4': FAMILY_SPEC + 'model {\n  remote = system {\n    leaf = system\n    mid = system {\n      leaf = system\n    }\n  }\n}\n',
+  'app/likec4.config.json': '{"name":"app"}',
+  'app/model.c4': "import remote from 'provider'\n" + FAMILY_SPEC + `model {\n  local = system\n${appModel}}\n`
+    + `deployment {\n  prod = zone {\n${prod}    deep = instanceOf remote.mid\n  }\n  origin = zone\n${deployment}}\n`,
+  'other/likec4.config.json': '{"name":"other"}',
+  'other/model.c4': `specification {\n  element system\n}\nmodel {\n  isolated = system\n${otherModel}}\n`,
+});
+const REPLICA = '    replica = instanceOf remote\n';
+
+/** The SDK records of `files` for `project` (the whole workspace when omitted). */
+async function sdkRecords(files: Record<string, string>, project: string | undefined, layout: boolean) {
+  const configs = Object.fromEntries(Object.entries(files).filter(([file]) => file.endsWith('likec4.config.json')));
+  const sources = Object.fromEntries(Object.entries(files).filter(([file]) => !file.endsWith('likec4.config.json')));
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: sources, configs });
+  return workspace.validateModel({ ...(project !== undefined && { project }), layout });
+}
+
+/** The text line of a record: language records with their position, `views` records without one. */
+const recordLine = (record: ValidationRecord): string =>
+  record.file === undefined ? `[${record.project}] ${record.message}` : `[${record.project}] ${record.file}:${record.line}:${record.column}: ${record.message}`;
+
+/** `validate` of `dir` in `scope` with and without `--json` prints exactly `records`, exit code by their presence. */
+async function expectValidateOutput(dir: string, scope: string[], layoutFlags: string[], records: ValidationRecord[]): Promise<void> {
+  const json = await run('validate', '--dir', dir, ...scope, ...layoutFlags, '--json');
+  expect([json.code, json.stderr]).toEqual([records.length > 0 ? 1 : 0, '']);
+  expect(JSON.parse(json.stdout)).toEqual(records);
+  const text = await run('validate', '--dir', dir, ...scope, ...layoutFlags);
+  if (records.length === 0) {
+    expect([text.code, text.stderr]).toEqual([0, '']);
+    expect(text.stdout).toMatch(/^All files are valid \(\d+ file\(s\) checked\)\n$/);
+  } else {
+    expect([text.code, text.stdout]).toEqual([1, '']);
+    expect(text.stderr).toBe(records.map((record) => `${recordLine(record)}\n`).join(''));
+  }
+}
+
+describe('lc4m-15.76: validate on an affected relationship through an instance (SC-003)', SLOW, () => {
+  it.each([
+    ['target at the top level', familyFiles('  origin -> prod.replica.leaf\n', REPLICA)],
+    ['source in the body of the instance', familyFiles('', '    replica = instanceOf remote {\n      replica.leaf -> origin\n    }\n')],
+  ])('%s: one unlocated views line of app with layout, nothing without', async (_name, files) => {
+    const dir = validationDirectory(files);
+    try {
+      for (const project of ['app', undefined]) {
+        const scope = project === undefined ? [] : ['--project', project];
+        const records = await sdkRecords(files, project, true);
+        expect(records).toEqual([{ origin: 'views', project: 'app', message: expect.any(String) }]);
+        await expectValidateOutput(dir, scope, [], records);
+        const text = await run('validate', '--dir', dir, ...scope);
+        expect(text.stderr).not.toMatch(/^\[app\] [^:]+\.c4:\d+:\d+:/);
+        await expectValidateOutput(dir, scope, ['--no-layout'], []);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['a language error of the third project', familyFiles('  origin -> prod.replica.leaf\n', REPLICA, '', '  bad = missingKind\n')],
+    ['a language error of the consumer', familyFiles('  origin -> prod.replica.leaf\n', REPLICA, '  bad = missingKind\n')],
+  ])('%s: each scope prints its filtered, ordered records', async (_name, files) => {
+    const dir = validationDirectory(files);
+    try {
+      for (const project of ['app', 'other', undefined]) {
+        const scope = project === undefined ? [] : ['--project', project];
+        for (const layout of [true, false]) {
+          const records = await sdkRecords(files, project, layout);
+          await expectValidateOutput(dir, scope, layout ? [] : ['--no-layout'], records);
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('an empty scope exits 0: --project app --no-layout with the language error in the third project', async () => {
+    const files = familyFiles('  origin -> prod.replica.leaf\n', REPLICA, '', '  bad = missingKind\n');
+    const dir = validationDirectory(files);
+    try {
+      expect(await run('validate', '--dir', dir, '--project', 'app', '--no-layout', '--json')).toEqual({ code: 0, stdout: '[]\n', stderr: '' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

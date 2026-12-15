@@ -125,3 +125,43 @@ describe('generated-view read commands (R065)', SLOW, () => {
     expect(result.files).toEqual(files);
   });
 });
+
+// lc4m-15.76 (US-3, SC-004): the reads of the consumer `app` with an affected deployment relationship through an
+// instance refuse; the provider in the same directory reads; the same missing id is absent there.
+describe('lc4m-15.76: read commands beside an affected relationship through an instance (SC-004)', SLOW, () => {
+  const DZ = 'specification {\n  element system\n  deploymentNode zone\n}\n';
+  const FILES: Files = {
+    'provider/likec4.config.json': '{"name":"provider"}',
+    'provider/p.c4': DZ + 'model {\n  remote = system {\n    leaf = system\n    mid = system {\n      leaf = system\n    }\n  }\n}\n',
+    'app/likec4.config.json': '{"name":"app"}',
+    'app/m.c4': "import remote from 'provider'\n" + DZ + 'model {\n  local = system\n}\n'
+      + 'deployment {\n  prod = zone {\n    replica = instanceOf remote\n    deep = instanceOf remote.mid\n  }\n  origin = zone\n  origin -> prod.replica.leaf\n}\n',
+  };
+
+  it('app: list, index and nope print the unavailable line with the SDK detail', async () => {
+    const error = await (await sdk(FILES, 'app')).listComputedViews().then(() => undefined, (rejection: unknown) => rejection);
+    expect(error).toBeInstanceOf(GeneratedViewsUnavailableError);
+    const { detail } = error as GeneratedViewsUnavailableError;
+    for (const [command, flags] of [['list-computed-views', []], ['get-computed-view', ['--id', 'index']], ['get-computed-view', ['--id', 'nope']]] as const) {
+      const result = await read(FILES, command, flags, 'app');
+      expect([result.code, result.stdout, result.stderr]).toEqual([1, '', `Error: [generated-views-unavailable] ${detail}\n`]);
+      expect(result.files).toEqual(FILES);
+    }
+  });
+
+  it('provider: list and index print the SDK values, nope is absent without the unavailable reason', async () => {
+    const provider = await sdk(FILES, 'provider');
+    const list = await read(FILES, 'list-computed-views', ['--json'], 'provider');
+    expect([list.code, list.stderr]).toEqual([0, '']);
+    expect(JSON.parse(list.stdout)).toEqual(await provider.listComputedViews());
+    const index = await read(FILES, 'get-computed-view', ['--id', 'index', '--json'], 'provider');
+    expect([index.code, index.stderr]).toEqual([0, '']);
+    const value = await provider.getComputedView('index');
+    expect(value).not.toBeNull();
+    expect(JSON.parse(index.stdout)).toEqual(value);
+    const nope = await read(FILES, 'get-computed-view', ['--id', 'nope'], 'provider');
+    expect([nope.code, nope.stdout]).toEqual([1, '']);
+    expect(nope.stderr).not.toContain('[generated-views-unavailable]');
+    for (const result of [list, index, nope]) expect(result.files).toEqual(FILES);
+  });
+});

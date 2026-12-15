@@ -7,7 +7,7 @@ import type { LikeC4Model } from '@likec4/core/model';
 import { isLikeC4Builtin } from '@likec4/language-server/likec4lib';
 import { AstUtils, type AstNode, type LangiumDocument, type Reference } from 'langium';
 import { afterEach, expect, it, vi } from 'vitest';
-import { LikeC4Workspace, WorkspaceProjectError } from '../../src/index.js';
+import { LikeC4Workspace, WorkspaceProjectError, type ValidationRecord } from '../../src/index.js';
 import { expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 type Services = ReturnType<typeof import('@likec4/language-server/module').createLanguageServices>;
@@ -15,6 +15,7 @@ const probe = vi.hoisted(() => ({
   built: undefined as ((services: Services) => void) | undefined,
   layout: undefined as ((project: string | undefined, model: LikeC4Model.Computed) => void) | undefined,
   layoutResult: undefined as ((project: string | undefined, viewIds: string[]) => void) | undefined,
+  layoutFailure: undefined as ((project: string | undefined, error: unknown) => void) | undefined,
 }));
 
 vi.mock('@likec4/language-server/module', async importOriginal => {
@@ -39,7 +40,13 @@ vi.mock('@likec4/language-server/module', async importOriginal => {
       const diagrams = language.diagrams.bind(language);
       language.diagrams = async (project, token) => {
         if (probe.layout) probe.layout(project, await language.computedModel(project, token));
-        const result = await diagrams(project, token);
+        let result: Awaited<ReturnType<typeof diagrams>>;
+        try {
+          result = await diagrams(project, token);
+        } catch (error) {
+          probe.layoutFailure?.(project, error);
+          throw error;
+        }
         probe.layoutResult?.(project, result.map(diagram => diagram.id));
         return result;
       };
@@ -52,6 +59,7 @@ afterEach(() => {
   probe.built = undefined;
   probe.layout = undefined;
   probe.layoutResult = undefined;
+  probe.layoutFailure = undefined;
 });
 
 type Files = Record<string, string>;
@@ -535,4 +543,189 @@ views { deployment view deployOverview { include * } }`,
     syncBuiltinESMExports();
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// lc4m-15.76 (US-1, SC-001, SC-002, ИНВ-1, ИНВ-3, D2): a kept deployment relationship that steps through a local
+// instance into a descendant of an imported element; `provider`, the consumer `app` and the independent `other`.
+
+const FAMILY_SPEC = (kinds = '') => `specification {\n  element system\n  deploymentNode zone\n${kinds}}\n`;
+const FAMILY_PROVIDER = FAMILY_SPEC() + 'model {\n  remote = system {\n    leaf = system\n    mid = system {\n      leaf = system\n    }\n  }\n}\n'
+  + 'views {\n  view providerOverview {\n    include *\n  }\n}\n';
+const FAMILY_AFFECTED = '  origin -> prod.replica.leaf\n';
+
+interface FamilySource {
+  /** Lines at the top level of the `deployment` block */
+  top?: string;
+  /** Lines in the body of the node `prod` */
+  prod?: string;
+  /** One line in the body of the instance `prod.replica` */
+  replica?: string;
+  /** Text after the `deployment` block */
+  after?: string;
+  /** Lines added to the consumer's `model` block */
+  model?: string;
+  /** Lines added to the consumer's specification */
+  kinds?: string;
+  /** Declare `prod.deep = instanceOf remote.mid` (default true) */
+  deep?: boolean;
+}
+
+/** A consumer: imports `remote`, `prod` hosts instances of `remote` and `remote.mid`, `origin` is a plain zone; its authored view is `<project>Overview`. */
+function familyConsumer(project: string, { top = '', prod = '', replica, after = '', model = '', kinds = '', deep = true }: FamilySource): string {
+  return "import remote from 'provider'\n" + FAMILY_SPEC(kinds) + `model {\n  local = system\n${model}}\n`
+    + 'deployment {\n  prod = zone {\n    replica = instanceOf remote' + (replica === undefined ? '' : ` {\n      ${replica}\n    }`) + '\n'
+    + (deep ? '    deep = instanceOf remote.mid\n' : '') + prod + '  }\n  origin = zone\n' + top + '}\n' + after
+    + `views {\n  view ${project}Overview {\n    include *\n  }\n}\n`;
+}
+
+/** The family workspace: `provider`, the consumers (`app` unless named), and `other` with `otherModel` lines. */
+function family(source: FamilySource, options: { consumers?: string[]; otherModel?: string } = {}) {
+  const { consumers = ['app'], otherModel = '' } = options;
+  const files: Files = {
+    'provider/model.c4': FAMILY_PROVIDER,
+    'other/model.c4': `specification {\n  element system\n}\nmodel {\n  isolated = system\n${otherModel}}\nviews {\n  view otherOverview {\n    include *\n  }\n}\n`,
+  };
+  const configs: Files = { 'provider/likec4.config.json': '{name:"provider"}', 'other/likec4.config.json': '{name:"other"}' };
+  for (const consumer of consumers) {
+    files[`${consumer}/model.c4`] = familyConsumer(consumer, source);
+    configs[`${consumer}/likec4.config.json`] = `{name:"${consumer}"}`;
+  }
+  return input(files, configs);
+}
+
+/** The records of `run`, the message of each project's failed `diagrams`, and the result of each completed one. */
+async function observe(run: () => Promise<ValidationRecord[]>) {
+  const failures = new Map<string | undefined, string>();
+  const results: Array<[string | undefined, string[]]> = [];
+  probe.layoutFailure = (project, error) => failures.set(project, error instanceof Error ? error.message : String(error));
+  probe.layoutResult = (project, viewIds) => results.push([project, viewIds]);
+  try {
+    return { records: await run(), failures, results };
+  } finally {
+    probe.layoutFailure = undefined;
+    probe.layoutResult = undefined;
+  }
+}
+
+/** The one unlocated `views` record of `project`, with the message of its failed `diagrams`. */
+function viewsRecord(project: string, failures: Map<string | undefined, string>): ValidationRecord {
+  expect(failures.get(project), project).toEqual(expect.any(String));
+  return { origin: 'views', project, message: failures.get(project)! };
+}
+
+/** A language record of `project` in `file`, with a position. */
+const languageRecord = (project: string, file: string) =>
+  ({ origin: 'language-services', project, file, line: expect.any(Number), column: expect.any(Number), message: expect.any(String) });
+
+const AFFECTED_CASES: Array<[string, FamilySource]> = [
+  ['as target at the top level, instance of the imported root', { top: FAMILY_AFFECTED }],
+  ['as source at the top level, instance of the imported root', { top: '  prod.replica.leaf -> origin\n' }],
+  ['as target, instance of an imported descendant', { top: '  origin -> prod.deep.leaf\n' }],
+  ['as source, instance of an imported descendant', { top: '  prod.deep.leaf -> origin\n' }],
+  ['in the body of a node', { prod: '    origin -> replica.leaf\n' }],
+  ['in the body of the instance', { replica: 'origin -> replica.leaf' }],
+  ['in the body of an extend', { after: 'deployment {\n  extend prod {\n    origin -> prod.replica.leaf\n  }\n}\n' }],
+  ['twice in one project', { top: '  origin -> prod.replica.leaf\n  prod.deep.leaf -> origin\n' }],
+];
+
+it.each(AFFECTED_CASES)('lc4m-15.76 V04 records: an affected relationship %s', async (_name, source) => {
+  const workspace = await family(source);
+  const app = workspace.bind('app');
+  expect(await app.validateModel({ layout: false })).toEqual([]);
+  expect(await workspace.validateModel({ project: 'app', layout: false })).toEqual([]);
+  expect(await workspace.validateModel({ layout: false })).toEqual([]);
+  for (const run of [() => app.validateModel(), () => workspace.validateModel({ project: 'app' }), () => workspace.validateModel()]) {
+    const { records, failures } = await observe(run);
+    expect(records).toEqual([viewsRecord('app', failures)]);
+  }
+  expect(await workspace.validateModel({ project: 'provider' })).toEqual([]);
+  expect(await workspace.validateModel({ project: 'other' })).toEqual([]);
+});
+
+it('lc4m-15.76 V04 layout: every healthy project is laid out, exactly the selected ones', async () => {
+  const workspace = await family({ top: FAMILY_AFFECTED });
+  const whole = await observe(() => workspace.validateModel());
+  expect(whole.results.map(([project]) => project).sort()).toEqual(['default', 'other', 'provider']);
+  expect(whole.results).toEqual(expect.arrayContaining([
+    ['provider', expect.arrayContaining(['providerOverview'])],
+    ['other', expect.arrayContaining(['otherOverview'])],
+    ['default', []],
+  ]));
+  expect([...whole.failures.keys()]).toEqual(['app']);
+
+  const app = await observe(() => workspace.validateModel({ project: 'app' }));
+  expect(app.results).toEqual([]);
+  expect([...app.failures.keys()]).toEqual(['app']);
+  const other = await observe(() => workspace.validateModel({ project: 'other' }));
+  expect(other.results).toEqual([['other', expect.arrayContaining(['otherOverview'])]]);
+  expect(other.failures.size).toBe(0);
+  const none = await observe(() => workspace.validateModel({ layout: false }));
+  expect(none.results).toEqual([]);
+  expect(none.failures.size).toBe(0);
+});
+
+it('lc4m-15.76 V04 layout: two affected projects give one views record each, the healthy projects are laid out', async () => {
+  const workspace = await family({ top: FAMILY_AFFECTED }, { consumers: ['app', 'second'] });
+  const { records, failures, results } = await observe(() => workspace.validateModel());
+  expect(records).toHaveLength(2);
+  expect(records).toEqual(expect.arrayContaining([viewsRecord('app', failures), viewsRecord('second', failures)]));
+  expect(results.map(([project]) => project).sort()).toEqual(['default', 'other', 'provider']);
+  expect(results).toEqual(expect.arrayContaining([
+    ['provider', expect.arrayContaining(['providerOverview'])],
+    ['other', expect.arrayContaining(['otherOverview'])],
+    ['default', []],
+  ]));
+});
+
+it.each<[string, FamilySource]>([
+  ['to the instance of the imported root', { top: '  origin -> prod.replica\n' }],
+  ['to the instance of an imported descendant', { top: '  origin -> prod.deep\n' }],
+  ['to a descendant of a local element through an instance', { model: '  svc = system {\n    part = system\n  }\n', prod: '    box = instanceOf svc\n', top: '  origin -> prod.box.part\n' }],
+  ['through an instance of a local root that shadows the import', { model: '  remote = system {\n    leaf = system\n  }\n', deep: false, top: FAMILY_AFFECTED }],
+])('lc4m-15.76 V04 control: a relationship %s gives no record and lays out app', async (_name, source) => {
+  const workspace = await family(source);
+  expect(await workspace.validateModel({ project: 'app', layout: false })).toEqual([]);
+  const { records, failures, results } = await observe(() => workspace.validateModel({ project: 'app' }));
+  expect(records).toEqual([]);
+  expect(failures.size).toBe(0);
+  expect(results).toEqual([['app', expect.arrayContaining(['appOverview'])]]);
+});
+
+it.each([
+  ['source', '  ghost = cache\n  ghost -> prod.replica.leaf\n'],
+  ['target', '  ghost = cache\n  prod.replica.leaf -> ghost\n'],
+])('lc4m-15.76 V04: an end in a node of an undeclared kind as %s gives the kind record alone until addKind declares it', async (_role, top) => {
+  const workspace = await family({ top });
+  const app = workspace.bind('app');
+  const kind = languageRecord('app', 'app/model.c4');
+  expect(await app.validateModel({ layout: false })).toEqual([kind]);
+  const before = await observe(() => app.validateModel());
+  expect(before.records).toEqual([kind]);
+  expect(before.failures.size).toBe(0);
+
+  app.addKind('deploymentNode', 'cache', { file: 'app/model.c4' });
+  expect(await app.validateModel({ layout: false })).toEqual([]);
+  const after = await observe(() => app.validateModel());
+  expect(after.records).toEqual([viewsRecord('app', after.failures)]);
+});
+
+it('lc4m-15.76 V04 mixed: a language error of the third project is filtered per selection, language records first', async () => {
+  const workspace = await family({ top: FAMILY_AFFECTED }, { otherModel: '  bad = missingKind\n' });
+  const language = languageRecord('other', 'other/model.c4');
+  expect(await workspace.validateModel({ project: 'app', layout: false })).toEqual([]);
+  expect(await workspace.validateModel({ project: 'other', layout: false })).toEqual([language]);
+  expect(await workspace.validateModel({ layout: false })).toEqual([language]);
+  const app = await observe(() => workspace.validateModel({ project: 'app' }));
+  expect(app.records).toEqual([viewsRecord('app', app.failures)]);
+  expect(await workspace.validateModel({ project: 'other' })).toEqual([language]);
+  const whole = await observe(() => workspace.validateModel());
+  expect(whole.records).toEqual([language, viewsRecord('app', whole.failures)]);
+});
+
+it('lc4m-15.76 V04 mixed: a language error of the consumer is reported with and without layout', async () => {
+  const workspace = await family({ top: FAMILY_AFFECTED, model: '  bad = missingKind\n' });
+  const language = languageRecord('app', 'app/model.c4');
+  expect(await workspace.validateModel({ project: 'app', layout: false })).toEqual([language]);
+  const app = await observe(() => workspace.validateModel({ project: 'app' }));
+  expect(app.records).toEqual([language, viewsRecord('app', app.failures)]);
 });

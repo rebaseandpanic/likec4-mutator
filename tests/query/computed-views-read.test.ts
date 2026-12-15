@@ -307,3 +307,42 @@ describe('native failure, one error path (R064)', SLOW, () => {
     await expectNative(views, control);
   });
 });
+
+// lc4m-15.76 (US-3, SC-004): a kept deployment relationship of the consumer `app` steps through a local instance
+// into a descendant of an imported element; `provider` and the healthy `other` read as before.
+describe('lc4m-15.76: reads beside an affected relationship through an instance (SC-004)', SLOW, () => {
+  const DZ = 'specification {\n  element system\n  deploymentNode zone\n}\n';
+  const REMOTE = DZ + 'model {\n  remote = system {\n    leaf = system\n    mid = system {\n      leaf = system\n    }\n  }\n}\n';
+  const consumer = (top: string, replica = '') => "import remote from 'provider'\n" + DZ + 'model {\n  local = system\n}\n'
+    + `deployment {\n  prod = zone {\n    replica = instanceOf remote${replica === '' ? '' : ` {\n      ${replica}\n    }`}\n    deep = instanceOf remote.mid\n  }\n  origin = zone\n${top}}\n`;
+
+  it.each([
+    ['target at the top level, instance of the imported root', consumer('  origin -> prod.replica.leaf\n')],
+    ['source at the top level, instance of the imported root', consumer('  prod.replica.leaf -> origin\n')],
+    ['in the body of the instance', consumer('', 'origin -> replica.leaf')],
+    ['target at the top level, instance of an imported descendant', consumer('  origin -> prod.deep.leaf\n')],
+    ['source at the top level, instance of an imported descendant', consumer('  prod.deep.leaf -> origin\n')],
+  ])('%s: app is unavailable with the native message, provider and other read', async (_name, source) => {
+    const { loaded, files, oracle } = await workspace([
+      { name: 'provider', files: { 'p.c4': REMOTE } },
+      { name: 'app', files: { 'm.c4': source } },
+      { name: 'other', files: { 'o.c4': S } },
+    ]);
+    const native = await nativeGeneratedViews(files, oracle('app'));
+    expect(native.kind).toBe('failed');
+    const app = loaded.bind('app');
+    for (const read of [() => app.listComputedViews(), () => app.getComputedView('index'), () => app.getComputedView('nope')]) {
+      const error = await read().then(() => undefined, (rejection: unknown) => rejection);
+      expect(error).toBeInstanceOf(GeneratedViewsUnavailableError);
+      expect(error).toMatchObject({ reason: 'generated-views-unavailable', detail: native.kind === 'failed' ? native.message : undefined });
+      expect(error).not.toHaveProperty('field');
+    }
+
+    const provider = loaded.bind('provider');
+    const views = await provider.listComputedViews();
+    expect(views).toEqual([INDEX]);
+    await expectNative(views, files, oracle('provider'));
+    expect(await provider.getComputedView('index')).toEqual(INDEX);
+    expect(await loaded.bind('other').getComputedView('nope')).toBeNull();
+  });
+});
