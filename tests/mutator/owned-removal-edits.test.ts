@@ -78,6 +78,13 @@ describe('own comments of a construct (row 5)', () => {
     expect(remove(source, ['style { color red }']).result).toBe('specification {\n  // над\n  element service { }\n}\n');
   });
 
+  it('the closing brace alone on the right keeps the comment above an indented style', () => {
+    const source = 'specification {\n  element service {\n    // над\n    style { color red } }\n}\n';
+    const { result, owned } = remove(source, ['style { color red }']);
+    expect(result).toBe('specification {\n  element service {\n    // над\n    }\n}\n');
+    expect(owned).toEqual([range(source, 'style { color red }')]);
+  });
+
   it('comments directly above go; a comment behind a blank line stays', () => {
     const source = 'model {\n}\n// separated\n\n// own 1\n/* own 2 */\nviews {\n}\n';
     expect(remove(source, ['views {\n}']).result).toBe('model {\n}\n// separated\n');
@@ -193,6 +200,7 @@ describe('color properties, the signature and line endings (row 6)', () => {
 describe('several constructs of one file (row 7)', () => {
   it.each([
     { name: 'two properties on their own line', lines: ['color brand; color brand;', 'shape queue'], expected: ['shape queue'] },
+    { name: 'with a foreign trailing comment', lines: ['color brand; color brand; // note', 'shape queue'], expected: ['// note', 'shape queue'] },
     { name: 'two properties between code', lines: ['shape queue color brand; color brand; opacity 50%'], expected: ['shape queue opacity 50%'] },
   ])('adjacent "color brand;" twice: $name', ({ lines, expected }) => {
     const source = styled(...lines);
