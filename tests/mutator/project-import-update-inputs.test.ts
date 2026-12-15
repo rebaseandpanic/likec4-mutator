@@ -120,6 +120,17 @@ it('row 29 checks provider writability, unique roots and local name collisions i
   ] as const) refusal(app, selector, patch, field);
   const duplicate = await open({ [a]: "import duplicate from 'p'\n" + head });
   refusal(duplicate, selected(duplicate, a, 'duplicate'), { project: 'dups' }, 'patch.project');
+  const self = await open({ [a]: "import remote from 'app'\n" + head.replace("import remote, keep from 'p'\n", '') });
+  refusal(self, selected(self), { name: 'client' }, 'patch.name');
+  const unloaded = await open({ [a]: "import remote from 'missing'\n" + head.replace("import remote, keep from 'p'\n", '') });
+  const unresolved = selected(unloaded);
+  refusal(unloaded, unresolved, { name: 'renamed' }, 'patch.name');
+  for (const patch of [{}, { project: 'missing', name: 'remote' }]) {
+    const original = unloaded.serialize();
+    expect(unloaded.updateImport(unresolved, patch)).toEqual({ changedFiles: [] });
+    expect(unloaded.serialize()).toEqual(original);
+    expect(selected(unloaded)).toEqual(unresolved);
+  }
 });
 
 it.each([false, true])('row 30 checks membership then syntax then references (address: %s)', async useAddress => {
