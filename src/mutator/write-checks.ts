@@ -570,7 +570,7 @@ export function checkBodyIcon(icon: string | undefined, workspace?: WorkspaceInd
   checkParsedStyleValue(parsed, 'icon', icon, workspace, 'bodyIcon');
 }
 
-function validColorLiteral(literal: ParsedColorLiteral): boolean {
+export function validColorLiteral(literal: ParsedColorLiteral): boolean {
   if (literal.$type === 'HexColor') {
     const hex = String(literal.hex);
     return [3, 6, 8].includes(hex.length) && /^[a-fA-F0-9]+$/.test(hex);

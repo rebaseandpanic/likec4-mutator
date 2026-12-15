@@ -50,6 +50,24 @@ describe('color replacement (row 67)', () => {
 // icon property, tag). Only editable project files reach a rewrite, so a
 // valid project-wide replacement cannot be invalid at an individual use.
 describe('invalid replacement (row 68)', () => {
+  it.each(['#12', 'rgb(1,256,3)'])('rejects a declared color omitted from the palette for %s', literal => {
+    for (const files of [unused, used]) {
+      const m = LikeC4Mutator.fromFiles({ ...files, 'c.c4': `specification { color broken ${literal} }\n` });
+      refused(m, { replacement: 'broken' }, 'replacement', []);
+    }
+  });
+
+  it('accepts the converted value of a leading-zero HEX color', async () => {
+    const extra = { 'c.c4': 'specification { color converted #00123 }\n' };
+    const m = LikeC4Mutator.fromFiles({ ...used, ...extra });
+    expect(m.removeColor('brand', { replacement: 'converted' }).changedFiles).toEqual(['a.c4', 'b.c4']);
+    expect(m.serialize()).toEqual({ ...extra, 'a.c4': 'specification { }\n', 'b.c4': 'specification { tag hot { color converted } }\n' });
+    const model = await buildLikeC4Model(m.serialize());
+    expect(model.errors).toEqual([]);
+    expect(model.specification.customColors.converted).toBeDefined();
+    expect(model.specification.tags.hot?.color).toBe('converted');
+  });
+
   it.each([
     ['unknown', '', []], ['brand', '', []], ['constructor', 'specification { color constructor #abc }', []],
     ['twice', 'specification { color twice #123 }\nspecification { color twice #def }', [

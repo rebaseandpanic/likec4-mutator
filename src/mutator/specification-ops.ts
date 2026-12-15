@@ -1,5 +1,5 @@
 import { AstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
-import type { SpecificationDeclarationType } from '../parser/grammar.js';
+import type { ParsedColorLiteral, SpecificationDeclarationType } from '../parser/grammar.js';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
 import type { BlockAddress } from '../query/types.js';
@@ -89,6 +89,7 @@ export interface KindNode {
   kind?: { name?: string; $cstNode?: CstNodeLike };
   tag?: { name?: string; $cstNode?: CstNodeLike };
   name?: { name?: string; $cstNode?: CstNodeLike };
+  color?: ParsedColorLiteral;
   tags?: TagsNode;
   props?: KindProperty[];
 }

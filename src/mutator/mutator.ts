@@ -422,6 +422,7 @@ import {
   checkAutoLayout,
   checkBodyIcon,
   checkColorLiteral,
+  validColorLiteral,
   checkViewsFolder,
   checkElementName,
   checkFile,
@@ -2740,10 +2741,11 @@ export class LikeC4Mutator {
       if (parsed?.themeColor) return;
       if (parsed?.customColor && !isInheritedColorName(replacement)) {
         const declared = this.specificationDeclarations('color', replacement);
-        if (declared.length === 1) return;
         if (declared.length > 1) {
           this.rejectColorPlaces('replacement', `duplicate color '${replacement}'`, this.paletteLocations('color', declared));
         }
+        const literal = declared[0]?.node.color;
+        if (literal && validColorLiteral(literal)) return;
       }
     }
     throw new InvalidWriteError('replacement', 'choose another declared color or a theme token');

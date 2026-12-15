@@ -24,6 +24,22 @@ async function refused(files: Record<string, string>, flags: string[], options: 
 }
 
 describe('remove-color and apply (row 72)', () => {
+  it.each(['#12', 'rgb(1,256,3)'])('rejects an invalid declared literal %s with or without uses', async literal => {
+    for (const files of [{ 'a.c4': paletteDeclaration }, source]) {
+      await refused({ ...files, 'b.c4': `specification { color broken ${literal} }\n` },
+        ['--replacement', 'broken'], { replacement: 'broken' }, 'replacement', []);
+    }
+  });
+
+  it('accepts the converted leading-zero replacement without rewriting its literal', async () => {
+    const extra = { 'b.c4': 'specification { color converted #00123 }\n' };
+    const files = { ...source, ...extra };
+    const after = { ...extra, 'a.c4': 'specification { }\nviews { view v { style * { color converted iconColor converted } } }\n' };
+    const cli = await run(files, { command, flags: [...name, '--replacement', 'converted'] });
+    const batch = await run(files, { mutations: [{ ...remove, replacement: 'converted' }] });
+    for (const r of [cli, batch]) expect([r.code, r.files]).toEqual([0, after]);
+  });
+
   it.each([
     { flags: ['--replacement', 'red'], options: { replacement: 'red' }, expected: replaced, output: line,
       result: { changedFiles: ['a.c4'] } },
