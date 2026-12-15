@@ -104,3 +104,20 @@ it.each(incompleteDeclarations)('row 51 refuses incomplete declaration boundarie
     }
   }
 });
+
+it.each([
+  ["import b, , c from 'p'\n", undefined],
+  ["model { broken = }\nimport b from 'p'\n", 'INVALID_EDIT_SYNTAX'],
+  ["import b from 'p']\n", 'INVALID_EDIT_SYNTAX'],
+] as const)('row 51 distinguishes import recovery from diagnostics outside the declaration, case %#', async (source, code) => {
+  const app = await open(source);
+  const address = occurrence(app, 'b');
+  for (const patch of [{ name: 'renamed' }, { project: 'q' }]) {
+    let error: unknown;
+    try { app.updateImport({ address }, patch); } catch (cause) { error = cause; }
+    expect(error).toBeInstanceOf(InvalidWriteError);
+    expect(error).toMatchObject({ field: 'address' });
+    expect((error as InvalidWriteError).cause).toEqual(code === undefined ? undefined : expect.objectContaining({ code }));
+    expect(app.serialize()).toEqual({ ...providers, [file]: source });
+  }
+});
