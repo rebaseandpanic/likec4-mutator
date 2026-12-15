@@ -454,8 +454,10 @@ model's deployment elements) the project's model cannot be computed:
   are reported alone;
 - with layout, the affected project gets one unlocated record
   (`origin: 'views'`, its `project`, no `file` or position) with LikeC4's message,
-  for the exact project and for the whole workspace; the other projects are
-  computed and laid out;
+  however many such relationships it has;
+- an exact selection computes only the selected project; a check of the whole
+  workspace also computes and lays out the other projects, which report only
+  their own records;
 - CLI `validate` prints that record as a line with the project prefix and
   without a file position, and exits 1.
 
