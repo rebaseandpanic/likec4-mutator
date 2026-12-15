@@ -137,6 +137,28 @@ it.each([false, true])('row 19 refuses a view binding shifting to a different oc
   denied(await bind(files), { project: 'q' }, 'patch.project', { ...site, column: site.column + 'include '.length });
 });
 
+it('row 19 refuses activation of a dangling view reference through a local root', async () => {
+  const files = {
+    ...sources,
+    [a]: sources[a] + 'model { api = service { leaf = service } }\nviews { view page of remote { include api.leaf } }\n',
+    [p]: specification + 'model { remote = service { api = service } }\n',
+    [q]: specification + 'model { remote = service }\n',
+  };
+  const proposed = { ...files, [a]: files[a].replace(importP, importQ) };
+  const reference = (entries: Awaited<ReturnType<typeof native>>) =>
+    entries.filter(ref => ref.file === a && ref.role === 'predicate-item' && ref.text === 'api.leaf');
+  const before = reference(await native(files));
+  const after = reference(await native(proposed));
+  expect(before).toHaveLength(1);
+  expect(before[0]?.target).toBeNull();
+  expect(after).toHaveLength(1);
+  expect(after[0]).toMatchObject({
+    target: { model: 'api.leaf' }, declaration: { file: a, offset: proposed[a].indexOf('leaf = service') },
+  });
+  expect(after[0]?.importSite).toBeUndefined();
+  denied(await bind(files), { project: 'q' }, 'patch.project', location(files, a, 'api.leaf'));
+});
+
 it.each(["import remote from 'missing'", "import unknown from 'p'"])('row 19 replaces an unresolved occurrence, case %#', async declaration => {
   const app = await bind({ ...sources, [a]: declaration + '\n' + appModel });
   const item = app.listImports()[0]!.items[0]!;
