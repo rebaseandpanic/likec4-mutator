@@ -1,0 +1,2 @@
+<!-- выдержка -->
+- **Тестирование.** unit включён: `progon likec4-mutator unit`, узкий `progon likec4-mutator unit -- <файл>`. `npm run lint` проверяет типы исходников, скриптов и `tests/types`, а также таблицу покрытия; поведенческие тесты SDK и CLI (`tests/workspace`, `tests/query`, `tests/mutator`, `tests/cli`) проверяет unit. integration, e2e и smoke не предусмотрены. mutation: StrykerJS через Progon в финале на диффе `src/` от d9a3e11. Тест-план ляжет на unit (SDK и CLI через программу) и lint.
