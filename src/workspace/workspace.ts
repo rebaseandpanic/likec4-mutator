@@ -1,7 +1,14 @@
 import { LikeC4Mutator } from '../mutator/mutator.js';
 import { checkProjectWorkspace, type ProjectValidationOptions, type ValidationRecord } from '../validation/likec4-check.js';
 import type { EffectiveProjectConfig } from './config.js';
-import { discoverDirectory, discoverSupplied, type DirectoryWorkspaceInputs, type DiscoveredWorkspace, type SuppliedWorkspaceInput } from './discovery.js';
+import {
+  discoverDirectory,
+  discoverSupplied,
+  type DirectoryWorkspaceInputs,
+  type DiscoveredWorkspace,
+  type SuppliedWorkspaceInput,
+  type WorkspaceWarning,
+} from './discovery.js';
 import { selectWorkspaceProject } from './registry.js';
 
 const directoryInputs = new WeakMap<LikeC4Workspace, DirectoryWorkspaceInputs>();
@@ -28,6 +35,11 @@ export interface WorkspaceProject {
 export class LikeC4Workspace {
   readonly projects: readonly WorkspaceProject[];
   readonly sources: Readonly<Record<string, string>>;
+  /**
+   * Warnings from this load in LikeC4 order. Always empty for fromFiles.
+   * Computed once and unchanged by select, bind, writes or validateModel.
+   */
+  readonly warnings: readonly WorkspaceWarning[];
 
   private constructor(discovered: DiscoveredWorkspace) {
     this.projects = Object.freeze(discovered.projects.map((project): WorkspaceProject => Object.freeze({
@@ -40,6 +52,7 @@ export class LikeC4Workspace {
       editableFiles: Object.freeze([...project.editableFiles]),
     })));
     this.sources = Object.freeze(discovered.sources);
+    this.warnings = Object.freeze(discovered.warnings.map(warning => Object.freeze({ ...warning })));
   }
 
   static async fromDirectory(directory: string): Promise<LikeC4Workspace> {

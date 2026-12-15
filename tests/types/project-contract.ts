@@ -5,12 +5,26 @@ import {
   type EffectiveProjectConfig,
   type SuppliedWorkspaceInput,
   type WorkspaceProject,
+  type WorkspaceWarning,
 } from '../../src/index.js';
 
 export async function workspaceContract(input: SuppliedWorkspaceInput): Promise<void> {
   const supplied = await LikeC4Workspace.fromFiles(input);
   const directory = await LikeC4Workspace.fromDirectory('architecture');
   const inventory: readonly WorkspaceProject[] = supplied.projects;
+  const suppliedWarnings: readonly WorkspaceWarning[] = supplied.warnings;
+  const directoryWarnings: readonly WorkspaceWarning[] = directory.warnings;
+  const record: WorkspaceWarning = directory.warnings[0];
+  const code: 'include-file-threshold' = record.code;
+  const warningProject: string = record.project;
+  const configFile: string = record.configFile;
+  const includeIndex: number = record.includeIndex;
+  const includePath: string = record.includePath;
+  const includeDirectory: string = record.includeDirectory;
+  const fileCount: number = record.fileCount;
+  const fileThreshold: number = record.fileThreshold;
+  void [suppliedWarnings, directoryWarnings, code, warningProject, configFile, includeIndex, includePath,
+    includeDirectory, fileCount, fileThreshold];
   const project: WorkspaceProject = directory.select('default');
   const id: string = project.id;
   const config: EffectiveProjectConfig = project.config;
@@ -36,6 +50,12 @@ export async function workspaceContract(input: SuppliedWorkspaceInput): Promise<
   supplied.bind(1);
   // @ts-expect-error Inventory is immutable.
   supplied.projects.push(project);
+  // @ts-expect-error Warnings cannot be appended.
+  supplied.warnings.push(record);
+  // @ts-expect-error The load's warning list cannot be replaced.
+  supplied.warnings = [];
+  // @ts-expect-error Individual warning fields are immutable.
+  supplied.warnings[0].fileCount = 1;
   // @ts-expect-error A nested include list is immutable.
   config.include?.paths.push('other');
   // @ts-expect-error The exclusion list is immutable.

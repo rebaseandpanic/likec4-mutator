@@ -116,7 +116,7 @@ export {
 } from './mutator/write-checks.js';
 export { LikeC4Workspace, type WorkspaceProject } from './workspace/workspace.js';
 export { WorkspaceConfigError, type EffectiveProjectConfig } from './workspace/config.js';
-export type { SuppliedWorkspaceInput } from './workspace/discovery.js';
+export type { SuppliedWorkspaceInput, WorkspaceWarning } from './workspace/discovery.js';
 export { WorkspacePathError } from './workspace/paths.js';
 export { WorkspaceProjectError } from './workspace/registry.js';
 export type { SourceAddress } from './workspace/source-address.js';

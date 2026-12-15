@@ -13,6 +13,15 @@ import { compareWorkspaceKeys, type WorkspaceCandidate } from './paths.js';
 
 const compareConfigPaths = compareNaturalHierarchically('/', true);
 
+function folderKey(root: WorkspaceCandidate): string {
+  const path = URI.file(root.physicalPath).path;
+  return path.endsWith('/') ? path.slice(0, -1) || '/' : path;
+}
+
+export function compareProjectFolders(a: WorkspaceCandidate, b: WorkspaceCandidate): number {
+  return compareConfigPaths(folderKey(a), folderKey(b));
+}
+
 export interface WorkspaceDirectory extends WorkspaceCandidate {
   readonly missing?: true;
 }
@@ -23,7 +32,9 @@ export interface RegisteredProject {
   readonly file?: string;
   readonly config: EffectiveProjectConfig;
   readonly includeRoots: readonly WorkspaceDirectory[];
+  readonly includePaths: readonly string[];
   readonly includeDepth: number;
+  readonly includeThreshold: number;
   excludes(physicalPath: string): boolean;
 }
 
@@ -97,7 +108,9 @@ export async function registerWorkspaceProjects(
         file,
         config,
         includeRoots,
+        includePaths: include.paths,
         includeDepth: result.includeConfig.maxDepth,
+        includeThreshold: result.includeConfig.fileThreshold,
         excludes: physicalPath => manager.isExcluded(result.id, URI.file(physicalPath)),
       });
     }
@@ -108,7 +121,9 @@ export async function registerWorkspaceProjects(
       root: workspace,
       config: effectiveProjectConfig(implicit.config),
       includeRoots: [],
+      includePaths: [],
       includeDepth: implicit.includeConfig.maxDepth,
+      includeThreshold: implicit.includeConfig.fileThreshold,
       excludes: physicalPath => manager.isExcluded(implicit.id, URI.file(physicalPath)),
     });
     return registered;

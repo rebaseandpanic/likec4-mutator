@@ -13,7 +13,13 @@ import {
   WorkspacePaths,
   type WorkspaceCandidate,
 } from './paths.js';
-import { includeError, registerWorkspaceProjects, type RegisteredProject, type WorkspaceDirectory } from './registry.js';
+import {
+  compareProjectFolders,
+  includeError,
+  registerWorkspaceProjects,
+  type RegisteredProject,
+  type WorkspaceDirectory,
+} from './registry.js';
 
 const compareSourceKeys = compareNaturalHierarchically('/');
 
@@ -30,7 +36,28 @@ export interface ProjectMembership extends RegisteredProject {
   readonly editableFiles: readonly string[];
 }
 
+/** An include directory exceeded its project's file threshold during discovery. */
+export interface WorkspaceWarning {
+  /** Machine-readable warning code. */
+  readonly code: 'include-file-threshold';
+  /** Exact project ID, including any suffix assigned by LikeC4. */
+  readonly project: string;
+  /** Workspace-relative path of the project configuration. */
+  readonly configFile: string;
+  /** Zero-based position in include.paths. */
+  readonly includeIndex: number;
+  /** Path as written in the configuration, without normalization. */
+  readonly includePath: string;
+  /** Workspace-relative include directory, or the empty string for the root. */
+  readonly includeDirectory: string;
+  /** LikeC4 files found by this walk, before exclusions and membership checks. */
+  readonly fileCount: number;
+  /** Effective include.fileThreshold for this project. */
+  readonly fileThreshold: number;
+}
+
 export interface DiscoveredWorkspace {
+  readonly warnings: readonly WorkspaceWarning[];
   readonly projects: readonly ProjectMembership[];
   readonly sources: Readonly<Record<string, string>>;
   readonly candidates: readonly WorkspaceCandidate[];
@@ -157,6 +184,7 @@ export async function discoverSupplied(input: SuppliedWorkspaceInput): Promise<D
 async function discover(input: DiscoveryInput): Promise<DiscoveredWorkspace> {
   const configs = loadProjectConfigs(input);
   const projects = await registerWorkspaceProjects(configs, input.root, input.locateDirectory);
+  const warnings: { root: WorkspaceCandidate; warning: WorkspaceWarning }[] = [];
   const candidates = new Map<string, WorkspaceCandidate>();
   for (const candidate of input.candidates) {
     if (isLikeC4Source(candidate.key)) addWorkspaceCandidate(candidates, candidate);
@@ -174,9 +202,25 @@ async function discover(input: DiscoveryInput): Promise<DiscoveredWorkspace> {
       for (const candidate of included) {
         addWorkspaceCandidate(candidates, candidate);
       }
+      if (included.length > project.includeThreshold) {
+        warnings.push({
+          root: project.root,
+          warning: {
+            code: 'include-file-threshold',
+            project: project.id,
+            configFile: project.file,
+            includeIndex: index,
+            includePath: project.includePaths[index],
+            includeDirectory: root.key,
+            fileCount: included.length,
+            fileThreshold: project.includeThreshold,
+          },
+        });
+      }
     }
   }
 
+  warnings.sort((a, b) => compareProjectFolders(a.root, b.root));
   const membership = projects.map(project => ({ ...project, files: [] as string[], editableFiles: [] as string[] }));
   const named = membership.slice(0, -1);
   const implicit = membership.at(-1)!;
@@ -203,6 +247,7 @@ async function discover(input: DiscoveryInput): Promise<DiscoveredWorkspace> {
 
   return {
     projects: membership,
+    warnings: warnings.map(entry => entry.warning),
     candidates: loaded,
     sources: Object.fromEntries(loaded.map(candidate => [candidate.key, input.read(candidate)])),
   };
