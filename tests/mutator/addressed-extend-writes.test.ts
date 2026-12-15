@@ -4,7 +4,7 @@ import { expectRelationshipsAgreeWithLikeC4 } from '../helpers/likec4-model.js';
 
 const file = 'app/m.c4';
 const block = { file, index: 1 };
-const spec = 'specification { element service relationship calls deploymentNode zone tag old tag next tag spare }\n';
+const spec = 'specification { element service relationship calls { color green; line solid; head diamond } deploymentNode zone tag old tag next tag spare }\n';
 const model = 'model {\n  a = service\n  b = service\n  a -[calls]-> b\n';
 const node = 'deployment {\n  zone prod\n}\n';
 const selector = { source: 'a', target: 'b' };
