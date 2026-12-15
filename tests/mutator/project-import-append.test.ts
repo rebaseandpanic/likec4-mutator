@@ -96,6 +96,20 @@ it.each([
   });
 });
 
+it('row 3 leaves an unrelated dangling relationship unchanged', async () => {
+  const body = model + 'model { client -> missing }\n';
+  const original = { ...files, [a]: keep + '\n' + body };
+  const expected = { ...files, [a]: appended + '\n' + body };
+  for (const source of [original, expected]) {
+    const refs = (await native(source)).filter(ref => ref.file === a && ref.role === 'relationship-endpoint' && ref.text === 'missing');
+    expect(refs).toHaveLength(1);
+    expect(refs[0]?.target).toBeNull();
+  }
+  const app = await bind(original);
+  expect(app.addImport({ project: 'p', name: 'b', into: address(app) })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(expected);
+});
+
 function checkReferenceRefusal(app: LikeC4Mutator, file: string, text: string) {
   const source = app.serialize();
   const body = source[file]!;
