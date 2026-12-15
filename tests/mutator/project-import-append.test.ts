@@ -172,6 +172,7 @@ it('row 6 refuses selector conflicts on their first field without writing', asyn
     [{ name: 'keep' }, 'name'],
   ];
   for (const [patch, field] of invalid) reject(app, { ...input, ...patch }, field);
+  reject(app, Object.assign([], input), 'into');
   app.updateElement('client', { title: 'Changed' });
   reject(app, input, 'into');
   reject(LikeC4Mutator.fromFiles({ [a]: files[a] }), input, 'into');
