@@ -58,6 +58,20 @@ describe.each(['element', 'deploymentNode'] as const)('reset %s kind', type => {
     expect(bare.serialize()[file]).toBe('specification { ' + type + ' service }\n');
   });
 
+  it.each([
+    { mode: 'clear', links: [], written: '' },
+    { mode: 'replace', links: [{ url: 'https://example.org', label: 'New docs' }], written: "    link https://example.org 'New docs'\n" },
+  ])('combines title, whole style reset and $mode links before a comment (row 60)', async ({ links, written }) => {
+    const m = open(declaration(
+      "    title 'Old' style { color red } link https://example.com 'Docs' // keep\n"
+      + "    // owned\n    style { shape queue } // owned tail\n",
+    ));
+    expect(m.updateKind(type, 'service', { title: 'New', style: null, links })).toEqual({ changedFiles: [file] });
+    expect(m.serialize()[file]).toBe(declaration("    title 'New'\n    // keep\n" + written));
+    expect(detail(m).style).toBeUndefined();
+    await expectValidLikeC4(m.serialize());
+  });
+
   it('distinguishes clearing every field from resetting a block (row 60)', () => {
     const source = declaration('    style {\n      color red\n    }\n');
     const fields = open(source);

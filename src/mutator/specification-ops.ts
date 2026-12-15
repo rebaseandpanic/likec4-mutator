@@ -320,10 +320,10 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
     }
   }
   edits.push(...removalEditsForRanges(fullText, removed, { keepLineComments: true }));
-  const fixed = links ? editLinkSpans(fullText, links.existing, edits, inserts.contentStart) : edits;
   if (patch.style === null) {
     const blocks = props.flatMap(prop => prop.$type === 'ElementStyleProperty' && prop.$cstNode ? [prop.$cstNode] : []);
-    if (blocks.length) fixed.push(...ownedRemovalEdits(fullText, blocks, fixed).edits);
+    if (blocks.length) edits.push(...ownedRemovalEdits(fullText, blocks, edits).edits);
   }
-  return inserts.apply(fixed);
+  // Link edits can fold all preceding edits on the same line into a single span.
+  return inserts.apply(links ? editLinkSpans(fullText, links.existing, edits, inserts.contentStart) : edits);
 }
