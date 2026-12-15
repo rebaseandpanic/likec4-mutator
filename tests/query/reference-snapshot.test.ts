@@ -940,6 +940,54 @@ describe('references that start resolving (lc4m-15.86 row 8)', () => {
     expect(found).toMatchObject({ file: 'm.c4', role: 'relationship target', text: 'ghost', offset: kept });
   });
 
+  it('pairs equal targets at shifted sites in one file, respecting the protected site', async () => {
+    // Two other children keep the short name ambiguous outside the second scope.
+    const header = '// shifted\n';
+    const declaration = '    ghost = service\n';
+    const pre = SPEC + `model {
+  left = service { ghost = service }
+  right = service { ghost = service }
+  first = service {
+    a = service
+    a -> ghost
+  }
+  second = service {
+    b = service
+    b -> ghost
+  }
+}
+`;
+    const at = pre.indexOf('    b = service');
+    const post = header + pre.slice(0, at) + declaration + pre.slice(at);
+    const targets = async (source: string) => (await linkedCatalogueReferences({ 'm.c4': source }))
+      .filter(r => r.role === 'relationship-endpoint' && r.text === 'ghost')
+      .map(r => [r.offset, r.target]);
+    const first = pre.indexOf('ghost', pre.indexOf('a ->'));
+    const second = pre.lastIndexOf('ghost');
+    expect(await targets(pre)).toEqual([[first, null], [second, null]]);
+    expect(await targets(post)).toEqual([
+      [first + header.length, null],
+      [second + header.length + declaration.length, { model: 'second.ghost' }],
+    ]);
+
+    const before = snapshot(parse({ 'm.c4': pre }));
+    const after = snapshot(parse({ 'm.c4': post }));
+    const strict = { newlyResolved: true };
+    expect(compareReferenceSnapshots(before, after, new Map())).toEqual([]);
+    expect(compareReferenceSnapshots(before, after, new Map(), strict)).toMatchObject([
+      { role: 'relationship target', original: { range: { offset: second, end: second + 5 } }, before: undefined, after: { key: 'element:second.ghost' } },
+    ]);
+
+    const shift: CarryReferenceLocation = ({ file, range }) => {
+      const delta = header.length + (range.offset >= at ? declaration.length : 0);
+      return { file, range: { offset: range.offset + delta, end: range.end + delta } };
+    };
+    expect(changedContributionReference(before, after, shift, () => true)).toBeUndefined();
+    expect(changedContributionReference(before, after, shift, () => true, shift, strict))
+      .toMatchObject({ role: 'relationship target', offset: second, target: undefined });
+    expect(changedContributionReference(before, after, shift, entry => entry.range.offset !== second, shift, strict)).toBeUndefined();
+  });
+
   it('without a newly resolved reference neither mode reports anything (control)', () => {
     const { plain } = snapshots();
     expect(compareReferenceSnapshots(plain, plain, new Map(), { newlyResolved: true })).toEqual([]);
