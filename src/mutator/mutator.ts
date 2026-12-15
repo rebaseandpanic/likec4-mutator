@@ -1666,6 +1666,7 @@ export class LikeC4Mutator {
     checkFile(file, this.documents.keys());
     this.requireEditable(file);
     if (opts.folder !== undefined && type !== 'views') throw new InvalidWriteError('folder', 'only a views block can have a folder');
+    if (opts.folder !== undefined && typeof opts.folder !== 'string') throw new InvalidWriteError('folder', 'expected a folder string');
     checkViewsFolder(opts.folder);
     const doc = this.document(file);
     const index = topLevelBlocks(doc, type).length;

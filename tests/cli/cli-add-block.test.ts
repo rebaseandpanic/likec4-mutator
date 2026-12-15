@@ -25,6 +25,12 @@ describe('add-block and apply (row 15)', () => {
     expect(JSON.parse(json.stdout)).toEqual({ operation: 'addBlock', result: { changedFiles: [file], block } });
   });
 
+  it('rejects a null creation folder before publishing any batch edits', async () => {
+    const result = await run(files, { mutations: [add, { ...add, folder: null }], output: 'existing' });
+    expect(result.stderr).toContain('mutations[1].folder');
+    expect([result.code, result.stdout, result.files, result.output]).toEqual([1, '', files, { 'sentinel.txt': 'keep' }]);
+  });
+
   it('uses the new index in the same application', async () => {
     const one = await run(files, { mutations: [add] });
     expect(one.files[file]).toBe(appended);

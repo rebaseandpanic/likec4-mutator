@@ -35,11 +35,12 @@ describe('addBlock folder and refusals (row 14)', () => {
     ['imports', 'missing.c4', undefined, 'type'], ['likec4lib', file, undefined, 'type'],
     ['model', 'missing.c4', undefined, 'file'], ['model', 'broken.c4', undefined, 'file'],
     ['model', file, 'Ops', 'folder'], ['views', file, 'a\nb', 'folder'],
+    ['views', file, null, 'folder'],
   ] as const)('rejects %s in %s with %s on %s', (type, name, folder, field) => {
     const files = { [file]: 'model {}', 'broken.c4': 'model {' };
     const m = LikeC4Mutator.fromFiles(files);
     const before = m.listBlocks();
-    const add = () => m.addBlock(type as BlockType, name, { folder });
+    const add = () => m.addBlock(type as BlockType, name, { folder: folder as string | undefined });
     expect(add).toThrow(InvalidWriteError);
     expect(add).toThrow(expect.objectContaining({ field }));
     expect(m.serialize()).toEqual(files);
