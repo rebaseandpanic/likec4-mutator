@@ -649,12 +649,12 @@ function ownedRange(text: string, comments: readonly TextRange[], lines: LineSca
   let last = end;
   if (right.length === 1) {
     const [comment] = right;
-    if (!/^[ \t]*$/.test(text.slice(end, comment!.offset))) return { offset, end };
+    if (comment!.end > lineEnd || !/^[ \t]*$/.test(text.slice(end, comment!.offset))) return { offset, end };
     last = comment!.end;
   } else if (right.length > 1) {
     return { offset, end };
   }
-  if (!/^[ \t]*$/.test(text.slice(last, lines.contentEnd(last)))) return { offset, end };
+  if (!/^[ \t]*$/.test(text.slice(last, lineEnd))) return { offset, end };
   // The comments above, by the rule of a moved declaration: the construct is
   // given up to the end of its line, so only the part above is decided there.
   const above = declarationText(text, offset, lines.contentEnd(end)).offset;

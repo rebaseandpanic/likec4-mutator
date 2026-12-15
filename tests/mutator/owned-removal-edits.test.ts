@@ -83,6 +83,19 @@ describe('own comments of a construct (row 5)', () => {
     expect(remove(source, ['views {\n}']).result).toBe('model {\n}\n// separated\n');
   });
 
+  it.each([
+    { name: 'LF', eol: '\n' },
+    { name: 'CRLF', eol: '\r\n' },
+  ])('a trailing comment must end on the last line of the construct ($name)', ({ eol }) => {
+    const source = ['global {}', '// above', 'model {} /* keep', '   this */', 'views {}', ''].join(eol);
+    const { result, owned } = remove(source, ['model {}']);
+    expect(result).toBe(['global {}', '// above', '/* keep', '   this */', 'views {}', ''].join(eol));
+    expect(owned).toEqual([range(source, 'model {}')]);
+
+    const single = ['global {}', '// above', 'model {} /* own */', 'views {}', ''].join(eol);
+    expect(remove(single, ['model {}']).result).toBe(['global {}', 'views {}', ''].join(eol));
+  });
+
   it('a comment above with code between is not its own', () => {
     const source = 'model {\n  // about a\n  a = system\n  b = system\n}\n';
     expect(remove(source, ['b = system']).result).toBe('model {\n  // about a\n  a = system\n}\n');
