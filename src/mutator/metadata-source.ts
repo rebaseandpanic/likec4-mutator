@@ -12,6 +12,7 @@ import { GrammarUtils, type CstNode } from 'langium';
 import { isLikeC4Id } from '../parser/grammar.js';
 import {
   blockHoldsComment,
+  cutPart,
   propertyRemovalEdits,
   type MetadataAttributeRanges,
   type MetadataBlockRanges,
@@ -23,6 +24,7 @@ import {
   buildRemovalEdit,
   expandRangeToConsumeSurroundingNewlines,
   lineEndOffset,
+  lineStartOffset,
   ownLineIndent,
   type BodyOwnerNode,
 } from './cst-helpers.js';
@@ -330,9 +332,8 @@ export function metadataBlockCleanup(
   const removed: MetadataSourceBlock[] = [];
   const edits: TextEdit[] = [];
   if (!options.firstGainsAttributes && removedLater.length === later.length && emptied(first!)) {
-    const { offset, end } = expandRangeToConsumeSurroundingNewlines(fullText, first!.offset, first!.end, { consumeTrailingNewline: false });
     removed.push(first!);
-    edits.push({ offset, end, newText: '' });
+    edits.push(firstBlockRemovalEdit(fullText, first!.offset, first!.end));
   }
   for (const block of removedLater) {
     const { offset, end, newText } = buildRemovalEdit(fullText, block.offset, block.end);
@@ -340,4 +341,18 @@ export function metadataBlockCleanup(
     edits.push({ offset, end, newText });
   }
   return { removed, edits };
+}
+
+/**
+ * Remove the first block: alone on its line, with the line break before it
+ * (the released block removal); sharing its line with other code, only the
+ * block and the horizontal whitespace on one side, so the code stays on its
+ * line (ИНВ-4).
+ */
+function firstBlockRemovalEdit(fullText: string, offset: number, end: number): TextEdit {
+  const alone = /^[ \t]*$/.test(fullText.slice(lineStartOffset(fullText, offset), offset)) &&
+    /^[ \t]*$/.test(fullText.slice(end, lineEndOffset(fullText, end)));
+  if (!alone) return cutPart(fullText, offset, end, []);
+  const range = expandRangeToConsumeSurroundingNewlines(fullText, offset, end, { consumeTrailingNewline: false });
+  return { ...range, newText: '' };
 }

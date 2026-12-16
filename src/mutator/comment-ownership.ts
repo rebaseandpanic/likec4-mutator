@@ -498,7 +498,7 @@ function cutConstruct(text: string, offset: number, end: number, fixed: readonly
  * touching a fixed range is left; one space is written when two neighbours
  * would join.
  */
-function cutPart(text: string, offset: number, end: number, fixed: readonly TextRange[]): TextEdit {
+export function cutPart(text: string, offset: number, end: number, fixed: readonly TextRange[]): TextEdit {
   const newlineAfter = text.indexOf('\n', end);
   const lineEnd = newlineAfter === -1 ? text.length : newlineAfter;
   let start = offset;
