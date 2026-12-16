@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -244,12 +244,16 @@ describe('source-order projections and the specification reads (ИНВ-4, SC-004
 
   async function getSpecification(files: Record<string, string>): Promise<SpecificationInfo> {
     const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-tags-'));
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, 'utf-8');
-    let stdout = '';
-    let stderr = '';
-    const program = buildProgram({ stdout: { write: (s: string) => (stdout += s) }, stderr: { write: (s: string) => (stderr += s) } });
-    expect([await program.run(['get-specification', '--dir', dir, '--json']), stderr]).toEqual([0, '']);
-    return JSON.parse(stdout) as SpecificationInfo;
+    try {
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, 'utf-8');
+      let stdout = '';
+      let stderr = '';
+      const program = buildProgram({ stdout: { write: (s: string) => (stdout += s) }, stderr: { write: (s: string) => (stderr += s) } });
+      expect([await program.run(['get-specification', '--dir', dir, '--json']), stderr]).toEqual([0, '']);
+      return JSON.parse(stdout) as SpecificationInfo;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 
   it('reports the source order in the projections and the effective order in the reads', async () => {
