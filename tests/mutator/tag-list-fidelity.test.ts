@@ -279,6 +279,18 @@ describe('source-order projections and the specification reads (ИНВ-4, SC-004
 
     const sdk = m.getSpecification()!;
     const cli = await getSpecification(m.serialize());
+    // Every kind written above, and only those, each with its tags in the source order `#c, #a` (review w2 finding 15).
+    for (const spec of [sdk, cli]) {
+      expect({
+        element: spec.elementKindDetails.map((detail) => [detail.kind, detail.tags]),
+        relationship: spec.relationshipKindDetails.map((detail) => [detail.kind, detail.tags]),
+        deploymentNode: spec.deploymentNodeKindDetails.map((detail) => [detail.kind, detail.tags]),
+      }).toEqual({
+        element: [['service', ['c', 'a']]],
+        relationship: [['rel', ['c', 'a']]],
+        deploymentNode: [['vm', ['c', 'a']], ['unused', ['c', 'a']]],
+      });
+    }
     for (const spec of [sdk, cli]) {
       for (const detail of [...spec.elementKindDetails, ...spec.relationshipKindDetails, ...spec.deploymentNodeKindDetails]) {
         expect(asSet(detail.tags), detail.kind).toEqual(new Set(['a', 'c']));
