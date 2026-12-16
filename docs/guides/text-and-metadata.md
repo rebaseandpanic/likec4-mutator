@@ -104,6 +104,34 @@ Every metadata update path (`updateElement`, `updateRelationship`, their `extend
 
 The reads stay those of 0.26.0: only the text keeps the written form, comments and lines. Positions later in the file shift, and so does any address bound to the file's content.
 
+## Reading the metadata source
+
+`getMetadataSource(owner)` (CLI [`get-metadata-source`](cli.md#read-commands)) returns the metadata of one owner as it is written. `owner` is an object with exactly one key, which takes the selector of that construct's existing update:
+
+| Key | Selector |
+| --- | --- |
+| `element` | FQN: the declaration in the first file holding it, in load order (the one `updateElement` edits) |
+| `elementExtend` | `{ fqn, file, occurrence? }`: only that `extend` block's own body |
+| `relationship` | the relationship selector of `updateRelationship`, `position` included |
+| `relationshipExtend` | the selector of `updateRelationshipExtend`; `shared` is not needed to read |
+| `deploymentNode`, `deploymentInstance` | deployment ID |
+| `deploymentExtend` | `{ node, file, occurrence? }` |
+| `deploymentRelationship` | the selector of `updateDeploymentRelationship`, `address` included |
+
+```ts
+const { blocks, subjects } = mutator.getMetadataSource({ element: 'cloud.api' });
+// blocks[0]: { block: 1, file: 'model.c4', sourceRange, read: true, attributes: [
+//   { key: 'owner', occurrence: 1, sourceRange, value: "it's", form: 'text' },
+//   { key: 'tags', occurrence: 1, sourceRange, value: ['x', ' y '], form: 'array' },
+//   { key: 'owner', occurrence: 2, sourceRange, value: 'two', form: 'text' } ] }
+```
+
+- **`blocks`** are the `metadata { … }` blocks of the owner's own body in source order, numbered from 1. `read` is true only for the first: LikeC4 reads no other block of a body. An owner without a block has none, and so has an instance without its own block — its effective value is the inherited one.
+- **`attributes`** are in source order. `occurrence` counts from 1 among the attributes with the same key in the same block. `value` is the declared value, as `declared` reports it — escapes decoded (`'it\'s'` reads `it's`, also inside an array), whitespace not normalized — and `form` is `text`, `boolean` or `array`. An attribute the parser recovered without a value, possible only in a file with syntax errors, has a key, an occurrence and a range, and no `value` or `form`; it counts for the occurrences.
+- **`subjects`** are the constructs the owner's blocks contribute to, each with the identity its existing read uses (`fqn`; `sourceFqn`, `targetFqn` and `bidirectional` for a relationship; `id`; the endpoints of a deployment relationship), the `file` and `sourceRange` of its declaration, `present` and its effective `metadata` as the existing read returns it. An element or element extension has the element; a relationship extension has every relationship it applies to, one entry each; a deployment node extension has the node. An instance that the model does not have — its target does not resolve — is `present: false` with an empty map. Entries are ordered by file in LikeC4's document order, then position, whatever the order the files were given in.
+
+The read selects the owner as its update does, without the update's write checks: it works on read-only files and on files with syntax errors. A refusal changes nothing. A malformed owner is a `MetadataOccurrenceError` `invalid-owner` on `owner` or `owner.<key>`, an element without a local declaration — only imported, or absent — is `owner-not-found` on `owner.element`, and a selector's own refusal keeps its class and reason under `owner.<key>` (`owner.<key>.<field>` for an object selector), for example `owner.deploymentRelationship.source` for an ambiguous deployment relationship, whose candidates say which files are editable.
+
 ## Replacing and removing tag lists
 
 A comma in a tag list starts a group, and LikeC4 reads the groups from the last one to the first, the tags of a group in source order: `#a, #b` reads `[b, a]`. A `tags` update of an element, deployment node, instance, relationship (its line or its body), deployment relationship, `extend` block, kind or view states that reading order, and an existing list is edited in place:

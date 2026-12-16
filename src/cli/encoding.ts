@@ -41,7 +41,9 @@
 import { sep } from 'node:path';
 import type { Command } from 'commander';
 import { type FieldKind, type FieldSpec, type Mutation, MutationsFileError, mutationFieldPath } from '../mutations-file.js';
-import { AuthoredExtendError, InvalidWriteError, ReferencedRemovalError, ViewIdentityError } from '../mutator/write-checks.js';
+import { AuthoredExtendError, InvalidWriteError, MetadataOccurrenceError, ReferencedRemovalError, ViewIdentityError } from '../mutator/write-checks.js';
+import type { RelationshipPosition } from '../mutator/relationship-selector.js';
+import type { MetadataOwner } from '../query/types.js';
 
 /** The flags every operation command has besides its fields. */
 export const SHARED_FLAGS = ['dir', 'project', 'output', 'json'] as const;
@@ -362,6 +364,60 @@ export function normalizeWriteFileSelectors(mutation: Mutation, separator: strin
     normalized.into = { ...normalized.into, file: canonical(normalized.into.file) };
   }
   return normalized;
+}
+
+/**
+ * `owner` with the host separator translated to `/` in every file field of
+ * its selector (lc4m-15.79 D14): `elementExtend.file`,
+ * `relationship.position.file`, `relationshipExtend.file` and
+ * `relationshipExtend.position.file`, `deploymentExtend.file` and
+ * `deploymentRelationship.address.file`.  The owner must have passed
+ * `checkMetadataOwnerShape`; it is not changed.
+ */
+export function normalizeMetadataOwnerFiles(owner: MetadataOwner, separator: string = sep): MetadataOwner {
+  if (separator === '/') return owner;
+  const canonical = (file: string) => file.split(separator).join('/');
+  const withPosition = <T extends { position?: RelationshipPosition }>(selector: T): T =>
+    selector.position === undefined ? selector : { ...selector, position: { ...selector.position, file: canonical(selector.position.file) } };
+  if (owner.elementExtend) return { elementExtend: { ...owner.elementExtend, file: canonical(owner.elementExtend.file) } };
+  if (owner.relationship) return { relationship: withPosition(owner.relationship) };
+  if (owner.relationshipExtend) {
+    return { relationshipExtend: withPosition({ ...owner.relationshipExtend, file: canonical(owner.relationshipExtend.file) }) };
+  }
+  if (owner.deploymentExtend) return { deploymentExtend: { ...owner.deploymentExtend, file: canonical(owner.deploymentExtend.file) } };
+  if (owner.deploymentRelationship?.address) {
+    const selector = owner.deploymentRelationship;
+    return { deploymentRelationship: { ...selector, address: { ...selector.address!, file: canonical(selector.address!.file) } } };
+  }
+  return owner;
+}
+
+/**
+ * The detail of a refusal of a metadata owner or occurrence: `[<reason>]`
+ * before the detail for a {@link MetadataOccurrenceError} or an
+ * {@link AuthoredExtendError}, then one indented `<file>:<line>:<column>`
+ * line per related construct the detail does not already name.
+ */
+export function occurrenceErrorDetail(error: InvalidWriteError): string {
+  const reason = error instanceof MetadataOccurrenceError || error instanceof AuthoredExtendError ? error.reason : undefined;
+  const lines = [reason === undefined ? error.detail : `[${reason}] ${error.detail}`];
+  const seen = new Set<string>();
+  for (const at of error.related ?? []) {
+    const location = `${at.file}:${at.line}:${at.column}`;
+    if (seen.has(location) || includesLocation(error.detail, location)) continue;
+    seen.add(location);
+    lines.push(`  ${location}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * A command's refusal of a metadata owner or occurrence, naming the flag of
+ * the field (`owner.relationship.source` → `--owner.relationship.source`) and
+ * the detail of {@link occurrenceErrorDetail}.
+ */
+export function occurrenceFlagError(flags: readonly FieldFlag[], options: Readonly<Record<string, unknown>>, error: InvalidWriteError): Error {
+  return new Error(rejectionText(flags, options, `${COMMAND_ROOT}.${error.field}`, occurrenceErrorDetail(error)));
 }
 
 /** The root path the commands validate a mutation under; never printed. */

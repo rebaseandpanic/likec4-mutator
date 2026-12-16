@@ -99,6 +99,7 @@ import { workspaceKey } from '../workspace/paths.js';
 import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
   MetadataOwner,
+  MetadataSourceInfo,
   MetadataOwnerKey,
   MetadataSubject,
   MetadataSubjectChange,
@@ -421,6 +422,8 @@ import { BodyInsertions } from './body-layout.js';
 import { getNodeIndent } from './indent.js';
 import { checkBraceBalance } from './brace-balance.js';
 import { normalizedMetadataValue, type MetadataMap, type MetadataSourceMap } from './metadata-ops.js';
+import { checkMetadataOwnerShape } from './metadata-owner.js';
+import { readMetadataSource } from './metadata-source.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
 import { authoredCutDependents, planCascade, planNavigateToCascade, type CascadePlan } from './cascade-ops.js';
 import {
@@ -1294,6 +1297,53 @@ export class LikeC4Mutator {
       if (src !== null) return src;
     }
     return null;
+  }
+
+  /**
+   * The metadata source of one owner (lc4m-15.79 US-5): every
+   * `metadata { … }` block of the owner's own body in source order, with its
+   * 1-based number, file, range, whether LikeC4 reads it (only the first)
+   * and its attributes in source order — key, 1-based occurrence among the
+   * attributes with that key in the block, range, and the declared value
+   * with its form when one is written (escapes decoded, whitespace not
+   * normalized).  An attribute the parser recovered without a value has
+   * neither and is counted.  `subjects` holds the effective metadata of each
+   * construct the owner's blocks contribute to, ordered by file in LikeC4's
+   * document order, then position (ИНВ-7).
+   *
+   * The owner is selected as its existing update selects it (ИНВ-10), without
+   * that update's write checks: the read works on read-only files and on
+   * files with syntax errors, and needs no `shared` consent.  An owner
+   * without a metadata block, and an instance without its own, have no
+   * blocks.  A refused read changes nothing (ИНВ-8).
+   *
+   * @param owner - An object with exactly one key, the construct's selector
+   * @throws {MetadataOccurrenceError} `invalid-owner` on `owner` or
+   *   `owner.<key>` for a malformed owner; `owner-not-found` on `owner.<key>`
+   *   for an element without a local declaration
+   * @throws {InvalidWriteError} the selector's own refusals, under
+   *   `owner.<key>` (`owner.<key>.<field>` for an object selector)
+   */
+  getMetadataSource(owner: MetadataOwner): MetadataSourceInfo {
+    checkMetadataOwnerShape(owner);
+    const { file, body, subjects } = this.resolveMetadataOwner(owner, 'read');
+    const text = this.document(file).fullText;
+    const blocks = readMetadataSource(body.body).map(block => ({
+      block: block.block,
+      file,
+      sourceRange: textRange(text, block.offset, block.end),
+      read: block.read,
+      attributes: block.attributes.map(attribute => ({
+        key: attribute.key,
+        occurrence: attribute.occurrence,
+        sourceRange: textRange(text, attribute.offset, attribute.end),
+        ...(attribute.written && {
+          value: attribute.written.form === 'array' ? [...attribute.written.value] : attribute.written.value,
+          form: attribute.written.form,
+        }),
+      })),
+    }));
+    return { subjects: this.metadataSubjects(subjects).map(({ entry }) => entry), blocks };
   }
 
   /**

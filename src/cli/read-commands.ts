@@ -17,9 +17,28 @@ import type { Command } from 'commander';
 import type { LikeC4Mutator } from '../mutator/mutator.js';
 import type { Mutation } from '../mutations-file.js';
 import { checkViewSelector } from '../mutator/view-address.js';
+import { checkMetadataOwnerShape } from '../mutator/metadata-owner.js';
 import { GeneratedViewsUnavailableError, InvalidWriteError } from '../mutator/write-checks.js';
-import type { ComputedViewProvenance, DeploymentEndpoint, ElementInfo, ViewAddress, ViewSelector } from '../query/types.js';
-import { addFieldOptions, decodeFieldOptions, type FieldFlag, fieldFlags, selectorFlagError } from './encoding.js';
+import type {
+  ComputedViewProvenance,
+  DeploymentEndpoint,
+  ElementInfo,
+  MetadataOwner,
+  MetadataSourceInfo,
+  MetadataSubjectEntry,
+  SourceRange,
+  ViewAddress,
+  ViewSelector,
+} from '../query/types.js';
+import {
+  addFieldOptions,
+  decodeFieldOptions,
+  type FieldFlag,
+  fieldFlags,
+  normalizeMetadataOwnerFiles,
+  occurrenceFlagError,
+  selectorFlagError,
+} from './encoding.js';
 import { loadWorkspace } from './files.js';
 import type { OperationCommandContext } from './operation-commands.js';
 
@@ -45,9 +64,10 @@ export interface ReadCommand<M extends PublicMethod = PublicMethod> {
    * The parameters, by the name the method gives them (the field of the
    * filter, or the address); each one string flag, named by the parameter in
    * kebab-case unless `flag` is given; a `viewSelector` parameter is a
-   * view selector (`--id` or `--view-address`, see `FieldKind`).
+   * view selector (`--id` or `--view-address`, see `FieldKind`); a `json`
+   * parameter is one JSON value (`--owner <json>`).
    */
-  readonly params: readonly { readonly name: string; readonly flag?: string; readonly description: string; readonly kind?: 'viewSelector' }[];
+  readonly params: readonly { readonly name: string; readonly flag?: string; readonly description: string; readonly kind?: 'viewSelector' | 'json' }[];
   /** The reason a `get-*` command prints when the method finds nothing (`null`), naming the address */
   readonly notFound?: (address: string) => string;
   /** The text of a `null` value that is not a failure (`get-specification` of a model without one) */
@@ -78,6 +98,74 @@ function readViewSelector(flags: readonly FieldFlag[], opts: Readonly<Record<str
     throw err;
   }
   return typeof selector === 'string' ? selector : { ...selector, file: selector.file.split(sep).join('/') };
+}
+
+/**
+ * The metadata owner of `get-metadata-source`, checked before the workspace
+ * is loaded (step 1 of the validation order) and with the host separator
+ * translated in its file fields (D14).  A refusal names the flag
+ * (`--owner`, `--owner.<key>`, `--owner.<key>.<field>`).
+ */
+function readMetadataOwner(flags: readonly FieldFlag[], opts: Readonly<Record<string, unknown>>, owner: unknown): MetadataOwner {
+  try {
+    checkMetadataOwnerShape(owner);
+  } catch (err) {
+    if (err instanceof InvalidWriteError) throw occurrenceFlagError(flags, opts, err);
+    throw err;
+  }
+  return normalizeMetadataOwnerFiles(owner);
+}
+
+/** `<file>:<line>:<column> (<offset>-<end>)`, the line and column 1-based. */
+function rangeText(file: string, range: SourceRange): string {
+  return `${file}:${range.line + 1}:${range.column + 1} (${range.offset}-${range.end})`;
+}
+
+/** A subject's identity as the text output prints it; `<->` marks a bidirectional relationship. */
+function subjectText(subject: MetadataSubjectEntry): string {
+  switch (subject.type) {
+    case 'element':
+      return `element ${subject.fqn}`;
+    case 'deploymentNode':
+    case 'deploymentInstance':
+      return `${subject.type} ${subject.id}`;
+    case 'relationship':
+    case 'deploymentRelationship': {
+      const [source, target] = subject.type === 'relationship'
+        ? [subject.sourceFqn, subject.targetFqn]
+        : [endpoint(subject.source), endpoint(subject.target)];
+      return [`${subject.type} ${source} ${subject.bidirectional ? '<->' : '->'} ${target}`,
+        ...(subject.kind ? [`[${subject.kind}]`] : []), ...quoted(subject.title)].join('  ');
+    }
+  }
+}
+
+/**
+ * The text output of a metadata source read: one line per subject (identity,
+ * declaration, `present` or `absent`, effective metadata as JSON), then one
+ * line per block (number, range, `read` or `not read`) followed by one
+ * indented line per attribute (key, `#<occurrence>`, range, form and value
+ * as JSON, or `no value` for a recovered attribute).
+ */
+function metadataSourceLines(info: MetadataSourceInfo): string[] {
+  const lines = info.subjects.map(subject => [
+    `subject ${subjectText(subject)}`,
+    rangeText(subject.file, subject.sourceRange),
+    subject.present ? 'present' : 'absent',
+    `metadata ${JSON.stringify(subject.metadata)}`,
+  ].join('  '));
+  if (info.blocks.length === 0) lines.push('No metadata blocks found');
+  for (const block of info.blocks) {
+    lines.push(`block ${block.block}  ${rangeText(block.file, block.sourceRange)}  ${block.read ? 'read' : 'not read'}`);
+    for (const attribute of block.attributes) {
+      lines.push([
+        `  ${attribute.key} #${attribute.occurrence}`,
+        rangeText(block.file, attribute.sourceRange),
+        attribute.form === undefined ? 'no value' : `${attribute.form} ${JSON.stringify(attribute.value)}`,
+      ].join('  '));
+    }
+  }
+  return lines;
 }
 
 /** The provenance of a generated view as the text output prints it. */
@@ -416,6 +504,19 @@ export const READ_COMMANDS = [
       [`${endpoint(r.source)} ${r.bidirectional ? '<->' : '->'} ${endpoint(r.target)}`, ...(r.kind ? [`[${r.kind}]`] : []), ...quoted(r.title)].join('  '),
     ),
   }),
+  read({
+    command: 'get-metadata-source',
+    method: 'getMetadataSource',
+    description: 'Read the metadata blocks of one owner as written, with the effective metadata of the constructs they contribute to',
+    form: 'address',
+    params: [{
+      name: 'owner',
+      description: 'The owner as a JSON object with one key: element, elementExtend, relationship, relationshipExtend, ' +
+        'deploymentNode, deploymentExtend, deploymentInstance or deploymentRelationship, with the selector of that construct',
+      kind: 'json',
+    }],
+    render: metadataSourceLines,
+  }),
 ] as const;
 
 /**
@@ -459,6 +560,8 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
         const args = entry.form === 'none' ? [] : entry.form === 'address' ? [given[flags[0].field]] : [given];
         // A view selector is checked before the workspace is loaded (P6).
         if (entry.form === 'address' && flags[0].kind === 'viewSelector') args[0] = readViewSelector(flags, opts, args[0]);
+        // A metadata owner too, as step 1 of its validation order (lc4m-15.79).
+        if (entry.method === 'getMetadataSource') args[0] = readMetadataOwner(flags, opts, args[0]);
         const workspace = await loadWorkspace(opts.dir, io.stderr);
         const mutator = workspace.bind(opts.project);
         const method = sourceMode && opts.source ? 'getElementSource' : entry.method;
@@ -481,6 +584,10 @@ function addReadCommand(program: Command, entry: ReadCommand, context: Operation
       } catch (err) {
         if (entry.method === 'listBlocks' && err instanceof InvalidWriteError) {
           io.stderr.write(`Error: --${err.field}: ${err.detail}\n`);
+          return 1;
+        }
+        if (entry.method === 'getMetadataSource' && err instanceof InvalidWriteError) {
+          io.stderr.write(`Error: ${occurrenceFlagError(flags, opts, err).message}\n`);
           return 1;
         }
         if (err instanceof GeneratedViewsUnavailableError) {

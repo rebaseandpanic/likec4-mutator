@@ -436,6 +436,7 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 | `list-deployment-instances` | `listDeploymentInstances` | `--node-id`, `--element` |
 | `get-deployment-instance` | `getDeploymentInstance` | `--id` |
 | `list-deployment-relationships` | `listDeploymentRelationships` | `--source`, `--target`, `--kind` |
+| `get-metadata-source` | `getMetadataSource` | `--owner` (JSON) |
 
 A `get-*` command whose construct does not exist exits 1 with the reason on stderr (`View 'nope' not found`) and nothing on stdout. `get-specification` of a model without a specification succeeds (`--json` prints `null`), and so does an empty list. `list-views` prints an unnamed view's address `<file> #<occurrence>` in place of its id (`list-views-blocks` keeps `<unnamed>`); `get-view --view-address '{"file":"views.c4","occurrence":1}'` selects it and prints an `Address` line in that form instead of the `ID` line. An address past the end, or into a file that is not loaded, is not found (exit 1).
 
@@ -456,6 +457,13 @@ likec4-mutator list-elements --dir ./c4 --kind service
 likec4-mutator get-element --dir ./c4 --fqn app.api --json
 likec4-mutator get-element --dir ./c4 --fqn app.api --source
 likec4-mutator list-views --dir ./c4 --type dynamic --json
+```
+
+`get-metadata-source --owner <json>` reads the metadata blocks of one owner as written ([Reading the metadata source](text-and-metadata.md#reading-the-metadata-source)). `--owner` takes the owner object of the library, for example `'{"element":"cloud.api"}'` or `'{"elementExtend":{"fqn":"cloud.api","file":"ext/api.c4"}}'`; its file fields take the host's separator or `/`. The text output prints one line per subject — `subject <identity>  <file>:<line>:<column> (<offset>-<end>)  present|absent  metadata <json>`, the identity `element <fqn>`, `relationship <source> -> <target>` (`<->` when bidirectional, then `[<kind>]` and the quoted title), `deploymentNode <id>`, `deploymentInstance <id>` or `deploymentRelationship <source> -> <target>` — then one line per block, `block <n>  <file>:<line>:<column> (<offset>-<end>)  read|not read`, each followed by its attributes, `  <key> #<occurrence>  <location>  <form> <value as JSON>` or `no value` for an attribute the parser recovered without one. An owner without blocks prints `No metadata blocks found` after its subjects. `--json` prints the library's `MetadataSourceInfo`. A refusal exits 1 with nothing on stdout and names the owner's field as a flag path: `Error: --owner.relationship.source: …` for the library's `owner.relationship.source`, with `[<reason>]` before the detail of a `MetadataOccurrenceError` or an extension selection refusal. A malformed JSON value is refused on `--owner`. The read works on read-only files and files with syntax errors.
+
+```bash
+likec4-mutator get-metadata-source --dir ./c4 --owner '{"element":"cloud.api"}'
+likec4-mutator get-metadata-source --dir ./c4 --owner '{"deploymentInstance":"prod.eu.api"}' --json
 ```
 
 `list-blocks` prints `<file>#<index>  <type>` and a quoted folder for a views block with a folder. An empty list prints `No blocks found`. Use `--json` for the [block records](write-behavior.md#block-occurrences) including source ranges. Both filters are optional and combine. An unknown `--type` exits 1.
