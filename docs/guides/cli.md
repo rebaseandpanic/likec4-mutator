@@ -209,7 +209,7 @@ The top-level forms of `add-deployment-node`, `add-deployment-relationship` and 
 
 ### Editing a metadata occurrence
 
-`edit-metadata-occurrence --owner <json> --edit <json>` runs [`editMetadataOccurrence`](text-and-metadata.md#editing-a-metadata-occurrence): `--owner` takes the owner object of `get-metadata-source`, whose file fields take the host's separator or `/`, and `--edit` the edit object. The text output is the lines `apply` prints for the operation ([editMetadataOccurrence](batch-mutations.md#editmetadataoccurrence)); `--json` prints `{"operation": "editMetadataOccurrence", "result": <MetadataOccurrenceResult>}`. A refusal names the field as a flag path, `--owner.<key>…` or `--edit.<field>…`, with `[<reason>]` before the detail and each related location on a line of its own.
+`edit-metadata-occurrence --owner <json> --edit <json>` runs [`editMetadataOccurrence`](text-and-metadata.md#editing-a-metadata-occurrence): `--owner` takes the owner object of `get-metadata-source`, whose file fields take the host's separator or `/`, and `--edit` the edit object. The text output is the lines `apply` prints for the operation ([editMetadataOccurrence](batch-mutations.md#editmetadataoccurrence)); `--json` prints `{"operation": "editMetadataOccurrence", "result": <MetadataOccurrenceResult>}`. A refusal names the field as a flag path, `--owner.<key>…` or `--edit.<field>…`, with `[<reason>]` before the detail when the refusal has a machine reason (a selector shape refusal has none), then each related location the detail does not already name on a line of its own, once.
 
 ```bash
 $ likec4-mutator edit-metadata-occurrence --dir ./c4 --owner '{"element":"app"}' --edit '{"action":"set","block":1,"key":"owner","occurrence":2,"value":"c"}'

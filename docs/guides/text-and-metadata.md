@@ -175,7 +175,7 @@ The result reports the edit:
 //                before: { owner: ['team-a', 'team-c'] }, after: { owner: ['team-a', 'team-b'] }, changed: true }] }
 ```
 
-`subjects` are those of the source read, ordered the same way, each with its whole effective metadata `before` and `after` the edit as the existing reads return it, and `changed` when the two maps differ. `file` and `sourceRange` name the declaration in the written text. An edit of an ignored block reports every subject unchanged; a no-op returns `changedFiles: []` with the same report. The write is never refused because of what it does to the effective value.
+`subjects` are those of the source read, ordered the same way, each with its whole effective metadata `before` and `after` the edit as the existing reads return it, and `changed` when the two maps differ. `present` tells whether the SDK model has the subject after the edit, and `file` and `sourceRange` name the declaration in the written text: both describe the state after the operation. An edit of an ignored block reports every subject unchanged; a no-op returns `changedFiles: []` with the same report. The write is never refused because of what it does to the effective value.
 
 The owner is selected and checked as its existing update does it: an extension in an editable file is written even when its target is declared in a read-only one, a relationship extension that applies to several relationships needs `shared: true`, and a body in a read-only file is refused with the update's own error. A key the subject already has from another body is written, and the report shows the merged result.
 

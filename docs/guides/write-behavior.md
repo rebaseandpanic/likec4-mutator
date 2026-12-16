@@ -376,7 +376,7 @@ Metadata source refusals are a `MetadataOccurrenceError` (exported, an `InvalidW
 | `grouping-required` | `edit.grouping` | — |
 | `not-representable` | `edit.value`, `edit.value[i]` | — |
 
-Each item is `{ file, line, column, range, construct }`, 1-based. The CLI commands and `apply` print the field path, the detail prefixed with `[<reason>]` and one `  <file>:<line>:<column>` line per item, as for a `ViewIdentityError`. [Reading the metadata source](text-and-metadata.md#reading-the-metadata-source) · [Editing a metadata occurrence](text-and-metadata.md#editing-a-metadata-occurrence)
+Each item is `{ file, line, column, range, construct }`, 1-based. The CLI commands and `apply` print the field path, the detail, prefixed with `[<reason>]` when the refusal has one, and one `  <file>:<line>:<column>` line per distinct item the detail does not already name, as for a `ViewIdentityError`. [Reading the metadata source](text-and-metadata.md#reading-the-metadata-source) · [Editing a metadata occurrence](text-and-metadata.md#editing-a-metadata-occurrence)
 
 Positions are 1-based. A failed generated-view read is not a write refusal: it throws a `GeneratedViewsUnavailableError` (exported) with `reason: 'generated-views-unavailable'`, a `detail` and no field.
 
