@@ -39,6 +39,8 @@ describe.each([false, true])('addressed extensions, bound = %s', bound => {
     expect(receivers()).toEqual([['a', 'b', ['old']]]);
     rejected(m, field, () => m.addRelationshipExtend(selector, { block, tags }));
     expect(receivers()).toEqual([['a', 'b', ['old']]]);
+    expect(m.addRelationshipExtend(selector, { file, tags })).toEqual({ changedFiles: [file], merged: true });
+    expect(m.serialize()[file]).toBe(source.replace('#old', '#old #next'));
   });
 
   it('merges a reversed bidirectional match and leaves the directed candidate alone (row 42)', async () => {
@@ -99,6 +101,18 @@ const paths = [
   ['node', (m: LikeC4Mutator, opts: Options) => m.addDeploymentExtend('prod', { ...opts, tags }), ''],
 ] as const;
 
+it.each([[{ block }, 'block'], [{ block, file }, 'file']] as const)(
+  'reports a missing URI after generating an extension in a clean destination (%#)', async (opts, field) => {
+    const links = [{ url: '/*x*/' }];
+    for (const body of ['', '  extend a { #old }\n']) {
+      const m = await open(spec + model + '}\nmodel {\n' + body + '}\n', false);
+      rejected(m, field, () => m.addElementExtend('a', { ...opts, links }));
+    }
+    const m = await open(spec + node + 'deployment {}\n', false);
+    rejected(m, field, () => m.addDeploymentExtend('prod', { ...opts, links }));
+  },
+);
+
 it.each(paths)('checks selector and syntax fields for %s (row 43)', async (path, write, extension) => {
   const source = spec + model + '}\nmodel {\n' + extension + '}\n' + node + 'deployment {\n  extend prod { #old }\n}\n';
   const m = await open(source, false);
@@ -108,6 +122,13 @@ it.each(paths)('checks selector and syntax fields for %s (row 43)', async (path,
   if (path === 'node') expect(m.serialize()[file]).toBe(source.slice(0, -2) + '  extend prod {\n    #next\n  }\n}\n');
   else expect(m.serialize()[file]).toContain('#next');
   const broken = await open(source + 'views {', false);
+  if (path === 'node') {
+    expect(() => write(broken, { file })).toThrow(expect.objectContaining({ code: 'INVALID_EDIT_SYNTAX' }));
+    expect(broken.serialize()[file]).toBe(source + 'views {');
+  }
+  const unclosed = await open(spec + model + '}\n' + node + (path === 'node' ? 'deployment {' : 'model {'), false);
+  rejected(unclosed, 'block', () => write(unclosed, { block }));
+  rejected(unclosed, 'file', () => write(unclosed, { file, block }));
   rejected(broken, 'block', () => write(broken, { block }));
   rejected(broken, 'file', () => write(broken, { file, block }));
   rejected(broken, 'block.index', () => write(broken, { block: { file, index: 2 } }));

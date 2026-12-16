@@ -11,6 +11,9 @@ const cases = [
     '  extend a { #old #next }\n', "  addElementExtend: merged into the extend block of 'a' in 'm.c4'"],
   ['add-relationship-extend', 'addRelationshipExtend', ['--source', 'a', '--target', 'b'], { source: 'a', target: 'b' }, '',
     '  extend a -> b {\n    #next\n  }\n', "  addRelationshipExtend: added an extend block of 'a' -> 'b' in 'm.c4'"],
+  ['add-relationship-extend', 'addRelationshipExtend', ['--source', 'a', '--target', 'b'], { source: 'a', target: 'b' },
+    '  extend a -> b { #old }\n', '  extend a -> b { #old #next }\n',
+    "  addRelationshipExtend: merged into the extend block of 'a' -> 'b' in 'm.c4'"],
   ['add-deployment-extend', 'addDeploymentExtend', ['--node', 'prod'], { node: 'prod' }, '  extend prod { #old }\n',
     '  extend prod { #old }\n  extend prod {\n    #next\n  }\n', 'addDeploymentExtend: done'],
 ] as const;
@@ -30,7 +33,7 @@ describe.each(cases)('%s (row 44)', (command, op, args, selectors, before, after
     else expect(batch.stdout).toContain(success);
     const json = await run(files, { command, flags: [...addressed, '--json'] });
     expect(JSON.parse(json.stdout)).toEqual({ operation: op,
-      result: op === 'addDeploymentExtend' ? null : { changedFiles: [file], merged: op === 'addElementExtend' } });
+      result: op === 'addDeploymentExtend' ? null : { changedFiles: [file], merged: before !== '' } });
   });
 
   it.each([
@@ -48,6 +51,20 @@ describe.each(cases)('%s (row 44)', (command, op, args, selectors, before, after
     expect(batch.stderr).toContain('mutations[0].' + path + ':');
     for (const r of [cli, batch]) expect([r.code, r.stdout, r.files]).toEqual([1, '', input]);
   });
+});
+
+it.each([
+  { op: 'addElementExtend', fqn: 'a' },
+  { op: 'addRelationshipExtend', source: 'a', target: 'b' },
+  { op: 'addDeploymentExtend', node: 'prod' },
+])('checks the file shape of $op before resolving earlier selectors', async selector => {
+  const files = { [file]: head + model + deployment };
+  const missing = { op: 'addElementExtend', fqn: 'absent', file, tags: ['next'] };
+  for (const destination of [{}, { block: { file, index: 0 }, file: 3 }]) {
+    const result = await run(files, { mutations: [missing, { ...selector, ...destination, tags: ['next'] }] });
+    expect(result.stderr).toContain('mutations[1].file');
+    expect([result.code, result.stdout, result.files]).toEqual([1, '', files]);
+  }
 });
 
 it('keeps a missing relationship on source (row 44)', async () => {
