@@ -8,7 +8,7 @@
  * The host separator is replaced through a mock of the CLI encoding, so an
  * owner written with `\` is translated as on Windows.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -73,8 +73,20 @@ function actions(first: string, second: string): [string, MetadataOccurrenceEdit
 
 interface Run { code: number; stdout: string; stderr: string; files: Record<string, string> }
 
+/** The temporary directories of the runs, removed after each test. */
+const temporary: string[] = [];
+afterEach(() => {
+  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function temporaryDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  temporary.push(dir);
+  return dir;
+}
+
 function workspaceDir(source: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-occurrence-cli-'));
+  const dir = temporaryDir('likec4-mutator-occurrence-cli-');
   for (const [name, text] of Object.entries(source)) {
     mkdirSync(join(dir, name, '..'), { recursive: true });
     writeFileSync(join(dir, name), text, 'utf-8');
@@ -95,7 +107,7 @@ const command = (owner: unknown, edit: unknown, extra: string[] = [], source = f
   run(source, (dir) => ['edit-metadata-occurrence', '--dir', dir, '--owner', JSON.stringify(owner), '--edit', JSON.stringify(edit), ...extra]);
 
 function apply(mutations: unknown[], source = files): Promise<Run> {
-  const batch = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-occurrence-batch-')), 'mutations.json');
+  const batch = join(temporaryDir('likec4-mutator-occurrence-batch-'), 'mutations.json');
   writeFileSync(batch, JSON.stringify({ mutations }), 'utf-8');
   return run(source, (dir) => ['apply', '--dir', dir, '--mutations', batch, '--in-place']);
 }
