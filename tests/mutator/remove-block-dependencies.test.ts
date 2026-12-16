@@ -178,7 +178,7 @@ describe.each([false, true])('removeBlock dependencies, bound = %s', bound => {
     const other = 'app/n.c4';
     const uses = 'model { b = service b -> a }\n';
     const a = 'model { a = service }\n';
-    for (const where of [file, other]) {
+    for (const where of [file, other] as const) {
       const files = { [file]: spec + a, [other]: a };
       files[where] += uses;
       const links = await linkedCatalogueReferences(files, { declarationLocations: true });

@@ -33,7 +33,7 @@ describe('remove-block and apply (row 26)', () => {
     ['views', { file: 'shared/s.c4', index: 0 }, 'block.file'], ['imports', block, 'type'],
   ] as const)('rejects %s on %s (%s)', async (type, address, field) => {
     const shared = field === 'block.file';
-    const input = shared ? { 'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+    const input: Record<string, string> = shared ? { 'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
       'app/m.c4': 'model {}', 'shared/s.c4': 'views {}' } : {
       [file]: 'model { a = service }\nviews { view v of a { include * } }\n',
     };
