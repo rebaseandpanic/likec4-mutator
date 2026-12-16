@@ -64,10 +64,8 @@ describe.each(additions)('$op', ({ op, body, field, add }) => {
     }
   });
 
-  // The generators validate each supplied token or parse the rule before insertion.
-  // Damage in the source exercises the same syntax boundary as a malformed candidate.
   const unclosed = start + (type === 'specification' ? '  tag old\n' : '  style old * { color red }\n');
-  it.each([empty + empty + 'model {', empty + start + '  @@@\n}\n', empty + unclosed])('keeps content and destination fields distinct (row 30) %#', source => {
+  it.each([empty + empty + 'model {', empty + start + '  @@@\n}\n', empty + unclosed, empty + start])('keeps content and destination fields distinct (row 30) %#', source => {
     const m = LikeC4Mutator.fromFiles({ [file]: source });
     expect(m.listBlocks({ type })).toHaveLength(2);
     for (const [opts, invalid, expected] of [
@@ -80,6 +78,28 @@ describe.each(additions)('$op', ({ op, body, field, add }) => {
     }
   });
 });
+
+it.each(additions.filter(a => a.op === 'addColor' || a.op.startsWith('addGlobal')))(
+  'retains the implicit destination field of $op on a damaged file (row 30)', ({ op, add }) => {
+    const files = { [file]: 'specification {}\nglobal {}\nmodel {' };
+    const m = LikeC4Mutator.fromFiles(files);
+    const field = op === 'addColor' ? 'value' : 'name';
+    for (const opts of [{}, { file }]) {
+      expect(() => add(m, 'fresh', opts)).toThrow(expect.objectContaining({ field }));
+      expect(m.serialize()).toEqual(files);
+    }
+  },
+);
+
+it.each([[{ block }, 'block'], [{ block, file }, 'file']] as const)(
+  'attributes a kind link lexed as a comment to the destination (%#)', (opts, field) => {
+    const files = { [file]: 'specification {}\nspecification {}\n' };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(() => m.addKind('element', 'fresh', { ...opts, links: [{ url: '/*x*/' }] }))
+      .toThrow(expect.objectContaining({ field }));
+    expect(m.serialize()).toEqual(files);
+  },
+);
 
 // Declared names are rejected up front. Neither namespace shadows an existing
 // declaration, so changing an already resolved target has no negative pair here.
