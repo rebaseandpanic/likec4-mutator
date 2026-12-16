@@ -398,13 +398,13 @@ describe('row 46: the report gives every subject its maps before and after, at i
 describe('row 47: the numbers the source read lists address the same constructs in the write', () => {
   const files: Files = {
     'spec.c4': spec,
-    'model.c4': "model {\n  service api {\n    metadata { a 'x' }\n    metadata { k 'v'; k 'w' }\n  }\n  service db\n" +
-      "  api -> db {\n    metadata { r 'a' }\n    metadata { k 'v'; k 'w' }\n  }\n}\n",
-    'ext.c4': "model {\n  extend api {\n    metadata { k 'v'; k 'w' }\n  }\n  extend api -> db {\n    metadata { k 'v'; k 'w' }\n  }\n}\n" +
-      "deployment {\n  extend prod {\n    metadata { k 'v'; k 'w' }\n  }\n}\n",
-    'deploy.c4': "deployment {\n  zone prod {\n    metadata { n 'x' }\n    metadata { k 'v'; k 'w' }\n" +
-      "    inst = instanceOf api {\n      metadata { i 'x' }\n      metadata { k 'v'; k 'w' }\n    }\n  }\n  zone east\n" +
-      "  east -> prod {\n    metadata { dr 'x' }\n    metadata { k 'v'; k 'w' }\n  }\n}\n",
+    'model.c4': "model {\n  service api {\n    metadata { a 'x' }\n    metadata { k 'u'; k 'v'; k 'w' }\n  }\n  service db\n" +
+      "  api -> db {\n    metadata { r 'a' }\n    metadata { k 'u'; k 'v'; k 'w' }\n  }\n}\n",
+    'ext.c4': "model {\n  extend api {\n    metadata { k 'u'; k 'v'; k 'w' }\n  }\n  extend api -> db {\n    metadata { k 'u'; k 'v'; k 'w' }\n  }\n}\n" +
+      "deployment {\n  extend prod {\n    metadata { k 'u'; k 'v'; k 'w' }\n  }\n}\n",
+    'deploy.c4': "deployment {\n  zone prod {\n    metadata { n 'x' }\n    metadata { k 'u'; k 'v'; k 'w' }\n" +
+      "    inst = instanceOf api {\n      metadata { i 'x' }\n      metadata { k 'u'; k 'v'; k 'w' }\n    }\n  }\n  zone east\n" +
+      "  east -> prod {\n    metadata { dr 'x' }\n    metadata { k 'u'; k 'v'; k 'w' }\n  }\n}\n",
   };
   const owners: [string, MetadataOwner][] = [
     ['an element', { element: 'api' }],
@@ -417,29 +417,50 @@ describe('row 47: the numbers the source read lists address the same constructs 
     ['a deployment relationship', { deploymentRelationship: { source: { id: 'east' }, target: { id: 'prod' } } }],
   ];
 
-  it.each(owners)('%s: set, remove and an insert anchor hit the listed attribute; later numbers shift', (_, owner) => {
+  /** The listed block `k 'u'; k 'v'; k 'w'` of `owner`, its file's text and its three attributes in source order. */
+  const listedOf = (owner: MetadataOwner) => {
     const listed = LikeC4Mutator.fromFiles(files).getMetadataSource(owner).blocks.at(-1)!;
-    const second = listed.attributes.find((attribute) => attribute.key === 'k' && attribute.occurrence === 2)!;
-    const text = files[listed.file]!;
-    const range = second.sourceRange;
-    const address = { block: listed.block, key: second.key, occurrence: second.occurrence };
+    const [u, v, w] = listed.attributes;
+    expect(listed.attributes.map(({ key, occurrence, value }) => [key, occurrence, value])).toEqual([['k', 1, 'u'], ['k', 2, 'v'], ['k', 3, 'w']]);
+    return { listed, text: files[listed.file]!, u: u!, v: v!, w: w! };
+  };
+  const shifted = (range: { offset: number; end: number; line: number; column: number }, by: number) =>
+    ({ ...range, offset: range.offset - by, end: range.end - by, column: range.column - by });
 
+  it.each(owners)('%s: set hits the listed middle attribute', (_, owner) => {
+    const { listed, text, v } = listedOf(owner);
     const set = LikeC4Mutator.fromFiles(files);
-    set.editMetadataOccurrence(owner, { action: 'set', ...address, value: 'NEW' });
-    expect(set.serialize()[listed.file]).toBe(`${text.slice(0, range.offset)}k 'NEW'${text.slice(range.end)}`);
+    set.editMetadataOccurrence(owner, { action: 'set', block: listed.block, key: 'k', occurrence: v.occurrence, value: 'NEW' });
+    expect(set.serialize()[listed.file]).toBe(`${text.slice(0, v.sourceRange.offset)}k 'NEW'${text.slice(v.sourceRange.end)}`);
+  });
 
-    const removed = LikeC4Mutator.fromFiles(files);
-    removed.editMetadataOccurrence(owner, { action: 'remove', ...address });
-    expect(removed.getMetadataSource(owner).blocks.at(-1)!.attributes.map(({ key, occurrence }) => [key, occurrence])).toEqual([['k', 1]]);
+  it.each(owners)('%s: removing the first or the middle of three leaves the others, the later one shifted and renumbered (review w2 finding 13)', (_, owner) => {
+    const { listed, text, u, v, w } = listedOf(owner);
+    // The first goes with the `; ` after it, the middle one likewise: the next attribute takes its place.
+    for (const [gone, next, kept] of [[u, v, [v, w]], [v, w, [u, w]]] as const) {
+      const m = LikeC4Mutator.fromFiles(files);
+      m.editMetadataOccurrence(owner, { action: 'remove', block: listed.block, key: 'k', occurrence: gone.occurrence });
+      const cut = next.sourceRange.offset - gone.sourceRange.offset;
+      expect(m.serialize()[listed.file]).toBe(text.slice(0, gone.sourceRange.offset) + text.slice(next.sourceRange.offset));
+      const reread = m.getMetadataSource(owner).blocks.at(-1)!;
+      expect(reread.attributes).toEqual([
+        { ...kept[0], occurrence: 1, sourceRange: kept[0] === u ? u.sourceRange : shifted(kept[0].sourceRange, cut) },
+        { ...kept[1], occurrence: 2, sourceRange: shifted(kept[1].sourceRange, cut) },
+      ]);
+    }
+  });
 
-    const inserted = LikeC4Mutator.fromFiles(files);
-    inserted.editMetadataOccurrence(owner, { action: 'insert', block: listed.block, key: 'k', value: 'first',
-      position: { before: { key: 'k', occurrence: 1 } } });
-    const reread = inserted.getMetadataSource(owner).blocks.at(-1)!;
-    expect(reread.attributes.map(({ key, occurrence, value }) => [key, occurrence, value])).toEqual([['k', 1, 'first'], ['k', 2, 'v'], ['k', 3, 'w']]);
-    // The re-read number addresses the attribute the old one did.
-    inserted.editMetadataOccurrence(owner, { action: 'set', block: listed.block, key: 'k', occurrence: 3, value: 'NEW' });
-    expect(inserted.getMetadataSource(owner).blocks.at(-1)!.attributes.map(({ value }) => value)).toEqual(['first', 'v', 'NEW']);
+  it.each(owners)('%s: an insert before the listed first attribute shifts the numbers; the next edit takes its number from a re-read', (_, owner) => {
+    const { listed, u } = listedOf(owner);
+    const m = LikeC4Mutator.fromFiles(files);
+    m.editMetadataOccurrence(owner, { action: 'insert', block: listed.block, key: 'k', value: 'first',
+      position: { before: { key: u.key, occurrence: u.occurrence } } });
+    const reread = m.getMetadataSource(owner).blocks.at(-1)!;
+    expect(reread.attributes.map(({ key, occurrence, value }) => [key, occurrence, value]))
+      .toEqual([['k', 1, 'first'], ['k', 2, 'u'], ['k', 3, 'v'], ['k', 4, 'w']]);
+    const w = reread.attributes.find((attribute) => attribute.value === 'w')!;
+    m.editMetadataOccurrence(owner, { action: 'set', block: reread.block, key: w.key, occurrence: w.occurrence, value: 'NEW' });
+    expect(m.getMetadataSource(owner).blocks.at(-1)!.attributes.map(({ value }) => value)).toEqual(['first', 'u', 'v', 'NEW']);
   });
 });
 
