@@ -8,10 +8,10 @@
  * failing step wins.  The same table runs through the SDK, the command
  * `edit-metadata-occurrence` and `apply`.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import {
   AuthoredExtendError,
@@ -274,8 +274,20 @@ describe('row 53: a refusal changes nothing, and the next write works', () => {
 
 interface Run { code: number; stdout: string; stderr: string; files: Record<string, string> }
 
+/** The temporary directories of the channel runs, removed after each test. */
+const temporary: string[] = [];
+afterEach(() => {
+  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function temporaryDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  temporary.push(dir);
+  return dir;
+}
+
 function workspaceDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-occurrence-errors-'));
+  const dir = temporaryDir('likec4-mutator-occurrence-errors-');
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(join(dir, name, '..'), { recursive: true });
     writeFileSync(join(dir, name), text, 'utf-8');
@@ -296,7 +308,7 @@ const command = (owner: unknown, edit: unknown) =>
   run((dir) => ['edit-metadata-occurrence', '--dir', dir, '--owner', JSON.stringify(owner), '--edit', JSON.stringify(edit)]);
 
 function apply(mutations: unknown[]): Promise<Run> {
-  const batch = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-occurrence-batch-')), 'mutations.json');
+  const batch = join(temporaryDir('likec4-mutator-occurrence-batch-'), 'mutations.json');
   writeFileSync(batch, JSON.stringify({ mutations }), 'utf-8');
   return run((dir) => ['apply', '--dir', dir, '--mutations', batch, '--in-place']);
 }
