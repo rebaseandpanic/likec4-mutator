@@ -448,7 +448,9 @@ describe('row 47: the numbers the source read lists address the same constructs 
     const { listed, text, v } = listedOf(owner);
     const set = LikeC4Mutator.fromFiles(files);
     set.editMetadataOccurrence(owner, { action: 'set', block: listed.block, key: 'k', occurrence: v.occurrence, value: 'NEW' });
-    expect(set.serialize()[listed.file]).toBe(`${text.slice(0, v.sourceRange.offset)}k 'NEW'${text.slice(v.sourceRange.end)}`);
+    // The listed range runs to the attribute's `;`, which the set keeps.
+    expect(text.slice(v.sourceRange.offset, v.sourceRange.end)).toBe("k 'v';");
+    expect(set.serialize()[listed.file]).toBe(`${text.slice(0, v.sourceRange.offset)}k 'NEW';${text.slice(v.sourceRange.end)}`);
   });
 
   it.each(owners)('%s: removing the first or the middle of three leaves the others, the later one shifted and renumbered (review w2 finding 13)', (_, owner) => {
