@@ -231,16 +231,43 @@ describe('reads after the write equal those of 0.26.0 (ИНВ-4, SC-004 metadata
     expect(path.native(await buildLikeC4Model({ [FILE]: text }))).toEqual({ owner: 'b', tier: ['three', 'four'], flag: 'true', extra: 'e' });
   });
 
-  it('keeps the declared and extension reads and source ranges on the new text', () => {
-    const element = written(METADATA_PATHS[0]!, block, patch);
-    const info = element.m.getElement('x')!;
-    expect(info.declared.metadata).toEqual({ owner: 'b', tier: ['three', 'four'], flag: true, extra: 'e' });
-    const declaration = element.text.slice(info.sourceRange.offset, info.sourceRange.end);
-    expect(declaration.startsWith('x = service {')).toBe(true);
-    expect(declaration.endsWith('}')).toBe(true);
-    expect(declaration).toContain("owner: 'b';");
+  /** The written block at the indentation `at` of its `metadata` keyword. */
+  const writtenBlock = (at: string) =>
+    `metadata {\n${at}  owner: 'b';\n${at}  tier ['three', /* c */ 'four']\n${at}  flag true\n${at}  extra 'e'\n${at}}`;
+  const map = { owner: 'b', tier: ['three', 'four'], flag: true, extra: 'e' };
+  type Read = { sourceRange: { offset: number; end: number }; declared: { metadata?: unknown }; extendedBy?: Array<{ sourceRange: { offset: number; end: number }; metadata?: unknown }> };
+  /**
+   * Each path's owner as the read gives it, its whole declaration in the
+   * written text and, for an extension path, the whole `extend` block.
+   */
+  const declarations: Record<string, { read: (m: LikeC4Mutator) => Read; declaration: string; extension?: string }> = {
+    updateElement: { read: (m) => m.getElement('x')!, declaration: `x = service {\n    ${writtenBlock('    ')}\n  }` },
+    updateElementExtend: { read: (m) => m.getElement('x')!, declaration: 'x = service', extension: `extend x {\n    ${writtenBlock('    ')}\n  }` },
+    updateRelationship: { read: (m) => m.getRelationships()[0]!, declaration: `x -> y {\n    ${writtenBlock('    ')}\n  }` },
+    updateRelationshipExtend: { read: (m) => m.getRelationships()[0]!, declaration: 'x -> y', extension: `extend x -> y {\n    ${writtenBlock('    ')}\n  }` },
+    updateDeploymentNode: { read: (m) => m.getDeploymentNode('prod')!, declaration: `vm prod {\n    ${writtenBlock('    ')}\n  }` },
+    updateDeploymentExtend: { read: (m) => m.getDeploymentNode('prod')!, declaration: 'vm prod', extension: `extend prod {\n    ${writtenBlock('    ')}\n  }` },
+    updateDeploymentInstance: { read: (m) => m.getDeploymentInstance('prod.x')!, declaration: `instanceOf x {\n      ${writtenBlock('      ')}\n    }` },
+    updateDeploymentRelationship: { read: (m) => m.listDeploymentRelationships()[0]!, declaration: `prod.x -> prod.y {\n    ${writtenBlock('    ')}\n  }` },
+  };
 
-    const extension = written(METADATA_PATHS[1]!, block, patch);
-    expect(extension.m.getElement('x')!.extendedBy[0]!.metadata).toEqual({ owner: 'b', tier: ['three', 'four'], flag: true, extra: 'e' });
+  it('the declarations of every path keep their projections and whole ranges on the new text (review w2 finding 12)', () => {
+    expect(Object.keys(declarations)).toEqual(METADATA_PATHS.map((path) => path.name));
+    for (const path of METADATA_PATHS) {
+      const { m, text } = written(path, block, patch);
+      const expected = declarations[path.name]!;
+      const info = expected.read(m);
+      expect(text.slice(info.sourceRange.offset, info.sourceRange.end), path.name).toBe(expected.declaration);
+      if (expected.extension === undefined) {
+        expect(info.declared.metadata, path.name).toEqual(map);
+        if (info.extendedBy) expect(info.extendedBy, path.name).toEqual([]);
+      } else {
+        expect(info.declared.metadata, path.name).toBeUndefined();
+        expect(info.extendedBy, path.name).toHaveLength(1);
+        const [extension] = info.extendedBy!;
+        expect(extension!.metadata, path.name).toEqual(map);
+        expect(text.slice(extension!.sourceRange.offset, extension!.sourceRange.end), path.name).toBe(expected.extension);
+      }
+    }
   });
 });
