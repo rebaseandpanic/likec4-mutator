@@ -315,13 +315,32 @@ function attributeIndent(fullText: string, attribute: { offset: number }): strin
   return ownLineIndent(fullText, attribute.offset) ?? lineIndentOf(fullText, lineStartOffset(fullText, attribute.offset));
 }
 
-/** The text of a new attribute: the key, `:` and `;` when `separators` has them, the value rendered at `indent`. */
+/**
+ * The text of a new attribute: the key, the value rendered at `indent`, and
+ * the separators of `separators` (an attribute in `fullText` whose place the
+ * new one takes) as written: its `:` and `;` with the spaces and tabs around
+ * them.  A gap holding a comment or a line break gets the default spacing:
+ * its comment stays with the attribute it belongs to (US-2).  Without
+ * `separators` the defaults: one space after the key.
+ */
 function attributeText(
-  key: string, value: MetadataInputValue, indent: string, field: string, separators?: MetadataSourceAttribute,
+  key: string, value: MetadataInputValue, indent: string, field: string,
+  separators?: { readonly fullText: string; readonly attribute: MetadataSourceAttribute },
 ): string {
-  const colon = separators?.colon ? ':' : '';
-  const semicolon = separators?.semicolon ? ';' : '';
-  return `${key}${colon} ${formatMetadataValue(value, indent, field)}${semicolon}`;
+  const rendered = formatMetadataValue(value, indent, field);
+  if (!separators) return `${key} ${rendered}`;
+  const { fullText, attribute } = separators;
+  const gap = (offset: number, end: number | undefined, fallback: string) => {
+    const text = end === undefined ? undefined : fullText.slice(offset, end);
+    return text !== undefined && /^[ \t]*$/.test(text) ? text : fallback;
+  };
+  const keyEnd = attribute.offset + attribute.key.length;
+  const lead = attribute.colon
+    ? `${gap(keyEnd, attribute.colon.offset, '')}:${gap(attribute.colon.end, attribute.value?.offset, ' ')}`
+    : gap(keyEnd, attribute.value?.offset, ' ');
+  const tail = attribute.semicolon && attribute.value ? `${gap(attribute.value.end, attribute.semicolon.offset, '')};`
+    : attribute.semicolon ? ';' : '';
+  return `${key}${lead}${rendered}${tail}`;
 }
 
 /** Field of item `index` of the value: `edit.value[i]` for a list, else `edit.value`. */
@@ -422,7 +441,7 @@ function unlessNoOp(fullText: string, edits: TextEdit[]): TextEdit[] {
  *   are rewritten in place by index; values past them follow the last one,
  *   surplus targets are removed.  Scattered targets are gathered: the first
  *   is rewritten, the others removed, and the further values follow the
- *   first with the separators of the replaced attribute at their index, else
+ *   first with the written separators of the replaced attribute at their index, else
  *   the defaults.
  *
  * Text equal to the current text gives no edit.
@@ -456,7 +475,8 @@ export function setOccurrenceEdits(
       const last = targets[kept - 1]!;
       const indent = attributeIndent(fullText, last);
       const entries = items.slice(kept).map((item, offset) =>
-        rendered(() => attributeText(edit.key, item, indent, itemField(edit, kept + offset, field), targets[kept + offset])));
+        rendered(() => attributeText(edit.key, item, indent, itemField(edit, kept + offset, field),
+          targets[kept + offset] && { fullText, attribute: targets[kept + offset]! })));
       edits.push(placedEdit(fullText, owners, block, last, 'after', entries, indent));
     }
   }

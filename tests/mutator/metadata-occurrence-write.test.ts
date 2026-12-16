@@ -145,6 +145,20 @@ describe('row 43: set replaces one occurrence or the key as one group, in the fo
     expect(after['a.c4']).toBe(apiFile("    metadata {\n      a: '1'; // one\n      a '2'\n      a '3'\n      b 'k'\n      // two\n    }\n"));
   });
 
+  it.each<[string, string, string[], string]>([
+    ['spaces around `:` and before `;`', "      a: 'x'; // one\n      b 'k'\n      a  :   'z' ; // two\n", ['1', '2', '3'],
+      "      a: '1'; // one\n      a  :   '2' ;\n      a '3'\n      b 'k'\n      // two\n"],
+    ['a tab instead of a colon', "      a 'x'\n      b 'k'\n      a\t'z';\n", ['1', '2'], "      a '1'\n      a\t'2';\n      b 'k'\n"],
+    ['a comment between `:` and the value: the default space, the comment kept once', "      a 'x'\n      b 'k'\n      a: /* in */ 'z'\n", ['1', '2'],
+      "      a '1'\n      a: '2'\n      b 'k'\n      /* in */\n"],
+  ])('repeat over scattered occurrences: a gathered attribute keeps the written separators of the one whose place it takes, %s (review w2 finding 7)', async (_, body, value, expected) => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile(`    metadata {\n${body}    }\n`) };
+    const { files: after, result } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value, grouping: 'repeat' });
+    expect(after['a.c4']).toBe(apiFile(`    metadata {\n${expected}    }\n`));
+    expect(result.subjects[0]!.after).toEqual({ a: value, b: 'k' });
+    await expectValidLikeC4(after);
+  });
+
   it('repeat with a Boolean writes it bare next to text', async () => {
     const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a 'x'\n    }\n") };
     const { files: after, result } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: [false, 'x'], grouping: 'repeat' });
