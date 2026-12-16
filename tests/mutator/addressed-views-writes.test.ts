@@ -26,6 +26,20 @@ function refused(m: LikeC4Mutator, field: string, write: () => unknown) {
 }
 
 describe('row 52 addressed creation', () => {
+  it('keeps the implicit file field when the generated document cannot parse', () => {
+    const m = LikeC4Mutator.fromFiles({ [file]: 'views {}\n' + bad });
+    refused(m, 'file', () => m.addView({ type: 'element', id: 'fresh' }));
+  });
+
+  it.each([[{ block }, 'block'], [{ block, file }, 'file']] as const)(
+    'checks syntax both before placement and after generating a link (%#)', (opts, field) => {
+      const open = LikeC4Mutator.fromFiles({ [file]: 'views {}\nviews {' });
+      refused(open, field, () => open.addView({ type: 'element', id: 'fresh', ...opts }));
+      const clean = LikeC4Mutator.fromFiles(files);
+      refused(clean, field, () => clean.addView({ type: 'element', id: 'fresh', ...opts, links: [{ url: '/*x*/' }] }));
+    },
+  );
+
   it('appends an unnamed view to the second block and returns its own address', () => {
     const m = LikeC4Mutator.fromFiles(files);
     const { address } = m.addView({ id: null, type: 'element', block: other });
@@ -55,6 +69,15 @@ describe('row 52 addressed creation', () => {
 });
 
 describe('row 53 physical block changes', () => {
+  it('keeps a non-final sibling in place and checks damage even without a relocation', () => {
+    const source = 'views {\n' + view + '  view after { include * }\n}\n';
+    const m = LikeC4Mutator.fromFiles({ [file]: source });
+    expect(m.updateView('v', { block: first })).toEqual({ changedFiles: [] });
+    expect(m.serialize()[file]).toBe(source);
+    const broken = LikeC4Mutator.fromFiles({ [file]: source + bad });
+    refused(broken, 'block', () => broken.updateView('v', { block: first }));
+  });
+
   it('moves within a folder, preserves addresses and applies remaining edits on the current block', () => {
     const m = LikeC4Mutator.fromFiles(files);
     expect(m.updateView('v', { block: first })).toEqual({ changedFiles: [] });
@@ -153,10 +176,12 @@ describe('row 55 destination shared styles', slow, () => {
   });
 
   it('converts out of a styled block and rejects conversion back into it', () => {
-    const m = LikeC4Mutator.fromFiles({ [file]: styled });
+    const earlier = 'views { style * { color blue } }\nviews {}\n';
+    const m = LikeC4Mutator.fromFiles({ 'a.c4': earlier, [file]: styled });
     m.updateView('v', { block });
     expect(m.updateView('v', { block: first, type: 'deployment' })).toEqual({ changedFiles: [file] });
     expect(m.getView('v')?.type).toBe('deployment');
+    expect(m.serialize()['a.c4']).toBe(earlier);
     const error = refused(m, 'type', () => m.updateView('v', { block, type: 'element' }));
     expect(error).toBeInstanceOf(ViewIdentityError);
     expect(error).toMatchObject({ reason: 'incompatible-conversion', incompatible: styles });
@@ -164,6 +189,15 @@ describe('row 55 destination shared styles', slow, () => {
 });
 
 describe('row 56 cross-file destinations', slow, () => {
+  it('cuts the leading comment at its own indentation, independently of the file header', () => {
+    const prefix = '      model {}\nviews {\n';
+    const tail = '  view sibling { include * }\n}\n';
+    const carried = '  // own\n  view v { include * }\n';
+    const m = LikeC4Mutator.fromFiles({ [file]: prefix + carried + tail, [other.file]: 'views {}\nviews {\n}\n' });
+    m.moveView('v', { block: other });
+    expect(m.serialize()).toEqual({ [file]: prefix + tail, [other.file]: 'views {}\nviews {\n' + carried + '}\n' });
+  });
+
   it('uses the exact destination and its folder when only block is given', () => {
     const m = LikeC4Mutator.fromFiles(files);
     expect(m.moveView('v', { block: other })).toEqual({ changedFiles: [file, other.file] });
@@ -176,6 +210,7 @@ describe('row 56 cross-file destinations', slow, () => {
 
   it.each([
     [{}, 'file'], [{ file, block: other }, 'block'], [{ folder: 'Ops', block: other }, 'block'],
+    [{ file: 'absent.c4', folder: 'a\nb' }, 'file'], [{ block: other, folder: 'a\nb' }, 'folder'],
     [{ block: { file: other.file, index: 2 } }, 'block.index'],
   ] as const)('rejects %j on %s', (options, field) => {
     const m = LikeC4Mutator.fromFiles(files);

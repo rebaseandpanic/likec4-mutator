@@ -14,6 +14,15 @@ const unnamed = { file, occurrence: 1 };
 const slow = { timeout: 60_000 };
 
 describe('row 58 addressed views through commands and apply', slow, () => {
+  it.each([{}, { file: 3, block: remote }])('validates the second move file before looking up the first view (%#)', async opts => {
+    const result = await run(files, { mutations: [
+      { op: 'moveView', id: 'absent', file: remote.file },
+      { op: 'moveView', id: 'v', ...opts },
+    ] });
+    expect(result.stderr).toContain('mutations[1].file');
+    expect([result.code, result.stdout, result.files]).toEqual([1, '', files]);
+  });
+
   it.each([
     {
       command: 'add-view', flags: ['--unnamed', '--type', 'element', ...address(block)],
