@@ -36,6 +36,10 @@ type Construct = string | readonly [string, number];
 function remove(source: string, constructs: readonly Construct[], fixed: readonly TextRange[] = []) {
   const ranges = constructs.map((c) => (typeof c === 'string' ? range(source, c) : range(source, c[0], c[1])));
   const { edits, owned } = ownedRemovalEdits(source, ranges, fixed);
+  for (const edit of edits) {
+    expect(edit.offset).toBeGreaterThanOrEqual(0);
+    expect(edit.end).toBeLessThanOrEqual(source.length);
+  }
   const result = applyEdits(source, edits);
   expect(new C4Parser().parse(result).errors).toEqual([]);
   if (source.includes('\r\n')) expect(/(^|[^\r])\n/.test(result), 'no lone LF in a CRLF file').toBe(false);
@@ -109,6 +113,8 @@ describe('own comments of a construct (row 5)', () => {
   });
 
   it.each([
+    { name: 'a touching line comment', tail: '// a note' },
+    { name: 'a separated block comment with trailing whitespace', tail: '   \t/* a note */  \t' },
     { name: 'a line comment', tail: ' // a note' },
     { name: 'a one-line block comment', tail: ' /* a note */' },
   ])('$name after a construct on its own line goes with it', ({ tail }) => {
@@ -198,6 +204,14 @@ describe('color properties, the signature and line endings (row 6)', () => {
 // ---------------------------------------------------------------------------
 
 describe('several constructs of one file (row 7)', () => {
+  it('coalesces a property and its enclosing style in either order', () => {
+    const style = 'style { color brand }';
+    const source = 'specification { element service { style { color brand } } }';
+    for (const constructs of [[style, 'color brand'], ['color brand', style]]) {
+      expect(remove(source, constructs).result).toBe('specification { element service { } }');
+    }
+  });
+
   it.each([
     { name: 'two properties on their own line', lines: ['color brand; color brand;', 'shape queue'], expected: ['shape queue'] },
     { name: 'with a foreign trailing comment', lines: ['color brand; color brand; // note', 'shape queue'], expected: ['// note', 'shape queue'] },
@@ -208,13 +222,15 @@ describe('several constructs of one file (row 7)', () => {
   });
 
   it.each([
+    { name: 'touching', line: '      style { }style { }\n', expected: '' },
+    { name: 'several spaces', line: '      style { }    style { }\n', expected: '' },
     { name: 'without a comment', line: '      style { } style { }\n', expected: '' },
     { name: 'with a foreign trailing comment', line: '      style { } style { } // note\n', expected: '      // note\n' },
   ])('adjacent "style { }" twice: $name', ({ line, expected }) => {
     const source = `specification {\n  element service {\n${line}  }\n}\n`;
     const { result, edits } = remove(source, [['style { }', 0], ['style { }', 1]]);
     expect(result).toBe(`specification {\n  element service {\n${expected}  }\n}\n`);
-    for (let i = 1; i < edits.length; i++) expect(edits[i]!.offset).toBeGreaterThanOrEqual(edits[i - 1]!.end);
+    expect(edits).toHaveLength(1);
   });
 
   it('the spaces next to a fixed range stay; the gap on the other side goes', () => {
@@ -239,7 +255,62 @@ describe('several constructs of one file (row 7)', () => {
   });
 
   it.each([
+    ['shape queue\tcolor brand;\t\t', '', 'shape queue'],
+    ['shape queue  \tcolor brand;   ', 'queue', 'shape queue  \t'],
+    ['shape queue   color brand;\topacity 50%', '', 'shape queue   opacity 50%'],
+    ['shape queue\tcolor brand;   opacity 50%', 'opacity', 'shape queue   opacity 50%'],
+    ['shape queue   color brand;opacity 50%', '', 'shape queue opacity 50%'],
+    ['color brand;opacity 50%', '', 'opacity 50%'],
+  ])('preserves indentation and the gap next to fixed text in %j', (line, fixed, expected) => {
+    const source = styled(line);
+    const kept = fixed ? [range(source, fixed)] : [];
+    expect(remove(source, ['color brand;'], kept).result).toBe(styled(expected));
+  });
+
+  it('keeps a fixed trailing gap and takes the free gap on the left', () => {
+    const source = styled('shape queue  color brand;\t');
+    expect(remove(source, ['color brand;'], [range(source, '\t')]).result).toBe(styled('shape queue\t'));
+  });
+
+  it('removes a final touching block without inserting a separator at EOF', () => {
+    expect(remove('model {}views {}', ['views {}']).result).toBe('model {}');
+  });
+
+  it('applies the edits touching either boundary of a whole-line cut', () => {
+    const source = 'model {}\nviews {}// own\nglobal {}';
+    const left = range(source, 'model {}\n');
+    const right = range(source, 'global {}');
+    const { edits, result } = remove(source, ['views {}'], [left, right]);
+    expect(result).toBe('model {}\nglobal {}');
+    expect(applyEdits(source, [...edits, { ...left, newText: 'model { a = service }\n' },
+      { ...right, newText: 'deployment {}' }])).toBe('model { a = service }\ndeployment {}');
+  });
+
+  it.each([
+    ['model {}\n\t\nviews {}\n', 'model {}\n\t\n'],
+    ['views {}\n\t\nmodel {}\n', '\t\nmodel {}\n'],
+  ])('does not widen a deletion across a fixed blank line in %j', (source, expected) => {
+    const fixed = range(source, '\t');
+    const { edits, result } = remove(source, ['views {}'], [fixed]);
+    expect(result).toBe(expected);
+    expect(applyEdits(source, [...edits, { ...fixed, newText: '// kept' }])).toBe(expected.replace('\t', '// kept'));
+  });
+
+  it.each([
+    ['model {}\nviews {}', 'model {}'],
+    ['model {}\r\nviews {}', 'model {}'],
+    ['\nmodel {}\nviews {}', '\nmodel {}'],
+    ['\uFEFFviews {}', '\uFEFF'],
+    ['views {}\n \t', ''],
+    ['model {}\nviews {}\n\nspecification {}', 'model {}\n\nspecification {}'],
+    ['// above\n  views {}model {}', '// above\n  model {}'],
+  ])('keeps the neighbouring bytes and the signature in %j', (source, expected) => {
+    expect(remove(source, ['views {}']).result).toBe(expected);
+  });
+
+  it.each([
     { name: 'between blocks', source: 'model {\n}\n\nviews {\n}\n\nglobal {\n}\n', expected: 'model {\n}\n\nglobal {\n}\n' },
+    { name: 'several internal blanks', source: 'model {}\nviews {\n}\n\n \t\n\nglobal {\n}\ndeployment {}', expected: 'model {}\ndeployment {}' },
     { name: 'at the end of the file', source: 'model {\n}\n\nviews {\n}\n', expected: 'model {\n}\n' },
     { name: 'at the start of the file', source: 'views {\n}\n\nmodel {\n}\n', expected: 'model {\n}\n' },
     { name: 'two removed blocks with a blank line between', source: 'model {\n}\n\nviews {\n}\n\nglobal {\n}\n\ndeployment {\n}\n', expected: 'model {\n}\n\ndeployment {\n}\n' },
@@ -250,7 +321,8 @@ describe('several constructs of one file (row 7)', () => {
 
   it('owned ranges are the ranges of each construct on the original text, in the given order', () => {
     const source = 'model {\n  // above\n  a = system // tail\n  b = system { c = system }\n}\n';
-    const { owned } = remove(source, ['c = system', 'a = system']);
+    const { owned, result } = remove(source, ['c = system', 'a = system']);
+    expect(result).toBe('model {\n  b = system { }\n}\n');
     expect(owned).toEqual([
       range(source, 'c = system'),
       { offset: source.indexOf('// above'), end: source.indexOf('// tail') + '// tail'.length },
