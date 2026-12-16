@@ -343,12 +343,35 @@ function expectRefusalLine(printed: Run, path: string, reason: string | undefine
 }
 
 describe('row 55: the command and apply refuse each input of the table as the SDK does', SLOW, () => {
-  it.each(TABLE.map((r) => [r.label, r] as const))('%s', async (_, r) => {
-    const detail = printedDetail(sdkRefusal(r));
+  it.each(TABLE.map((r) => [r.label, r] as const))('the command: %s', async (_, r) => {
     const viaCommand = await command(r.owner, r.edit);
-    expect(viaCommand).toEqual({ code: 1, stdout: '', stderr: `Error: --${r.field}: ${detail}\n`, files });
+    expectRefusalLine(viaCommand, `--${r.field}`, r.reason);
+    expect(viaCommand.files).toEqual(files);
+    expect(viaCommand.stderr).toBe(`Error: --${r.field}: ${printedDetail(sdkRefusal(r))}\n`);
+  });
+
+  it.each(TABLE.map((r) => [r.label, r] as const))('apply: %s', async (_, r) => {
     const viaApply = await apply([{ op: 'editMetadataOccurrence', owner: r.owner, edit: r.edit }]);
-    expect(viaApply).toEqual({ code: 1, stdout: '', stderr: `Error: mutations[0].${r.field}: ${detail}\n`, files });
+    expectRefusalLine(viaApply, `mutations[0].${r.field}`, r.reason);
+    expect(viaApply.files).toEqual(files);
+    expect(viaApply.stderr).toBe(`Error: mutations[0].${r.field}: ${printedDetail(sdkRefusal(r))}\n`);
+  });
+
+  it.each([
+    ['a block number past the blocks', 'edit.block', 'block-out-of-range', ['model.c4:3:5', 'model.c4:10:5']],
+    ['an occurrence past the occurrences', 'edit.occurrence', 'occurrence-out-of-range', ['model.c4:4:7', 'model.c4:5:7']],
+  ] as const)('%s: each place on a line of its own after the detail, on both channels (review w2 finding 14)', async (label, field, reason, places) => {
+    const r = TABLE.find((entry) => entry.label === label)!;
+    for (const [printed, path] of [
+      [await command(r.owner, r.edit), `--${field}`],
+      [await apply([{ op: 'editMetadataOccurrence', owner: r.owner, edit: r.edit }]), `mutations[0].${field}`],
+    ] as const) {
+      expectRefusalLine(printed, path, reason);
+      const lines = printed.stderr.split('\n');
+      expect(lines.slice(1)).toEqual([...places.map((place) => `  ${place}`), '']);
+      for (const place of places) expect(lines[0]).not.toContain(place);
+      expect(printed.files).toEqual(files);
+    }
   });
 
   it('a read-only body and an absent block: the write check (step 4) on both channels, nothing written (review w2 finding 11)', async () => {
