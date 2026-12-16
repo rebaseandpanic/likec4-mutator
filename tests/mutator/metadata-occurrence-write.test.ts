@@ -376,8 +376,11 @@ describe('row 46: the report gives every subject its maps before and after, at i
     const original = LikeC4Mutator.fromFiles(source);
     expect(read(original, 'x.c4')).toEqual([['x.c4', range, { k: 'x' }]]);
     expect(read(original, 'y.c4')).toEqual([['y.c4', range, { k: 'y' }]]);
-    const owner = at('y.c4');
-    const { m, files: after, result } = await written(source, owner, { action: 'set', block: 1, key: 'k', value: 'z' });
+    // Not through `written`: its relationship read finds a subject by range, which both relationships share.
+    const m = LikeC4Mutator.fromFiles(source);
+    const result = m.editMetadataOccurrence(at('y.c4'), { action: 'set', block: 1, key: 'k', value: 'z' });
+    const after = { ...source, ...m.serialize() };
+    expect(result).toMatchObject({ changedFiles: ['y.c4'], block: 1, blockRead: true });
     expect(after['x.c4']).toBe("model {\n  a -> b {\n    metadata { k 'x' }\n  }\n}\n");
     expect(after['y.c4']).toBe("model {\n  a -> b {\n    metadata { k 'z' }\n  }\n}\n");
     expect(result.subjects).toEqual([{
