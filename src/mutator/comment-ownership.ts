@@ -493,7 +493,8 @@ function cutConstruct(text: string, offset: number, end: number, fixed: readonly
 
 /**
  * Cut `[offset, end)` out of its line with the horizontal whitespace on one
- * side: after it when code follows on the line, else before it.  Whitespace
+ * side: after it when code follows on the line, else before it — but never
+ * the line's indentation while code stays on the line (ИНВ-1).  Whitespace
  * touching a fixed range is left; one space is written when two neighbours
  * would join.
  */
@@ -505,7 +506,9 @@ function cutPart(text: string, offset: number, end: number, fixed: readonly Text
   while (isHorizontalSpace(text[stop])) stop++;
   if (stop === end || stop === lineEnd || touchesFixed(fixed, end, stop)) {
     stop = end;
-    start = wsStartBefore(text, offset, fixed);
+    const before = wsStartBefore(text, offset, fixed);
+    const codeFollows = /\S/.test(text.slice(end, lineEnd));
+    start = codeFollows && before === lineStartOffset(text, offset) ? offset : before;
   }
   const before = start > 0 ? text[start - 1] : undefined;
   const after = stop < text.length ? text[stop] : undefined;
