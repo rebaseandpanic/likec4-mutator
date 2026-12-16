@@ -346,17 +346,29 @@ describe('row 46: the report gives every subject its maps before and after, at i
     expect(declaration(after, result.subjects[1]!)).toBe("a -> b {\n    metadata { k 'v' }\n  }");
   });
 
-  it('two relationships with the same coordinates in two files: the selected one alone', async () => {
+  it('two relationships with the same coordinates in two files: the selected one alone (review w2 finding 10)', async () => {
+    // Equal prefixes and lengths: the two relationships have the same range, only the file tells them apart.
     const source = {
       'spec.c4': spec + 'model {\n  service a\n  service b\n}\n',
       'x.c4': "model {\n  a -> b {\n    metadata { k 'x' }\n  }\n}\n",
-      'y.c4': "model {\n\n  a -> b {\n    metadata { k 'y' }\n  }\n}\n",
+      'y.c4': "model {\n  a -> b {\n    metadata { k 'y' }\n  }\n}\n",
     };
-    const owner = { relationship: { source: 'a', target: 'b', position: { file: 'y.c4', line: 3, column: 3 } } };
-    const { files: after, result } = await written(source, owner, { action: 'set', block: 1, key: 'k', value: 'z' });
-    expect(after['x.c4']).toBe(source['x.c4']);
-    expect(after['y.c4']).toBe(source['y.c4'].replace("k 'y'", "k 'z'"));
-    expect(result.subjects).toMatchObject([{ file: 'y.c4', before: { k: 'y' }, after: { k: 'z' }, changed: true }]);
+    const range = { offset: 10, end: 45, line: 1, column: 2 };
+    const at = (file: string) => ({ relationship: { source: 'a', target: 'b', position: { file, line: 2, column: 3 } } });
+    const read = (m: LikeC4Mutator, file: string) => m.getMetadataSource(at(file)).subjects.map((s) => [s.file, s.sourceRange, s.metadata]);
+    const original = LikeC4Mutator.fromFiles(source);
+    expect(read(original, 'x.c4')).toEqual([['x.c4', range, { k: 'x' }]]);
+    expect(read(original, 'y.c4')).toEqual([['y.c4', range, { k: 'y' }]]);
+    const owner = at('y.c4');
+    const { m, files: after, result } = await written(source, owner, { action: 'set', block: 1, key: 'k', value: 'z' });
+    expect(after['x.c4']).toBe("model {\n  a -> b {\n    metadata { k 'x' }\n  }\n}\n");
+    expect(after['y.c4']).toBe("model {\n  a -> b {\n    metadata { k 'z' }\n  }\n}\n");
+    expect(result.subjects).toEqual([{
+      type: 'relationship', sourceFqn: 'a', targetFqn: 'b', bidirectional: false, file: 'y.c4', sourceRange: range,
+      present: true, before: { k: 'y' }, after: { k: 'z' }, changed: true,
+    }]);
+    expect(read(m, 'x.c4')).toEqual([['x.c4', range, { k: 'x' }]]);
+    expect(read(m, 'y.c4')).toEqual([['y.c4', range, { k: 'z' }]]);
   });
 
   it('a bidirectional relationship is reported as such', async () => {
