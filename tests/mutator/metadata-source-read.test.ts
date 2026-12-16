@@ -260,6 +260,33 @@ describe('row 37 and regression №8: subjects', () => {
     }]);
   });
 
+  it('two relationships at the same range in two files: each selector reports its own file, blocks and map (review w2 finding 10)', () => {
+    // Equal prefixes and lengths: only the file tells the two relationships apart.
+    const files = {
+      'spec.c4': spec,
+      'p.c4': "model {\n  service s\n  service t\n  s -> t {\n    metadata { k 'p' }\n  }\n}\n",
+      'q.c4': "model {\n  service u\n  service v\n  s -> t {\n    metadata { k 'q' }\n  }\n}\n",
+    };
+    const range = { offset: 34, end: 69, line: 3, column: 2 };
+    const blockRange = { offset: 47, end: 65, line: 4, column: 4 };
+    const attributeRange = { offset: 58, end: 63, line: 4, column: 15 };
+    const m = LikeC4Mutator.fromFiles(files);
+    for (const [file, value] of [['p.c4', 'p'], ['q.c4', 'q']] as const) {
+      const info = m.getMetadataSource({ relationship: { source: 's', target: 't', position: { file, line: 4, column: 3 } } });
+      expect(info.subjects).toEqual([{
+        type: 'relationship', sourceFqn: 's', targetFqn: 't', bidirectional: false, file, sourceRange: range, present: true, metadata: { k: value },
+      }]);
+      expect(info.blocks).toEqual([{
+        block: 1, file, sourceRange: blockRange, read: true,
+        attributes: [{ key: 'k', occurrence: 1, sourceRange: attributeRange, value, form: 'text' }],
+      }]);
+    }
+    // The two relationships share the range exactly: only the file tells them apart.
+    const ranges = (['p.c4', 'q.c4'] as const).map((file) =>
+      m.getMetadataSource({ relationship: { source: 's', target: 't', position: { file, line: 4, column: 3 } } }).subjects[0]!.sourceRange);
+    expect(ranges[0]).toEqual(ranges[1]);
+  });
+
   it('identifies a bidirectional relationship, the subjects of every owner kind and an instance absent from the model', () => {
     const files = { 'a.c4': spec + `model {
   service api {
