@@ -4,7 +4,7 @@
 
 ### Changed
 
-- The `construct` union of the exported `RelatedConstruct` gains `metadata-block` and `metadata-attribute`: an exhaustive switch over it needs two new branches. (lc4m-15.79, lc4m-15.87.2.2.4)
+- The `construct` union of the exported `RelatedConstruct` gains `metadata-block` and `metadata-attribute`: an exhaustive switch over it needs two new branches. (lc4m-15.79)
 
 ## [0.26.0] - 2026-12-16
 
