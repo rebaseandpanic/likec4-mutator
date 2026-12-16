@@ -124,7 +124,7 @@ describe('strict survivors (row 25)', () => {
   it.each(['default', 'provider', 'consumer', 'shared'])('reports both original ranges in %s', async scope => {
     const project = scope === 'shared' ? 'provider' : scope;
     const from = scope === 'shared' ? shared : project === 'consumer' ? foreign : file;
-    const files = scope === 'shared' ? { [file]: spec + removed + kept, [shared]: uses } : project === 'consumer'
+    const files: Record<string, string> = scope === 'shared' ? { [file]: spec + removed + kept, [shared]: uses } : project === 'consumer'
       ? { [file]: spec + removed + kept, [foreign]: imported + spec + uses }
       : { [file]: spec + removed + kept + uses };
     const projects = scope === 'shared' ? { 'provider/.likec4rc': '{name:"provider",include:{paths:["../shared"]}}' }
