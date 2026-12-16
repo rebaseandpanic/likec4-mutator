@@ -155,6 +155,9 @@ function resultLines(result: MetadataOccurrenceResult): string[] {
   ];
 }
 
+/** A key's values as the map reads them: one value alone, several as a list. */
+const read = (values: string[]) => (values.length === 1 ? values[0] : values);
+
 /**
  * The result lines of a write that changed `file`, for the subject of
  * `kind` with `before` and `after` values of `k`, spelled from the
@@ -169,7 +172,7 @@ function expectedLines(kind: string, owner: MetadataOwner, file: string, written
   return [
     `  editMetadataOccurrence: changed ${file}; block 1 read`,
     `    subject ${identity}  model/main.c4:${line}:${column + 1} (${offset}-${end})  present  changed  ` +
-      `before ${JSON.stringify({ k: before })}  after ${JSON.stringify({ k: after })}`,
+      `before ${JSON.stringify({ k: read(before) })}  after ${JSON.stringify({ k: read(after) })}`,
   ];
 }
 
