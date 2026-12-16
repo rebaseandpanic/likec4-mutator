@@ -507,9 +507,9 @@ export function cutPart(text: string, offset: number, end: number, fixed: readon
   let start = offset;
   let stop = end;
   while (isHorizontalSpace(text[stop])) stop++;
-  // A comment after text keeps the space that separates it from that text.
+  // A comment after text keeps the space that separates it from that text; an opening bracket is not such text.
   const commentFollows = (text.startsWith('//', stop) || text.startsWith('/*', stop)) &&
-    /\S/.test(text.slice(lineStartOffset(text, offset), offset));
+    /\S/.test(text.slice(lineStartOffset(text, offset), offset)) && !/\[[ \t]*$/.test(text.slice(0, offset));
   if (stop === end || stop === lineEnd || commentFollows || touchesFixed(fixed, end, stop)) {
     stop = end;
     const before = wsStartBefore(text, offset, fixed);

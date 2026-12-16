@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Metadata updates keep the written form of what they leave: a replaced value keeps the attribute's `:`, `;`, its comments and the comments of the array positions that stay, a removed key keeps its trailing comment on a line of its own, and a first `metadata { }` block stays while a later block of the body remains, so LikeC4 keeps reading the same block. Applies to element, relationship, extension and deployment updates and to extension merges; the reads are those of 0.26.0. (lc4m-15.81)
+- Metadata updates keep the written form of what they leave: a replaced value keeps the attribute's `:`, `;`, its comments and the comments of the array positions that stay, a removed key keeps its trailing comment on a line of its own, and a first `metadata { }` block stays while a later block of the body remains, so LikeC4 keeps reading the same block. Applies to element, relationship, extension and deployment updates and to extension merges. An instance that copies its element's metadata on its first metadata update now copies each attribute in its written form, with its separators and the comments of the copied values, and keeps the separators and comments of its own empty attributes; the copied values stay as before. The reads are those of 0.26.0. (lc4m-15.81)
 
 - The `construct` union of the exported `RelatedConstruct` gains `metadata-block` and `metadata-attribute`: an exhaustive switch over it needs two new branches. (lc4m-15.79)
 

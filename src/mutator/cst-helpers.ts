@@ -664,8 +664,13 @@ export function ownLineIndent(fullText: string, offset: number): string | undefi
 export interface BlockEntryLayout {
   /** Indentation of an entry written on a line of its own. */
   indent: string;
-  /** Edit that adds `entries` (complete `key value` texts) at the end of the block. */
-  append(entries: string[]): TextEdit;
+  /**
+   * Edit that adds `entries` (complete `key value` texts) at the end of the
+   * block.  `lineComments[i]` marks an entry that ends with a `//` comment:
+   * in a one-line block what follows it, the next entry or the closing
+   * brace, starts on a new line.
+   */
+  append(entries: string[], lineComments?: readonly boolean[]): TextEdit;
 }
 
 /**
@@ -693,7 +698,7 @@ export function blockEntryLayout(
     (closingIndent !== undefined ? closingIndent + '  ' : fallbackIndent);
   return {
     indent,
-    append(entries: string[]): TextEdit {
+    append(entries: string[], lineComments: readonly boolean[] = []): TextEdit {
       if (closingIndent !== undefined) {
         // Multi-line block: new lines just above the closing brace.
         const lineStart = closingBrace - closingIndent.length;
@@ -702,8 +707,14 @@ export function blockEntryLayout(
       // One-line block: on the same line, after the last entry kept.
       const lastKept = kept[kept.length - 1];
       const at = lastKept ? lastKept.end : fullText.indexOf('{', block.offset) + 1;
+      const newText = entries.map((entry, index) => `${index > 0 && lineComments[index - 1] ? `\n${indent}` : ' '}${entry}`).join('');
+      if (lineComments[entries.length - 1]) {
+        // The closing brace leaves the comment's line, at the indentation of the block's line.
+        const end = /^[ \t]*$/.test(fullText.slice(at, closingBrace)) ? closingBrace : at;
+        return { offset: at, end, newText: `${newText}\n${lineIndentOf(fullText, block.offset)}` };
+      }
       const trailing = fullText[at] === '}' ? ' ' : '';
-      return { offset: at, end: at, newText: ` ${entries.join(' ')}${trailing}` };
+      return { offset: at, end: at, newText: `${newText}${trailing}` };
     },
   };
 }

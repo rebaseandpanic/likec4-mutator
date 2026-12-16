@@ -268,7 +268,7 @@ function arrayRewriteEdits(
 }
 
 /** Offset of the `,` between two array positions, outside the comments between them. */
-function commaBetween(text: string, from: number, to: number, comments: readonly TextRange[]): number | undefined {
+export function commaBetween(text: string, from: number, to: number, comments: readonly TextRange[]): number | undefined {
   for (let at = from; at < to; at++) {
     const comment = comments.find((range) => range.offset <= at && at < range.end);
     if (comment) {
@@ -290,7 +290,7 @@ function separatedReplacement(fullText: string, range: TextRange, newText: strin
 const identifierChars = new Map<string, boolean>();
 
 /** True when two adjacent characters both belong to the identifier alphabet, so they would lex as one token. */
-function joinsIdentifier(left: string | undefined, right: string | undefined): boolean {
+export function joinsIdentifier(left: string | undefined, right: string | undefined): boolean {
   return left !== undefined && right !== undefined && isIdentifierChar(left) && isIdentifierChar(right);
 }
 

@@ -11,15 +11,14 @@
  * Declared reads keep the source cardinality, while effective reads group
  * values by key. Both distinguish bare Booleans from quoted text.
  */
-import { GrammarUtils, type CstNode } from 'langium';
-import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
+import { GrammarUtils, type AstNode, type CstNode } from 'langium';
+import { applyEdits, lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
+import { commentRanges, multiLineTokenRanges } from '../parser/grammar.js';
 import type { BodyInsertions } from './body-layout.js';
 import { removeIndent } from '../query/likec4-text.js';
 import { formatMetadataArray, formatMetadataBlock, formatMetadataValue, validateMetadataInput, type MetadataInput, type MetadataInputValue, type MetadataPatch, type MetadataTextSlots } from './metadata-values.js';
 import { formatPreservedTextValue, readTextInput } from './text-values.js';
 import {
-  expandRangeToConsumeSurroundingNewlines,
-  buildRemovalEdit,
   blockEntryLayout,
   lineIndentOf,
   lineStartOffset,
@@ -35,6 +34,8 @@ import {
   type PropertyRemoval,
 } from './comment-ownership.js';
 import {
+  commaBetween,
+  joinsIdentifier,
   metadataBlockCleanup,
   readMetadataSource,
   rewriteAttributeValueEdits,
@@ -58,6 +59,10 @@ interface MetadataSourceItem {
   literal?: string;
   /** Identity of the original array, kept by the merge along with the representative item. */
   sourceArray?: readonly MarkdownOrStringShape[];
+  /** The attribute that wrote the item, kept by the merge with the representative (its form is copied, US-3). */
+  attribute?: MetadataAttributeShape;
+  /** The item's index in the array value of `attribute`. */
+  index?: number;
 }
 
 /** The effective items plus the source of each representative retained by a merge. */
@@ -143,7 +148,7 @@ function readMetadataItems(attr: MetadataAttributeShape): MetadataSourceItem[] {
   const value = attr.value;
   if (value === undefined) {
     const decoded = readWrittenBoolean(attr);
-    return decoded === undefined ? [] : [{ value: decoded }];
+    return decoded === undefined ? [] : [{ value: decoded, attribute: attr }];
   }
   const sourceArray = value.$type === 'MetadataArray' ? value.values ?? [] : undefined;
   const slots = sourceArray ?? [value];
@@ -151,7 +156,7 @@ function readMetadataItems(attr: MetadataAttributeShape): MetadataSourceItem[] {
   if (decoded.some((item) => item === undefined)) return [];
   return slots.flatMap((slot, index) => {
     const text = removeIndent(decoded[index]!);
-    return text === '' ? [] : [{ value: text, literal: slot.$cstNode?.text, sourceArray }];
+    return text === '' ? [] : [{ value: text, literal: slot.$cstNode?.text, sourceArray, attribute: attr, ...(sourceArray && { index }) }];
   });
 }
 
@@ -325,7 +330,28 @@ function removalWithCleanup(
   return [...propertyRemovalEdits(fullText, remaining, fixed), ...cleanup.edits];
 }
 
-/** Copy inherited effective values to an instance, with patch entries taking precedence. */
+/**
+ * Copy inherited effective values to an instance, with patch entries taking
+ * precedence (US-3).
+ *
+ * The copied keys are written in the inherited order after the attributes of
+ * other keys, as in 0.26.0; a patched key keeps its place in that order and a
+ * new patched key follows.  Each copied attribute carries the written form of
+ * the source attribute whose item the merge retained: its separators, the
+ * comments it owns (ИНВ-9) and the comments of its copied array items — a
+ * comment of the array itself only when every item of the array is copied.
+ * Nothing of a source attribute that is not copied is written, nor a
+ * comment of a source block.  Values keep their released rendering, the
+ * instance's indentation and the file's line ending.
+ *
+ * The instance's own first block may hold attributes without an effective
+ * value.  Those of a copied key are paired with its copies in source order:
+ * the pair is the local attribute with the copied value rewritten (US-1),
+ * moved with its own comments to the key's place; unpaired copies follow the
+ * pairs, unpaired local attributes are removed (US-2).  Attributes of a
+ * patched or deleted key are removed (US-2); attributes of other keys stay.
+ * Text after a kept or copied `//` comment starts on a new line.
+ */
 export function buildMaterializedMetadataEdits(
   bodyOwner: BodyOwnerNode,
   fullText: string,
@@ -334,137 +360,215 @@ export function buildMaterializedMetadataEdits(
   patch: MetadataPatch,
   inserts: BodyInsertions,
 ): TextEdit[] {
-  const entries = new Map<string, RenderMetadataEntry | null>();
-  const lineEnding = lineEndingOf(fullText);
-  for (const [key, values] of Object.entries(inherited)) {
-    entries.set(key, (at) => materializedEntries(key, values, at, lineEnding));
-  }
-  for (const [key, render] of patchEntries(patch)) entries.set(key, render);
-  return buildMaterializedBlockEdits(bodyOwner, fullText, indent, entries, inserts);
-}
+  const keys = [...new Set([...Object.keys(inherited), ...Object.keys(patch)])];
+  const blocks = readMetadataSource(bodyOwner.body);
+  const owners = metadataCommentOwners(fullText, blocks);
+  const [first, ...later] = blocks;
+  const locals = (key: string) => first?.attributes.filter((attribute) => attribute.key === key) ?? [];
+  const layout = first
+    ? blockEntryLayout(fullText, metadataBlocks(bodyOwner)[0]!.$cstNode,
+      first.attributes.filter((attribute) => !keys.includes(attribute.key)), indent + '    ')
+    : undefined;
+  const at = layout?.indent ?? indent + '    ';
 
-type RenderMetadataEntry = (indent: string, previous?: MetadataTextSlots) => string[];
-type MetadataEdits = ReadonlyMap<string, RenderMetadataEntry | null>;
-
-function patchEntries(patch: MetadataPatch): MetadataEdits {
-  return new Map(Object.entries(patch).map(([key, value]) => [key,
-    value === null ? null : (at, previous) => [`${key} ${formatMetadataValue(value, at, `metadata.${key}`, previous)}`],
-  ]));
-}
-
-function materializedEntries(key: string, values: MetadataSourceItem | MetadataSourceItem[], indent: string, lineEnding: LineEnding): string[] {
-  const field = `metadata.${key}`;
-  const matchesLineEnding = (text: string) => text.replace(/\r\n|[\r\n]/g, lineEnding) === text;
-  const render = (item: MetadataSourceItem, at: string) => {
-    const { literal, value } = item;
-    if (typeof value === 'boolean' || literal === undefined) return formatMetadataValue(value, at, field);
-    const markdown = literal.startsWith("'''") || literal.startsWith('"""');
-    if (!markdown && matchesLineEnding(literal)) return literal;
-    if (!markdown || !matchesLineEnding(value)) {
-      return formatPreservedTextValue(value, literal, { field, rule: 'MetadataAttribute', prefix: 'entry ' });
+  const removals: PropertyRemoval[] = [];
+  const entries: RenderedEntry[] = [];
+  for (const key of keys) {
+    for (const block of later) {
+      for (const attribute of block.attributes) if (attribute.key === key) removals.push(attributeRemoval(owners, block, attribute));
     }
-    return formatMetadataValue(value, at, field, { scalar: literal });
-  };
+    const own = locals(key);
+    if (Object.hasOwn(patch, key)) {
+      for (const attribute of own) removals.push(attributeRemoval(owners, first!, attribute));
+      const value = patch[key];
+      if (value !== null && value !== undefined) {
+        entries.push({ text: `${key} ${formatMetadataValue(value, at, `metadata.${key}`, own[0]?.slots)}`, lineComment: false });
+      }
+      continue;
+    }
+    const copies = copyGroups(inherited[key]!);
+    copies.forEach((items, index) => {
+      const local = own[index];
+      entries.push(local
+        ? pairedEntry(fullText, first!, local, items, owners, key, removals)
+        : copiedEntry(key, items, at, lineEndingOf(fullText)));
+    });
+    for (const attribute of own.slice(copies.length)) removals.push(attributeRemoval(owners, first!, attribute));
+  }
+
+  if (!first) {
+    if (entries.length > 0) inserts.addProperty(formatMetadataBlock(inserts.innerIndent, entries.map((entry) => entry.text)));
+    return [];
+  }
+  const edits: TextEdit[] = [];
+  if (entries.length > 0) edits.push(layout!.append(entries.map((entry) => entry.text), entries.map((entry) => entry.lineComment)));
+  edits.push(...removalWithCleanup(fullText, blocks, owners, removals, entries.length > 0, edits));
+  return edits;
+}
+
+/** One written attribute of a materialization; `lineComment` when its text ends with a `//` comment. */
+interface RenderedEntry {
+  readonly text: string;
+  readonly lineComment: boolean;
+}
+
+/** The inherited items of one key, grouped by the attribute that wrote them (consecutive items of one source array). */
+function copyGroups(values: MetadataSourceItem | MetadataSourceItem[]): MetadataSourceItem[][] {
   const items = Array.isArray(values) ? values : [values];
-  const entries: string[] = [];
-  for (let start = 0; start < items.length;) {
-    const item = items[start]!;
-    let end = start + 1;
-    if (item.sourceArray) {
-      while (items[end]?.sourceArray === item.sourceArray) end++;
-      const literal = formatMetadataArray(end - start, indent, (index, at) => render(items[start + index]!, at));
-      entries.push(`${key} ${literal}`);
-    } else {
-      entries.push(`${key} ${render(item, indent)}`);
-    }
-    start = end;
+  const groups: MetadataSourceItem[][] = [];
+  for (const item of items) {
+    const last = groups.at(-1);
+    if (last && item.sourceArray && last[0]!.sourceArray === item.sourceArray) last.push(item);
+    else groups.push([item]);
   }
-  return entries;
+  return groups;
+}
+
+/** The value a group of copied items writes: one scalar, or an array of the items. */
+function groupValue(items: readonly MetadataSourceItem[]): MetadataInputValue {
+  const input = ({ value, literal }: MetadataSourceItem) =>
+    typeof value === 'boolean' ? value : literal?.startsWith("'''") || literal?.startsWith('"""') ? { md: value } : value;
+  const [item] = items;
+  if (!item!.sourceArray) return input(item!);
+  return items.map((entry) => input(entry) as Exclude<MetadataInputValue, boolean | readonly unknown[]>);
 }
 
 /**
- * The released materialization edit (lc4m-15.81 brings it to the written
- * form in its own step): every inherited or patched key of the first block is
- * removed and written again from its source items.
+ * A local attribute without an effective value paired with a copy: its text,
+ * with the copied value written under US-1 and its own comments, moved to the
+ * key's place.  Its old place goes with all its text.
  */
-function buildMaterializedBlockEdits(
-  bodyOwner: BodyOwnerNode,
+function pairedEntry(
   fullText: string,
-  indent: string,
-  patch: MetadataEdits,
-  inserts: BodyInsertions,
-): TextEdit[] {
-  const entryIndent = indent + '    ';
-  const upserts = [...patch].filter((entry): entry is [string, RenderMetadataEntry] => entry[1] !== null);
-  const hasUpserts = upserts.length > 0;
-  const isPatched = (key: string | undefined): boolean =>
-    key !== undefined && patch.has(key);
-
-  const [first, ...later] = metadataBlocks(bodyOwner);
-
-  // Case 1: no existing metadata block.  Pure deletes are no-ops.
-  if (!first) {
-    if (hasUpserts) {
-      inserts.addProperty(formatMetadataBlock(inserts.innerIndent, upserts.flatMap(([, render]) => render(entryIndent))));
-    }
-    return [];
-  }
-
-  const { edits, laterKeepAttributes } = stripLaterBlocks(later, fullText, isPatched);
-
-  // The first block is untouched by the patch.
-  const firstAttrs = first.props ?? [];
-  if (!hasUpserts && !firstAttrs.some((attr) => isPatched(attr.key))) return edits;
-
-  // Every patched key of the first block goes and is written again after the
-  // last attribute kept.
-  const cst = first.$cstNode;
-  const previousSlots = new Map<string, MetadataTextSlots>();
-  const removed: MetadataAttributeShape[] = [];
-  for (const attr of firstAttrs) {
-    const key = attr.key;
-    if (key === undefined || !patch.has(key)) continue;
-    if (!previousSlots.has(key)) previousSlots.set(key, metadataTextSlots(attr));
-    removed.push(attr);
-  }
-  const added = upserts;
-
-  if (removed.length === firstAttrs.length && added.length === 0) {
-    if (laterKeepAttributes) {
-      // Keep the first block, emptied: LikeC4 then still ignores the later
-      // blocks instead of reading the next one.
-      edits.push(...removeAttributes(firstAttrs, fullText));
-      return edits;
-    }
-    // Nothing left → delete the entire block.  Pass `consumeTrailingNewline:
-    // false` so the trailing `\n` after the block stays intact — otherwise
-    // both surrounding newlines collapse and adjacent body content (e.g.
-    // `description 'd'` on the previous line, the body's closing `}` on the
-    // following line) ends up squashed onto a single line.
-    const { offset, end } = expandRangeToConsumeSurroundingNewlines(
-      fullText,
-      cst.offset,
-      cst.end,
-      { consumeTrailingNewline: false },
-    );
-    edits.push({ offset, end, newText: '' });
-    return edits;
-  }
-
-  const survivors = firstAttrs.filter((attr) => !removed.includes(attr));
-  const layout = blockEntryLayout(
-    fullText,
-    cst,
-    survivors.flatMap((attr) => (attr.$cstNode ? [attr.$cstNode] : [])),
-    entryIndent,
-  );
-
-  edits.push(...removeAttributes(removed, fullText));
-  if (added.length > 0) {
-    edits.push(layout.append(added.flatMap(([key, render]) => render(layout.indent, previousSlots.get(key)))));
-  }
-  return edits;
+  block: MetadataSourceBlock,
+  local: MetadataSourceAttribute,
+  items: readonly MetadataSourceItem[],
+  owners: readonly OwnedComment<MetadataCommentOwner>[],
+  key: string,
+  removals: PropertyRemoval[],
+): RenderedEntry {
+  const kept = attributeKeptComments(owners, local);
+  const end = Math.max(local.end, ...kept.map((comment) => comment.end));
+  const lineIndent = lineIndentOf(fullText, local.offset);
+  const rewrite = rewriteAttributeValueEdits(fullText, local, groupValue(items), { indent: lineIndent, field: `metadata.${key}`, owners });
+  removals.push({ offset: local.offset, end, kept: [], enclosing: { open: block.open, close: block.close } });
+  const text = applyEdits(fullText.slice(local.offset, end),
+    rewrite.map((edit) => ({ ...edit, offset: edit.offset - local.offset, end: edit.end - local.offset })));
+  return { text: normalizedBreaks(text), lineComment: endsWithLineComment(fullText, kept) };
 }
+
+/**
+ * A copied attribute in the written form of its source (US-3): the source
+ * attribute's text with the values of the copied items rendered as in
+ * 0.26.0, the positions not copied removed with their comments, the array's
+ * own comments removed unless every position is copied, its trailing
+ * comments, and its lines indented from the instance attribute's indentation.
+ */
+function copiedEntry(key: string, items: readonly MetadataSourceItem[], at: string, lineEnding: LineEnding): RenderedEntry {
+  const node = items[0]!.attribute;
+  const cst = node?.$cstNode;
+  if (!node || !cst) return { text: `${key} ${renderedItems(key, items, at, lineEnding)}`, lineComment: false };
+  const source = cst.root.fullText;
+  const body = (node as unknown as AstNode).$container?.$container as BodyOwnerNode['body'];
+  const blocks = readMetadataSource(body);
+  const owners = metadataCommentOwners(source, blocks);
+  const block = blocks.find((candidate) => candidate.attributes.some((attribute) => attribute.offset === cst.offset))!;
+  const attribute = block.attributes.find((candidate) => candidate.offset === cst.offset)!;
+  const trailing = owners.filter(({ owner }) => owner.level === 'attribute' && owner.role === 'trailing' && owner.attribute === attribute);
+  const end = Math.max(attribute.end, ...trailing.map((comment) => comment.end));
+  const sourceIndent = lineIndentOf(source, attribute.offset);
+  const shifted = (line: string) => line.startsWith(sourceIndent) ? at + line.slice(sourceIndent.length) : line;
+
+  const edits: TextEdit[] = [];
+  const field = `metadata.${key}`;
+  if (!items[0]!.sourceArray || !attribute.items) {
+    if (attribute.value) edits.push({ offset: attribute.value.offset, end: attribute.value.end, newText: renderedItem(items[0]!, at, field, lineEnding) });
+  } else {
+    const positions = attribute.items;
+    const copied = new Map(items.map((item) => [item.index!, item]));
+    const comments = owners.filter(({ owner }) => owner.level === 'value' && owner.attribute === attribute);
+    const enclosing = { open: attribute.value!.offset, close: attribute.value!.end - 1 };
+    const removals: PropertyRemoval[] = [];
+    const lastCopied = Math.max(...copied.keys());
+    positions.forEach((position, index) => {
+      const item = copied.get(index);
+      if (item) {
+        const itemAt = ownLineIndent(source, position.offset);
+        edits.push({ offset: position.offset, end: position.end, newText: renderedItem(item, itemAt === undefined ? at : shifted(itemAt), `${field}[${index}]`, lineEnding) });
+        return;
+      }
+      // The position's own comma goes with it: the one after it while a copied position
+      // follows, else the one before it, after the last copied position.
+      const comma = index < lastCopied
+        ? commaBetween(source, position.end, positions[index + 1]!.offset, comments)
+        : commaBetween(source, positions[index - 1]!.end, position.offset, comments);
+      if (comma !== undefined) removals.push({ offset: comma, end: comma + 1, kept: [], enclosing });
+      removals.push({ offset: position.offset, end: position.end, kept: [], enclosing });
+      for (const comment of comments) {
+        if (comment.owner.level === 'value' && comment.owner.item === index) removals.push({ offset: comment.offset, end: comment.end, kept: [], enclosing });
+      }
+    });
+    if (copied.size < positions.length) {
+      for (const comment of comments) {
+        if (comment.owner.level !== 'value' || comment.owner.item !== 'array') continue;
+        // The comment follows the last position: it takes the spaces that separate it from it.
+        removals.push({ offset: spacesBefore(source, comment.offset), end: comment.end, kept: [], enclosing });
+      }
+    }
+    // Inside brackets a cut needs a space only where two identifier characters would meet,
+    // or after a kept comment.  The copied positions are re-rendered in place, not fixed:
+    // the whitespace that separated a dropped position from them goes with it.
+    edits.push(...propertyRemovalEdits(source, removals, []).map((edit) =>
+      edit.newText === ' ' && !joinsIdentifier(source[edit.offset - 1], source[edit.end]) && !source.startsWith('*/', edit.offset - 2)
+        ? { ...edit, newText: '' } : edit));
+  }
+  // The attribute's later lines move to the instance's indentation, outside comments and multi-line literals.
+  const opaque = [...commentRanges(source), ...multiLineTokenRanges(source), ...edits];
+  for (let lineStart = source.indexOf('\n', attribute.offset) + 1; lineStart > 0 && lineStart < end; lineStart = source.indexOf('\n', lineStart) + 1) {
+    if (opaque.some((range) => range.offset < lineStart && lineStart < range.end || range.offset === lineStart && range.end > lineStart)) continue;
+    const lineIndent = /^[ \t]*/.exec(source.slice(lineStart))![0];
+    edits.push({ offset: lineStart, end: lineStart + lineIndent.length, newText: shifted(lineIndent) });
+  }
+  const text = applyEdits(source.slice(attribute.offset, end),
+    edits.map((edit) => ({ ...edit, offset: edit.offset - attribute.offset, end: edit.end - attribute.offset })));
+  return { text: normalizedBreaks(text), lineComment: endsWithLineComment(source, trailing) };
+}
+
+/** The start of the spaces and tabs that end at `offset`. */
+function spacesBefore(text: string, offset: number): number {
+  return offset - /[ \t]*$/.exec(text.slice(0, offset))![0].length;
+}
+
+/** The released rendering of a copied item (text form, Boolean, Markdown at `at`). */
+function renderedItem(item: MetadataSourceItem, at: string, field: string, lineEnding: LineEnding): string {
+  const matchesLineEnding = (text: string) => text.replace(/\r\n|[\r\n]/g, lineEnding) === text;
+  const { literal, value } = item;
+  if (typeof value === 'boolean' || literal === undefined) return formatMetadataValue(value, at, field);
+  const markdown = literal.startsWith("'''") || literal.startsWith('"""');
+  if (!markdown && matchesLineEnding(literal)) return literal;
+  if (!markdown || !matchesLineEnding(value)) {
+    return formatPreservedTextValue(value, literal, { field, rule: 'MetadataAttribute', prefix: 'entry ' });
+  }
+  return formatMetadataValue(value, at, field, { scalar: literal });
+}
+
+/** The released rendering of a group without a source attribute. */
+function renderedItems(key: string, items: readonly MetadataSourceItem[], at: string, lineEnding: LineEnding): string {
+  const field = `metadata.${key}`;
+  if (!items[0]!.sourceArray) return renderedItem(items[0]!, at, field, lineEnding);
+  return formatMetadataArray(items.length, at, (index, itemAt) => renderedItem(items[index]!, itemAt, field, lineEnding));
+}
+
+function endsWithLineComment(text: string, comments: readonly TextRange[]): boolean {
+  const last = comments.at(-1);
+  return last !== undefined && text.startsWith('//', last.offset);
+}
+
+/** Line breaks as `\n`: the write converts them to the instance file's line ending. */
+function normalizedBreaks(text: string): string {
+  return text.replace(/\r\n/g, '\n');
+}
+
 
 /**
  * Build the TextEdits that remove every attribute whose key is in `keys`
@@ -501,41 +605,4 @@ export function metadataBlocks(bodyOwner: BodyOwnerNode): PositionedMetadataBody
   return (bodyOwner.body?.props ?? []).filter(
     (p): p is typeof p & PositionedMetadataBody => p.$type === 'MetadataBody' && p.$cstNode !== undefined,
   ) as PositionedMetadataBody[];
-}
-
-/**
- * Remove the attributes `isRemoved` selects from blocks after the first: a
- * block left without attributes is removed as a whole.
- *
- * @returns The edits, and whether any later block still has attributes.
- */
-function stripLaterBlocks(
-  later: PositionedMetadataBody[],
-  fullText: string,
-  isRemoved: (key: string | undefined) => boolean,
-): { edits: TextEdit[]; laterKeepAttributes: boolean } {
-  const edits: TextEdit[] = [];
-  let laterKeepAttributes = false;
-  for (const block of later) {
-    const attrs = block.props ?? [];
-    const removed = attrs.filter((attr) => isRemoved(attr.key));
-    if (removed.length < attrs.length) laterKeepAttributes = true;
-    if (removed.length === 0) continue;
-    if (removed.length === attrs.length) {
-      const { offset, end, newText } = buildRemovalEdit(fullText, block.$cstNode.offset, block.$cstNode.end);
-      edits.push({ offset, end, newText });
-    } else {
-      edits.push(...removeAttributes(removed, fullText));
-    }
-  }
-  return { edits, laterKeepAttributes };
-}
-
-/** Removal edits for the given metadata attributes (whole lines when they stand alone). */
-function removeAttributes(attrs: MetadataAttributeShape[], fullText: string): TextEdit[] {
-  return attrs.flatMap((attr) => {
-    if (!attr.$cstNode) return [];
-    const { offset, end, newText } = buildRemovalEdit(fullText, attr.$cstNode.offset, attr.$cstNode.end);
-    return [{ offset, end, newText }];
-  });
 }
