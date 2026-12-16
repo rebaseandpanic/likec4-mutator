@@ -55,6 +55,7 @@ describe('addBlock folder and refusals (row 14)', () => {
     expect(m.listBlocks({ file: 'shared/s.c4' })).toHaveLength(1);
     const before = m.serialize();
     expect(() => m.addBlock('views', 'shared/s.c4')).toThrow(expect.objectContaining({ field: 'file' }));
+    expect(() => m.addBlock('model', 'shared/s.c4', { folder: 'Ops' })).toThrow(expect.objectContaining({ field: 'file' }));
     expect(m.serialize()).toEqual(before);
     expect(workspace.sources).toMatchObject(files);
   });

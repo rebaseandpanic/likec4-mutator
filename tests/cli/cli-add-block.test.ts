@@ -65,11 +65,13 @@ describe('add-block and apply (row 15)', () => {
   });
 
   it.each([
-    [add, { ...add, file: 'missing.c4' }],
-    [{ ...add, file: 'missing.c4' }, { ...add, file: 7 }],
-  ])('rejects the second operation atomically and validates shape first (%#)', async (first, second) => {
+    [add, { ...add, file: 'missing.c4' }, 'file'],
+    [{ ...add, file: 'missing.c4' }, { ...add, file: 7 }, 'file'],
+    [{ ...add, file: 'missing.c4' }, { ...add, type: 'imports' }, 'type'],
+    [{ ...add, file: 'missing.c4' }, { ...add, folder: 7 }, 'folder'],
+  ] as const)('rejects the second operation atomically and validates shape first (%#)', async (first, second, field) => {
     const result = await run(files, { mutations: [first, second] });
     expect([result.code, result.stdout, result.files]).toEqual([1, '', files]);
-    expect(result.stderr).toContain('mutations[1].file');
+    expect(result.stderr).toContain('mutations[1].' + field);
   });
 });
