@@ -175,8 +175,10 @@ describe('tags and links REPLACE (row 58)', SLOW, () => {
       links: [{ url: 'https://example.com/a', label: 'A' }, { url: '/docs/b.md' }],
     });
     const after = m.serialize();
+    // lc4m-15.81 US-4: the position keeps the line break between `#` and its name and takes `beta`;
+    // `next` follows on a new line at the list's indentation (the view body rule).
     expect(after).toEqual(
-      files("  view v {\n    #beta\n    #next\n    link https://example.com/a 'A'\n    link /docs/b.md\n    include *\n  }\n"),
+      files("  view v {\n    #\n    beta\n    #next\n    link https://example.com/a 'A'\n    link /docs/b.md\n    include *\n  }\n"),
     );
     // Tags in LikeC4's parse order, links with URL and title.
     const parsed = (await parsedViews(after)).find((e) => e.view.id === 'v')!.view as { tags?: string[] | null; links?: Array<{ url: string; title?: string }> | null };

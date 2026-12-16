@@ -2,7 +2,7 @@
  * Text-edit operations that target model relationships.
  */
 import type { ParsedDocument } from '../parser/types.js';
-import { GrammarUtils, type AstNode } from 'langium';
+import { GrammarUtils, type AstNode, type CstNode } from 'langium';
 import { getServices } from '../parser/services.js';
 import type { resolveFqnRef } from '../query/fqn.js';
 import { WorkspaceIndex, resolveRelations, type ResolvedRelation } from '../query/workspace-index.js';
@@ -31,13 +31,14 @@ import {
   type RelationshipPlacements,
 } from './codegen.js';
 import { BodyInsertions } from './body-layout.js';
+import type { TagListNode } from './comment-ownership.js';
+import { bodyBraces, NO_ENCLOSING_BRACE, tagListUpdateEdits } from './tag-list.js';
 import { blockInsertEdit, firstModelBlock, type BlockPlacement } from './block-placement.js';
 import { buildMergeStyleEdits, clearedStyleEntries, type RelationshipStylePatch } from './style-ops.js';
 import {
   buildRemovalEdit,
   buildInsertBodySnippet,
   planBodyLinkReplacement,
-  buildReplaceTagsInPlaceEdit,
   collectLeaves,
   mergeAdjacentRemovals,
   removalEditsForRanges,
@@ -355,14 +356,17 @@ export function relationPatchEdits(
 ): TextEdit[] {
   const indent = getNodeIndent(rel, fullText);
   const inserts = BodyInsertions.forDeclaration(rel as BodyOwnerNode, fullText, indent);
-  const headerTags = patch.tags !== undefined && rel.tags?.$cstNode
-    ? buildReplaceHeaderTagsEdit(rel.tags.$cstNode, fullText, patch.tags)
+  const headerList = rel.tags as TagListNode | undefined;
+  const headerTags = patch.tags !== undefined && headerList?.$cstNode
+    // The header is not inside a body: no brace closes it on its line.  One-tag groups grow with a space (0.26.0).
+    ? tagListUpdateEdits(fullText, headerList, patch.tags, NO_ENCLOSING_BRACE, { newTagSeparator: ' ' })
     : undefined;
-  const edits = buildRelationTextEdits(rel, fullText, patch, options, inserts, headerTags?.offset);
+  const headerStart = headerTags && Math.min(headerList!.$cstNode!.offset, ...headerTags.map((edit) => edit.offset));
+  const edits = buildRelationTextEdits(rel, fullText, patch, options, inserts, headerStart);
   if (patch.navigateTo !== undefined) edits.push(...relationshipNavigationEdits(rel, fullText, patch.navigateTo, inserts));
   const clearBodyTags = headerTags !== undefined && rel.body?.tags?.$cstNode !== undefined;
   if (headerTags) {
-    edits.push(headerTags);
+    edits.push(...headerTags);
     patch = { ...patch, tags: undefined };
   }
   if (!rel.body?.$cstNode) {
@@ -370,8 +374,7 @@ export function relationPatchEdits(
     return inserts.apply(edits);
   }
   if (patch.tags !== undefined || clearBodyTags) {
-    const e = buildRelationReplaceTagsEdit(rel, fullText, patch.tags ?? [], inserts);
-    if (e) edits.push(e);
+    edits.push(...buildRelationReplaceTagsEdit(rel, fullText, patch.tags ?? [], inserts));
   }
   const links = patch.links === undefined ? undefined
     : planBodyLinkReplacement(rel as BodyOwnerNode, fullText, indent, patch.links, inserts);
@@ -632,51 +635,23 @@ function buildRelationTextEdits(
 }
 
 /**
- * Replace the tags written on the relation line (`a -> b 'x' #t1 #t2`) with
- * `tags`, in place; an empty array removes them together with the blanks
- * before them.
- */
-function buildReplaceHeaderTagsEdit(
-  tagsCst: { offset: number; end: number },
-  fullText: string,
-  tags: string[],
-): TextEdit {
-  if (tags.length > 0) {
-    return { offset: tagsCst.offset, end: tagsCst.end, newText: tags.map((t) => formatTag(t)).join(' ') };
-  }
-  let start = tagsCst.offset;
-  while (start > 0 && (fullText[start - 1] === ' ' || fullText[start - 1] === '\t')) start--;
-  return { offset: start, end: tagsCst.end, newText: '' };
-}
-
-/**
- * Replace (or insert / clear) the tags block in the body of a Relation.
- * Tags live on `body.tags` as a single `Tags` node.  Empty array clears all
- * tags; new tags are handed to `inserts` to open the body.
+ * Replace, insert or clear the tag list in the body of a relation.  An
+ * existing list keeps its commas, lines and comments (US-4) or goes with its
+ * own comments kept (US-2); new tags are handed to `inserts` to open the body.
  */
 function buildRelationReplaceTagsEdit(
   rel: RelationAstNode,
   fullText: string,
   tags: string[],
   inserts: BodyInsertions,
-): TextEdit | null {
-  const existingTagsCst = rel.body?.tags?.$cstNode;
-
-  if (!existingTagsCst) {
-    if (tags.length === 0) return null;
-    inserts.prepend(tags.map((t) => `${inserts.innerIndent}${formatTag(t)}\n`).join(''));
-    return null;
+): TextEdit[] {
+  const body = rel.body;
+  const existing = body?.tags as TagListNode | undefined;
+  if (!body?.$cstNode || !existing?.$cstNode) {
+    if (tags.length > 0) inserts.prepend(tags.map((t) => `${inserts.innerIndent}${formatTag(t)}\n`).join(''));
+    return [];
   }
-
-  if (tags.length === 0) {
-    const { offset, end, newText } = buildRemovalEdit(
-      fullText,
-      existingTagsCst.offset,
-      existingTagsCst.end,
-    );
-    return { offset, end, newText };
-  }
-  return buildReplaceTagsInPlaceEdit(fullText, existingTagsCst, tags);
+  return tagListUpdateEdits(fullText, existing, tags, bodyBraces(body.$cstNode as CstNode));
 }
 
 /**

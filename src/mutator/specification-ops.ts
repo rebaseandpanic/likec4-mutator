@@ -4,6 +4,8 @@ import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
 import type { BlockAddress } from '../query/types.js';
 import { BodyInsertions } from './body-layout.js';
+import type { TagListNode } from './comment-ownership.js';
+import { bodyBraces, tagListUpdateEdits } from './tag-list.js';
 import {
   elementStyleEntries, escapeString, formatLinkUrl, formatTag, generateStyleBlock,
   relationshipStyleEntries, type ElementStyle, type RelationshipStyle,
@@ -291,9 +293,9 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
       inserts.append(`${inner}${key} ${kindText(type, key, value, inner, lineEnding)}\n`);
     }
   }
-  if (patch.tags !== undefined) {
-    for (let tags = node.tags; tags; tags = tags.prev) if (tags.$cstNode) removed.push(tags.$cstNode);
-    if (patch.tags.length > 0) inserts.prepend(`${inner}${patch.tags.map(formatTag).join(' ')}\n`);
+  const tagList = patch.tags !== undefined ? node.tags as TagListNode | undefined : undefined;
+  if (patch.tags !== undefined && !tagList?.$cstNode && patch.tags.length > 0) {
+    inserts.prepend(`${inner}${patch.tags.map(formatTag).join(' ')}\n`);
   }
   const links = patch.links === undefined ? undefined : planLinkReplacement(props, patch.links);
   for (const { text } of links?.written ?? []) inserts.append(inner + text + '\n');
@@ -319,6 +321,12 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
       const style = setStyleFields(patch.style);
       if (elementStyleEntries(style).length > 0) inserts.append(generateStyleBlock(style, inner));
     }
+  }
+  if (tagList?.$cstNode) {
+    // The kind's list keeps its commas and comments (US-4) or goes with its own comments kept (US-2);
+    // a one-tag group grows with a space, as the kind's 0.26.0 tag line did.
+    edits.push(...tagListUpdateEdits(fullText, tagList, patch.tags!, bodyBraces(cst as CstNode),
+      { newTagSeparator: ' ', fixed: [...removed, ...edits] }));
   }
   edits.push(...removalEditsForRanges(fullText, removed, { keepLineComments: true }));
   if (patch.style === null) {

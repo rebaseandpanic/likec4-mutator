@@ -12,7 +12,9 @@ import type { AutoLayoutRulePatch, ViewRuleUpdatePatch } from './rule-specs.js';
 import { buildMergeStyleEdits } from './style-ops.js';
 import { blockInsertEdit, type BlockPlacement } from './block-placement.js';
 import { BodyInsertions } from './body-layout.js';
-import { buildRemovalEdit, planBodyLinkReplacement, buildReplaceTagsInPlaceEdit, removalEditsForRanges, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
+import { buildRemovalEdit, planBodyLinkReplacement, removalEditsForRanges, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
+import type { TagListNode } from './comment-ownership.js';
+import { bodyBraces, tagListUpdateEdits } from './tag-list.js';
 import { getNodeIndent } from './indent.js';
 import { carriedLines, declarationText, indented, renderMovedDeclaration } from './rename-ops.js';
 import { readViewOrder } from '../query/view-query.js';
@@ -309,9 +311,9 @@ export function updateViewEdits(doc: ParsedDocument, view: ViewDeclaration, patc
   };
 
   if (patch.tags !== undefined) {
-    const tagsCst = body.tags?.$cstNode;
-    if (tagsCst) {
-      edits.push(patch.tags.length === 0 ? removal(body.tags!) : buildReplaceTagsInPlaceEdit(fullText, tagsCst, patch.tags));
+    const list = body.tags as TagListNode | undefined;
+    if (list?.$cstNode && body.$cstNode) {
+      edits.push(...tagListUpdateEdits(fullText, list, patch.tags, bodyBraces(body.$cstNode as LangiumCstNode)));
     } else if (patch.tags.length > 0) {
       inserts.prepend(patch.tags.map((tag) => `${inserts.innerIndent}${formatTag(tag)}\n`).join(''));
     }

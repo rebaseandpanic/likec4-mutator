@@ -1,0 +1,225 @@
+import { describe, expect, it } from 'vitest';
+import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { buildLikeC4Model, parsedViews } from '../helpers/likec4-model.js';
+import { TAG_FILE, TAG_OWNERS } from '../helpers/tag-owners.js';
+
+/**
+ * lc4m-15.81 US-2 for tag lists: a list removed by an update keeps the
+ * comments it owns, each on its own line inside the enclosing body (SC-002).
+ * US-4 for extension merges: added tags read last, before a `;` (ИНВ-4 (a)
+ * and (b)).  A no-op tag write keeps the file and its content-bound
+ * addresses (SC-004, ОСТ-2-4).
+ */
+
+const SPEC = 'specification {\n  element service\n  relationship rel\n  deploymentNode vm\n  tag a\n  tag b\n  tag c\n  tag d\n}\n';
+
+async function valid(text: string) {
+  const model = await buildLikeC4Model({ [TAG_FILE]: text });
+  expect(model.errors).toEqual([]);
+  return model;
+}
+
+describe('tags: [] keeps the list\'s comment on its own line (US-2, SC-002 cases 1 and 2)', () => {
+  it.each(TAG_OWNERS.flatMap((owner) => ['// x', '/* x */'].map((comment) => [owner.name, comment, owner] as const)))(
+    '%s with %s', async (_, comment, owner) => {
+      const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: owner.text(`#a, #b ${comment}`) });
+      owner.write(m, []);
+      const text = m.serialize()[TAG_FILE]!;
+      // Alone on its line: at the list's indentation.  After a relationship header: on its own line after it.
+      expect(text).toBe(owner.header
+        ? owner.text('#a, #b').replace(" 'r' #a, #b", ` 'r'\n${owner.indent}${comment}`)
+        : owner.text(comment));
+      expect(text.split(comment).length - 1).toBe(1);
+      expect(owner.read(m) ?? []).toEqual([]);
+      await valid(text);
+    },
+  );
+
+  it('keeps the comment of a body list removed because the header list is replaced', async () => {
+    const before = `${SPEC}model {\n  x = service\n  y = service\n  x -> y #a {\n    #b // body note\n  }\n}\n`;
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: before });
+    m.updateRelationship({ source: 'x', target: 'y' }, { tags: ['b'] });
+    const text = m.serialize()[TAG_FILE]!;
+    expect(text).toBe(before.replace('x -> y #a {\n    #b // body note', 'x -> y #b {\n    // body note'));
+    expect(m.getRelationships()[0]?.tags).toEqual(['b']);
+    await valid(text);
+  });
+
+  it.each([
+    {
+      name: 'updateElement',
+      before: `${SPEC}model {\n  x = service\n  extend x {\n    #a // why\n    link https://example.com/x\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateElement('x', { tags: ['b'] }),
+      read: (m: LikeC4Mutator) => m.getElement('x')?.tags,
+    },
+    {
+      name: 'updateRelationship',
+      before: `${SPEC}model {\n  x = service\n  y = service\n  x -> y\n  extend x -> y {\n    #a // why\n    link https://example.com/x\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: ['b'] }),
+      read: (m: LikeC4Mutator) => m.getRelationships()[0]?.tags,
+    },
+    {
+      name: 'updateDeploymentNode',
+      before: `${SPEC}deployment {\n  vm prod\n  extend prod {\n    #a // why\n    link https://example.com/x\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateDeploymentNode('prod', { tags: ['b'] }),
+      read: (m: LikeC4Mutator) => m.getDeploymentNode('prod')?.tags,
+    },
+  ])('$name keeps the comment of extension tags it strips', async ({ before, write, read }) => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: before });
+    write(m);
+    const text = m.serialize()[TAG_FILE]!;
+    expect(text).toContain('  extend');
+    expect(text).toContain('    // why\n    link https://example.com/x\n');
+    expect(text).not.toContain('#a');
+    expect(read(m)).toEqual(['b']);
+    await valid(text);
+  });
+});
+
+describe('a /* */ comment before the enclosing closing brace (US-2 case 3, SC-002, ОСТ-Р-1)', () => {
+  it.each([
+    {
+      name: 'a one-line view body',
+      before: `${SPEC}model {\n  x = service\n}\nviews {\n  view v { #a /* c */ }\n}\n`,
+      after: `${SPEC}model {\n  x = service\n}\nviews {\n  view v {\n    /* c */\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateView('v', { tags: [] }),
+    },
+    {
+      name: 'a one-line kind body',
+      before: SPEC.replace('  element service\n', '  element service { #a /* c */ }\n'),
+      after: SPEC.replace('  element service\n', '  element service {\n    /* c */\n  }\n'),
+      write: (m: LikeC4Mutator) => m.updateKind('element', 'service', { tags: [] }),
+    },
+    {
+      name: 'a one-line element body',
+      before: `${SPEC}model {\n  x = service { #a /* c */ }\n}\n`,
+      after: `${SPEC}model {\n  x = service {\n    /* c */\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateElement('x', { tags: [] }),
+    },
+    {
+      name: 'a one-line extension body',
+      before: `${SPEC}model {\n  x = service\n  extend x { #a /* c */ }\n}\n`,
+      after: `${SPEC}model {\n  x = service\n  extend x {\n    /* c */\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateElementExtend({ fqn: 'x', file: TAG_FILE }, { tags: [] }),
+    },
+    {
+      name: 'a one-line relationship body',
+      before: `${SPEC}model {\n  x = service\n  y = service\n  x -> y { #a /* c */ }\n}\n`,
+      after: `${SPEC}model {\n  x = service\n  y = service\n  x -> y {\n    /* c */\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: [] }),
+    },
+    {
+      name: 'a brace closing the last line of a multi-line body',
+      before: `${SPEC}model {\n  x = service {\n    #a /* c */ }\n}\n`,
+      after: `${SPEC}model {\n  x = service {\n    /* c */\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateElement('x', { tags: [] }),
+    },
+    {
+      name: 'a brace on the next line (case 1)',
+      before: `${SPEC}model {\n  x = service {\n    #a /* c */\n  }\n}\n`,
+      after: `${SPEC}model {\n  x = service {\n    /* c */\n  }\n}\n`,
+      write: (m: LikeC4Mutator) => m.updateElement('x', { tags: [] }),
+    },
+  ])('$name', async ({ before, after, write }) => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: before });
+    write(m);
+    expect(m.serialize()[TAG_FILE]).toBe(after);
+    await valid(after);
+  });
+
+  it('a view keeps reading no tags after the removal', async () => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: `${SPEC}model {\n  x = service\n}\nviews {\n  view v { #a /* c */ }\n}\n` });
+    m.updateView('v', { tags: [] });
+    const parsed = (await parsedViews(m.serialize())).find(({ view }) => view.id === 'v')!.view as { tags?: string[] | null };
+    expect(parsed.tags ?? []).toEqual([]);
+    expect(m.getView('v')?.tags ?? []).toEqual([]);
+  });
+});
+
+describe('extension merges append to the end of the reading order (ИНВ-4 (a), (b), ОСТ-Р-2)', () => {
+  const merges = [
+    {
+      name: 'addElementExtend',
+      text: (list: string) => `${SPEC}model {\n  x = service\n  extend x {\n    ${list}\n  }\n}\n`,
+      merge: (m: LikeC4Mutator, tags: string[]) => m.addElementExtend('x', { file: TAG_FILE, tags }),
+      read: (m: LikeC4Mutator) => m.getElement('x')?.tags,
+    },
+    {
+      name: 'addRelationshipExtend',
+      text: (list: string) => `${SPEC}model {\n  x = service\n  y = service\n  x -> y\n  extend x -> y {\n    ${list}\n  }\n}\n`,
+      merge: (m: LikeC4Mutator, tags: string[]) => m.addRelationshipExtend({ source: 'x', target: 'y' }, { file: TAG_FILE, tags }),
+      read: (m: LikeC4Mutator) => m.getRelationships()[0]?.tags,
+    },
+  ];
+  const cases = [
+    // One group without `;`: the text of 0.26.0.
+    { list: '#a', written: '#a #d', reads: ['a', 'd'] },
+    { list: '#a #b', written: '#a #b #d', reads: ['a', 'b', 'd'] },
+    // (a) Several groups: the new tag reads last, at the end of the first group.
+    { list: '#a, #b', written: '#a #d, #b', reads: ['b', 'a', 'd'] },
+    // (b) A `;`: before it, and the write succeeds.
+    { list: '#a #b;', written: '#a #b #d;', reads: ['a', 'b', 'd'] },
+    // (a) and (b) together.
+    { list: '#a, #b;', written: '#a #d, #b;', reads: ['b', 'a', 'd'] },
+  ];
+  it.each(merges.flatMap((merge) => cases.map((c) => ({ ...c, ...merge }))))(
+    '$name merges d into $list', async ({ list, written, reads, text, merge, read }) => {
+      const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: text(list) });
+      expect(merge(m, ['d'])).toEqual({ changedFiles: [TAG_FILE], merged: true });
+      expect(m.serialize()[TAG_FILE]).toBe(text(written));
+      expect(read(m)).toEqual(reads);
+      await valid(text(written));
+    },
+  );
+
+  it('a merge after a replacement reads last (ОСТ-2-1)', async () => {
+    const [element] = merges;
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: element!.text('#a, #b') });
+    m.updateElementExtend({ fqn: 'x', file: TAG_FILE }, { tags: ['a', 'c'] });
+    expect(m.serialize()[TAG_FILE]).toBe(element!.text('#c, #a'));
+    element!.merge(m, ['d']);
+    expect(m.serialize()[TAG_FILE]).toBe(element!.text('#c #d, #a'));
+    expect(m.getElement('x')?.tags).toEqual(['a', 'c', 'd']);
+    const native = await valid(m.serialize()[TAG_FILE]!);
+    expect(native.elements['x']?.tags).toEqual(['a', 'c', 'd']);
+  });
+});
+
+describe('a no-op keeps content-bound addresses, another edit of the file invalidates them (SC-004, ОСТ-2-4)', () => {
+  const configs = { 'app/likec4.config.json': '{"name":"app"}', 'p/likec4.config.json': '{"name":"p"}' };
+  const remote = 'specification { element service }\nmodel { remote = service }\n';
+  const app = (extension: string) => "import remote from 'p'\nspecification {\n  element service\n  tag t\n  tag u\n}\n"
+    + `model {\n  x = service {\n    #t, #u\n  }\n${extension}}\n`;
+
+  async function open(extension: string) {
+    const files = { 'p/main.c4': remote, 'app/a.c4': app(extension) };
+    const mutator = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+    const address = () => mutator.listImports().flatMap((entry) => entry.items).find((item) => item.name === 'remote')!.address;
+    return { mutator, address, files };
+  }
+
+  it('a list that already reads as requested writes nothing and keeps the address', async () => {
+    const { mutator, address, files } = await open('');
+    const before = address();
+    expect(mutator.updateElement('x', { tags: ['u', 't'] })).toEqual({ changedFiles: [] });
+    expect(mutator.serialize()).toEqual(files);
+    const after = address();
+    expect(after.fingerprint).toBe(before.fingerprint);
+    expect(after.revision).toEqual(before.revision);
+    expect(mutator.updateImport({ address: before }, {})).toEqual({ changedFiles: [] });
+  });
+
+  it('an unchanged list with an extension stripped in the same file invalidates the address at the same coordinates', async () => {
+    const { mutator, address } = await open('  extend x {\n    #t\n  }\n');
+    const before = address();
+    expect(mutator.updateElement('x', { tags: ['u', 't'] })).toEqual({ changedFiles: ['app/a.c4'] });
+    expect(mutator.serialize()['app/a.c4']).toContain('    #t, #u\n');
+    const after = address();
+    expect([after.offset, after.end]).toEqual([before.offset, before.end]);
+    expect(after.fingerprint).not.toBe(before.fingerprint);
+    expect(after.revision?.issuer).toBe(before.revision?.issuer);
+    expect(after.revision!.version).toBeGreaterThan(before.revision!.version);
+    expect(() => mutator.updateImport({ address: before }, {})).toThrow(expect.objectContaining({ name: 'InvalidWriteError', field: 'address' }));
+    expect(mutator.updateImport({ address: after }, {})).toEqual({ changedFiles: [] });
+  });
+});

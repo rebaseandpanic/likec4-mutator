@@ -8,7 +8,7 @@ import { commentRanges } from '../parser/grammar.js';
 import { toSingleLine } from '../query/likec4-text.js';
 import { applyEdits, lineEndingOf, orderedTextEdits, sourceCopies, sourcePayloadStart, withLineEnding, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
-import { escapeString, formatLinkUrl, formatTag } from './codegen.js';
+import { escapeString, formatLinkUrl } from './codegen.js';
 
 /**
  * Minimal shape of a Langium CST node: composite nodes carry `content`,
@@ -612,24 +612,6 @@ export function editLinkSpans(
     }
   }
   return edits;
-}
-
-/**
- * Replace a body's tag block (`#a #b`, possibly over several lines) with
- * `tags` (non-empty), keeping its place and what surrounds it.  When the
- * block starts its line, every tag gets a line of its own at the block's
- * indentation; otherwise the tags replace it on its line, separated by a
- * space.  A comment after the block stays where it is.
- */
-export function buildReplaceTagsInPlaceEdit(
-  fullText: string,
-  tagsCst: { offset: number; end: number },
-  tags: string[],
-): TextEdit {
-  const lineStart = Math.max(sourcePayloadStart(fullText), fullText.lastIndexOf('\n', tagsCst.offset - 1) + 1);
-  const leading = fullText.substring(lineStart, tagsCst.offset);
-  const separator = /^[ \t]*$/.test(leading) ? '\n' + leading : ' ';
-  return { offset: tagsCst.offset, end: tagsCst.end, newText: tags.map((t) => formatTag(t)).join(separator) };
 }
 
 /** Offset of the start of the line holding `offset` (after an optional UTF-8 signature). */

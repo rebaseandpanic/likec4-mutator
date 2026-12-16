@@ -37,6 +37,9 @@ import {
   type ElementStyle,
 } from './codegen.js';
 import { BodyInsertions } from './body-layout.js';
+import type { CstNode } from 'langium';
+import type { TagListNode } from './comment-ownership.js';
+import { bodyBraces, tagListUpdateEdits } from './tag-list.js';
 import { blockInsertEdit, firstModelBlock, type BlockPlacement } from './block-placement.js';
 import { buildMergeStyleEdits, clearedStyleEntries, type ElementStylePatch } from './style-ops.js';
 import {
@@ -44,7 +47,6 @@ import {
   buildRemovalEdit,
   firstVisibleLeaf,
   planBodyLinkReplacement,
-  buildReplaceTagsInPlaceEdit,
   collectLeaves,
   mergeAdjacentRemovals,
   removalEditsForRanges,
@@ -462,8 +464,7 @@ export function updateDeclarationEdits(
   // tag in the body is removed, and the supplied set is inserted right after
   // the opening `{`.  An empty array clears all tags.
   if (patch.tags !== undefined) {
-    const tagEdit = buildReplaceTagsEdit(node, fullText, patch.tags, inserts);
-    if (tagEdit) edits.push(tagEdit);
+    edits.push(...buildReplaceTagsEdit(node, fullText, patch.tags, inserts));
   }
 
   const links = patch.links === undefined ? undefined
@@ -598,8 +599,7 @@ export function clearExtendContributionsEdits(
   const indent = getNodeIndent(node, fullText);
   const inserts = BodyInsertions.forBody(node, fullText, indent);
   if (clear.tags) {
-    const tagEdit = buildReplaceTagsEdit(node, fullText, [], inserts);
-    if (tagEdit) edits.push(tagEdit);
+    edits.push(...buildReplaceTagsEdit(node, fullText, [], inserts));
   }
   if (clear.metadataKeys.length > 0) {
     edits.push(...buildStripMetadataKeysEdits(node, fullText, new Set(clear.metadataKeys), edits));
@@ -850,15 +850,17 @@ function buildReplaceStyleEdits(
 }
 
 /**
- * Build a TextEdit implementing REPLACE semantics for the body's tag block:
+ * The edits implementing REPLACE semantics for the body's tag list:
  *
- * - `tags === []` and an existing tag block is present → delete the block.
- * - `tags === []` and no existing block → no-op.
- * - `tags.length > 0` and no existing block → `#tag` lines handed to
+ * - `tags === []` and an existing list → the list goes, its own comments stay
+ *   (US-2, see {@link tagListRemovalEdits}).
+ * - `tags === []` and no existing list → no edit.
+ * - `tags.length > 0` and no existing list → `#tag` lines handed to
  *   `inserts` to open the body (tags must precede property declarations per
  *   the grammar).
- * - `tags.length > 0` and an existing block → replace the existing block in
- *   place (see {@link buildReplaceTagsInPlaceEdit}).
+ * - `tags.length > 0` and an existing list → its positions in reading order
+ *   take the requested tags, keeping commas, lines and comments (US-4, see
+ *   {@link replaceTagListEdits}).
  *
  * If the element has no body at all, one is created with the tags inside.
  */
@@ -867,46 +869,25 @@ export function buildReplaceTagsEdit(
   fullText: string,
   tags: string[],
   inserts: BodyInsertions,
-): TextEdit | null {
+): TextEdit[] {
   const indent = getNodeIndent(node, fullText);
   const innerIndent = indent + '  ';
+  const body = node.body as (NonNullable<DeclarationNode['body']> & { tags?: TagListNode }) | undefined;
 
-  // Read AST.  body.tags is a single Tags node (when present) covering all
-  // tag references.  body is exposed via the structural shape used by other
-  // helpers — we widen via a narrow cast for the tags field which is not part
-  // of AstElementNode.
-  const body = node.body as
-    | (NonNullable<DeclarationNode['body']> & {
-        tags?: { $cstNode?: { offset: number; end: number } };
-      })
-    | undefined;
-  const existingTagsCst = body?.tags?.$cstNode;
-
-  // Case 1: no existing tag block.
-  if (!existingTagsCst) {
-    if (tags.length === 0) return null;
+  // No existing tag list.
+  if (!body?.tags?.$cstNode) {
+    if (tags.length === 0) return [];
     const tagLines = tags.map((t) => `${innerIndent}${formatTag(t)}\n`).join('');
     // No body — wrap the tag lines into a fresh body block.
     if (!node.body?.$cstNode) {
       const cst = node.$cstNode;
-      if (!cst) return null;
-      return { offset: cst.end, end: cst.end, newText: ' {\n' + tagLines + `${indent}}` };
+      if (!cst) return [];
+      return [{ offset: cst.end, end: cst.end, newText: ' {\n' + tagLines + `${indent}}` }];
     }
     // Body exists — the tags open it, before any property declaration
     // (grammar requirement).
     inserts.prepend(tagLines);
-    return null;
+    return [];
   }
-
-  // Case 2: existing tag block.  Clearing deletes it without joining the
-  // neighbouring lines; replacing swaps it for the new tags.
-  if (tags.length === 0) {
-    const { offset, end, newText } = buildRemovalEdit(
-      fullText,
-      existingTagsCst.offset,
-      existingTagsCst.end,
-    );
-    return { offset, end, newText };
-  }
-  return buildReplaceTagsInPlaceEdit(fullText, existingTagsCst, tags);
+  return tagListUpdateEdits(fullText, body.tags, tags, bodyBraces(body.$cstNode as CstNode));
 }

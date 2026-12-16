@@ -10,8 +10,8 @@
  * to positions or to the list (ИНВ-9, `tagListCommentOwners`); groups own none.
  */
 import { CstUtils, GrammarUtils, type CstNode } from 'langium';
-import { propertyRemovalEdits, type PropertyRemoval, type TagListComments, type TagListNode } from './comment-ownership.js';
-import { lineIndentOf, ownLineIndent } from './cst-helpers.js';
+import { propertyRemovalEdits, tagListCommentOwners, type PropertyRemoval, type TagListComments, type TagListNode } from './comment-ownership.js';
+import { findClosingBraceOffset, lineIndentOf, ownLineIndent } from './cst-helpers.js';
 import { formatTag } from './codegen.js';
 import type { TextEdit } from './text-edit.js';
 import type { TextRange } from './write-checks.js';
@@ -197,4 +197,49 @@ function groupSeparator(fullText: string, positions: readonly TagPosition[]): st
 /** A line break with the list's indentation when the list starts its line, else a space (0.26.0 body rule). */
 function defaultSeparator(fullText: string, range: TextRange): string {
   return ownLineIndent(fullText, range.offset) !== undefined ? '\n' + lineIndentOf(fullText, range.offset) : ' ';
+}
+
+/** The `{` and `}` of a braced body, from the CST of the body or of the declaration that opens it. */
+export function bodyBraces(cst: CstNode): PropertyRemoval['enclosing'] {
+  const open = [...CstUtils.flattenCst(cst)].find((leaf) => !leaf.hidden && leaf.text === '{');
+  if (!open) throw new Error('Internal error: a body without its opening brace');
+  return { open: open.offset, close: findClosingBraceOffset(cst) };
+}
+
+/** The enclosing braces of a list that no brace closes on its line (a relationship header). */
+export const NO_ENCLOSING_BRACE: PropertyRemoval['enclosing'] = { open: -1, close: -1 };
+
+/**
+ * The edits that remove a whole tag list (US-2, ИНВ-2): the list goes with its
+ * positions and their comments, and the comments the list owns (ИНВ-9 (1)),
+ * its trailing comment among them, stay on their own line inside `enclosing`.
+ *
+ * @param fixed - The edits of other fields of the same write, whose whitespace stays
+ */
+export function tagListRemovalEdits(
+  fullText: string,
+  tags: TagListNode,
+  enclosing: PropertyRemoval['enclosing'],
+  fixed: readonly TextRange[] = [],
+): TextEdit[] {
+  const range = requireCst(tags);
+  const kept = tagListCommentOwners(fullText, tags).comments
+    .filter((comment) => comment.owner === 'list')
+    .map(({ offset, end }) => ({ offset, end }));
+  return propertyRemovalEdits(fullText, [{ offset: range.offset, end: range.end, kept, enclosing }], fixed);
+}
+
+/**
+ * The edits that make an existing tag list read `requested` (US-4), or remove
+ * it for an empty request (US-2).
+ */
+export function tagListUpdateEdits(
+  fullText: string,
+  tags: TagListNode,
+  requested: readonly string[],
+  enclosing: PropertyRemoval['enclosing'],
+  options: NewTagOptions & { readonly fixed?: readonly TextRange[] } = {},
+): TextEdit[] {
+  if (requested.length === 0) return tagListRemovalEdits(fullText, tags, enclosing, options.fixed);
+  return replaceTagListEdits(fullText, tags, requested, tagListCommentOwners(fullText, tags), options);
 }

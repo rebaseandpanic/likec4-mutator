@@ -14,7 +14,10 @@ import type { AuthoredExtendAddress, BlockAddress, ExtendAddress } from '../quer
 import { extendOccurrences, type ExtendBlockRef, type WorkspaceIndex } from '../query/workspace-index.js';
 import { BodyInsertions } from './body-layout.js';
 import { checkBraceBalance } from './brace-balance.js';
-import { buildRemovalEdit, buildReplaceTagsInPlaceEdit, planBodyLinkReplacement, type BodyOwnerNode } from './cst-helpers.js';
+import { planBodyLinkReplacement, type BodyOwnerNode } from './cst-helpers.js';
+import type { CstNode } from 'langium';
+import type { TagListNode } from './comment-ownership.js';
+import { appendTagsEdit, bodyBraces, tagListUpdateEdits } from './tag-list.js';
 import { escapeString, formatLinkUrl, formatTag, generateBody, relationshipConnector } from './codegen.js';
 import { getNodeIndent } from './indent.js';
 import { buildReplaceMetadataEditOnNode } from './metadata-ops.js';
@@ -281,13 +284,10 @@ export function patchAuthoredExtend<Block extends ExtendCandidate>(
   const indent = getNodeIndent(node, fullText);
   const edits: TextEdit[] = [];
   if (patch.tags !== undefined) {
-    const cst = node.body?.tags?.$cstNode;
-    if (cst) {
-      const range = { offset: cst.offset, end: cst.end };
-      const edit = patch.tags.length === 0
-        ? buildRemovalEdit(fullText, range.offset, range.end, { keepLineComments: true })
-        : buildReplaceTagsInPlaceEdit(fullText, range, patch.tags);
-      edits.push(edit);
+    const body = node.body;
+    const list = body?.tags as TagListNode | undefined;
+    if (body?.$cstNode && list?.$cstNode) {
+      edits.push(...tagListUpdateEdits(fullText, list, patch.tags, bodyBraces(body.$cstNode as CstNode)));
     } else if (patch.tags.length > 0) {
       inserts.prepend(patch.tags.map(tag => inserts.innerIndent + formatTag(tag) + '\n').join(''));
     }
@@ -400,8 +400,9 @@ export function mergeIntoExtendEdits(block: ExtendBlockNode, doc: ParsedDocument
   const edits: TextEdit[] = [];
   const tags = contributions.tags ?? [];
   if (tags.length > 0) {
-    const tagsEnd = block.body?.tags?.$cstNode?.end;
-    if (tagsEnd !== undefined) edits.push({ offset: tagsEnd, end: tagsEnd, newText: ` ${tags.map(formatTag).join(' ')}` });
+    const list = block.body?.tags as TagListNode | undefined;
+    // New tags read last: at the end of the first group, before `;`, after a space as in 0.26.0 (D5).
+    if (list?.$cstNode) edits.push(appendTagsEdit(fullText, list, tags, { newTagSeparator: ' ' }));
     else inserts.prepend(`${inserts.innerIndent}${tags.map(formatTag).join(' ')}\n`);
   }
   for (const link of contributions.links ?? []) {

@@ -104,6 +104,18 @@ Every metadata update path (`updateElement`, `updateRelationship`, their `extend
 
 The reads stay those of 0.26.0: only the text keeps the written form, comments and lines. Positions later in the file shift, and so does any address bound to the file's content.
 
+## Replacing and removing tag lists
+
+A comma in a tag list starts a group, and LikeC4 reads the groups from the last one to the first, the tags of a group in source order: `#a, #b` reads `[b, a]`. A `tags` update of an element, deployment node, instance, relationship (its line or its body), deployment relationship, `extend` block, kind or view states that reading order, and an existing list is edited in place:
+
+- The written positions, taken in reading order, receive the requested tags by index. A position keeps its comma, its line, its text — `#` and the name on two lines stay so — and the comments it owns; only the name changes. `#a, #b // x` with `['a', 'c']` becomes `#c, #a // x`; `#a #b, #c` with `['c', 'a', 'd']` becomes `#a #d, #c`.
+- Surplus positions go with their comments. A group left without positions goes with its comma, and the list always starts with a position: `#a, #b;` with `['b']` becomes `#b;`, `#a, /* c */, #b;` becomes `/* c */ #b;` (the comment belongs to `#b`). Empty groups after the first kept one stay: `#a, , #b` with `['c', 'd']` becomes `#d, , #c`. The `;` and the list's own trailing comment stay.
+- New tags follow the last position in reading order, at the end of the first group: after a group of several tags with that group's separator; after a one-tag group with a space on a kind and on a relationship line, and on a new line at the list's indentation in a body whose list starts its line.
+- The request is read as LikeC4 reads tags — a leading `#` dropped, a repeated tag kept once — and a list that already reads that way is not rewritten, even when its source order differs: the file and its content-bound addresses stay.
+- `tags: []` removes the list; the comments it owns stay, each on its own line inside the body, as for [property removals](write-behavior.md#property-removals).
+
+The request covers only this list: tags from the kind or from `extend` blocks are not part of it, and the existing checks and the removal of extension contributions run first. `declared`, `extendedBy[].tags` and the kind tags of `fromSpecification` and of the specification read report the source order, which can differ from the request for a list with several groups (`[c, a]` above); the effective reads are those of 0.26.0.
+
 ## Multi-line metadata values
 
 An untagged metadata string or string array item with line breaks is written as a LikeC4 Markdown string, one level deeper than its key:
