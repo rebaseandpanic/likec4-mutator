@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { asFlagError, fieldFlags } from '../../src/cli/encoding.js';
+import { InvalidWriteError } from '../../src/index.js';
+import { MUTATION_FIELDS } from '../../src/mutations-file.js';
 import { runDeploymentWrite as run } from '../helpers/deployment-cli.js';
 
 const file = 'm.c4';
@@ -9,6 +12,19 @@ const b = 'model {\n  b = service\n}\n';
 const files = { [file]: spec + a + b };
 const move = { op: 'moveElement', fqn: 'a', parent: null };
 const moveFlags = ['--fqn', 'a', '--unset-parent'];
+
+it.each([false, true])('formats related locations for an explicit extension placement only (%s)', selected => {
+  const rejection = new InvalidWriteError('parent', 'unavailable', [
+    { file, line: 4, column: 3, construct: 'extend-block' },
+  ]);
+  const options = selected ? { extend: JSON.stringify({ file, occurrence: 1 }) } : {};
+  const error = asFlagError(rejection, 'moveElement', fieldFlags(MUTATION_FIELDS.moveElement), options);
+  expect(error).toBeInstanceOf(Error);
+  const message = (error as Error).message;
+  expect(message).toMatch(/^--parent:/);
+  expect(message.match(/m\.c4:\d+:\d+/g) ?? []).toEqual(selected ? ['m.c4:4:3'] : []);
+});
+
 const cases = [
   ['add-element', ['--id', 'fresh', '--kind', 'service'], { op: 'addElement', id: 'fresh', kind: 'service' },
     a + 'model {\n  b = service\n  fresh = service\n}\n', "Created element 'fresh'"],
