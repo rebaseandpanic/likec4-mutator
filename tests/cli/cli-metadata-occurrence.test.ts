@@ -209,7 +209,7 @@ describe('row 57: every file field of the owner takes the host separator in the 
 
   it('the fixture covers each file field of an owner', () => {
     expect(withFiles.map(([kind]) => kind)).toEqual(['elementExtend', 'relationship', 'relationshipExtend', 'deploymentExtend', 'deploymentRelationship']);
-    expect(JSON.stringify(backslashed(withFiles[3]![1]))).toBe('{"relationshipExtend":{"source":"api","target":"db","file":"ext\\\\blocks.c4","position":{"file":"model\\\\main.c4","line":6,"column":3}}}');
+    expect(JSON.stringify(backslashed(withFiles[2]![1]))).toBe('{"relationshipExtend":{"source":"api","target":"db","file":"ext\\\\blocks.c4","position":{"file":"model\\\\main.c4","line":6,"column":3}}}');
   });
 
   it.each(withFiles)('%s', async (_, owner, file, first, second) => {
