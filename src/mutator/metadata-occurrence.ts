@@ -351,11 +351,21 @@ function endWithTrailing(owners: readonly OwnedComment<MetadataCommentOwner>[], 
 
 /**
  * The edit that places `entries` (complete attribute texts) right after or
- * before `anchor` in `block`.  When the anchor ends its line (after its
- * trailing comment) or starts it, inside the block's lines, the entries go on
- * their own lines at the anchor's indentation; otherwise they go on the
- * anchor's line next to it, so that no existing attribute changes line and
- * the new attributes keep their place among the occurrences.
+ * before `anchor` in `block`.
+ *
+ * In a block laid out over several lines (its `{` and `}` on different
+ * lines) the entries go on lines of their own (US-8) wherever that leaves
+ * every attribute next to the same neighbours on its line: above an anchor
+ * that starts its line, below one that ends it (after its trailing
+ * comments, which stay with it, ИНВ-9), and also when the anchor shares its
+ * line only with the block's `{` (before it: the anchor then starts the next
+ * line) or with the block's `}` (after it: the `}` follows the last new
+ * entry).  Next to an anchor that shares its line with another attribute,
+ * and in a one-line block, the entries go on the anchor's line next to it,
+ * so that no two attributes are parted and the new ones keep their place
+ * among the occurrences.
+ *
+ * @param entryIndent - Indentation of an entry on a line of its own when the anchor has none
  */
 function placedEdit(
   fullText: string,
@@ -364,12 +374,18 @@ function placedEdit(
   anchor: MetadataSourceAttribute,
   side: 'before' | 'after',
   entries: readonly string[],
+  entryIndent: string,
 ): TextEdit {
   const indent = ownLineIndent(fullText, anchor.offset);
+  const multiLine = fullText.slice(block.open, block.close).includes('\n');
+  const ownLines = (at: string) => entries.map((entry) => `\n${at}${entry}`).join('');
   if (side === 'before') {
     const lineStart = lineStartOffset(fullText, anchor.offset);
     if (indent !== undefined && block.open < lineStart) {
       return { offset: lineStart, end: lineStart, newText: entries.map((entry) => `${indent}${entry}\n`).join('') };
+    }
+    if (multiLine && /^[ \t]*$/.test(fullText.slice(block.open + 1, anchor.offset))) {
+      return { offset: block.open + 1, end: anchor.offset, newText: `${ownLines(entryIndent)}\n${entryIndent}` };
     }
     // One space parts the new text from a preceding token only where the two would lex as one.
     const left = joinsIdentifier(fullText[anchor.offset - 1], entries[0]![0]) ? ' ' : '';
@@ -379,8 +395,10 @@ function placedEdit(
   const lineEnd = lineEndOutside(fullText, after, owners.map(({ offset, end }) => ({ offset, end })));
   const rest = fullText.slice(after, lineEnd);
   if (/^[ \t]*$/.test(rest) && lineEnd < block.close) {
-    const at = indent ?? attributeIndent(fullText, anchor);
-    return { offset: lineEnd, end: lineEnd, newText: entries.map((entry) => `\n${at}${entry}`).join('') };
+    return { offset: lineEnd, end: lineEnd, newText: ownLines(indent ?? entryIndent) };
+  }
+  if (multiLine && /^[ \t]*$/.test(fullText.slice(after, block.close))) {
+    return { offset: after, end: after, newText: ownLines(indent ?? entryIndent) };
   }
   // A following token touching the anchor (`a'x'b'y'`) is parted from the new text only where they would lex as one.
   const right = joinsIdentifier(entries.at(-1)!.at(-1), fullText[after]) ? ' ' : '';
@@ -439,7 +457,7 @@ export function setOccurrenceEdits(
       const indent = attributeIndent(fullText, last);
       const entries = items.slice(kept).map((item, offset) =>
         rendered(() => attributeText(edit.key, item, indent, itemField(edit, kept + offset, field), targets[kept + offset])));
-      edits.push(placedEdit(fullText, owners, block, last, 'after', entries));
+      edits.push(placedEdit(fullText, owners, block, last, 'after', entries, indent));
     }
   }
   edits.push(...propertyRemovalEdits(fullText, removed.map((attribute) => removal(owners, block, attribute)), edits));
@@ -471,10 +489,14 @@ export function insertOccurrenceEdits(
 ): TextEdit[] {
   if (edit.action !== 'insert') throw new Error('Internal error: not an insert');
   const owners = metadataCommentOwners(fullText, blocks);
-  const indent = address.anchor ? attributeIndent(fullText, address.anchor.attribute) : layout.indent;
+  // The indentation the entries are rendered at: where they go on lines of their own, else the anchor's line.
+  const anchor = address.anchor?.attribute;
+  const multiLine = fullText.slice(address.block.open, address.block.close).includes('\n');
+  const indent = !anchor ? layout.indent
+    : ownLineIndent(fullText, anchor.offset) ?? (multiLine ? layout.indent : attributeIndent(fullText, anchor));
   const entries = form.kind === 'repeat'
     ? valueItems(edit.value).map((item, index) => rendered(() => attributeText(edit.key, item, indent, itemField(edit, index, field))))
     : [rendered(() => attributeText(edit.key, attributeValue(edit.value, form), indent, `${field}.value`))];
   if (!address.anchor) return [layout.append(entries)];
-  return [placedEdit(fullText, owners, address.block, address.anchor.attribute, address.anchor.side, entries)];
+  return [placedEdit(fullText, owners, address.block, address.anchor.attribute, address.anchor.side, entries, layout.indent)];
 }

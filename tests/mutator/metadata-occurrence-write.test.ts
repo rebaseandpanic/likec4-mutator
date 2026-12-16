@@ -512,3 +512,51 @@ describe('the insertion point is the block\'s own `{` token (review w2 finding 3
   });
 });
 
+describe('a block whose `{` and `}` are on different lines gets the new attribute on a line of its own (review w2 finding 4, US-8, ИНВ-9)', () => {
+  const tailBrace = "    metadata {\n      a 'x' /* tail */ }\n";
+  const openLine = "    metadata { a 'x'\n    }\n";
+  const below = "    metadata {\n      a 'x' /* tail */\n      k 'v' }\n";
+  const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+  const insert = (position?: Extract<MetadataOccurrenceEdit, { action: 'insert' }>['position']): MetadataOccurrenceEdit =>
+    ({ action: 'insert', block: 1, key: 'k', value: 'v', ...(position && { position }) }) as MetadataOccurrenceEdit;
+
+  it.each<[string, string, MetadataOccurrenceEdit, string, string[]]>([
+    ['the `}` after a trailing comment, at the end: below the comment, which stays with a', tailBrace, insert(), below, ['a', 'k']],
+    ['the `}` after a trailing comment, after a: the same', tailBrace, insert({ after: { key: 'a', occurrence: 1 } }), below, ['a', 'k']],
+    ['a on the `{` line, before a: k on its own line, a starts the next', openLine, insert({ before: { key: 'a', occurrence: 1 } }),
+      "    metadata {\n      k 'v'\n      a 'x'\n    }\n", ['k', 'a']],
+    ['a on the `{` line, at the end: above the `}`', openLine, insert(), "    metadata { a 'x'\n      k 'v'\n    }\n", ['a', 'k']],
+    ['a on the `{` line, after a: below it', openLine, insert({ after: { key: 'a', occurrence: 1 } }), "    metadata { a 'x'\n      k 'v'\n    }\n", ['a', 'k']],
+  ])('%s', async (_, body, edit, expected, keys) => {
+    for (const convert of [(text: string) => text, crlf]) {
+      const source = { 'spec.c4': convert(spec), 'a.c4': convert(apiFile(body)) };
+      const { m, files: after } = await written(source, { element: 'api' }, edit);
+      expect(after['a.c4']).toBe(convert(apiFile(expected)));
+      expect(m.getMetadataSource({ element: 'api' }).blocks[0]!.attributes.map((attribute) => attribute.key)).toEqual(keys);
+      expect(m.getElement('api')!.metadata).toEqual({ a: 'x', k: 'v' });
+    }
+    await expectValidLikeC4({ 'spec.c4': spec, 'a.c4': apiFile(expected) });
+  });
+
+  it('an update adding a key to such a block places it the same way', () => {
+    const m = LikeC4Mutator.fromFiles({ 'spec.c4': spec, 'a.c4': apiFile(tailBrace) });
+    m.updateElement('api', { metadata: { k: 'v' } });
+    expect(m.serialize()['a.c4']).toBe(apiFile(below));
+  });
+
+  it('removing the inserted occurrence again leaves a with its trailing comment', () => {
+    const m = LikeC4Mutator.fromFiles({ 'spec.c4': spec, 'a.c4': apiFile(tailBrace) });
+    m.editMetadataOccurrence({ element: 'api' }, insert());
+    m.editMetadataOccurrence({ element: 'api' }, { action: 'remove', block: 1, key: 'k' });
+    const text = m.serialize()['a.c4']!;
+    expect(text).toContain("\n      a 'x' /* tail */\n");
+    expect(m.getMetadataSource({ element: 'api' }).blocks[0]!.attributes).toMatchObject([{ key: 'a', occurrence: 1, value: 'x' }]);
+    expect(m.getElement('api')!.metadata).toEqual({ a: 'x' });
+  });
+
+  it('next to an attribute that shares its line with another, the new one stays on that line: no two attributes are parted', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a 'x' b 'y'\n    }\n") };
+    const { files: after } = await written(source, { element: 'api' }, insert({ after: { key: 'a', occurrence: 1 } }));
+    expect(after['a.c4']).toBe(apiFile("    metadata {\n      a 'x' k 'v' b 'y'\n    }\n"));
+  });
+});

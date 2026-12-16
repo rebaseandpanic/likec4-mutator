@@ -720,11 +720,15 @@ export interface BlockEntryLayout {
 
 /**
  * How new entries are added to a `key value` block such as `metadata { }`
- * or `style { }`: on their own lines just above the closing `}` of a block
- * laid out over several lines, at the indentation of the last entry kept on
- * a line of its own (else the `}` line's indentation plus one level); after
- * the last entry kept on the line of a one-line block, or after its opening
- * `{` token (never a `{` inside a comment).
+ * or `style { }`.  A block laid out over several lines (its `{` and `}` on
+ * different lines) gets them on lines of their own (lc4m-15.79 US-8): just
+ * above the closing `}` when it starts its line, else after what the `}`
+ * line holds before it (an entry with its trailing comment stays with it,
+ * ИНВ-9), the `}` following the last new entry.  They take the indentation
+ * of the last entry kept on a line of its own, else the `}` line's
+ * indentation plus one level.  A one-line block gets them after the last
+ * entry kept on its line, or after its opening `{` token (never a `{`
+ * inside a comment).
  *
  * @param block          - CST node of the block, ending with its `}`
  * @param kept           - Source ranges of the entries that stay, in source order
@@ -740,9 +744,10 @@ export function blockEntryLayout(
   const openingBrace = findOpeningBraceOffset(block);
   const closingBrace = findClosingBraceOffset(block);
   const closingIndent = ownLineIndent(fullText, closingBrace);
+  const multiLine = fullText.slice(openingBrace, closingBrace).includes('\n');
   const indent =
     (lastOnOwnLine && ownLineIndent(fullText, lastOnOwnLine.offset)) ??
-    (closingIndent !== undefined ? closingIndent + '  ' : fallbackIndent);
+    (closingIndent !== undefined ? closingIndent + '  ' : multiLine ? lineIndentOf(fullText, openingBrace) + '  ' : fallbackIndent);
   return {
     indent,
     append(entries: string[], lineComments: readonly boolean[] = []): TextEdit {
@@ -750,6 +755,17 @@ export function blockEntryLayout(
         // Multi-line block: new lines just above the closing brace.
         const lineStart = closingBrace - closingIndent.length;
         return { offset: lineStart, end: lineStart, newText: entries.map((e) => `${indent}${e}\n`).join('') };
+      }
+      if (multiLine) {
+        // Multi-line block whose `}` shares its line: new lines after what that line holds, the `}` after them.
+        let at = closingBrace;
+        while (at > 0 && (fullText[at - 1] === ' ' || fullText[at - 1] === '\t')) at--;
+        const lines = entries.map((e) => `\n${indent}${e}`).join('');
+        if (lineComments[entries.length - 1]) {
+          // A last `//` comment would take the `}`: it starts a line of its own at the indentation of the block's line.
+          return { offset: at, end: closingBrace, newText: `${lines}\n${lineIndentOf(fullText, openingBrace)}` };
+        }
+        return { offset: at, end: at, newText: lines };
       }
       // One-line block: on the same line, after the last entry kept.
       const lastKept = kept[kept.length - 1];
