@@ -46,14 +46,14 @@ interface MetadataSourceItem {
 /** The effective items plus the source of each representative retained by a merge. */
 export type MetadataSourceMap = MetadataValues<MetadataSourceItem>;
 
-interface MarkdownOrStringShape {
+export interface MarkdownOrStringShape {
   $type?: string;
   $cstNode?: { text?: string };
   text?: string;
   markdown?: string;
 }
 
-interface MetadataAttributeShape {
+export interface MetadataAttributeShape {
   $type?: string;
   $cstNode?: CstNode;
   key?: string;
@@ -68,7 +68,7 @@ interface MetadataBodyShape {
   props?: MetadataAttributeShape[];
 }
 
-function metadataTextSlots(attr: MetadataAttributeShape): MetadataTextSlots {
+export function metadataTextSlots(attr: MetadataAttributeShape): MetadataTextSlots {
   const value = attr.value;
   return value?.$type === 'MetadataArray'
     ? { items: value.values?.map((item) => item.$cstNode?.text) }
@@ -76,13 +76,13 @@ function metadataTextSlots(attr: MetadataAttributeShape): MetadataTextSlots {
 }
 
 /** Content of a `MarkdownOrString` node, or undefined when the parser recovered without one. */
-function readMarkdownOrString(node: MarkdownOrStringShape | undefined): string | undefined {
+export function readMarkdownOrString(node: MarkdownOrStringShape | undefined): string | undefined {
   if (typeof node?.text === 'string') return node.text;
   if (typeof node?.markdown === 'string') return node.markdown;
   return undefined;
 }
 
-function readWrittenBoolean(attr: MetadataAttributeShape): boolean | undefined {
+export function readWrittenBoolean(attr: MetadataAttributeShape): boolean | undefined {
   const literal = GrammarUtils.findNodeForProperty(attr.$cstNode, 'boolValue')?.text;
   if (literal === 'true') return true;
   if (literal === 'false') return false;
@@ -435,14 +435,14 @@ export function buildStripMetadataKeysEdits(
 }
 
 /** A `metadata { ... }` block with a source position. */
-type PositionedMetadataBody = MetadataBodyShape & { $cstNode: { offset: number; end: number } };
+export type PositionedMetadataBody = MetadataBodyShape & { $cstNode: { offset: number; end: number } };
 
 function metadataHasComments(source: string, body: PositionedMetadataBody): boolean {
   return commentRanges(source.slice(body.$cstNode.offset, body.$cstNode.end)).length > 0;
 }
 
 /** Every `metadata { ... }` block of the body that has a source position, in source order. */
-function metadataBlocks(bodyOwner: BodyOwnerNode): PositionedMetadataBody[] {
+export function metadataBlocks(bodyOwner: BodyOwnerNode): PositionedMetadataBody[] {
   return (bodyOwner.body?.props ?? []).filter(
     (p): p is typeof p & PositionedMetadataBody => p.$type === 'MetadataBody' && p.$cstNode !== undefined,
   ) as PositionedMetadataBody[];

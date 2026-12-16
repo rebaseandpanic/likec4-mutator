@@ -1,0 +1,343 @@
+/**
+ * The metadata source of one body (every `metadata { … }` block with its
+ * attribute occurrences), the value rewrite that keeps an attribute's written
+ * form (US-1, ИНВ-1, ИНВ-6) and the block cleanup rule after property
+ * removals (ИНВ-3).
+ *
+ * LikeC4 reads only the first metadata block of a body, also when it is
+ * empty.  Comment ownership and the removal of properties follow
+ * `comment-ownership.ts` (ИНВ-9, ИНВ-2).
+ */
+import { GrammarUtils, type CstNode } from 'langium';
+import { isLikeC4Id } from '../parser/grammar.js';
+import {
+  blockHoldsComment,
+  propertyRemovalEdits,
+  type MetadataAttributeRanges,
+  type MetadataBlockRanges,
+  type MetadataCommentOwner,
+  type OwnedComment,
+  type PropertyRemoval,
+} from './comment-ownership.js';
+import {
+  buildRemovalEdit,
+  expandRangeToConsumeSurroundingNewlines,
+  lineEndOffset,
+  ownLineIndent,
+  type BodyOwnerNode,
+} from './cst-helpers.js';
+import {
+  metadataBlocks,
+  metadataTextSlots,
+  readMarkdownOrString,
+  readWrittenBoolean,
+  type MarkdownOrStringShape,
+  type MetadataAttributeShape,
+} from './metadata-ops.js';
+import { formatMetadataValue, type MetadataInputValue, type MetadataTextSlots } from './metadata-values.js';
+import type { TextInput } from './text-values.js';
+import type { TextEdit } from './text-edit.js';
+import type { TextRange } from './write-checks.js';
+
+/** A written metadata value with its form: quoted or Markdown text, a bare Boolean, or an array of texts. */
+export type MetadataWrittenValue =
+  | { readonly form: 'text'; readonly value: string }
+  | { readonly form: 'boolean'; readonly value: boolean }
+  | { readonly form: 'array'; readonly value: readonly string[] };
+
+/** One attribute occurrence of a metadata block. */
+export interface MetadataSourceAttribute extends MetadataAttributeRanges {
+  readonly key: string;
+  /** 1-based number among the attributes with this key in this block; a recovered attribute without a value counts. */
+  readonly occurrence: number;
+  /** The written `:` after the key. */
+  readonly colon?: TextRange;
+  /** The written `;` ending the attribute. */
+  readonly semicolon?: TextRange;
+  /**
+   * The written value, decoded as the declared read decodes it (escapes
+   * decoded, whitespace not normalized); absent for a recovered attribute.
+   */
+  readonly written?: MetadataWrittenValue;
+  /** The previous spelling of the value (text form rule of a rewrite). */
+  readonly slots: MetadataTextSlots;
+}
+
+/** One `metadata { … }` block of a body. */
+export interface MetadataSourceBlock extends MetadataBlockRanges {
+  /** 1-based number among the metadata blocks of the body, in source order. */
+  readonly block: number;
+  /** End of the block's CST, past its `}`. */
+  readonly end: number;
+  /** True for the first block: the only one LikeC4 reads. */
+  readonly read: boolean;
+  readonly attributes: readonly MetadataSourceAttribute[];
+}
+
+/** Options of {@link rewriteAttributeValueEdits}. */
+export interface RewriteValueOptions {
+  /** Indentation of the attribute's line: new text is rendered at it (two-space unit below it). */
+  readonly indent: string;
+  /** Field path of the value in the operation input, for refusals of the text. */
+  readonly field: string;
+  /** Owners of the comments of the attribute's body, from `metadataCommentOwners` over the same blocks. */
+  readonly owners: readonly OwnedComment<MetadataCommentOwner>[];
+}
+
+/** Options of {@link metadataBlockCleanup}. */
+export interface BlockCleanupOptions {
+  /** False for the occurrence write, which never removes a block. */
+  readonly removeBlocks: boolean;
+  /** True when the same write adds attributes to the first block. */
+  readonly firstGainsAttributes?: boolean;
+}
+
+/** Result of {@link metadataBlockCleanup}. */
+export interface BlockCleanup {
+  /** The blocks that go: the removals inside them are replaced by `edits`. */
+  readonly removed: readonly MetadataSourceBlock[];
+  /** The edits that remove those blocks. */
+  readonly edits: readonly TextEdit[];
+}
+
+/**
+ * The metadata blocks of `body` in source order, with their attribute
+ * occurrences (attributes without a key are not addressable and are left out).
+ */
+export function readMetadataSource(body: BodyOwnerNode['body']): MetadataSourceBlock[] {
+  return metadataBlocks({ body }).map((node, index) => {
+    const cst = node.$cstNode as CstNode;
+    const open = GrammarUtils.findNodeForKeyword(cst, '{')?.offset ?? cst.offset;
+    const close = GrammarUtils.findNodeForKeyword(cst, '}')?.offset ?? cst.end;
+    const counts = new Map<string, number>();
+    const attributes = (node.props ?? []).flatMap((attr): MetadataSourceAttribute[] => {
+      if (attr.key === undefined || !attr.$cstNode) return [];
+      const occurrence = (counts.get(attr.key) ?? 0) + 1;
+      counts.set(attr.key, occurrence);
+      return [sourceAttribute(attr, attr.key, attr.$cstNode, occurrence)];
+    });
+    return { block: index + 1, offset: cst.offset, end: cst.end, open, close, read: index === 0, attributes };
+  });
+}
+
+function sourceAttribute(attr: MetadataAttributeShape, key: string, cst: CstNode, occurrence: number): MetadataSourceAttribute {
+  // The parser's value nodes are CST nodes; the shapes of metadata-ops type only their text.
+  const valueCst = (attr.value?.$cstNode as CstNode | undefined) ?? GrammarUtils.findNodeForProperty(cst, 'boolValue');
+  const array = attr.value?.$type === 'MetadataArray' ? attr.value.values ?? [] : undefined;
+  const colon = GrammarUtils.findNodeForKeyword(cst, ':');
+  const semicolon = GrammarUtils.findNodeForKeyword(cst, ';');
+  return {
+    key,
+    occurrence,
+    offset: cst.offset,
+    end: cst.end,
+    ...(valueCst && { value: rangeOf(valueCst) }),
+    ...(array && { items: array.flatMap((item) => item.$cstNode ? [rangeOf(item.$cstNode as CstNode)] : []) }),
+    ...(colon && { colon: rangeOf(colon) }),
+    ...(semicolon && { semicolon: rangeOf(semicolon) }),
+    ...writtenValue(attr, array),
+    slots: metadataTextSlots(attr),
+  };
+}
+
+function writtenValue(attr: MetadataAttributeShape, array: readonly MarkdownOrStringShape[] | undefined): { written?: MetadataWrittenValue } {
+  if (array) {
+    const items = array.map(readMarkdownOrString);
+    return items.length > 0 && items.every((item) => item !== undefined) ? { written: { form: 'array', value: items } } : {};
+  }
+  if (attr.value) {
+    const text = readMarkdownOrString(attr.value);
+    return text === undefined ? {} : { written: { form: 'text', value: text } };
+  }
+  const flag = readWrittenBoolean(attr);
+  return flag === undefined ? {} : { written: { form: 'boolean', value: flag } };
+}
+
+function rangeOf(node: { offset: number; end: number }): TextRange {
+  return { offset: node.offset, end: node.end };
+}
+
+/**
+ * The edits that set `value` on `attribute`, rewriting only its value (US-1).
+ *
+ * - The key, the written `:` and `;`, the spacing and the comments the
+ *   attribute owns (ИНВ-9) stay byte for byte.
+ * - Array to array: positions are matched by index.  A matched position
+ *   receives the new item in its text form (Markdown or quoted, as today) and
+ *   keeps its comments; surplus positions go with their comments; new
+ *   positions follow the array's layout — appended on the line of a one-line
+ *   array, else on their own lines at the item indentation, the closing
+ *   bracket keeping its line.
+ * - Any other pair (scalar, Boolean, array, change of shape): the value is
+ *   rendered again by the existing text form rule; comments inside an old
+ *   array go with it.  Booleans stay bare and text stays text (ИНВ-6).
+ * - One space is added only where the new value would join an identifier
+ *   neighbour (`k'x'` set to `true` gives `k true`).
+ *
+ * New line breaks are `\n`; the caller writes them with the file's line
+ * ending, as for the other metadata edits.
+ *
+ * @throws {Error} (internal) for an attribute without a written value: writes
+ *   refuse files with syntax errors, the only place such an attribute exists.
+ */
+export function rewriteAttributeValueEdits(
+  fullText: string,
+  attribute: MetadataSourceAttribute,
+  value: MetadataInputValue,
+  options: RewriteValueOptions,
+): TextEdit[] {
+  const range = attribute.value;
+  if (!range) throw new Error('Internal error: a metadata attribute without a written value');
+  const items = attribute.items;
+  if (Array.isArray(value) && value.length > 0 && items && items.length > 0) {
+    return arrayRewriteEdits(fullText, attribute, range, items, value, options);
+  }
+  return [separatedReplacement(fullText, range, formatMetadataValue(value, options.indent, options.field, attribute.slots))];
+}
+
+function arrayRewriteEdits(
+  fullText: string,
+  attribute: MetadataSourceAttribute,
+  range: TextRange,
+  items: readonly TextRange[],
+  texts: readonly TextInput[],
+  { indent, field, owners }: RewriteValueOptions,
+): TextEdit[] {
+  const edits: TextEdit[] = [];
+  const matched = Math.min(items.length, texts.length);
+  for (let index = 0; index < matched; index++) {
+    const item = items[index]!;
+    const at = ownLineIndent(fullText, item.offset) ?? indent;
+    edits.push({
+      offset: item.offset,
+      end: item.end,
+      newText: formatMetadataValue(texts[index]!, at, `${field}[${index}]`, { scalar: attribute.slots.items?.[index] }),
+    });
+  }
+
+  if (texts.length < items.length) {
+    const comments = owners.filter(({ owner }) => owner.level === 'value' && owner.attribute === attribute);
+    const removals: PropertyRemoval[] = [];
+    const enclosing = { open: range.offset, close: range.end - 1 };
+    for (let index = matched; index < items.length; index++) {
+      const item = items[index]!;
+      const comma = commaBetween(fullText, items[index - 1]!.end, item.offset, comments);
+      if (comma !== undefined) removals.push({ offset: comma, end: comma + 1, kept: [], enclosing });
+      removals.push({ offset: item.offset, end: item.end, kept: [], enclosing });
+      for (const comment of comments) {
+        if (comment.owner.level === 'value' && comment.owner.item === index) {
+          removals.push({ offset: comment.offset, end: comment.end, kept: [], enclosing });
+        }
+      }
+    }
+    // Inside brackets a cut needs a space only where two identifier characters would meet.
+    edits.push(...propertyRemovalEdits(fullText, removals, edits).map((edit) =>
+      edit.newText === ' ' && !joinsIdentifier(fullText[edit.offset - 1], fullText[edit.end]) ? { ...edit, newText: '' } : edit));
+    return edits;
+  }
+
+  if (texts.length > items.length) {
+    const last = items.at(-1)!;
+    const close = range.end - 1;
+    if (!fullText.slice(range.offset, range.end).includes('\n')) {
+      const added = texts.slice(matched).map((text, index) => formatMetadataValue(text, indent, `${field}[${matched + index}]`));
+      edits.push({ offset: last.end, end: last.end, newText: added.map((text) => `, ${text}`).join('') });
+      return edits;
+    }
+    const itemIndent = ownLineIndent(fullText, last.offset) ??
+      items.map((item) => ownLineIndent(fullText, item.offset)).find((at) => at !== undefined) ??
+      indent + '  ';
+    const lines = texts.slice(matched)
+      .map((text, index) => itemIndent + formatMetadataValue(text, itemIndent, `${field}[${matched + index}]`))
+      .join(',\n');
+    const lineEnd = lineEndOffset(fullText, last.end);
+    if (close < lineEnd || lineEnd === last.end) {
+      // The closing bracket follows on the last item's line, or nothing does: the items go right after it.
+      edits.push({ offset: last.end, end: last.end, newText: `,\n${lines}` });
+    } else {
+      edits.push({ offset: last.end, end: last.end, newText: ',' }, { offset: lineEnd, end: lineEnd, newText: `\n${lines}` });
+    }
+  }
+  return edits;
+}
+
+/** Offset of the `,` between two array positions, outside the comments between them. */
+function commaBetween(text: string, from: number, to: number, comments: readonly TextRange[]): number | undefined {
+  for (let at = from; at < to; at++) {
+    const comment = comments.find((range) => range.offset <= at && at < range.end);
+    if (comment) {
+      at = comment.end - 1;
+      continue;
+    }
+    if (text[at] === ',') return at;
+  }
+  return undefined;
+}
+
+/** Replace `range` with `newText`, one space added where it would join an identifier neighbour. */
+function separatedReplacement(fullText: string, range: TextRange, newText: string): TextEdit {
+  const before = joinsIdentifier(fullText[range.offset - 1], newText[0]) ? ' ' : '';
+  const after = joinsIdentifier(newText.at(-1), fullText[range.end]) ? ' ' : '';
+  return { offset: range.offset, end: range.end, newText: before + newText + after };
+}
+
+const identifierChars = new Map<string, boolean>();
+
+/** True when two adjacent characters both belong to the identifier alphabet, so they would lex as one token. */
+function joinsIdentifier(left: string | undefined, right: string | undefined): boolean {
+  return left !== undefined && right !== undefined && isIdentifierChar(left) && isIdentifierChar(right);
+}
+
+function isIdentifierChar(ch: string): boolean {
+  let known = identifierChars.get(ch);
+  if (known === undefined) {
+    known = isLikeC4Id(`a${ch}a`);
+    identifierChars.set(ch, known);
+  }
+  return known;
+}
+
+/**
+ * The block cleanup after property removals (ИНВ-3).
+ *
+ * - A later block emptied of its attributes by `removals` goes only when it
+ *   keeps no comment (`blockHoldsComment`).  A later block that was already
+ *   empty is left as it is.
+ * - The first block goes only when it is emptied the same way, the write adds
+ *   no attribute to it and no later block survives this cleanup, empty or not:
+ *   otherwise LikeC4 would start reading the next block.
+ * - `removeBlocks: false` (the occurrence write) removes no block.
+ *
+ * Blocks go with the released block removal edits: the first block with its
+ * preceding line break, a later block as a construct.  The caller leaves out
+ * the removals inside the blocks that go.
+ */
+export function metadataBlockCleanup(
+  fullText: string,
+  blocks: readonly MetadataSourceBlock[],
+  owners: readonly OwnedComment<MetadataCommentOwner>[],
+  removals: readonly PropertyRemoval[],
+  options: BlockCleanupOptions,
+): BlockCleanup {
+  if (!options.removeBlocks || blocks.length === 0) return { removed: [], edits: [] };
+  const isRemoved = (attribute: MetadataAttributeRanges) =>
+    removals.some((removal) => removal.offset <= attribute.offset && attribute.end <= removal.end);
+  const emptied = (block: MetadataSourceBlock) =>
+    block.attributes.length > 0 && block.attributes.every(isRemoved) && !blockHoldsComment(block, owners, removals);
+
+  const [first, ...later] = blocks;
+  const removedLater = later.filter(emptied);
+  const removed: MetadataSourceBlock[] = [];
+  const edits: TextEdit[] = [];
+  if (!options.firstGainsAttributes && removedLater.length === later.length && emptied(first!)) {
+    const { offset, end } = expandRangeToConsumeSurroundingNewlines(fullText, first!.offset, first!.end, { consumeTrailingNewline: false });
+    removed.push(first!);
+    edits.push({ offset, end, newText: '' });
+  }
+  for (const block of removedLater) {
+    const { offset, end, newText } = buildRemovalEdit(fullText, block.offset, block.end);
+    removed.push(block);
+    edits.push({ offset, end, newText });
+  }
+  return { removed, edits };
+}
