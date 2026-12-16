@@ -482,3 +482,33 @@ describe('row 48: the write selects and checks its owner as the matching update 
     expect(result.subjects).toMatchObject([{ before: { own: '1', e: 'x' }, after: { own: ['1', '2'], e: 'x' }, changed: true }]);
   });
 });
+
+describe('the insertion point is the block\'s own `{` token (review w2 finding 3, US-8, ИНВ-1)', () => {
+  const commented = "    metadata /* { */ { }\n";
+  const added = "    metadata /* { */ { k 'v' }\n";
+
+  it('an insert into an empty block goes after its `{`, not after a `{` inside a comment', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile(commented) };
+    const { m, files: after, result } = await written(source, { element: 'api' }, { action: 'insert', block: 1, key: 'k', value: 'v' });
+    expect(after['a.c4']).toBe(apiFile(added));
+    expect(m.getMetadataSource({ element: 'api' }).blocks[0]!.attributes).toMatchObject([{ key: 'k', occurrence: 1, value: 'v', form: 'text' }]);
+    expect(result.subjects[0]).toMatchObject({ before: {}, after: { k: 'v' }, changed: true });
+    await expectValidLikeC4(after);
+  });
+
+  it('an update adding a key to that block puts it there too', async () => {
+    const m = LikeC4Mutator.fromFiles({ 'spec.c4': spec, 'a.c4': apiFile(commented) });
+    m.updateElement('api', { metadata: { k: 'v' } });
+    expect(m.serialize()['a.c4']).toBe(apiFile(added));
+    expect(m.getElement('api')!.metadata).toEqual({ k: 'v' });
+  });
+
+  it('a later block: the new occurrence is read in it, the effective map stays', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile(`    metadata { a 'x' }\n${commented}`) };
+    const { m, files: after, result } = await written(source, { element: 'api' }, { action: 'insert', block: 2, key: 'k', value: 'v' });
+    expect(after['a.c4']).toBe(apiFile(`    metadata { a 'x' }\n${added}`));
+    expect(m.getMetadataSource({ element: 'api' }).blocks[1]!.attributes).toMatchObject([{ key: 'k', occurrence: 1, value: 'v' }]);
+    expect(result).toMatchObject({ blockRead: false, subjects: [{ before: { a: 'x' }, after: { a: 'x' }, changed: false }] });
+  });
+});
+

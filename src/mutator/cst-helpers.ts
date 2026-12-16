@@ -39,6 +39,22 @@ export function findClosingBraceOffset(node: CstNodeLike): number {
   return leaf.offset;
 }
 
+/** Offset of a block's opening `{` token: the first `{` that is not inside a comment. */
+export function findOpeningBraceOffset(node: CstNodeLike): number {
+  const leaf = firstNonHiddenLeafWithText(node, '{');
+  if (!leaf) throw new Error('Could not find opening brace of the block');
+  return leaf.offset;
+}
+
+function firstNonHiddenLeafWithText(node: CstNodeLike, text: string): CstNodeLike | null {
+  if (!node.content) return !node.hidden && node.text === text ? node : null;
+  for (const child of node.content) {
+    const found = firstNonHiddenLeafWithText(child, text);
+    if (found) return found;
+  }
+  return null;
+}
+
 function lastNonHiddenLeaf(node: CstNodeLike): CstNodeLike | null {
   if (!node.content) return node.hidden ? null : node;
   for (let i = node.content.length - 1; i >= 0; i--) {
@@ -707,7 +723,8 @@ export interface BlockEntryLayout {
  * or `style { }`: on their own lines just above the closing `}` of a block
  * laid out over several lines, at the indentation of the last entry kept on
  * a line of its own (else the `}` line's indentation plus one level); after
- * the last entry kept on the line of a one-line block.
+ * the last entry kept on the line of a one-line block, or after its opening
+ * `{` token (never a `{` inside a comment).
  *
  * @param block          - CST node of the block, ending with its `}`
  * @param kept           - Source ranges of the entries that stay, in source order
@@ -720,6 +737,7 @@ export function blockEntryLayout(
   fallbackIndent: string,
 ): BlockEntryLayout {
   const lastOnOwnLine = [...kept].reverse().find((e) => ownLineIndent(fullText, e.offset) !== undefined);
+  const openingBrace = findOpeningBraceOffset(block);
   const closingBrace = findClosingBraceOffset(block);
   const closingIndent = ownLineIndent(fullText, closingBrace);
   const indent =
@@ -735,7 +753,7 @@ export function blockEntryLayout(
       }
       // One-line block: on the same line, after the last entry kept.
       const lastKept = kept[kept.length - 1];
-      const at = lastKept ? lastKept.end : fullText.indexOf('{', block.offset) + 1;
+      const at = lastKept ? lastKept.end : openingBrace + 1;
       const newText = entries.map((entry, index) => `${index > 0 && lineComments[index - 1] ? `\n${indent}` : ' '}${entry}`).join('');
       if (lineComments[entries.length - 1]) {
         // The closing brace leaves the comment's line, at the indentation of the block's line.
