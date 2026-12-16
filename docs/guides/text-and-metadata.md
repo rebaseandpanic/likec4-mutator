@@ -94,6 +94,16 @@ Effective reads group repeated attributes in source order and deduplicate values
 
 When patching an instance with inherited metadata, the library materializes unpatched inherited values in its body, preserving their order, types and representable source groupings. A mixed array can be represented by repeated attributes. For example, inherited `[false, 'false']` stays `[false, 'false']` in the library, while the computed value changes from `'false'` to `['false', 'false']` when the copy puts both values in one body. The update rolls back if a deleted key would reappear through fallback or a patched key would read differently from the normalized request.
 
+## Replacing and removing metadata attributes
+
+Every metadata update path (`updateElement`, `updateRelationship`, their `extend` updates, `addElementExtend` and `addRelationshipExtend` merges, and the deployment node, extension, instance and relationship updates) edits an existing attribute in its written form:
+
+- **Replacement** rewrites only the value of the key's first occurrence in the first block. The key, a written `:` with its spacing, a trailing `;`, a comment inside the attribute and its trailing comment stay byte for byte: `owner: 'a'; // team` set to `'b'` gives `owner: 'b'; // team`. An array replaced by an array keeps its positions by index: a kept position takes the new item in its text form and keeps its comments, surplus positions go with their comments, and new positions follow the array's layout (on its line for a one-line array, on lines of their own at the item indentation for a multi-line one). A change between text, array and Boolean renders the new value and keeps the separators and the attribute's comments. One space is added only where the new value would join a neighbouring token (`k'x'` set to `true` gives `k true`).
+- **Removal** — a `null` key, a later occurrence of a patched key, or a key moved out of an `extend` block — keeps the attribute's trailing and inner comments. They stay on their own line inside the block: at the attribute's indentation when nothing else stays on its line, right after the line when other text stays on it, and just before the closing brace (which then starts its own line) when that brace followed the comment on its line. Comments of the block itself (alone on a line, between two attributes, after the closing brace) never move; comments inside a removed array value go with it. [Property removals](write-behavior.md#property-removals) describes the rule for every property.
+- **Blocks.** LikeC4 reads only the first `metadata { … }` block of a body, also an empty one, so an update never changes which block is read. A block left without attributes stays when it holds a comment. The first block stays, emptied, while the body has any later metadata block; it goes only when it is empty of attributes and comments and no later block remains. A later block emptied of its attributes goes when it holds no comment.
+
+The reads stay those of 0.26.0: only the text keeps the written form, comments and lines. Positions later in the file shift, and so does any address bound to the file's content.
+
 ## Multi-line metadata values
 
 An untagged metadata string or string array item with line breaks is written as a LikeC4 Markdown string, one level deeper than its key:

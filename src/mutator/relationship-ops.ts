@@ -377,7 +377,7 @@ export function relationPatchEdits(
     : planBodyLinkReplacement(rel as BodyOwnerNode, fullText, indent, patch.links, inserts);
   if (patch.metadata !== undefined && Object.keys(patch.metadata).length > 0) {
     edits.push(
-      ...buildReplaceMetadataEditOnNode(rel as BodyOwnerNode, fullText, indent, patch.metadata, inserts),
+      ...buildReplaceMetadataEditOnNode(rel as BodyOwnerNode, fullText, indent, patch.metadata, inserts, edits),
     );
   }
   if (patch.style !== undefined && Object.keys(patch.style).length > 0) {

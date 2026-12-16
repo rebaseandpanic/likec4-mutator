@@ -57,7 +57,8 @@ describe.each(OWNERS)('first metadata block of an %s', (owner) => {
       { k: ['a', 'b'] },
       BLOCK.replace("k 'old'", "k [\n        'a',\n        'b'\n      ]"),
     ],
-    ['null removes the attribute line', { k: null }, BLOCK.replace("      k 'old' // trailing note\n", '')],
+    // US-2: the removed attribute's trailing comment stays on its own line at the attribute's indentation.
+    ['null removes the attribute line', { k: null }, BLOCK.replace("      k 'old' // trailing note\n", '      // trailing note\n')],
     ['a new key goes after the last attribute', { added: 'x' }, BLOCK.replace("'b'];", "'b'];\n      added 'x'")],
     [
       'mixed patch',
@@ -89,8 +90,9 @@ describe.each(OWNERS)('first metadata block of an %s', (owner) => {
 
 describe('first metadata block of an extend block', () => {
   it('removes a patched key and keeps comments and other attributes byte-for-byte', () => {
+    // US-2: the stripped contribution's trailing comment stays inside the extension's block.
     expect(update('extend', BLOCK, { k: 'new' })).toBe(
-      source('extend', BLOCK.replace("      k 'old' // trailing note\n", '')).replace(
+      source('extend', BLOCK.replace("      k 'old' // trailing note\n", '      // trailing note\n')).replace(
         '  x = service\n',
         "  x = service {\n    metadata {\n      k 'new'\n    }\n  }\n",
       ),

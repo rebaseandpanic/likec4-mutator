@@ -442,7 +442,7 @@ export function updateDeclarationEdits(
   const addMetadata = () => {
     if (!patch.metadata || Object.keys(patch.metadata).length === 0) return;
     const metadata = options.inheritedMetadata === undefined
-      ? buildReplaceMetadataEditOnNode(node, fullText, indent, patch.metadata, inserts)
+      ? buildReplaceMetadataEditOnNode(node, fullText, indent, patch.metadata, inserts, edits)
       : buildMaterializedMetadataEdits(node, fullText, indent, options.inheritedMetadata, patch.metadata, inserts);
     edits.push(...metadata);
   };
@@ -602,7 +602,7 @@ export function clearExtendContributionsEdits(
     if (tagEdit) edits.push(tagEdit);
   }
   if (clear.metadataKeys.length > 0) {
-    edits.push(...buildStripMetadataKeysEdits(node, fullText, new Set(clear.metadataKeys)));
+    edits.push(...buildStripMetadataKeysEdits(node, fullText, new Set(clear.metadataKeys), edits));
   }
   const links = clear.links ? planBodyLinkReplacement(node, fullText, indent, [], inserts) : undefined;
   return inserts.apply(links?.(edits) ?? edits);

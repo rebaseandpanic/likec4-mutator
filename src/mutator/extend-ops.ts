@@ -293,7 +293,7 @@ export function patchAuthoredExtend<Block extends ExtendCandidate>(
     }
   }
   if (patch.metadata !== undefined) {
-    edits.push(...buildReplaceMetadataEditOnNode(node, fullText, indent, patch.metadata, inserts, true));
+    edits.push(...buildReplaceMetadataEditOnNode(node, fullText, indent, patch.metadata, inserts, edits));
   }
   // Two adjacent removals can both claim the horizontal separator on a shared line.
   const kept: TextEdit[] = [];
@@ -408,7 +408,7 @@ export function mergeIntoExtendEdits(block: ExtendBlockNode, doc: ParsedDocument
     inserts.append(`${inserts.innerIndent}link ${formatLinkUrl(link.url)}${link.label ? ` '${escapeString(link.label)}'` : ''}\n`);
   }
   if (contributions.metadata && Object.keys(contributions.metadata).length > 0) {
-    edits.push(...buildReplaceMetadataEditOnNode(block, fullText, indent, contributions.metadata, inserts));
+    edits.push(...buildReplaceMetadataEditOnNode(block, fullText, indent, contributions.metadata, inserts, edits));
   }
   return inserts.apply(edits);
 }

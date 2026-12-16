@@ -22,6 +22,16 @@ A trailing line comment becomes a standalone comment with its original
 indentation and line ending. When replacement links occupy that slot, they
 are written before the comment in the requested order.
 
+## Property removals
+
+An update that removes a single property — a metadata key set to `null`, a later occurrence of a patched key, or a key an update moves out of an `extend` block — keeps the comments the property owns outside its value: its trailing comment and a comment inside it. Each keeps its bytes and order and ends up on its own line inside the enclosing body:
+
+1. Nothing else stays on the line: the comments form a line of their own at the removed property's indentation.
+2. The closing brace of the enclosing body follows on the line (a one-line body, or the brace closing the last line of several): the comments move to their own line just before the brace, at the indentation of the body's entries, and the brace starts its own line.
+3. Other text stays on the line: the comments move to their own line right after it, at its indentation.
+
+Text after a `//` comment always starts on a new line, and new line breaks use the file's line ending. Comments inside a removed value go with it. An explicit removal of a declaration, an `extend` block or a whole structure keeps the [comment ownership](#block-occurrences) of removals: the comments it owns go with it. [Replacing and removing metadata attributes](text-and-metadata.md#replacing-and-removing-metadata-attributes) gives the metadata block rule.
+
 ## Block occurrences
 
 `listBlocks()` or `listBlocks({ type?, file? })` lists the top-level `specification`, `model`, `deployment`, `views` and `global` blocks of the selected project, including shared files and empty blocks. Files follow LikeC4 document order. Each file's blocks follow source order across types.

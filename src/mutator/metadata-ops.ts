@@ -12,7 +12,6 @@
  * values by key. Both distinguish bare Booleans from quoted text.
  */
 import { GrammarUtils, type CstNode } from 'langium';
-import { commentRanges } from '../parser/grammar.js';
 import { lineEndingOf, type LineEnding, type TextEdit } from './text-edit.js';
 import type { BodyInsertions } from './body-layout.js';
 import { removeIndent } from '../query/likec4-text.js';
@@ -22,9 +21,27 @@ import {
   expandRangeToConsumeSurroundingNewlines,
   buildRemovalEdit,
   blockEntryLayout,
+  lineIndentOf,
+  lineStartOffset,
   ownLineIndent,
   type BodyOwnerNode,
 } from './cst-helpers.js';
+import {
+  attributeKeptComments,
+  metadataCommentOwners,
+  propertyRemovalEdits,
+  type MetadataCommentOwner,
+  type OwnedComment,
+  type PropertyRemoval,
+} from './comment-ownership.js';
+import {
+  metadataBlockCleanup,
+  readMetadataSource,
+  rewriteAttributeValueEdits,
+  type MetadataSourceAttribute,
+  type MetadataSourceBlock,
+} from './metadata-source.js';
+import type { TextRange } from './write-checks.js';
 
 export type { MetadataPatch } from './metadata-values.js';
 
@@ -197,28 +214,31 @@ export function collectMetadataUpserts(patch: MetadataPatch): MetadataInput {
  *  - When the node has no metadata block but the patch has at least one
  *    upsert, a fresh block is handed to `inserts` (or a body holding it is
  *    created when the node has none).
- *  - When the first block holds a patched key or the patch has an upsert,
- *    the first block is edited attribute by attribute: a patched key is
- *    replaced in place at its first occurrence (later occurrences are
- *    removed) or removed when the patch maps it to `null`; new keys are
- *    added in patch order — on their own lines above the closing brace of a
- *    multi-line block, after the last attribute of a one-line block.
- *    Everything else — attributes whose key the patch does not mention (any
- *    value form, with its original formatting), comments, spacing — keeps
- *    its exact text.  Otherwise the first block is left as is.
- *  - Later blocks lose the attributes with patched keys (see
- *    {@link buildStripMetadataKeysEdits}); everything else in them stays
- *    byte-for-byte.
- *  - When nothing remains in the first block, it is deleted entirely (along
- *    with the surrounding newlines) — unless a later block still has
- *    attributes: then the first block stays, emptied, so that LikeC4 keeps
- *    ignoring the later one.
+ *  - A patched key with an attribute in the first block has the value of its
+ *    first occurrence rewritten in its written form (US-1,
+ *    `rewriteAttributeValueEdits`): the key, `:`, `;`, spacing and the
+ *    comments the attribute owns stay byte for byte.
+ *  - Later occurrences of a patched key in the first block, its occurrences
+ *    in later blocks and every occurrence of a key the patch maps to `null`
+ *    are removed by the property removal rule (US-2, ИНВ-2,
+ *    `propertyRemovalEdits`): each keeps its trailing and inner comments.
+ *  - New keys are added to the first block in patch order — on their own
+ *    lines above the closing brace of a multi-line block, after the last
+ *    attribute of a one-line block.
+ *  - Emptied blocks go by the block cleanup rule (ИНВ-3,
+ *    `metadataBlockCleanup`): a block keeping a comment stays, and the first
+ *    block stays while any later block remains, so the block LikeC4 reads
+ *    never changes.
+ *
+ * Everything else — attributes the patch does not mention, comments, spacing
+ * — keeps its exact text.
  *
  * @param bodyOwner - Element or Relation AST node
  * @param fullText  - Full source text
  * @param indent    - Indent of the bodyOwner declaration line
  * @param patch     - Per-key upsert / null-delete map
  * @param inserts   - Insertions into the body of `bodyOwner` (a new block goes there)
+ * @param fixed     - Ranges the other edits of the same write change: removals take no whitespace touching them
  * @returns Non-overlapping edits (empty when nothing changes)
  */
 export function buildReplaceMetadataEditOnNode(
@@ -227,10 +247,82 @@ export function buildReplaceMetadataEditOnNode(
   indent: string,
   patch: MetadataPatch,
   inserts: BodyInsertions,
-  keepComments = false,
+  fixed: readonly TextRange[] = [],
 ): TextEdit[] {
   validateMetadataInput(patch, true);
-  return buildMetadataEdits(bodyOwner, fullText, indent, patchEntries(patch), inserts, false, keepComments);
+  const blocks = readMetadataSource(bodyOwner.body);
+  const [first] = blocks;
+  if (!first) {
+    // No metadata block: upserts create one; pure deletes are no-ops.
+    const upserts = Object.entries(patch).filter((entry): entry is [string, MetadataInputValue] => entry[1] !== null);
+    if (upserts.length > 0) {
+      const entryIndent = indent + '    ';
+      inserts.addProperty(formatMetadataBlock(inserts.innerIndent,
+        upserts.map(([key, value]) => `${key} ${formatMetadataValue(value, entryIndent, `metadata.${key}`)}`)));
+    }
+    return [];
+  }
+
+  const owners = metadataCommentOwners(fullText, blocks);
+  const removals: PropertyRemoval[] = [];
+  const rewrites: TextEdit[] = [];
+  const added: Array<[string, MetadataInputValue]> = [];
+  const firstCst = metadataBlocks(bodyOwner)[0]!.$cstNode;
+  const survivors = new Set(first.attributes);
+  for (const [key, value] of Object.entries(patch)) {
+    const occurrences = first.attributes.filter((attribute) => attribute.key === key);
+    const written = value === null ? undefined : occurrences[0];
+    for (const attribute of value === null ? occurrences : occurrences.slice(1)) {
+      survivors.delete(attribute);
+      removals.push(attributeRemoval(owners, first, attribute));
+    }
+    for (const block of blocks.slice(1)) {
+      for (const attribute of block.attributes) if (attribute.key === key) removals.push(attributeRemoval(owners, block, attribute));
+    }
+    if (value === null) continue;
+    if (written) {
+      const at = ownLineIndent(fullText, written.offset) ?? lineIndentOf(fullText, lineStartOffset(fullText, written.offset));
+      rewrites.push(...rewriteAttributeValueEdits(fullText, written, value, { indent: at, field: `metadata.${key}`, owners }));
+    } else {
+      added.push([key, value]);
+    }
+  }
+
+  const edits = [...rewrites];
+  if (added.length > 0) {
+    const layout = blockEntryLayout(fullText, firstCst, [...survivors], indent + '    ');
+    edits.push(layout.append(added.map(([key, value]) => `${key} ${formatMetadataValue(value, layout.indent, `metadata.${key}`)}`)));
+  }
+  edits.push(...removalWithCleanup(fullText, blocks, owners, removals, added.length > 0, [...fixed, ...edits]));
+  return edits;
+}
+
+/** The removal of one attribute occurrence: its trailing and inner comments stay (ИНВ-2). */
+function attributeRemoval(
+  owners: readonly OwnedComment<MetadataCommentOwner>[], block: MetadataSourceBlock, attribute: MetadataSourceAttribute,
+): PropertyRemoval {
+  return {
+    offset: attribute.offset,
+    end: attribute.end,
+    kept: attributeKeptComments(owners, attribute),
+    enclosing: { open: block.open, close: block.close },
+  };
+}
+
+/** The removal edits plus the ИНВ-3 cleanup: the removals inside a block that goes give way to its removal. */
+function removalWithCleanup(
+  fullText: string,
+  blocks: readonly MetadataSourceBlock[],
+  owners: readonly OwnedComment<MetadataCommentOwner>[],
+  removals: readonly PropertyRemoval[],
+  firstGainsAttributes: boolean,
+  fixed: readonly TextRange[],
+): TextEdit[] {
+  if (removals.length === 0) return [];
+  const cleanup = metadataBlockCleanup(fullText, blocks, owners, removals, { removeBlocks: true, firstGainsAttributes });
+  const remaining = removals.filter((removal) =>
+    !cleanup.removed.some((block) => block.offset <= removal.offset && removal.end <= block.end));
+  return [...propertyRemovalEdits(fullText, remaining, fixed), ...cleanup.edits];
 }
 
 /** Copy inherited effective values to an instance, with patch entries taking precedence. */
@@ -248,7 +340,7 @@ export function buildMaterializedMetadataEdits(
     entries.set(key, (at) => materializedEntries(key, values, at, lineEnding));
   }
   for (const [key, render] of patchEntries(patch)) entries.set(key, render);
-  return buildMetadataEdits(bodyOwner, fullText, indent, entries, inserts, true);
+  return buildMaterializedBlockEdits(bodyOwner, fullText, indent, entries, inserts);
 }
 
 type RenderMetadataEntry = (indent: string, previous?: MetadataTextSlots) => string[];
@@ -290,14 +382,17 @@ function materializedEntries(key: string, values: MetadataSourceItem | MetadataS
   return entries;
 }
 
-function buildMetadataEdits(
+/**
+ * The released materialization edit (lc4m-15.81 brings it to the written
+ * form in its own step): every inherited or patched key of the first block is
+ * removed and written again from its source items.
+ */
+function buildMaterializedBlockEdits(
   bodyOwner: BodyOwnerNode,
   fullText: string,
   indent: string,
   patch: MetadataEdits,
   inserts: BodyInsertions,
-  materializing = false,
-  keepComments = false,
 ): TextEdit[] {
   const entryIndent = indent + '    ';
   const upserts = [...patch].filter((entry): entry is [string, RenderMetadataEntry] => entry[1] !== null);
@@ -315,50 +410,30 @@ function buildMetadataEdits(
     return [];
   }
 
-  const { edits, laterKeepAttributes } = stripLaterBlocks(later, fullText, isPatched, keepComments);
+  const { edits, laterKeepAttributes } = stripLaterBlocks(later, fullText, isPatched);
 
-  // Case 2: the first block is untouched by the patch.
+  // The first block is untouched by the patch.
   const firstAttrs = first.props ?? [];
   if (!hasUpserts && !firstAttrs.some((attr) => isPatched(attr.key))) return edits;
 
-  // Case 3: edit the first block attribute by attribute.  A patched key is
-  // replaced in place at its first occurrence (later occurrences are
-  // removed) or removed when the patch maps it to `null`; new keys are added
-  // after the last attribute.  Everything else in the block — attributes the
-  // patch does not mention, comments, spacing — keeps its exact text.
+  // Every patched key of the first block goes and is written again after the
+  // last attribute kept.
   const cst = first.$cstNode;
-  const regenerated = new Set<string>();
   const previousSlots = new Map<string, MetadataTextSlots>();
   const removed: MetadataAttributeShape[] = [];
-  const replaced: Array<{ attr: MetadataAttributeShape; render: RenderMetadataEntry }> = [];
   for (const attr of firstAttrs) {
     const key = attr.key;
-    if (key === undefined) continue;
-    const render = patch.get(key);
-    if (render === undefined) continue;
-    if (render === null || regenerated.has(key)) {
-      removed.push(attr);
-      continue;
-    }
-    regenerated.add(key);
-    if (materializing) {
-      previousSlots.set(key, metadataTextSlots(attr));
-      removed.push(attr);
-    } else {
-      replaced.push({ attr, render });
-    }
+    if (key === undefined || !patch.has(key)) continue;
+    if (!previousSlots.has(key)) previousSlots.set(key, metadataTextSlots(attr));
+    removed.push(attr);
   }
-  const added = materializing ? upserts : upserts.filter(([key]) => !regenerated.has(key));
+  const added = upserts;
 
   if (removed.length === firstAttrs.length && added.length === 0) {
-    if (laterKeepAttributes || (keepComments && metadataHasComments(fullText, first))) {
+    if (laterKeepAttributes) {
       // Keep the first block, emptied: LikeC4 then still ignores the later
       // blocks instead of reading the next one.
-      edits.push(...removeAttributes(firstAttrs, fullText, keepComments));
-      return edits;
-    }
-    if (keepComments) {
-      edits.push(buildRemovalEdit(fullText, cst.offset, cst.end, { keepLineComments: true }));
+      edits.push(...removeAttributes(firstAttrs, fullText));
       return edits;
     }
     // Nothing left → delete the entire block.  Pass `consumeTrailingNewline:
@@ -384,16 +459,7 @@ function buildMetadataEdits(
     entryIndent,
   );
 
-  edits.push(...removeAttributes(removed, fullText, keepComments));
-  for (const { attr, render } of replaced) {
-    if (!attr.$cstNode) continue;
-    const indentHere = ownLineIndent(fullText, attr.$cstNode.offset) ?? layout.indent;
-    edits.push({
-      offset: attr.$cstNode.offset,
-      end: attr.$cstNode.end,
-      newText: render(indentHere, metadataTextSlots(attr)).join(`\n${indentHere}`),
-    });
-  }
+  edits.push(...removeAttributes(removed, fullText));
   if (added.length > 0) {
     edits.push(layout.append(added.flatMap(([key, render]) => render(layout.indent, previousSlots.get(key)))));
   }
@@ -405,41 +471,30 @@ function buildMetadataEdits(
  * from every `metadata { ... }` block of a body, so that the body no longer
  * contributes those keys.  Everything else keeps its exact text.
  *
- * A later block whose attributes all go is removed.  The first block — the
- * only one LikeC4 reads — is removed when its attributes all go, unless a
- * later block still has attributes: then it stays, emptied, so that LikeC4
- * keeps ignoring the later block.
+ * Each attribute goes by the property removal rule (US-2, ИНВ-2): its
+ * trailing and inner comments stay.  Emptied blocks go by the block cleanup
+ * rule (ИНВ-3): a block keeping a comment stays, and the first block stays
+ * while any later block remains.
  *
+ * @param fixed - Ranges the other edits of the same write change: removals take no whitespace touching them
  * @returns Non-overlapping edits (empty when no block holds such a key)
  */
 export function buildStripMetadataKeysEdits(
   bodyOwner: BodyOwnerNode,
   fullText: string,
   keys: ReadonlySet<string>,
+  fixed: readonly TextRange[] = [],
 ): TextEdit[] {
-  const isStripped = (key: string | undefined): boolean => key !== undefined && keys.has(key);
-  const [first, ...later] = metadataBlocks(bodyOwner);
-  if (!first) return [];
-  const { edits, laterKeepAttributes } = stripLaterBlocks(later, fullText, isStripped);
-
-  const attrs = first.props ?? [];
-  const removed = attrs.filter((attr) => isStripped(attr.key));
-  if (removed.length === 0) return edits;
-  if (removed.length === attrs.length && !laterKeepAttributes) {
-    const { offset, end, newText } = buildRemovalEdit(fullText, first.$cstNode.offset, first.$cstNode.end);
-    edits.push({ offset, end, newText });
-  } else {
-    edits.push(...removeAttributes(removed, fullText));
-  }
-  return edits;
+  const blocks = readMetadataSource(bodyOwner.body);
+  const owners = metadataCommentOwners(fullText, blocks);
+  const removals = blocks.flatMap((block) => block.attributes
+    .filter((attribute) => keys.has(attribute.key))
+    .map((attribute) => attributeRemoval(owners, block, attribute)));
+  return removalWithCleanup(fullText, blocks, owners, removals, false, fixed);
 }
 
 /** A `metadata { ... }` block with a source position. */
 export type PositionedMetadataBody = MetadataBodyShape & { $cstNode: { offset: number; end: number } };
-
-function metadataHasComments(source: string, body: PositionedMetadataBody): boolean {
-  return commentRanges(source.slice(body.$cstNode.offset, body.$cstNode.end)).length > 0;
-}
 
 /** Every `metadata { ... }` block of the body that has a source position, in source order. */
 export function metadataBlocks(bodyOwner: BodyOwnerNode): PositionedMetadataBody[] {
@@ -458,7 +513,6 @@ function stripLaterBlocks(
   later: PositionedMetadataBody[],
   fullText: string,
   isRemoved: (key: string | undefined) => boolean,
-  keepComments = false,
 ): { edits: TextEdit[]; laterKeepAttributes: boolean } {
   const edits: TextEdit[] = [];
   let laterKeepAttributes = false;
@@ -467,21 +521,21 @@ function stripLaterBlocks(
     const removed = attrs.filter((attr) => isRemoved(attr.key));
     if (removed.length < attrs.length) laterKeepAttributes = true;
     if (removed.length === 0) continue;
-    if (removed.length === attrs.length && (!keepComments || !metadataHasComments(fullText, block))) {
-      const { offset, end, newText } = buildRemovalEdit(fullText, block.$cstNode.offset, block.$cstNode.end, { keepLineComments: keepComments });
+    if (removed.length === attrs.length) {
+      const { offset, end, newText } = buildRemovalEdit(fullText, block.$cstNode.offset, block.$cstNode.end);
       edits.push({ offset, end, newText });
     } else {
-      edits.push(...removeAttributes(removed, fullText, keepComments));
+      edits.push(...removeAttributes(removed, fullText));
     }
   }
   return { edits, laterKeepAttributes };
 }
 
 /** Removal edits for the given metadata attributes (whole lines when they stand alone). */
-function removeAttributes(attrs: MetadataAttributeShape[], fullText: string, keepComments = false): TextEdit[] {
+function removeAttributes(attrs: MetadataAttributeShape[], fullText: string): TextEdit[] {
   return attrs.flatMap((attr) => {
     if (!attr.$cstNode) return [];
-    const { offset, end, newText } = buildRemovalEdit(fullText, attr.$cstNode.offset, attr.$cstNode.end, { keepLineComments: keepComments });
+    const { offset, end, newText } = buildRemovalEdit(fullText, attr.$cstNode.offset, attr.$cstNode.end);
     return [{ offset, end, newText }];
   });
 }

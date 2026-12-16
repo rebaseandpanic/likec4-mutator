@@ -497,9 +497,9 @@ function cutConstruct(text: string, offset: number, end: number, fixed: readonly
 /**
  * Cut `[offset, end)` out of its line with the horizontal whitespace on one
  * side: after it when code follows on the line, else before it — but never
- * the line's indentation while code stays on the line (ИНВ-1).  Whitespace
- * touching a fixed range is left; one space is written when two neighbours
- * would join.
+ * the line's indentation while code stays on the line (ИНВ-1), and never the
+ * whitespace between earlier text and a comment that follows.  Whitespace touching a fixed
+ * range is left; one space is written when two neighbours would join.
  */
 export function cutPart(text: string, offset: number, end: number, fixed: readonly TextRange[]): TextEdit {
   const newlineAfter = text.indexOf('\n', end);
@@ -507,7 +507,10 @@ export function cutPart(text: string, offset: number, end: number, fixed: readon
   let start = offset;
   let stop = end;
   while (isHorizontalSpace(text[stop])) stop++;
-  if (stop === end || stop === lineEnd || touchesFixed(fixed, end, stop)) {
+  // A comment after text keeps the space that separates it from that text.
+  const commentFollows = (text.startsWith('//', stop) || text.startsWith('/*', stop)) &&
+    /\S/.test(text.slice(lineStartOffset(text, offset), offset));
+  if (stop === end || stop === lineEnd || commentFollows || touchesFixed(fixed, end, stop)) {
     stop = end;
     const before = wsStartBefore(text, offset, fixed);
     const codeFollows = /\S/.test(text.slice(end, lineEnd));

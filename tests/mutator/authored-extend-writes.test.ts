@@ -141,7 +141,8 @@ describe('local contribution patches', () => {
     {
       placement: 'after a later wrapper',
       body: "    metadata { owner 'one' visible 'local' }\n    metadata {\n      owner 'two'\n    } // Keep the wrapper tail.\n",
-      expected: "    metadata { visible 'local' }\n    // Keep the wrapper tail.\n",
+      // The comment after `}` is the block's (ИНВ-9): the emptied block keeps it and stays (ИНВ-3).
+      expected: "    metadata { visible 'local' }\n    metadata {\n    } // Keep the wrapper tail.\n",
       metadata: { stable: 'base', visible: 'local' },
     },
     {
