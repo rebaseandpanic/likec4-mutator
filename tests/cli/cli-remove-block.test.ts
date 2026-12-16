@@ -8,6 +8,16 @@ const remove = { op: 'removeBlock', type: 'views', block };
 const files = { [file]: 'views {}\nmodel {}\n' };
 
 describe('remove-block and apply (row 26)', () => {
+  it.each([
+    [{ ...remove, type: 'imports' }, 'type'],
+    [{ ...remove, block: { file, index: -1 } }, 'block.index'],
+  ] as const)('validates the second removal before resolving the first address (%#)', async (second, field) => {
+    const first = { ...remove, block: { file, index: 9 } };
+    const result = await run(files, { mutations: [first, second] });
+    expect(result.stderr).toContain('mutations[1].' + field);
+    expect([result.code, result.stdout, result.files]).toEqual([1, '', files]);
+  });
+
   it('removes only the addressed block and reports it', async () => {
     const cli = await run(files, { command, flags: ['--type', 'views', '--block', JSON.stringify(block)] });
     const batch = await run(files, { mutations: [remove] });

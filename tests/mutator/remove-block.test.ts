@@ -44,8 +44,16 @@ it('renumbers only the selected type and skips dependency checks on empty blocks
   expect(m.listBlocks({ file: 'app/base.c4', type: 'model' })).toMatchObject([{ index: 0 }]);
 });
 
+it('still checks the edited file after removing an empty block (row 18)', () => {
+  const files = { [file]: 'model {}\nviews {' };
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(() => m.removeBlock('model', first)).toThrow(expect.objectContaining({ field: 'block' }));
+  expect(m.serialize()).toEqual(files);
+});
+
 describe('internal uses disappear together (row 73)', () => {
   it.each([
+    ['specification', 'specification { color brand #3366ff element job { style { color brand } } }'],
     ['specification', 'specification { tag paid element job { #paid } }'],
     ['model', 'model { a = service b = service a -> b extend b { child = service } }'],
     ['deployment', 'deployment { zone prod { x = instanceOf app } zone dev prod.x -> dev }'],
@@ -62,10 +70,14 @@ describe('internal uses disappear together (row 73)', () => {
   });
 });
 
-it('refuses damaged content inside the cut (row 74)', () => {
-  const files = { [file]: 'model { a = service @@@ }\n' };
+it.each([
+  ['model', 'model { a = service @@@ }\n'],
+  ['model', 'model { § }\n'],
+  ['specification', 'specification { element }\n'],
+] as const)('refuses damaged content inside the %s cut (row 74)', (type, source) => {
+  const files = { [file]: source };
   const m = LikeC4Mutator.fromFiles(files);
-  expect(() => m.removeBlock('model', first)).toThrow(expect.objectContaining({
+  expect(() => m.removeBlock(type, first)).toThrow(expect.objectContaining({
     field: 'block', references: expect.arrayContaining([expect.objectContaining({ role: 'syntax-diagnostic', file, line: 1, cascadable: false })]),
   }));
   expect(m.serialize()).toEqual(files);
