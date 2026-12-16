@@ -98,6 +98,12 @@ export interface BlockCleanupOptions {
   readonly removeBlocks: boolean;
   /** True when the same write adds attributes to the first block. */
   readonly firstGainsAttributes?: boolean;
+  /**
+   * The edits of other properties of the same write in the same file: a
+   * block alone on its line goes with the line break that no such edit
+   * already takes.
+   */
+  readonly fixed?: readonly TextRange[];
 }
 
 /** Result of {@link metadataBlockCleanup}. */
@@ -321,8 +327,11 @@ function isIdentifierChar(ch: string): boolean {
  * - `removeBlocks: false` (the occurrence write) removes no block.
  *
  * Blocks go with the released block removal edits: the first block with its
- * preceding line break, a later block as a construct.  The caller leaves out
- * the removals inside the blocks that go.
+ * preceding line break, a later block as a construct.  A block alone on its
+ * line whose released edit would overlap an edit of `options.fixed` (a tag
+ * list removed from the line before, with its line break) goes with the
+ * other line break of its line instead: the text is the same.  The caller
+ * leaves out the removals inside the blocks that go.
  */
 export function metadataBlockCleanup(
   fullText: string,
@@ -341,16 +350,42 @@ export function metadataBlockCleanup(
   const removedLater = later.filter(emptied);
   const removed: MetadataSourceBlock[] = [];
   const edits: TextEdit[] = [];
+  const fixed = options.fixed ?? [];
   if (!options.firstGainsAttributes && removedLater.length === later.length && emptied(first!)) {
     removed.push(first!);
-    edits.push(firstBlockRemovalEdit(fullText, first!.offset, first!.end));
+    edits.push(clearOfFixed(fullText, firstBlockRemovalEdit(fullText, first!.offset, first!.end), fixed));
   }
   for (const block of removedLater) {
     const { offset, end, newText } = buildRemovalEdit(fullText, block.offset, block.end);
     removed.push(block);
-    edits.push({ offset, end, newText });
+    edits.push(clearOfFixed(fullText, { offset, end, newText }, fixed));
   }
   return { removed, edits };
+}
+
+/**
+ * A whole-line removal that overlaps a `fixed` edit only by a line break of
+ * its line, moved to the line's other line break: deleting a line with the
+ * break before it or with the break after it leaves the same text.
+ */
+function clearOfFixed(fullText: string, edit: TextEdit, fixed: readonly TextRange[]): TextEdit {
+  const overlaps = (offset: number, end: number) => fixed.some((range) => range.offset < end && offset < range.end);
+  if (edit.newText !== '' || !overlaps(edit.offset, edit.end)) return edit;
+  const breakBefore = fullText[edit.offset] === '\n' || fullText.startsWith('\r\n', edit.offset);
+  const breakAfter = edit.end > 0 && fullText[edit.end - 1] === '\n';
+  let alternative: TextEdit | undefined;
+  if (breakBefore && !breakAfter && fullText.indexOf('\n', edit.end) === edit.end + (fullText[edit.end] === '\r' ? 1 : 0)) {
+    // `\n<line>` → `<line>\n`.
+    const lineStart = fullText.indexOf('\n', edit.offset) + 1;
+    alternative = { offset: lineStart, end: fullText.indexOf('\n', edit.end) + 1, newText: '' };
+  } else if (breakAfter && !breakBefore) {
+    // `<line>\n` → `\n<line>`, the break ending the line before.
+    let start = edit.offset;
+    if (start > 0 && fullText[start - 1] === '\n') start--;
+    if (start > 0 && fullText[start - 1] === '\r') start--;
+    alternative = start < edit.offset ? { offset: start, end: fullText[edit.end - 2] === '\r' ? edit.end - 2 : edit.end - 1, newText: '' } : undefined;
+  }
+  return alternative && !overlaps(alternative.offset, alternative.end) ? alternative : edit;
 }
 
 /**

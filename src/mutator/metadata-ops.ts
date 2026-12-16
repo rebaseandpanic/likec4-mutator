@@ -324,7 +324,7 @@ function removalWithCleanup(
   fixed: readonly TextRange[],
 ): TextEdit[] {
   if (removals.length === 0) return [];
-  const cleanup = metadataBlockCleanup(fullText, blocks, owners, removals, { removeBlocks: true, firstGainsAttributes });
+  const cleanup = metadataBlockCleanup(fullText, blocks, owners, removals, { removeBlocks: true, firstGainsAttributes, fixed });
   const remaining = removals.filter((removal) =>
     !cleanup.removed.some((block) => block.offset <= removal.offset && removal.end <= block.end));
   return [...propertyRemovalEdits(fullText, remaining, fixed), ...cleanup.edits];

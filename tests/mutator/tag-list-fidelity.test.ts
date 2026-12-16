@@ -128,11 +128,14 @@ describe('normalization and no-op (US-4, ОСТ-2-2)', () => {
     expect(m.serialize()[TAG_FILE]).toBe(owner(list));
   });
 
-  it('renames a position with a comment between `#` and its name (review finding 6)', () => {
+  it('renames a position with a comment between `#` and its name (review finding 6)', async () => {
     const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: oldTagElement('# /* keep */ old') });
     m.updateElement('x', { tags: ['new'] });
     expect(m.serialize()[TAG_FILE]).toBe(oldTagElement('# /* keep */ new'));
-    expect(m.getElement('x')?.tags).toEqual(['new']);
+    // The SDK reads this tag with its comment, as 0.26.0 does (ИНВ-4); LikeC4 reads the name.
+    const native = await buildLikeC4Model({ [TAG_FILE]: m.serialize()[TAG_FILE]! });
+    expect(native.errors).toEqual([]);
+    expect(ELEMENT.native(native)).toEqual(['new']);
   });
 });
 

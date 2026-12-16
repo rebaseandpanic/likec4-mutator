@@ -159,7 +159,8 @@ export function replaceTagListEdits(
     // The leading groups that keep no position go with the comma after each.
     const keeps = layout.groups.findIndex((group) => group.positions.some((position) => !surplus.has(position.index)));
     for (let group = 1; group <= keeps; group++) cut(layout.groups[group]!.comma!);
-    edits.push(...propertyRemovalEdits(fullText, removals, edits));
+    // A rename edits only a name token, which no cut reaches: the whitespace next to it goes with a cut position.
+    edits.push(...propertyRemovalEdits(fullText, removals));
     return edits;
   }
 
