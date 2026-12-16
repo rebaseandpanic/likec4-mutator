@@ -28,6 +28,10 @@ import { checkLogicalRelationshipEndpoint, checkRelationshipExtendPlacement, che
 import { checkRelationshipExtendSelector, type RelationshipExtendSelector } from './mutator/relationship-selector.js';
 import { checkExtendAddress, checkExtendContributionPatch, type ElementExtendSelector, type ExtendContributionPatch } from './mutator/extend-ops.js';
 import type { MetadataInput, MetadataPatch } from './mutator/metadata-values.js';
+import { checkMetadataOwnerShape } from './mutator/metadata-owner.js';
+import { checkOccurrenceEdit, checkOccurrenceValue } from './mutator/metadata-occurrence.js';
+import { MetadataOccurrenceError } from './mutator/write-checks.js';
+import type { MetadataOccurrenceEdit, MetadataOwner } from './query/types.js';
 import type { BlockAddress, BlockType, DeploymentEndpoint, ExtendAddress, GlobalType, ViewFlowAddress, ViewRuleAddress, ViewSelector, ViewsBlockAddress, ViewsBlockStyleAddress, ViewStepAddress } from './query/types.js';
 import type { GlobalRuleAddress, GlobalStylePatch } from './mutator/global-ops.js';
 import type { ViewStepPatch, ViewStepSpec } from './mutator/step-ops.js';
@@ -966,6 +970,8 @@ export interface RemoveDeploymentExtendMutation {
 }
 
 export type UpdateDeploymentExtendMutation = { op: 'updateDeploymentExtend' } & DeploymentExtendSelector & ExtendContributionPatch;
+/** `editMetadataOccurrence(owner, edit)` (lc4m-15.79). */
+export type EditMetadataOccurrenceMutation = { op: 'editMetadataOccurrence'; owner: MetadataOwner; edit: MetadataOccurrenceEdit };
 
 export type Mutation =
   | { op: 'addBlock'; type: BlockType; file: string; folder?: string }
@@ -1018,6 +1024,7 @@ export type Mutation =
   | RemoveDeploymentRelationshipMutation
   | AddDeploymentExtendMutation
   | UpdateDeploymentExtendMutation
+  | EditMetadataOccurrenceMutation
   | RemoveDeploymentExtendMutation
   | UpdateViewMutation
   | RenameViewMutation
@@ -1292,6 +1299,8 @@ function formChecks(op: Mutation['op'], path: string, run: () => void): void {
   try {
     run();
   } catch (err) {
+    // An occurrence refusal names its stable reason, as when the operation runs (lc4m-15.79).
+    if (err instanceof MetadataOccurrenceError) throw new MutationsFileError(mutationFieldPath(op, path, err.field), `[${err.reason}] ${err.detail}`);
     if (err instanceof InvalidWriteError) throw new MutationsFileError(mutationFieldPath(op, path, err.field), err.detail);
     throw err;
   }
@@ -2072,6 +2081,7 @@ export const MUTATION_FIELDS = {
   removeDeploymentRelationship: { source: reqJson, target: reqJson, matchKind: str, matchTitle: str, address: json },
   addDeploymentExtend: { node: reqStr, file: str, block: json, tags: tagList, links: json, metadata: json },
   updateDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num, ...extendPatchFields },
+  editMetadataOccurrence: { owner: reqJson, edit: reqJson },
   removeDeploymentExtend: { node: reqStr, file: reqStr, occurrence: num },
   updateView: {
     block: json,
@@ -2973,6 +2983,14 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkReferenceForm(m.node as string, 'node');
         checkExtendAddress(m, '');
         checkExtendContributionPatch({ tags: m.tags, links: m.links, metadata: m.metadata });
+      });
+      return;
+    case 'editMetadataOccurrence':
+      // The SDK's steps 1 and 2, in its order, so a refusal names the same field (ИНВ-8).
+      formChecks(m.op, path, () => {
+        checkMetadataOwnerShape(m.owner);
+        checkOccurrenceEdit(m.edit);
+        checkOccurrenceValue(m.edit as MetadataOccurrenceEdit);
       });
       return;
     default:

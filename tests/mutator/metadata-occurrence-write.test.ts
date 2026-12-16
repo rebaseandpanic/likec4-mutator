@@ -1,0 +1,484 @@
+/**
+ * The occurrence write `editMetadataOccurrence` (lc4m-15.79 US-6 … US-9,
+ * ИНВ-5, ИНВ-7, ИНВ-10): rows 43–48 of the test plan.
+ *
+ * Written texts are spelled out from the spec.  Every write goes through
+ * `written`, which compares each subject's `before` with a fresh SDK read
+ * of the original files and its `after` with a fresh read of the result, at
+ * the declaration the report names in the new text.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  InvalidWriteError,
+  LikeC4Mutator,
+  LikeC4Workspace,
+  type MetadataMap,
+  type MetadataOccurrenceEdit,
+  type MetadataOwner,
+  type MetadataSubject,
+} from '../../src/index.js';
+import { buildLikeC4Model, expectValidLikeC4 } from '../helpers/likec4-model.js';
+
+type Files = Record<string, string>;
+
+const spec = 'specification {\n  element service\n  deploymentNode zone\n}\n';
+
+/** A model file whose element `api` has `body` (lines ending with `\n`), followed by `db`. */
+function apiFile(body: string): string {
+  return `model {\n  api = service {\n${body}  }\n  db = service\n}\n`;
+}
+
+/** What the existing reads say about `subject`: whether it exists and its effective metadata. */
+function fresh(m: LikeC4Mutator, subject: MetadataSubject): { present: boolean; metadata: MetadataMap } {
+  const sameRange = (range: { offset: number; end: number }) =>
+    range.offset === subject.sourceRange.offset && range.end === subject.sourceRange.end;
+  let found: { metadata?: MetadataMap } | null | undefined;
+  switch (subject.type) {
+    case 'element':
+      found = m.getElement(subject.fqn);
+      break;
+    case 'deploymentNode':
+      found = m.getDeploymentNode(subject.id);
+      break;
+    case 'deploymentInstance':
+      found = m.getDeploymentInstance(subject.id);
+      break;
+    case 'relationship': {
+      const matches = m.getRelationships({ sourceFqn: subject.sourceFqn, targetFqn: subject.targetFqn })
+        .filter((r) => r.bidirectional === subject.bidirectional && sameRange(r.sourceRange));
+      expect(matches, 'one relationship at the reported range').toHaveLength(1);
+      found = matches[0];
+      break;
+    }
+    case 'deploymentRelationship': {
+      const matches = m.listDeploymentRelationships().filter((r) => r.file === subject.file && sameRange(r.sourceRange));
+      expect(matches, 'one deployment relationship at the reported range').toHaveLength(1);
+      found = matches[0];
+      break;
+    }
+  }
+  return found ? { present: true, metadata: found.metadata ?? {} } : { present: false, metadata: {} };
+}
+
+/** The text of the subject's declaration: from its name to the end of its body. */
+function declaration(files: Files, subject: MetadataSubject): string {
+  return files[subject.file]!.slice(subject.sourceRange.offset, subject.sourceRange.end);
+}
+
+/**
+ * `edit` on `owner` over `files` (a fresh flat mutator, or `load`): the
+ * report, checked against fresh reads before and after the write, and the
+ * written files.
+ */
+async function written(
+  files: Files, owner: MetadataOwner, edit: MetadataOccurrenceEdit,
+  load: (files: Files) => LikeC4Mutator | Promise<LikeC4Mutator> = (f) => LikeC4Mutator.fromFiles(f),
+) {
+  const original = await load(files);
+  const subjectsBefore = original.getMetadataSource(owner).subjects;
+  const m = await load(files);
+  const result = m.editMetadataOccurrence(owner, edit);
+  const after = { ...files, ...m.serialize() };
+  expect(result.subjects).toHaveLength(subjectsBefore.length);
+  for (const [index, subject] of result.subjects.entries()) {
+    expect(fresh(original, subjectsBefore[index]!), 'before is the read of the original files').toEqual({ present: subject.present, metadata: subject.before });
+    expect(fresh(m, subject), 'after is the read of the written files').toEqual({ present: subject.present, metadata: subject.after });
+    // The range describes the written text: it starts at the subject's declaration.
+    expect(declaration(after, subject)).toBe(declaration(after, m.getMetadataSource(owner).subjects[index]!));
+  }
+  return { m, result, files: after };
+}
+
+describe('row 43: set replaces one occurrence or the key as one group, in the form the grouping gives', () => {
+  const files = {
+    'spec.c4': spec,
+    'a.c4': apiFile("    metadata {\n      a 'x'\n      b 'y' // keep\n      a 'z' // tail z\n    }\n    metadata { a 'late' }\n"),
+  };
+
+  it('with an occurrence: only that attribute, its separators and comment kept; other keys and blocks untouched', async () => {
+    const { result, files: after } = await written(files, { element: 'api' }, { action: 'set', block: 1, key: 'a', occurrence: 2, value: 'w' });
+    expect(after['a.c4']).toBe(files['a.c4'].replace("a 'z' // tail z", "a 'w' // tail z"));
+    expect(result).toMatchObject({ changedFiles: ['a.c4'], block: 1, blockRead: true });
+    expect(result.subjects).toMatchObject([{ type: 'element', fqn: 'api', present: true,
+      before: { a: ['x', 'z'], b: 'y' }, after: { a: ['x', 'w'], b: 'y' }, changed: true }]);
+    await expectValidLikeC4(after);
+  });
+
+  it('without an occurrence: one array at the first occurrence; the others removed, their trailing comments kept', async () => {
+    const { result, files: after } = await written(files, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: ['p', 'q'], grouping: 'array' });
+    expect(after['a.c4']).toBe(apiFile(
+      "    metadata {\n      a [\n        'p',\n        'q'\n      ]\n      b 'y' // keep\n      // tail z\n    }\n    metadata { a 'late' }\n"));
+    expect(result.subjects[0]).toMatchObject({ before: { a: ['x', 'z'], b: 'y' }, after: { a: ['p', 'q'], b: 'y' }, changed: true });
+    await expectValidLikeC4(after);
+  });
+
+  it('array writes one array literal even for one value', async () => {
+    const { files: after, result } = await written(files, { element: 'api' }, { action: 'set', block: 1, key: 'a', occurrence: 1, value: 'p', grouping: 'array' });
+    expect(after['a.c4']).toBe(files['a.c4'].replace("      a 'x'\n", "      a ['p']\n"));
+    expect(result.subjects[0]!.after).toEqual({ a: ['p', 'z'], b: 'y' });
+  });
+
+  it.each<[string, string, unknown, string]>([
+    ['an array slot keeps the matched positions and its comment', "tags ['x', 'y'] // t", ['x', 'n'], "tags ['x', 'n'] // t"],
+    ['an array slot takes one text as a one-item array', "tags ['x', 'y'] // t", 'solo', "tags ['solo'] // t"],
+    ['a Boolean slot takes a Boolean, bare', 'on true', false, 'on false'],
+    ['a text slot takes text', "t: 'x';", 'u', "t: 'u';"],
+  ])('preserve: %s', async (_, attribute, value, expected) => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile(`    metadata {\n      ${attribute}\n      other 'o'\n    }\n`) };
+    const key = attribute.split(/[ :]/)[0]!;
+    const { files: after } = await written(source, { element: 'api' }, { action: 'set', block: 1, key, value: value as string });
+    expect(after['a.c4']).toBe(source['a.c4'].replace(attribute, expected));
+  });
+
+  it('repeat: one attribute per value, consecutive at the target; each takes the separators of the replaced one at its index', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a 'x'; a: 'z'; b 'k' }\n") };
+    const { files: after, result } = await written(source, { element: 'api' },
+      { action: 'set', block: 1, key: 'a', value: ['1', '2', '3'], grouping: 'repeat' });
+    expect(after['a.c4']).toBe(apiFile("    metadata { a '1'; a: '2'; a '3' b 'k' }\n"));
+    expect(result.subjects[0]).toMatchObject({ before: { a: ['x', 'z'], b: 'k' }, after: { a: ['1', '2', '3'], b: 'k' } });
+    await expectValidLikeC4(after);
+  });
+
+  it('repeat over scattered occurrences: the first keeps its separators and comment, later ones the defaults or theirs, gathered after it', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a: 'x'; // one\n      b 'k'\n      a 'z' // two\n    }\n") };
+    const { files: after } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: ['1', '2', '3'], grouping: 'repeat' });
+    expect(after['a.c4']).toBe(apiFile("    metadata {\n      a: '1'; // one\n      a '2'\n      a '3'\n      b 'k'\n      // two\n    }\n"));
+  });
+
+  it('repeat with a Boolean writes it bare next to text', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a 'x'\n    }\n") };
+    const { files: after, result } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: [false, 'x'], grouping: 'repeat' });
+    expect(after['a.c4']).toBe(apiFile("    metadata {\n      a false\n      a 'x'\n    }\n"));
+    expect(result.subjects[0]!.after).toEqual({ a: [false, 'x'] });
+  });
+
+  it('equal text is a no-op: no file, the same report', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a 'x'\n      a 'z'\n    }\n") };
+    const { m, result, files: after } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: ['x', 'z'], grouping: 'repeat' });
+    expect(after).toEqual(source);
+    expect(m.serialize()).toEqual(source);
+    expect(result).toMatchObject({ changedFiles: [], block: 1, blockRead: true });
+    expect(result.subjects[0]).toMatchObject({ before: { a: ['x', 'z'] }, after: { a: ['x', 'z'] }, changed: false });
+  });
+
+  it('gathering scattered repeats is a change even when the effective map stays the same', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a 'x'\n      b 'y'\n      a 'z'\n    }\n") };
+    const { result, files: after } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: ['x', 'z'], grouping: 'repeat' });
+    expect(after['a.c4']).toBe(apiFile("    metadata {\n      a 'x'\n      a 'z'\n      b 'y'\n    }\n"));
+    expect(result.changedFiles).toEqual(['a.c4']);
+    expect(result.subjects[0]).toMatchObject({ before: { a: ['x', 'z'], b: 'y' }, after: { a: ['x', 'z'], b: 'y' }, changed: false });
+  });
+
+  describe("form changes in the compact block a'x'b'y': one space only where tokens would merge", () => {
+    const compact = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a'x'b'y' }\n") };
+    it.each<[string, MetadataOccurrenceEdit, string, MetadataMap]>([
+      ['a to repeated Booleans: left and right boundaries', { action: 'set', block: 1, key: 'a', value: [true, false], grouping: 'repeat' },
+        "a true a false b'y'", { a: [true, false], b: 'y' }],
+      ['a to text then a Boolean touching b', { action: 'set', block: 1, key: 'a', value: ['1', true], grouping: 'repeat' },
+        "a'1' a true b'y'", { a: ['1', true], b: 'y' }],
+      ['a to repeated text: no boundary merges', { action: 'set', block: 1, key: 'a', value: ['1', '2'], grouping: 'repeat' },
+        "a'1' a '2'b'y'", { a: ['1', '2'], b: 'y' }],
+      ['b to a Boolean then text', { action: 'set', block: 1, key: 'b', value: [true, '2'], grouping: 'repeat' },
+        "a'x'b true b '2'", { a: 'x', b: [true, '2'] }],
+      ['a to a one-item array', { action: 'set', block: 1, key: 'a', value: ['1'], grouping: 'array' },
+        "a['1']b'y'", { a: '1', b: 'y' }],
+    ])('%s', async (_, edit, block, metadata) => {
+      const { files: after, m } = await written(compact, { element: 'api' }, edit);
+      expect(after['a.c4']).toBe(apiFile(`    metadata { ${block} }\n`));
+      expect(m.getElement('api')!.metadata).toEqual(metadata);
+      await expectValidLikeC4(after);
+      // LikeC4 reads both keys: a repeated key as one array of its values.
+      const native = await buildLikeC4Model(after);
+      expect(Object.keys(native.elements['api']!.metadata ?? {}).sort()).toEqual(['a', 'b']);
+    });
+  });
+});
+
+describe('row 44: remove deletes one occurrence or every one of the key; the block stays', () => {
+  const files = {
+    'spec.c4': spec,
+    'a.c4': apiFile("    metadata {\n      a 'x' // keep x\n      b 'y'\n      a 'z' // keep z\n    }\n"),
+  };
+
+  it('with an occurrence: that attribute; its trailing comment stays', async () => {
+    const { files: after, result } = await written(files, { element: 'api' }, { action: 'remove', block: 1, key: 'a', occurrence: 2 });
+    expect(after['a.c4']).toBe(apiFile("    metadata {\n      a 'x' // keep x\n      b 'y'\n      // keep z\n    }\n"));
+    expect(result.subjects[0]).toMatchObject({ before: { a: ['x', 'z'], b: 'y' }, after: { a: 'x', b: 'y' }, changed: true });
+  });
+
+  it('without an occurrence: every attribute of the key, comments kept', async () => {
+    const { files: after, result } = await written(files, { element: 'api' }, { action: 'remove', block: 1, key: 'a' });
+    expect(after['a.c4']).toBe(apiFile("    metadata {\n      // keep x\n      b 'y'\n      // keep z\n    }\n"));
+    expect(result.subjects[0]!.after).toEqual({ b: 'y' });
+  });
+
+  it('the emptied first block stays, so LikeC4 keeps reading it and not the next one', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a 'x' }\n    metadata { b 'y' }\n") };
+    const { files: after, result } = await written(source, { element: 'api' }, { action: 'remove', block: 1, key: 'a' });
+    expect(after['a.c4']).toBe(apiFile("    metadata { }\n    metadata { b 'y' }\n"));
+    expect(result.subjects[0]).toMatchObject({ before: { a: 'x' }, after: {}, changed: true });
+    const native = await buildLikeC4Model(after);
+    expect(native.elements['api']!.metadata ?? {}).toEqual({});
+  });
+
+  it("an instance's emptied own block shows its element's whole map, reported in full", async () => {
+    const source = {
+      'spec.c4': spec,
+      'a.c4': "model {\n  api = service {\n    metadata {\n      v '1'\n      w '2'\n    }\n  }\n}\n" +
+        "deployment {\n  zone z {\n    i = instanceOf api {\n      metadata {\n        v '9'\n      }\n    }\n  }\n}\n",
+    };
+    const { files: after, result } = await written(source, { deploymentInstance: 'z.i' }, { action: 'remove', block: 1, key: 'v' });
+    expect(after['a.c4']).toBe(source['a.c4'].replace("      metadata {\n        v '9'\n      }\n", '      metadata {\n      }\n'));
+    expect(result.subjects).toMatchObject([{ type: 'deploymentInstance', id: 'z.i', present: true,
+      before: { v: '9' }, after: { v: '1', w: '2' }, changed: true }]);
+  });
+});
+
+describe('row 45: insert adds an occurrence at the end, before or after an attribute, laid out as an addition', () => {
+  const multi = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a 'x' // c\n      b 'y'\n    }\n") };
+  const oneLine = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a 'x'; b 'y' }\n") };
+
+  it.each<[string, Files, MetadataOccurrenceEdit, string, MetadataMap]>([
+    ['into an empty multi-line block, on its own line', { 'spec.c4': spec, 'a.c4': apiFile('    metadata {\n    }\n') },
+      { action: 'insert', block: 1, key: 'k', value: 'v' }, "    metadata {\n      k 'v'\n    }\n", { k: 'v' }],
+    ['into an empty one-line block, on its line', { 'spec.c4': spec, 'a.c4': apiFile('    metadata { }\n') },
+      { action: 'insert', block: 1, key: 'k', value: 'v' }, "    metadata { k 'v' }\n", { k: 'v' }],
+    ['at the end of a one-line block, which stays one line', oneLine,
+      { action: 'insert', block: 1, key: 'k', value: true }, "    metadata { a 'x'; b 'y' k true }\n", { a: 'x', b: 'y', k: true }],
+    ['before an attribute of a one-line block, next to it', oneLine,
+      { action: 'insert', block: 1, key: 'k', value: 'v', position: { before: { key: 'b', occurrence: 1 } } },
+      "    metadata { a 'x'; k 'v' b 'y' }\n", { a: 'x', k: 'v', b: 'y' }],
+    ['at the end of a multi-line block, on its own line', multi,
+      { action: 'insert', block: 1, key: 'k', value: ['1'], grouping: 'array' },
+      "    metadata {\n      a 'x' // c\n      b 'y'\n      k ['1']\n    }\n", { a: 'x', b: 'y', k: '1' }],
+    ['after an attribute and its comment: a new occurrence of an existing key', multi,
+      { action: 'insert', block: 1, key: 'a', value: 'n', position: { after: { key: 'a', occurrence: 1 } } },
+      "    metadata {\n      a 'x' // c\n      a 'n'\n      b 'y'\n    }\n", { a: ['x', 'n'], b: 'y' }],
+    ['before the first attribute, repeated', multi,
+      { action: 'insert', block: 1, key: 'b', value: ['n', 'm'], grouping: 'repeat', position: { before: { key: 'a', occurrence: 1 } } },
+      "    metadata {\n      b 'n'\n      b 'm'\n      a 'x' // c\n      b 'y'\n    }\n", { b: ['n', 'm', 'y'], a: 'x' }],
+    ['preserve with a list: one array literal laid out one item per line', multi,
+      { action: 'insert', block: 1, key: 'k', value: ['v', 'w'] },
+      "    metadata {\n      a 'x' // c\n      b 'y'\n      k [\n        'v',\n        'w'\n      ]\n    }\n", { a: 'x', b: 'y', k: ['v', 'w'] }],
+  ])('%s', async (_, source, edit, block, metadata) => {
+    const { files: after, result } = await written(source, { element: 'api' }, edit);
+    expect(after['a.c4']).toBe(apiFile(block));
+    expect(result.subjects[0]!.after).toEqual(metadata);
+    await expectValidLikeC4(after);
+  });
+
+  it.each<[string, unknown]>([
+    ['an array laid out one item per line', ['v', 'w']],
+    ['explicit Markdown', { md: 'line\nnext' }],
+    ['one text', 'one'],
+  ])('%s is placed as the existing addition of a key places it', (_, value) => {
+    for (const body of ["    metadata { a 'x'; b 'y' }\n", "    metadata {\n      a 'x'\n    }\n", '    metadata { }\n']) {
+      const files = { 'spec.c4': spec, 'a.c4': apiFile(body) };
+      const added = LikeC4Mutator.fromFiles(files);
+      added.updateElement('api', { metadata: { k: value as string } });
+      const inserted = LikeC4Mutator.fromFiles(files);
+      inserted.editMetadataOccurrence({ element: 'api' }, { action: 'insert', block: 1, key: 'k', value: value as string });
+      expect(inserted.serialize()).toEqual(added.serialize());
+    }
+  });
+
+  it('an insert into a later block leaves the read block, and the report, unchanged', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a 'x' }\n    metadata { b 'y' }\n") };
+    const { files: after, result } = await written(source, { element: 'api' }, { action: 'insert', block: 2, key: 'a', value: 'late' });
+    expect(after['a.c4']).toBe(apiFile("    metadata { a 'x' }\n    metadata { b 'y' a 'late' }\n"));
+    expect(result).toMatchObject({ changedFiles: ['a.c4'], block: 2, blockRead: false });
+    expect(result.subjects[0]).toMatchObject({ before: { a: 'x' }, after: { a: 'x' }, changed: false });
+  });
+});
+
+describe('row 46: the report gives every subject its maps before and after, at its declaration in the written text', () => {
+  it("a declaration whose own edit changes its length: the range covers the new declaration", async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a 'x' }\n") };
+    const { files: after, result } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: 'a longer value' });
+    expect(declaration(after, result.subjects[0]!)).toBe("api = service {\n    metadata { a 'a longer value' }\n  }");
+  });
+
+  it('an extension edit above its recipient shifts the recipient; files given in reverse order', async () => {
+    const source = {
+      'z.c4': "model {\n  extend api {\n    metadata { e 'x' }\n  }\n  service api {\n    metadata { own '1' }\n  }\n}\n",
+      'a.c4': spec,
+    };
+    const { files: after, result } = await written(source, { elementExtend: { fqn: 'api', file: 'z.c4' } },
+      { action: 'set', block: 1, key: 'e', value: 'longer value' });
+    expect(after['z.c4']).toBe(source['z.c4'].replace("e 'x'", "e 'longer value'"));
+    expect(result.subjects).toMatchObject([{ type: 'element', fqn: 'api', file: 'z.c4', present: true,
+      before: { own: '1', e: 'x' }, after: { own: '1', e: 'longer value' }, changed: true }]);
+    expect(declaration(after, result.subjects[0]!)).toBe("service api {\n    metadata { own '1' }\n  }");
+  });
+
+  it('a shared extension: one entry per recipient, told apart by range; the reverse relationship is no subject; changed per map', async () => {
+    const source = {
+      'spec.c4': spec,
+      'm.c4': "model {\n  service a\n  service b\n  a -> b\n  b -> a\n  a -> b {\n    metadata { k 'v' }\n  }\n" +
+        "  extend a -> b {\n    metadata { j '1' }\n  }\n}\n",
+    };
+    const owner = { relationshipExtend: { source: 'a', target: 'b', file: 'm.c4', position: { file: 'm.c4', line: 4, column: 3 }, shared: true } };
+    const { files: after, result } = await written(source, owner, { action: 'insert', block: 1, key: 'k', value: 'v' });
+    expect(after['m.c4']).toBe(source['m.c4'].replace("metadata { j '1' }", "metadata { j '1' k 'v' }"));
+    expect(result.subjects).toEqual([
+      { type: 'relationship', sourceFqn: 'a', targetFqn: 'b', bidirectional: false, file: 'm.c4',
+        sourceRange: expect.objectContaining({ offset: after['m.c4']!.indexOf('a -> b\n') }), present: true,
+        before: { j: '1' }, after: { j: '1', k: 'v' }, changed: true },
+      { type: 'relationship', sourceFqn: 'a', targetFqn: 'b', bidirectional: false, file: 'm.c4',
+        sourceRange: expect.objectContaining({ offset: after['m.c4']!.indexOf('a -> b {') }), present: true,
+        before: { k: 'v', j: '1' }, after: { k: 'v', j: '1' }, changed: false },
+    ]);
+    expect(declaration(after, result.subjects[0]!)).toBe('a -> b');
+    expect(declaration(after, result.subjects[1]!)).toBe("a -> b {\n    metadata { k 'v' }\n  }");
+  });
+
+  it('two relationships with the same coordinates in two files: the selected one alone', async () => {
+    const source = {
+      'spec.c4': spec + 'model {\n  service a\n  service b\n}\n',
+      'x.c4': "model {\n  a -> b {\n    metadata { k 'x' }\n  }\n}\n",
+      'y.c4': "model {\n\n  a -> b {\n    metadata { k 'y' }\n  }\n}\n",
+    };
+    const owner = { relationship: { source: 'a', target: 'b', position: { file: 'y.c4', line: 3, column: 3 } } };
+    const { files: after, result } = await written(source, owner, { action: 'set', block: 1, key: 'k', value: 'z' });
+    expect(after['x.c4']).toBe(source['x.c4']);
+    expect(after['y.c4']).toBe(source['y.c4'].replace("k 'y'", "k 'z'"));
+    expect(result.subjects).toMatchObject([{ file: 'y.c4', before: { k: 'y' }, after: { k: 'z' }, changed: true }]);
+  });
+
+  it('a bidirectional relationship is reported as such', async () => {
+    const source = { 'spec.c4': spec, 'm.c4': "model {\n  service a\n  service b\n  a <-> b {\n    metadata { k 'v' }\n  }\n}\n" };
+    const { result } = await written(source, { relationship: { source: 'a', target: 'b' } }, { action: 'set', block: 1, key: 'k', value: 'w' });
+    expect(result.subjects).toMatchObject([{ type: 'relationship', bidirectional: true, before: { k: 'v' }, after: { k: 'w' }, changed: true }]);
+  });
+
+  it("an instance whose map switches from its own to the inherited one with the key's value unchanged", async () => {
+    const source = {
+      'spec.c4': spec,
+      'a.c4': "model {\n  api = service {\n    metadata {\n      v '1'\n    }\n  }\n}\n" +
+        "deployment {\n  zone z {\n    i = instanceOf api {\n      metadata {\n        v '1'\n      }\n    }\n  }\n}\n",
+    };
+    const { result } = await written(source, { deploymentInstance: 'z.i' }, { action: 'remove', block: 1, key: 'v' });
+    expect(result.subjects).toMatchObject([{ before: { v: '1' }, after: { v: '1' }, changed: false }]);
+  });
+
+  it('an edit in an ignored block: changed false for every subject; the edit is never refused for its effect', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a 'x' }\n    metadata { b 'y' }\n") };
+    const { result } = await written(source, { element: 'api' }, { action: 'remove', block: 2, key: 'b' });
+    expect(result).toMatchObject({ changedFiles: ['a.c4'], block: 2, blockRead: false });
+    expect(result.subjects.map((subject) => subject.changed)).toEqual([false]);
+  });
+});
+
+describe('row 47: the numbers the source read lists address the same constructs in the write', () => {
+  const files: Files = {
+    'spec.c4': spec,
+    'model.c4': "model {\n  service api {\n    metadata { a 'x' }\n    metadata { k 'v'; k 'w' }\n  }\n  service db\n" +
+      "  api -> db {\n    metadata { r 'a' }\n    metadata { k 'v'; k 'w' }\n  }\n}\n",
+    'ext.c4': "model {\n  extend api {\n    metadata { k 'v'; k 'w' }\n  }\n  extend api -> db {\n    metadata { k 'v'; k 'w' }\n  }\n}\n" +
+      "deployment {\n  extend prod {\n    metadata { k 'v'; k 'w' }\n  }\n}\n",
+    'deploy.c4': "deployment {\n  zone prod {\n    metadata { n 'x' }\n    metadata { k 'v'; k 'w' }\n" +
+      "    inst = instanceOf api {\n      metadata { i 'x' }\n      metadata { k 'v'; k 'w' }\n    }\n  }\n  zone east\n" +
+      "  east -> prod {\n    metadata { dr 'x' }\n    metadata { k 'v'; k 'w' }\n  }\n}\n",
+  };
+  const owners: [string, MetadataOwner][] = [
+    ['an element', { element: 'api' }],
+    ['an element extension', { elementExtend: { fqn: 'api', file: 'ext.c4' } }],
+    ['a relationship', { relationship: { source: 'api', target: 'db' } }],
+    ['a relationship extension', { relationshipExtend: { source: 'api', target: 'db', file: 'ext.c4' } }],
+    ['a deployment node', { deploymentNode: 'prod' }],
+    ['a deployment extension', { deploymentExtend: { node: 'prod', file: 'ext.c4' } }],
+    ['an instance', { deploymentInstance: 'prod.inst' }],
+    ['a deployment relationship', { deploymentRelationship: { source: { id: 'east' }, target: { id: 'prod' } } }],
+  ];
+
+  it.each(owners)('%s: set, remove and an insert anchor hit the listed attribute; later numbers shift', (_, owner) => {
+    const listed = LikeC4Mutator.fromFiles(files).getMetadataSource(owner).blocks.at(-1)!;
+    const second = listed.attributes.find((attribute) => attribute.key === 'k' && attribute.occurrence === 2)!;
+    const text = files[listed.file]!;
+    const range = second.sourceRange;
+    const address = { block: listed.block, key: second.key, occurrence: second.occurrence };
+
+    const set = LikeC4Mutator.fromFiles(files);
+    set.editMetadataOccurrence(owner, { action: 'set', ...address, value: 'NEW' });
+    expect(set.serialize()[listed.file]).toBe(`${text.slice(0, range.offset)}k 'NEW'${text.slice(range.end)}`);
+
+    const removed = LikeC4Mutator.fromFiles(files);
+    removed.editMetadataOccurrence(owner, { action: 'remove', ...address });
+    expect(removed.getMetadataSource(owner).blocks.at(-1)!.attributes.map(({ key, occurrence }) => [key, occurrence])).toEqual([['k', 1]]);
+
+    const inserted = LikeC4Mutator.fromFiles(files);
+    inserted.editMetadataOccurrence(owner, { action: 'insert', block: listed.block, key: 'k', value: 'first',
+      position: { before: { key: 'k', occurrence: 1 } } });
+    const reread = inserted.getMetadataSource(owner).blocks.at(-1)!;
+    expect(reread.attributes.map(({ key, occurrence, value }) => [key, occurrence, value])).toEqual([['k', 1, 'first'], ['k', 2, 'v'], ['k', 3, 'w']]);
+    // The re-read number addresses the attribute the old one did.
+    inserted.editMetadataOccurrence(owner, { action: 'set', block: listed.block, key: 'k', occurrence: 3, value: 'NEW' });
+    expect(inserted.getMetadataSource(owner).blocks.at(-1)!.attributes.map(({ value }) => value)).toEqual(['first', 'v', 'NEW']);
+  });
+});
+
+describe('row 48: the write selects and checks its owner as the matching update does', () => {
+  const workspace = (files: Files) => async () => (await LikeC4Workspace.fromFiles({
+    rootName: 'workspace', files, configs: { 'app/likec4.config.json': JSON.stringify({ name: 'app', include: { paths: ['../shared'] } }) },
+  })).bind('app');
+
+  it('an extension in an editable file is written although its target is declared in a read-only one', async () => {
+    const files = {
+      'shared/s.c4': spec + 'model {\n  service api\n}\n',
+      'app/e.c4': "model {\n  extend api {\n    metadata { e 'x' }\n  }\n}\n",
+    };
+    const { files: after, result } = await written(files, { elementExtend: { fqn: 'api', file: 'app/e.c4' } },
+      { action: 'set', block: 1, key: 'e', value: 'y' }, workspace(files));
+    expect(after).toEqual({ ...files, 'app/e.c4': files['app/e.c4'].replace("e 'x'", "e 'y'") });
+    expect(result).toMatchObject({ changedFiles: ['app/e.c4'], subjects: [{ fqn: 'api', file: 'shared/s.c4', before: { e: 'x' }, after: { e: 'y' } }] });
+  });
+
+  it('a shared relationship extension needs the consent: refused on owner.relationshipExtend.shared, written with it', async () => {
+    const files = { 'spec.c4': spec, 'm.c4': "model {\n  service s\n  service t\n  s -> t\n  s -> t\n  extend s -> t { metadata { k 'v' } }\n}\n" };
+    const extension = { source: 's', target: 't', file: 'm.c4', position: { file: 'm.c4', line: 4, column: 3 } };
+    const m = LikeC4Mutator.fromFiles(files);
+    let refused: unknown;
+    try {
+      m.editMetadataOccurrence({ relationshipExtend: extension }, { action: 'set', block: 1, key: 'k', value: 'w' });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(InvalidWriteError);
+    expect(refused).toMatchObject({ field: 'owner.relationshipExtend.shared' });
+    expect(m.serialize()).toEqual(files);
+    const { files: after, result } = await written(files, { relationshipExtend: { ...extension, shared: true } }, { action: 'set', block: 1, key: 'k', value: 'w' });
+    expect(after['m.c4']).toBe(files['m.c4'].replace("k 'v'", "k 'w'"));
+    expect(result.subjects.map(({ before, after: value }) => [before, value])).toEqual([[{ k: 'v' }, { k: 'w' }], [{ k: 'v' }, { k: 'w' }]]);
+  });
+
+  it.each<[string, MetadataOwner, string]>([
+    ['an element declared read-only', { element: 'api' }, 'owner.element'],
+    ['a deployment relationship addressed in a read-only file', {
+      deploymentRelationship: { source: { id: 'east' }, target: { id: 'west' }, address: { file: 'shared/s.c4', occurrence: 1 } },
+    }, 'owner.deploymentRelationship.address.file'],
+  ])("%s is refused with the update's error on its field", async (_, owner, field) => {
+    const files = {
+      'shared/s.c4': spec + "model {\n  service api {\n    metadata { k 'ro' }\n  }\n}\ndeployment {\n  zone east\n  zone west\n" +
+        "  east -> west { metadata { k 'ro' } }\n}\n",
+      'app/d.c4': 'deployment {\n  east -> west\n}\n',
+    };
+    const m = await workspace(files)();
+    const sources = m.serialize();
+    let refused: unknown;
+    try {
+      m.editMetadataOccurrence(owner, { action: 'set', block: 1, key: 'k', value: 'w' });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(InvalidWriteError);
+    expect(refused).toMatchObject({ field });
+    expect(m.serialize()).toEqual(sources);
+  });
+
+  it('a key the subject already has from another body is written; the report shows the merged result', async () => {
+    const files = { 'spec.c4': spec, 'z.c4': "model {\n  extend api {\n    metadata { e 'x' }\n  }\n  service api {\n    metadata { own '1' }\n  }\n}\n" };
+    const { files: after, result } = await written(files, { elementExtend: { fqn: 'api', file: 'z.c4' } }, { action: 'insert', block: 1, key: 'own', value: '2' });
+    expect(after['z.c4']).toBe(files['z.c4'].replace("metadata { e 'x' }", "metadata { e 'x' own '2' }"));
+    expect(result.subjects).toMatchObject([{ before: { own: '1', e: 'x' }, after: { own: ['1', '2'], e: 'x' }, changed: true }]);
+  });
+});

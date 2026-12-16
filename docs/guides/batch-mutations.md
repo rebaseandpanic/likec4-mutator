@@ -357,6 +357,19 @@ Patches accept `tags`, `links` and `metadata`. Removal can be blocked by survivi
 
 Select an authored deployment extension with `node`, `file` and optional `occurrence`. The patch accepts `tags`, `links` and `metadata` and edits that block's contribution. [Deployment extension writes](deployment-writes.md#extend-blocks-of-nodes)
 
+### editMetadataOccurrence
+
+`owner` is an object with one key that selects the construct as its update does, and `edit` addresses a block, a key and an occurrence of the owner's own body. Both are the library's objects, described in [Editing a metadata occurrence](text-and-metadata.md#editing-a-metadata-occurrence).
+
+```json
+[
+  { "op": "editMetadataOccurrence", "owner": { "element": "app" }, "edit": { "action": "insert", "block": 1, "key": "owner", "value": "ops", "position": { "before": { "key": "owner", "occurrence": 1 } } } },
+  { "op": "editMetadataOccurrence", "owner": { "element": "app" }, "edit": { "action": "set", "block": 1, "key": "owner", "occurrence": 3, "value": "dev" } }
+]
+```
+
+Each operation addresses the text the earlier operations of the batch left: the insert above shifts the key's former first and second occurrences to 2 and 3, so the `set` names occurrence 3 for the former second one. Read the numbers again with `getMetadataSource` (`get-metadata-source`) after a write before addressing the same key. Each operation prints its own lines — `  editMetadataOccurrence: changed <files>; block <n> read` (`no file changed` for a no-op, `not read` for an ignored block), then one line per subject, `    subject <identity>  <file>:<line>:<column> (<offset>-<end>)  present|absent  changed|unchanged  before <json>  after <json>` — whose maps are those just before and just after that operation. A refusal is reported at `mutations[i].owner…` or `mutations[i].edit…`, with `[<reason>]` before the detail and the related locations on lines of their own; the file fields of `owner` take the host's separator or `/`.
+
 ### Placement in a deployment extension
 
 `addDeploymentNode` with `parent` and `addDeploymentInstance` with `node` accept `"extend": { "file": "ext/eu.c4", "occurrence": 2 }`. For `addDeploymentRelationship` place the owner in `extend.node` and supply the existing explicit endpoint objects. A top-level `file` is exclusive with `extend`. [Deployment writes](deployment-writes.md)

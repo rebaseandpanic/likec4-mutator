@@ -85,6 +85,11 @@ export interface RewriteValueOptions {
   readonly field: string;
   /** Owners of the comments of the attribute's body, from `metadataCommentOwners` over the same blocks. */
   readonly owners: readonly OwnedComment<MetadataCommentOwner>[];
+  /**
+   * The text another edit of the same write puts right after the attribute;
+   * the new value is parted from it, not from the current neighbour.
+   */
+  readonly followedBy?: string;
 }
 
 /** Options of {@link metadataBlockCleanup}. */
@@ -195,7 +200,8 @@ export function rewriteAttributeValueEdits(
   if (Array.isArray(value) && value.length > 0 && items && items.length > 0) {
     return arrayRewriteEdits(fullText, attribute, range, items, value, options);
   }
-  return [separatedReplacement(fullText, range, formatMetadataValue(value, options.indent, options.field, attribute.slots))];
+  const next = options.followedBy !== undefined && range.end === attribute.end ? options.followedBy[0] : fullText[range.end];
+  return [separatedReplacement(fullText, range, formatMetadataValue(value, options.indent, options.field, attribute.slots), next)];
 }
 
 function arrayRewriteEdits(
@@ -281,9 +287,9 @@ export function commaBetween(text: string, from: number, to: number, comments: r
 }
 
 /** Replace `range` with `newText`, one space added where it would join an identifier neighbour. */
-function separatedReplacement(fullText: string, range: TextRange, newText: string): TextEdit {
+function separatedReplacement(fullText: string, range: TextRange, newText: string, next = fullText[range.end]): TextEdit {
   const before = joinsIdentifier(fullText[range.offset - 1], newText[0]) ? ' ' : '';
-  const after = joinsIdentifier(newText.at(-1), fullText[range.end]) ? ' ' : '';
+  const after = joinsIdentifier(newText.at(-1), next) ? ' ' : '';
   return { offset: range.offset, end: range.end, newText: before + newText + after };
 }
 

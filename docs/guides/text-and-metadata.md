@@ -132,6 +132,75 @@ const { blocks, subjects } = mutator.getMetadataSource({ element: 'cloud.api' })
 
 The read selects the owner as its update does, without the update's write checks: it works on read-only files and on files with syntax errors. A refusal changes nothing. A malformed owner is a `MetadataOccurrenceError` `invalid-owner` on `owner` or `owner.<key>`, an element without a local declaration — only imported, or absent — is `owner-not-found` on `owner.element`, and a selector's own refusal keeps its class and reason under `owner.<key>` (`owner.<key>.<field>` for an object selector), for example `owner.deploymentRelationship.source` for an ambiguous deployment relationship, whose candidates say which files are editable.
 
+## Editing a metadata occurrence
+
+`editMetadataOccurrence(owner, edit)` (`apply` operation [`editMetadataOccurrence`](batch-mutations.md#editmetadataoccurrence), CLI [`edit-metadata-occurrence`](cli.md#editing-a-metadata-occurrence)) edits one attribute, or one key, of a selected metadata block of an owner's own body — also a later block that LikeC4 ignores, or a repeated key that the effective reads merge. `owner` is the object of [Reading the metadata source](#reading-the-metadata-source). `edit` addresses the block and key with the numbers that read lists:
+
+```ts
+mutator.editMetadataOccurrence({ element: 'cloud.api' }, { action: 'set', block: 1, key: 'owner', occurrence: 2, value: 'team-b' });
+mutator.editMetadataOccurrence({ element: 'cloud.api' }, { action: 'remove', block: 2, key: 'late' });
+mutator.editMetadataOccurrence({ deploymentInstance: 'prod.eu.api' },
+  { action: 'insert', block: 1, key: 'zone', value: ['eu', 'west'], grouping: 'repeat', position: { after: { key: 'owner', occurrence: 1 } } });
+```
+
+| Field | Meaning |
+| --- | --- |
+| `action` | `set`, `remove` or `insert` |
+| `block` | 1-based block number among the owner's blocks |
+| `key` | the metadata key; for `insert` it may already exist, and the insert adds an occurrence |
+| `occurrence` | 1-based occurrence of the key in the block, for `set` and `remove`; without it, every occurrence of the key in the block |
+| `value` | for `set` and `insert`: a text input (string, `{ md }` or `{ txt }`), a Boolean, or a non-empty list of them |
+| `grouping` | for `set` and `insert`: `preserve` (default), `array` or `repeat` |
+| `position` | for `insert`: `{ before: { key, occurrence } }` or `{ after: { key, occurrence } }`; default the end of the block |
+
+- **`set`** with an occurrence replaces that attribute. Without one it replaces every occurrence of the key in the block as one group, written where the first one is; the others are removed and their trailing comments stay.
+- **`remove`** deletes the occurrence, or every occurrence of the key in the block, keeping their trailing comments. The block stays even when emptied — the first one too, so the edit never changes which block LikeC4 reads. An instance whose own block is emptied shows its element's whole map again.
+- **`insert`** adds attributes of the key at the end of the block or next to the anchor. The text follows the [existing addition of a key](#replacing-and-removing-metadata-attributes): a one-line block stays on one line when the attribute renders on one line, a value laid out over several lines (explicit Markdown, an array of several items) is placed as that addition places it, a multi-line block gets the attribute on its own line, and existing attributes keep their lines. Next to an anchor the attributes go on their own lines when the anchor (with its trailing comment) ends its line or starts it, else on the anchor's line.
+
+The grouping decides the written form:
+
+| Grouping | Written as | Takes | Refused |
+| --- | --- | --- | --- |
+| `preserve` | the selected attribute's form; for `insert`, one text or Boolean attribute for a single value, one array literal for a list | a text slot one text, a Boolean slot one Boolean, an array slot one text or a list of texts | any other value, at `edit.value`; several occurrences without `occurrence`, at `edit.grouping` |
+| `array` | one attribute holding an array literal, even for one value | texts, at least one not blank | a Boolean, at `edit.value[i]` in a list, `edit.value` alone |
+| `repeat` | one attribute per value, consecutive, where the target is | texts and Booleans, each text not blank | a blank text next to other values, at `edit.value[i]` |
+
+In every grouping matched array positions keep their written form, the first written attribute keeps the separators and the trailing comment of the first one it replaces, a later one takes the separators of the replaced attribute at its index, else the defaults, and one space is added only where two tokens would merge (`a'x'b'y'` with `a` repeated as `[true, false]` gives `a true a false b'y'`). Booleans stay bare and text stays text. Neighbouring attributes, other keys and other blocks are untouched. A write whose text equals the current text changes nothing; gathering scattered repeats into consecutive attributes is a change.
+
+The result reports the edit:
+
+```ts
+// { changedFiles: ['model.c4'], block: 1, blockRead: true,
+//   subjects: [{ type: 'element', fqn: 'cloud.api', file: 'model.c4', sourceRange, present: true,
+//                before: { owner: ['team-a', 'team-c'] }, after: { owner: ['team-a', 'team-b'] }, changed: true }] }
+```
+
+`subjects` are those of the source read, ordered the same way, each with its whole effective metadata `before` and `after` the edit as the existing reads return it, and `changed` when the two maps differ. `file` and `sourceRange` name the declaration in the written text. An edit of an ignored block reports every subject unchanged; a no-op returns `changedFiles: []` with the same report. The write is never refused because of what it does to the effective value.
+
+The owner is selected and checked as its existing update does it: an extension in an editable file is written even when its target is declared in a read-only one, a relationship extension that applies to several relationships needs `shared: true`, and a body in a read-only file is refused with the update's own error. A key the subject already has from another body is written, and the report shows the merged result.
+
+Validation runs in this order, and the first failure is reported: the shape of `owner` and `edit`; the key and the text values; the owner's selection; the write checks; the address; representability. A refusal changes nothing. The new refusals are `MetadataOccurrenceError` instances with a stable `reason`:
+
+| Input | Field | Reason |
+| --- | --- | --- |
+| `owner` not an object, with no key, several keys or an unknown one | `owner` | `invalid-owner` |
+| An FQN or ID selector that is not a non-empty string, a simple relationship selector of the wrong shape | `owner.<key>`, `owner.relationship.<field>` | `invalid-owner` |
+| An extension or deployment relationship selector of the wrong shape, a selection that fails | `owner.<key>.<field>` | the selector's existing error, class and reason |
+| An element without a local declaration | `owner.element` | `owner-not-found` |
+| An extension in a file with syntax errors | `owner.<key>.file` | the existing `unusable-extend-file` |
+| A body in a read-only file | as the update reports it | the update's error |
+| Another body in a file with syntax errors | `owner` | `unusable-file`, the syntax diagnostics as `related` |
+| `edit` not an object, an unknown field or one the action does not take, a missing or ill-typed field, a value outside its list, a `block` or `occurrence` that is not a positive integer, a `position` without exactly one side, an invalid anchor | that field, such as `edit.position.before.key` | `invalid-edit` |
+| An invalid key or text, or only blank texts | `edit.key`, `edit.value`, `edit.value[i]` | `invalid-edit` |
+| No block with that number | `edit.block` | `block-out-of-range`, the blocks as `related` (`metadata-block`) |
+| The key is not in the block (`set`, `remove`) | `edit.key` | `key-not-found` |
+| No occurrence with that number | `edit.occurrence` | `occurrence-out-of-range`, the occurrences as `related` (`metadata-attribute`) |
+| No anchor attribute | `edit.position` | `position-not-found`, the block's attributes as `related` |
+| Several occurrences under `preserve` without `occurrence` | `edit.grouping` | `grouping-required` |
+| A value the grouping cannot write (table above) | `edit.value`, `edit.value[i]` | `not-representable` |
+
+Block and occurrence numbers are valid for the text they were read from: after an `insert` or `remove` the later occurrences of the key shift, so read the source again before addressing them.
+
 ## Replacing and removing tag lists
 
 A comma in a tag list starts a group, and LikeC4 reads the groups from the last one to the first, the tags of a group in source order: `#a, #b` reads `[b, a]`. A `tags` update of an element, deployment node, instance, relationship (its line or its body), deployment relationship, `extend` block, kind or view states that reading order, and an existing list is edited in place:

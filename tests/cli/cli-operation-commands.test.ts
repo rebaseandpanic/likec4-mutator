@@ -158,9 +158,17 @@ const authoredElementTwo = '  extend app {\n    #second\n  }\n';
 const authoredRelationOne = "  extend app -> other 'calls' {\n    #first\n  }\n";
 const authoredRelationTwo = "  extend app -> other 'calls' {\n    #second\n  }\n";
 const authoredDeploymentTwo = '  extend prod {\n    #second\n  }\n';
+/** Two occurrences of one metadata key (lc4m-15.79). */
+const occurrenceSource = "specification {\n  element system\n}\nmodel {\n  app = system {\n    metadata {\n      owner 'a'\n      owner 'b'\n    }\n  }\n}\n";
+const occurrenceWritten = occurrenceSource.replace("owner 'b'", "owner 'c'");
+/** The declaration of `app` in the written text: from its name to its closing brace. */
+const occurrenceApp = { offset: occurrenceWritten.indexOf('app = system'), end: occurrenceWritten.indexOf('\n  }\n}\n') + 4 };
+const occurrenceOwner = { element: 'app' };
+const occurrenceEdit = { action: 'set', block: 1, key: 'owner', occurrence: 2, value: 'c' } as const;
 const dslSources = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([file]) => file.endsWith('.c4')));
 
 const MODELS = {
+  metadataOccurrence: { 'model.c4': occurrenceSource },
   authoredExtends: {
     'model.c4': 'specification { element system deploymentNode node tag first tag second tag updated }\n' +
       "model { app = system other = system app -> other 'calls' }\ndeployment { prod = node }\n",
@@ -1266,6 +1274,27 @@ const CASES: Case[] = [
     output: ["  updateDeploymentExtend: updated an extension of 'prod' in 'ext.c4'"],
     call: m => m.updateDeploymentExtend(authoredDeployment, authoredPatch),
     expected: authoredChange(authoredDeploymentTwo, authoredDeploymentTwo.replace('#second', '#updated')),
+  },
+  {
+    model: 'metadataOccurrence',
+    args: ['edit-metadata-occurrence', '--owner', JSON.stringify(occurrenceOwner), '--edit', JSON.stringify(occurrenceEdit)],
+    mutation: { op: 'editMetadataOccurrence', owner: occurrenceOwner, edit: occurrenceEdit },
+    output: [
+      '  editMetadataOccurrence: changed model.c4; block 1 read',
+      `    subject element app  model.c4:5:3 (${occurrenceApp.offset}-${occurrenceApp.end})  present  changed` +
+        '  before {"owner":["a","b"]}  after {"owner":["a","c"]}',
+    ],
+    call: m => m.editMetadataOccurrence(occurrenceOwner, occurrenceEdit),
+    expected: {
+      file: 'model.c4', edit: source => source.replace("owner 'b'", "owner 'c'"),
+      result: {
+        changedFiles: ['model.c4'], block: 1, blockRead: true,
+        subjects: [{
+          type: 'element', fqn: 'app', file: 'model.c4', sourceRange: { ...occurrenceApp, line: 4, column: 2 }, present: true,
+          before: { owner: ['a', 'b'] }, after: { owner: ['a', 'c'] }, changed: true,
+        }],
+      },
+    },
   },
   ...FLOW_CASES,
   {
@@ -3276,6 +3305,12 @@ const FLOW_REJECTIONS: Rejection[] = [
 ];
 
 const REJECTIONS: Rejection[] = [
+  {
+    model: 'metadataOccurrence',
+    args: ['edit-metadata-occurrence', '--owner', JSON.stringify(occurrenceOwner), '--edit', JSON.stringify({ ...occurrenceEdit, block: 2 })],
+    mutation: { op: 'editMetadataOccurrence', owner: occurrenceOwner, edit: { ...occurrenceEdit, block: 2 } },
+    field: 'edit.block', flag: 'edit.block',
+  },
   {
     model: 'folders',
     args: ['add-block', '--type', 'model', '--file', 'model.c4', '--folder', 'Ops'],

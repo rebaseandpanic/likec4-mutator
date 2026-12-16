@@ -360,6 +360,7 @@ export function normalizeWriteFileSelectors(mutation: Mutation, separator: strin
        normalized.op === 'renameLibraryIcon' || normalized.op === 'updateDeploymentRelationship' || normalized.op === 'removeDeploymentRelationship') && normalized.address) {
     normalized.address = { ...normalized.address, file: canonical(normalized.address.file) };
   }
+  if (normalized.op === 'editMetadataOccurrence') normalized.owner = normalizeMetadataOwnerFiles(normalized.owner, separator);
   if (normalized.op === 'addImport' && normalized.into) {
     normalized.into = { ...normalized.into, file: canonical(normalized.into.file) };
   }
@@ -488,6 +489,7 @@ function viewIdentityDetail(error: ViewIdentityError): string {
 /** Include the authored locations carried by selected writes and icon removal. */
 export function writeErrorDetail(op: Mutation['op'], error: InvalidWriteError, extendPlacement = false): string {
   if (error instanceof ViewIdentityError) return viewIdentityDetail(error);
+  if (op === 'editMetadataOccurrence') return occurrenceErrorDetail(error);
   const selected = error instanceof AuthoredExtendError || extendPlacement || AUTHORED_EXTEND_OPERATIONS.has(op);
   if (!selected && op !== 'removeLibraryIcon' && op !== 'renameLibraryIcon' && op !== 'updateImport' && op !== 'updateDeploymentNode' && op !== 'renameDeploymentNode' &&
       op !== 'moveDeploymentNode' && op !== 'renameDeploymentInstance' && op !== 'moveDeploymentInstance') return error.detail;

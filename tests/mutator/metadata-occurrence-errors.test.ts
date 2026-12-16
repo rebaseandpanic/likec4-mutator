@@ -1,0 +1,319 @@
+/**
+ * Refusals of the occurrence write `editMetadataOccurrence` (lc4m-15.79
+ * ИНВ-8, SC-007): rows 49–53 and 55 of the test plan.
+ *
+ * One table of inputs gives each refusal's field, class and reason in the
+ * stated validation order — shape, key and value, owner selection, write
+ * checks, address, representability — with combined faults where the first
+ * failing step wins.  The same table runs through the SDK, the command
+ * `edit-metadata-occurrence` and `apply`.
+ */
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { buildProgram } from '../../src/cli/program.js';
+import {
+  AuthoredExtendError,
+  DeploymentRelationshipAmbiguityError,
+  InvalidWriteError,
+  LikeC4Mutator,
+  LikeC4Workspace,
+  MetadataOccurrenceError,
+  type MetadataOccurrenceEdit,
+  type MetadataOwner,
+} from '../../src/index.js';
+
+const SLOW = { timeout: 120_000 };
+
+const spec = 'specification {\n  element service\n  deploymentNode zone\n}\n';
+/** Each file carries a library icon whose address revision shows whether the file was written. */
+const files: Record<string, string> = {
+  'spec.c4': spec + 'likec4lib { icons { tech:spec-rev } }\n',
+  'model.c4': "model {\n  service api {\n    metadata {\n      a 'x'\n      a 'y'\n      on true\n      t 'x'\n      list ['p', 'q']\n    }\n" +
+    "    metadata { late 'l' }\n  }\n  service db\n  api -> db\n}\nlikec4lib { icons { tech:model-rev } }\n",
+  'ext.c4': "model {\n  extend api {\n    metadata { e 'x' }\n  }\n}\n",
+  'deploy.c4': "deployment {\n  zone prod {\n    inst = instanceOf api\n  }\n  zone east\n  east -> prod\n  east -> prod 'two'\n}\n",
+  'broken/b.c4': "model {\n  extend db {\n    metadata { b 'x' }\n  }\n  service bad {\n    metadata { k 'v' }\n    title\n  }\n}\n",
+};
+
+const api = { element: 'api' };
+const setA = { action: 'set', block: 1, key: 'a', occurrence: 1, value: 'v' } as const;
+const insertA = { action: 'insert', block: 1, key: 'a', value: 'v' } as const;
+const badText = { md: 'x', txt: 'y' };
+
+type ErrorClass = typeof MetadataOccurrenceError | typeof InvalidWriteError | typeof AuthoredExtendError | typeof DeploymentRelationshipAmbiguityError;
+
+interface Refusal {
+  label: string;
+  owner: unknown;
+  edit: unknown;
+  field: string;
+  /** The exact class of the refusal */
+  type: ErrorClass;
+  reason?: string;
+  /** The kinds of the related constructs, in order; omitted: none */
+  related?: string[];
+}
+
+const refusal = (label: string, owner: unknown, edit: unknown, field: string, type: ErrorClass, reason?: string, related?: string[]): Refusal =>
+  ({ label, owner, edit, field, type, reason, related });
+const blockKinds = ['metadata-block', 'metadata-block'];
+
+const STEP_1: Refusal[] = [
+  refusal('owner not an object', 'api', setA, 'owner', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('owner without a key', {}, setA, 'owner', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('owner with two keys', { element: 'api', deploymentNode: 'prod' }, setA, 'owner', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('owner with an unknown key', { node: 'x' }, setA, 'owner', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('an empty scalar selector', { element: '' }, setA, 'owner.element', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('a scalar selector that is no string', { deploymentInstance: 5 }, setA, 'owner.deploymentInstance', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('an extension selector given as a string: the reused form', { elementExtend: 'api' }, setA, 'owner.elementExtend.file', InvalidWriteError),
+  refusal('a malformed nested extension address: the reused form', { elementExtend: { fqn: 'api', file: 'ext.c4', occurrence: 0 } }, setA,
+    'owner.elementExtend.occurrence', InvalidWriteError),
+  refusal('a malformed deployment endpoint: the reused form', { deploymentRelationship: { source: 'east', target: { id: 'prod' } } }, setA,
+    'owner.deploymentRelationship.source', InvalidWriteError),
+  refusal('a simple relationship selector without its target (D7)', { relationship: { source: 'api' } }, setA,
+    'owner.relationship.target', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('edit not an object', api, 'x', 'edit', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an unknown edit field', api, { ...setA, foo: 1 }, 'edit.foo', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('occurrence for insert', api, { ...insertA, occurrence: 1 }, 'edit.occurrence', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('value for remove', api, { action: 'remove', block: 1, key: 'a', value: 'v' }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('grouping for remove', api, { action: 'remove', block: 1, key: 'a', grouping: 'array' }, 'edit.grouping', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('position outside insert', api, { ...setA, position: { before: { key: 'a', occurrence: 1 } } }, 'edit.position', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a missing key', api, { action: 'set', block: 1, value: 'v' }, 'edit.key', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a missing value', api, { action: 'set', block: 1, key: 'a' }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a key of the wrong type', api, { ...setA, key: 5 }, 'edit.key', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an empty list of values', api, { ...setA, value: [] }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a value of the wrong type', api, { ...setA, value: 5 }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a list item of the wrong type', api, { ...setA, value: ['x', 5] }, 'edit.value[1]', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an unknown action', api, { ...setA, action: 'nope' }, 'edit.action', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an unknown grouping', api, { ...setA, grouping: 'x' }, 'edit.grouping', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('block 0', api, { ...setA, block: 0 }, 'edit.block', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a fractional block', api, { ...setA, block: 1.5 }, 'edit.block', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('occurrence 0', api, { ...setA, occurrence: 0 }, 'edit.occurrence', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a position with neither side', api, { ...insertA, position: {} }, 'edit.position', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a position with both sides', api, { ...insertA, position: { before: { key: 'a', occurrence: 1 }, after: { key: 'a', occurrence: 1 } } },
+    'edit.position', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an anchor key that is no LikeC4 id', api, { ...insertA, position: { before: { key: 'bad key', occurrence: 1 } } },
+    'edit.position.before.key', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an anchor occurrence 0', api, { ...insertA, position: { after: { key: 'a', occurrence: 0 } } },
+    'edit.position.after.occurrence', MetadataOccurrenceError, 'invalid-edit'),
+];
+
+const STEP_2: Refusal[] = [
+  refusal('a key that is no LikeC4 id', api, { ...setA, key: 'bad-key!' }, 'edit.key', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a text input with md and txt', api, { ...setA, value: badText }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a list item with md and txt', api, { ...setA, value: ['x', badText], grouping: 'repeat' }, 'edit.value[1]', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a list of blank texts', api, { ...setA, value: ['', ' '], grouping: 'repeat' }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('one blank text', api, { ...setA, value: '  ' }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+];
+
+const STEPS_3_TO_5: Refusal[] = [
+  refusal('an element absent from the loaded files', { element: 'zzz' }, setA, 'owner.element', MetadataOccurrenceError, 'owner-not-found'),
+  refusal('no extension of the element in the file: the selector refusal', { elementExtend: { fqn: 'api', file: 'model.c4' } }, setA,
+    'owner.elementExtend.fqn', AuthoredExtendError, 'no-applicable-extend'),
+  refusal('an extension in a file with syntax errors', { elementExtend: { fqn: 'db', file: 'broken/b.c4' } }, setA,
+    'owner.elementExtend.file', AuthoredExtendError, 'unusable-extend-file', ['syntax-diagnostic']),
+  refusal('a declaration in a file with syntax errors', { element: 'bad' }, { ...setA, key: 'k' }, 'owner', MetadataOccurrenceError, 'unusable-file', ['syntax-diagnostic']),
+  refusal('a block number past the blocks', api, { ...setA, block: 3 }, 'edit.block', MetadataOccurrenceError, 'block-out-of-range', blockKinds),
+  refusal('an instance without its own block', { deploymentInstance: 'prod.inst' }, setA, 'edit.block', MetadataOccurrenceError, 'block-out-of-range', []),
+  refusal('set of a key absent in the block', api, { ...setA, key: 'zz' }, 'edit.key', MetadataOccurrenceError, 'key-not-found'),
+  refusal('remove of a key absent in the block', api, { action: 'remove', block: 1, key: 'zz' }, 'edit.key', MetadataOccurrenceError, 'key-not-found'),
+  refusal('an occurrence past the occurrences', api, { ...setA, occurrence: 3 }, 'edit.occurrence', MetadataOccurrenceError, 'occurrence-out-of-range',
+    ['metadata-attribute', 'metadata-attribute']),
+  refusal('an absent anchor', api, { ...insertA, position: { after: { key: 'zz', occurrence: 1 } } }, 'edit.position', MetadataOccurrenceError,
+    'position-not-found', Array(5).fill('metadata-attribute')),
+];
+
+const STEP_6: Refusal[] = [
+  refusal('several occurrences under preserve without a number', api, { action: 'set', block: 1, key: 'a', value: 'v' }, 'edit.grouping',
+    MetadataOccurrenceError, 'grouping-required'),
+  refusal('a Boolean under array', api, { ...setA, value: true, grouping: 'array' }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
+  refusal('a Boolean in a preserve array slot', api, { action: 'set', block: 1, key: 'list', value: true }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
+  refusal('text in a Boolean slot', api, { action: 'set', block: 1, key: 'on', value: 'x' }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
+  refusal('a list in a Boolean slot', api, { action: 'set', block: 1, key: 'on', value: ['x'] }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
+  refusal('a Boolean in a text slot', api, { action: 'set', block: 1, key: 't', value: true }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
+  refusal('a list in a text slot', api, { action: 'set', block: 1, key: 't', value: ['x'] }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
+  refusal('Booleans in a list under array: the first one', api, { ...setA, value: ['x', true, false], grouping: 'array' }, 'edit.value[1]',
+    MetadataOccurrenceError, 'not-representable'),
+  refusal('a Boolean in a list for a preserve array slot', api, { action: 'set', block: 1, key: 'list', value: ['x', true] }, 'edit.value[1]',
+    MetadataOccurrenceError, 'not-representable'),
+  refusal('a Boolean in a list inserted under preserve', api, { action: 'insert', block: 1, key: 'n', value: ['x', true] }, 'edit.value[1]',
+    MetadataOccurrenceError, 'not-representable'),
+  refusal('blank text under repeat next to other text: the first one', api, { ...setA, value: ['x', '', ' '], grouping: 'repeat' }, 'edit.value[1]',
+    MetadataOccurrenceError, 'not-representable'),
+];
+
+/** Combined faults: the first failing step wins (row 52). */
+const COMBINED: Refusal[] = [
+  refusal('a malformed nested selector and invalid text: step 1', { elementExtend: { fqn: 'api', file: 'ext.c4', occurrence: 0 } },
+    { ...setA, value: badText }, 'owner.elementExtend.occurrence', InvalidWriteError),
+  refusal('all blank text and an absent owner: step 2 before selection', { element: 'zzz' }, { ...setA, value: ['', ''], grouping: 'array' },
+    'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal("repeat ['', false]: step 6, not step 2", api, { ...setA, value: ['', false], grouping: 'repeat' }, 'edit.value[0]',
+    MetadataOccurrenceError, 'not-representable'),
+  refusal('array [false] in an absent block: step 5 before step 6', api, { ...setA, value: [false], grouping: 'array', block: 7 }, 'edit.block',
+    MetadataOccurrenceError, 'block-out-of-range', blockKinds),
+  refusal('occurrence 0 of an absent key: step 1', api, { ...setA, key: 'zz', occurrence: 0 }, 'edit.occurrence', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('occurrence 5 of an absent key: the key first', api, { ...setA, key: 'zz', occurrence: 5 }, 'edit.key', MetadataOccurrenceError, 'key-not-found'),
+  refusal('syntax errors and an absent block: step 4 before step 5', { element: 'bad' }, { ...setA, key: 'k', block: 4 }, 'owner',
+    MetadataOccurrenceError, 'unusable-file', ['syntax-diagnostic']),
+  refusal('an ambiguous deployment relationship and an absent block: the selection', { deploymentRelationship: { source: { id: 'east' }, target: { id: 'prod' } } },
+    { ...setA, block: 9 }, 'owner.deploymentRelationship.source', DeploymentRelationshipAmbiguityError),
+];
+
+const TABLE = [...STEP_1, ...STEP_2, ...STEPS_3_TO_5, ...STEP_6, ...COMBINED];
+
+function caught(run: () => unknown): InvalidWriteError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof InvalidWriteError) return error;
+    throw error;
+  }
+  throw new Error('expected a refusal');
+}
+
+/** What a mutator shows of its state: the sources, their revisions and the reads of the owner. */
+function state(m: LikeC4Mutator) {
+  return {
+    sources: m.serialize(),
+    revisions: m.listLibraryIcons({ kind: 'custom' }).map((icon) => icon.kind === 'custom' && [icon.file, icon.address.revision]),
+    read: m.getMetadataSource(api),
+    element: m.getElement('api'),
+  };
+}
+
+function sdkRefusal(r: Refusal): InvalidWriteError {
+  const m = LikeC4Mutator.fromFiles(files);
+  const before = state(m);
+  const error = caught(() => m.editMetadataOccurrence(r.owner as MetadataOwner, r.edit as MetadataOccurrenceEdit));
+  expect(state(m)).toEqual(before);
+  return error;
+}
+
+describe('rows 49–52: each refusal has its field, class and reason, in the order of the validation steps', () => {
+  it.each(TABLE.map((r) => [r.label, r] as const))('%s', (_, r) => {
+    const error = sdkRefusal(r);
+    expect(error.constructor).toBe(r.type);
+    expect(error.field).toBe(r.field);
+    if (r.reason !== undefined) expect((error as MetadataOccurrenceError | AuthoredExtendError).reason).toBe(r.reason);
+    if (r.related !== undefined) expect((error.related ?? []).map((related) => related.construct)).toEqual(r.related);
+  });
+
+  it('the related constructs name the candidates where they are written', () => {
+    const block = sdkRefusal(TABLE.find((r) => r.label === 'a block number past the blocks')!);
+    expect(block.related!.map(({ file, line, column }) => `${file}:${line}:${column}`)).toEqual(['model.c4:3:5', 'model.c4:10:5']);
+    const occurrence = sdkRefusal(TABLE.find((r) => r.label === 'an occurrence past the occurrences')!);
+    expect(occurrence.related!.map(({ file, line, column }) => `${file}:${line}:${column}`)).toEqual(['model.c4:4:7', 'model.c4:5:7']);
+    const syntax = sdkRefusal(TABLE.find((r) => r.label === 'a declaration in a file with syntax errors')!);
+    expect(syntax.related!.map(({ file, line }) => `${file}:${line}`)).toEqual(['broken/b.c4:8']);
+    const ambiguous = sdkRefusal(COMBINED.at(-1)!) as DeploymentRelationshipAmbiguityError;
+    expect(ambiguous.candidates.map(({ address }) => address)).toEqual([{ file: 'deploy.c4', occurrence: 1 }, { file: 'deploy.c4', occurrence: 2 }]);
+  });
+
+  it("repeat [false, 'x'] is accepted and writes a Boolean and text", () => {
+    const m = LikeC4Mutator.fromFiles(files);
+    m.editMetadataOccurrence(api, { action: 'set', block: 1, key: 't', value: [false, 'x'], grouping: 'repeat' });
+    expect(m.serialize()['model.c4']).toBe(files['model.c4']!.replace("      t 'x'\n", "      t false\n      t 'x'\n"));
+  });
+
+  it('a read-only body and an absent block: the write check (step 4) before the address (step 5)', async () => {
+    const shared = {
+      'shared/s.c4': spec + "model {\n  service api {\n    metadata { k 'ro' }\n  }\n}\n",
+      'app/a.c4': 'model {\n}\n',
+    };
+    const m = (await LikeC4Workspace.fromFiles({
+      rootName: 'workspace', files: shared, configs: { 'app/likec4.config.json': JSON.stringify({ name: 'app', include: { paths: ['../shared'] } }) },
+    })).bind('app');
+    const sources = m.serialize();
+    const error = caught(() => m.editMetadataOccurrence(api, { action: 'set', block: 9, key: 'k', value: 'w' }));
+    expect(error.constructor).toBe(InvalidWriteError);
+    expect(error.field).toBe('owner.element');
+    expect(m.serialize()).toEqual(sources);
+  });
+});
+
+describe('row 53: a refusal changes nothing, and the next write works', () => {
+  it.each([
+    ['step 1', STEP_1[0]!], ['step 2', STEP_2[0]!], ['step 3', STEPS_3_TO_5[0]!], ['step 4', STEPS_3_TO_5[3]!],
+    ['step 5', STEPS_3_TO_5[4]!], ['step 6', STEP_6[1]!],
+  ] as const)('%s', (_, r) => {
+    const m = LikeC4Mutator.fromFiles(files);
+    const before = state(m);
+    caught(() => m.editMetadataOccurrence(r.owner as MetadataOwner, r.edit as MetadataOccurrenceEdit));
+    expect(state(m)).toEqual(before);
+    const result = m.editMetadataOccurrence(api, { action: 'set', block: 1, key: 'a', occurrence: 2, value: 'z' });
+    expect(result.changedFiles).toEqual(['model.c4']);
+    expect(m.serialize()['model.c4']).toBe(files['model.c4']!.replace("a 'y'", "a 'z'"));
+    expect(state(m).revisions).not.toEqual(before.revisions);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Row 55: the same table through the command and apply
+// ---------------------------------------------------------------------------
+
+interface Run { code: number; stdout: string; stderr: string; files: Record<string, string> }
+
+function workspaceDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'likec4-mutator-occurrence-errors-'));
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(dir, name, '..'), { recursive: true });
+    writeFileSync(join(dir, name), text, 'utf-8');
+  }
+  return dir;
+}
+
+async function run(args: (dir: string) => string[]): Promise<Run> {
+  const dir = workspaceDir();
+  let stdout = '';
+  let stderr = '';
+  const program = buildProgram({ stdout: { write: (s: string) => (stdout += s) }, stderr: { write: (s: string) => (stderr += s) } });
+  const code = await program.run(args(dir));
+  return { code, stdout, stderr, files: Object.fromEntries(Object.keys(files).map((name) => [name, readFileSync(join(dir, name), 'utf-8')])) };
+}
+
+const command = (owner: unknown, edit: unknown) =>
+  run((dir) => ['edit-metadata-occurrence', '--dir', dir, '--owner', JSON.stringify(owner), '--edit', JSON.stringify(edit)]);
+
+function apply(mutations: unknown[]): Promise<Run> {
+  const batch = join(mkdtempSync(join(tmpdir(), 'likec4-mutator-occurrence-batch-')), 'mutations.json');
+  writeFileSync(batch, JSON.stringify({ mutations }), 'utf-8');
+  return run((dir) => ['apply', '--dir', dir, '--mutations', batch, '--in-place']);
+}
+
+/** The detail the channels print: `[reason]` for a refusal with one, then each related location the detail does not name. */
+function printedDetail(error: InvalidWriteError): string {
+  const reason = (error as { reason?: string }).reason;
+  const locations = (error.related ?? []).map(({ file, line, column }) => `${file}:${line}:${column}`)
+    .filter((location) => !error.detail.includes(location));
+  return [`${reason === undefined ? '' : `[${reason}] `}${error.detail}`, ...locations.map((location) => `  ${location}`)].join('\n');
+}
+
+describe('row 55: the command and apply refuse each input of the table as the SDK does', SLOW, () => {
+  it.each(TABLE.map((r) => [r.label, r] as const))('%s', async (_, r) => {
+    const detail = printedDetail(sdkRefusal(r));
+    const viaCommand = await command(r.owner, r.edit);
+    expect(viaCommand).toEqual({ code: 1, stdout: '', stderr: `Error: --${r.field}: ${detail}\n`, files });
+    const viaApply = await apply([{ op: 'editMetadataOccurrence', owner: r.owner, edit: r.edit }]);
+    expect(viaApply).toEqual({ code: 1, stdout: '', stderr: `Error: mutations[0].${r.field}: ${detail}\n`, files });
+  });
+
+  it('a later refused operation of a batch: the path names its index, nothing is written', async () => {
+    const r = STEP_6[1]!;
+    const viaApply = await apply([{ op: 'editMetadataOccurrence', owner: api, edit: { action: 'remove', block: 1, key: 't' } },
+      { op: 'editMetadataOccurrence', owner: r.owner, edit: r.edit }]);
+    expect(viaApply).toEqual({ code: 1, stdout: '', stderr: `Error: mutations[1].${r.field}: ${printedDetail(sdkRefusal(r))}\n`, files });
+  });
+
+  it('batch file shape errors keep their class and format', async () => {
+    const extra = await apply([{ op: 'editMetadataOccurrence', owner: api, edit: { action: 'remove', block: 1, key: 'a' }, extra: 1 }]);
+    expect(extra).toEqual({ code: 1, stdout: '', files,
+      stderr: "Error: mutations[0].extra: unknown field 'extra' for op 'editMetadataOccurrence'; expected one of op, owner, edit\n" });
+    const json = await run((dir) => ['edit-metadata-occurrence', '--dir', dir, '--owner', '{bad', '--edit', '{}']);
+    expect(json.code).toBe(1);
+    expect(json.stderr).toMatch(/^Error: --owner: expected a JSON value, got /);
+    expect(json.files).toEqual(files);
+  });
+});

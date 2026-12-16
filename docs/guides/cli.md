@@ -185,6 +185,7 @@ Standalone writes default to in-place. Select the editable project with `--proje
 | `addDeploymentExtend` | `add-deployment-extend` |
 | `removeDeploymentExtend` | `remove-deployment-extend` |
 | `updateDeploymentExtend` | `update-deployment-extend` |
+| `editMetadataOccurrence` | `edit-metadata-occurrence` |
 
 The fields of each operation are described in [Batch mutations format](batch-mutations.md#batch-mutations-format); `likec4-mutator <command> --help` lists the flags of a command.
 
@@ -205,6 +206,19 @@ For `add-element`, `add-relationship` and `move-element`, use `--block '{"file":
 For `add-element-extend`, `add-relationship-extend` and `add-deployment-extend`, give `--file` or `--block <json>`. If you give both, the files must agree.
 
 The top-level forms of `add-deployment-node`, `add-deployment-relationship` and `move-deployment-node` take `--block '{"file":"ops.c4","index":1}'`. For a root move pass `--unset-parent`. Read the resulting ID with `--json`.
+
+### Editing a metadata occurrence
+
+`edit-metadata-occurrence --owner <json> --edit <json>` runs [`editMetadataOccurrence`](text-and-metadata.md#editing-a-metadata-occurrence): `--owner` takes the owner object of `get-metadata-source`, whose file fields take the host's separator or `/`, and `--edit` the edit object. The text output is the lines `apply` prints for the operation ([editMetadataOccurrence](batch-mutations.md#editmetadataoccurrence)); `--json` prints `{"operation": "editMetadataOccurrence", "result": <MetadataOccurrenceResult>}`. A refusal names the field as a flag path, `--owner.<key>…` or `--edit.<field>…`, with `[<reason>]` before the detail and each related location on a line of its own.
+
+```bash
+$ likec4-mutator edit-metadata-occurrence --dir ./c4 --owner '{"element":"app"}' --edit '{"action":"set","block":1,"key":"owner","occurrence":2,"value":"c"}'
+  editMetadataOccurrence: changed model.c4; block 1 read
+    subject element app  model.c4:5:3 (45-116)  present  changed  before {"owner":["a","b"]}  after {"owner":["a","c"]}
+$ likec4-mutator edit-metadata-occurrence --dir ./c4 --owner '{"element":"app"}' --edit '{"action":"set","block":2,"key":"owner","value":"c"}'
+Error: --edit.block: [block-out-of-range] the owner has 1 metadata block
+  model.c4:6:5
+```
 
 ### Editing addressed imports
 

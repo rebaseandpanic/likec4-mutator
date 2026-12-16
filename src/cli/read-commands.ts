@@ -25,8 +25,6 @@ import type {
   ElementInfo,
   MetadataOwner,
   MetadataSourceInfo,
-  MetadataSubjectEntry,
-  SourceRange,
   ViewAddress,
   ViewSelector,
 } from '../query/types.js';
@@ -39,6 +37,7 @@ import {
   occurrenceFlagError,
   selectorFlagError,
 } from './encoding.js';
+import { rangeText, subjectText } from '../operations/metadata-subject-text.js';
 import { loadWorkspace } from './files.js';
 import type { OperationCommandContext } from './operation-commands.js';
 
@@ -114,30 +113,6 @@ function readMetadataOwner(flags: readonly FieldFlag[], opts: Readonly<Record<st
     throw err;
   }
   return normalizeMetadataOwnerFiles(owner);
-}
-
-/** `<file>:<line>:<column> (<offset>-<end>)`, the line and column 1-based. */
-function rangeText(file: string, range: SourceRange): string {
-  return `${file}:${range.line + 1}:${range.column + 1} (${range.offset}-${range.end})`;
-}
-
-/** A subject's identity as the text output prints it; `<->` marks a bidirectional relationship. */
-function subjectText(subject: MetadataSubjectEntry): string {
-  switch (subject.type) {
-    case 'element':
-      return `element ${subject.fqn}`;
-    case 'deploymentNode':
-    case 'deploymentInstance':
-      return `${subject.type} ${subject.id}`;
-    case 'relationship':
-    case 'deploymentRelationship': {
-      const [source, target] = subject.type === 'relationship'
-        ? [subject.sourceFqn, subject.targetFqn]
-        : [endpoint(subject.source), endpoint(subject.target)];
-      return [`${subject.type} ${source} ${subject.bidirectional ? '<->' : '->'} ${target}`,
-        ...(subject.kind ? [`[${subject.kind}]`] : []), ...quoted(subject.title)].join('  ');
-    }
-  }
 }
 
 /**

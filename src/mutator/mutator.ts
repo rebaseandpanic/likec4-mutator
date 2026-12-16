@@ -74,7 +74,16 @@ import {
   type ExtendRelationBlockRef,
   type ResolvedRelation,
 } from '../query/workspace-index.js';
-import { buildRemovalEdit, collectLeaves, composeEdits, removalEditsForRanges, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
+import {
+  blockEntryLayout,
+  buildRemovalEdit,
+  collectLeaves,
+  composeEdits,
+  lineIndentOf,
+  removalEditsForRanges,
+  type BodyOwnerNode,
+  type CstNodeLike,
+} from './cst-helpers.js';
 import { relationKind } from '../query/relation-node.js';
 import {
   carryRewrittenReference,
@@ -98,6 +107,8 @@ import { removeIndent } from '../query/likec4-text.js';
 import { workspaceKey } from '../workspace/paths.js';
 import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
+  MetadataOccurrenceEdit,
+  MetadataOccurrenceResult,
   MetadataOwner,
   MetadataSourceInfo,
   MetadataOwnerKey,
@@ -421,7 +432,16 @@ import {
 import { BodyInsertions } from './body-layout.js';
 import { getNodeIndent } from './indent.js';
 import { checkBraceBalance } from './brace-balance.js';
-import { normalizedMetadataValue, type MetadataMap, type MetadataSourceMap } from './metadata-ops.js';
+import { metadataBlocks, normalizedMetadataValue, type MetadataMap, type MetadataSourceMap } from './metadata-ops.js';
+import {
+  checkOccurrenceEdit,
+  checkOccurrenceValue,
+  checkRepresentable,
+  insertOccurrenceEdits,
+  removeOccurrenceEdits,
+  resolveOccurrenceAddress,
+  setOccurrenceEdits,
+} from './metadata-occurrence.js';
 import { checkMetadataOwnerShape } from './metadata-owner.js';
 import { readMetadataSource } from './metadata-source.js';
 import type { MetadataInput, MetadataPatch } from './metadata-values.js';
@@ -1344,6 +1364,73 @@ export class LikeC4Mutator {
       })),
     }));
     return { subjects: this.metadataSubjects(subjects).map(({ entry }) => entry), blocks };
+  }
+
+  /**
+   * Edit one metadata occurrence of an owner's own body (lc4m-15.79 US-6,
+   * US-7, US-8), addressed by the 1-based block number and occurrence
+   * `getMetadataSource` lists (ИНВ-5), and report the effective result (US-9).
+   *
+   * - `set` replaces the addressed occurrence, or every occurrence of the key
+   *   in the block as one group at the first one's position.  `grouping`
+   *   (default `preserve`) decides the written form: `preserve` keeps the
+   *   attribute's form, `array` writes one array literal, `repeat` one
+   *   attribute per value, consecutive.  Separators and trailing comments of
+   *   the replaced attributes stay; equal text is a no-op.
+   * - `remove` deletes the addressed occurrence, or every occurrence of the
+   *   key in the block; their trailing comments stay and the block stays,
+   *   even emptied.
+   * - `insert` adds attributes of the key at the end of the block or before
+   *   or after an addressed attribute, as the existing addition of a key
+   *   lays them out.
+   *
+   * No block is created or removed, so the edit never changes which block
+   * LikeC4 reads; an edit of a later block is allowed and reports unchanged
+   * metadata.  Booleans stay bare and text stays text (ИНВ-6).  The owner is
+   * selected and checked as its existing update selects and checks it
+   * (ИНВ-10).  `subjects` gives each construct the owner's blocks contribute
+   * to with its whole effective metadata before and after the edit, read as
+   * the existing reads return it (ИНВ-7); the edit is never refused for its
+   * effect on these values.  Validation runs in order — the shape of `owner`
+   * and `edit`, the key and value, owner selection, the write checks, the
+   * address, representability — and the first failure is reported; a
+   * refusal changes nothing (ИНВ-8).
+   *
+   * @param owner - An object with exactly one key, the construct's selector
+   * @param edit  - `{ action, block, key, occurrence?, value?, grouping?, position? }`
+   * @throws {MetadataOccurrenceError} with its `reason` for the new refusals
+   * @throws {InvalidWriteError} the selector's and the update's own refusals, under `owner.<key>`
+   */
+  editMetadataOccurrence(owner: MetadataOwner, edit: MetadataOccurrenceEdit): MetadataOccurrenceResult {
+    checkMetadataOwnerShape(owner);
+    checkOccurrenceEdit(edit);
+    checkOccurrenceValue(edit);
+    const { file, body, subjects } = this.resolveMetadataOwner(owner, 'write');
+    const fullText = this.document(file).fullText;
+    const blocks = readMetadataSource(body.body);
+    const address = resolveOccurrenceAddress(fullText, file, blocks, edit);
+    let edits: TextEdit[];
+    if (edit.action === 'remove') {
+      edits = removeOccurrenceEdits(fullText, blocks, address);
+    } else {
+      const form = checkRepresentable(address, edit);
+      if (edit.action === 'set') {
+        edits = setOccurrenceEdits(fullText, blocks, address, edit, form);
+      } else {
+        const block = metadataBlocks(body)[edit.block - 1]!.$cstNode as CstNodeLike;
+        const fallback = lineIndentOf(fullText, (body.$cstNode as CstNodeLike).offset) + '    ';
+        edits = insertOccurrenceEdits(fullText, blocks, address, edit, form, blockEntryLayout(fullText, block, address.block.attributes, fallback));
+      }
+    }
+    const before = this.metadataSubjects(subjects);
+    const sources = new Map([[file, this.sources.get(file)!]]);
+    const changedFiles = edits.length === 0 ? [] : refusedOn('edit', () => this.applyEditGroups(new Map([[file, edits]]), 'owner'));
+    return {
+      changedFiles,
+      block: edit.block,
+      blockRead: address.block.read,
+      subjects: this.subjectChanges(before, sources, new Map([[file, edits]])),
+    };
   }
 
   /**

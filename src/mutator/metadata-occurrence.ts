@@ -23,7 +23,7 @@ import {
   type PropertyRemoval,
 } from './comment-ownership.js';
 import { lineIndentOf, lineStartOffset, ownLineIndent, type BlockEntryLayout } from './cst-helpers.js';
-import { rewriteAttributeValueEdits, type MetadataSourceAttribute, type MetadataSourceBlock } from './metadata-source.js';
+import { joinsIdentifier, rewriteAttributeValueEdits, type MetadataSourceAttribute, type MetadataSourceBlock } from './metadata-source.js';
 import { formatMetadataValue, type MetadataInputValue } from './metadata-values.js';
 import { applyEdits, type TextEdit } from './text-edit.js';
 import { readTextInput, type TextInput } from './text-values.js';
@@ -371,7 +371,9 @@ function placedEdit(
     if (indent !== undefined && block.open < lineStart) {
       return { offset: lineStart, end: lineStart, newText: entries.map((entry) => `${indent}${entry}\n`).join('') };
     }
-    return { offset: anchor.offset, end: anchor.offset, newText: entries.map((entry) => `${entry} `).join('') };
+    // One space parts the new text from a preceding token only where the two would lex as one.
+    const left = joinsIdentifier(fullText[anchor.offset - 1], entries[0]![0]) ? ' ' : '';
+    return { offset: anchor.offset, end: anchor.offset, newText: left + entries.map((entry) => `${entry} `).join('') };
   }
   const after = endWithTrailing(owners, anchor);
   const lineEnd = lineEndOutside(fullText, after, owners.map(({ offset, end }) => ({ offset, end })));
@@ -380,7 +382,9 @@ function placedEdit(
     const at = indent ?? attributeIndent(fullText, anchor);
     return { offset: lineEnd, end: lineEnd, newText: entries.map((entry) => `\n${at}${entry}`).join('') };
   }
-  return { offset: after, end: after, newText: entries.map((entry) => ` ${entry}`).join('') };
+  // A following token touching the anchor (`a'x'b'y'`) is parted from the new text only where they would lex as one.
+  const right = joinsIdentifier(entries.at(-1)!.at(-1), fullText[after]) ? ' ' : '';
+  return { offset: after, end: after, newText: entries.map((entry) => ` ${entry}`).join('') + right };
 }
 
 /** `edits`, or none when they leave the text as it is (a no-op). */
@@ -411,8 +415,8 @@ export function setOccurrenceEdits(
   if (edit.action !== 'set') throw new Error('Internal error: not a set');
   const owners = metadataCommentOwners(fullText, blocks);
   const { block, targets } = address;
-  const rewrite = (attribute: MetadataSourceAttribute, value: MetadataInputValue, valueField: string) =>
-    rendered(() => rewriteAttributeValueEdits(fullText, attribute, value, { indent: attributeIndent(fullText, attribute), field: valueField, owners }));
+  const rewrite = (attribute: MetadataSourceAttribute, value: MetadataInputValue, valueField: string, followedBy?: string) =>
+    rendered(() => rewriteAttributeValueEdits(fullText, attribute, value, { indent: attributeIndent(fullText, attribute), field: valueField, owners, followedBy }));
 
   const edits: TextEdit[] = [];
   const removed: MetadataSourceAttribute[] = [];
@@ -424,7 +428,11 @@ export function setOccurrenceEdits(
     const positions = targets.map((target) => block.attributes.indexOf(target));
     const consecutive = positions.every((position, index) => index === 0 || position === positions[index - 1]! + 1);
     const kept = consecutive ? Math.min(items.length, targets.length) : 1;
-    for (let index = 0; index < kept; index++) edits.push(...rewrite(targets[index]!, items[index]!, itemField(edit, index, field)));
+    // The last rewritten attribute is followed by the placed values, which start with their separator.
+    for (let index = 0; index < kept; index++) {
+      const followedBy = index === kept - 1 && items.length > kept ? ' ' : undefined;
+      edits.push(...rewrite(targets[index]!, items[index]!, itemField(edit, index, field), followedBy));
+    }
     removed.push(...targets.slice(kept));
     if (items.length > kept) {
       const last = targets[kept - 1]!;

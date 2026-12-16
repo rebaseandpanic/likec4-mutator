@@ -6,7 +6,8 @@
  */
 import type { CascadedColorReference, CascadedReference, LikeC4Mutator } from '../mutator/mutator.js';
 import { deploymentRelationshipSelector, type Mutation } from '../mutations-file.js';
-import type { ImplicitFlowRemoval, ViewAddress } from '../query/types.js';
+import type { ImplicitFlowRemoval, MetadataOccurrenceResult, ViewAddress } from '../query/types.js';
+import { rangeText, subjectText } from './metadata-subject-text.js';
 import { selectorText } from '../mutator/view-address.js';
 import { matchesSourceAddress } from '../workspace/source-address.js';
 
@@ -29,6 +30,27 @@ export interface OperationOutcome {
 /** The line reporting the address of an unnamed view a write created or moved. */
 function addressLine(address: ViewAddress): string {
   return `address: ${address.file} #${address.occurrence}`;
+}
+
+/**
+ * The lines of an occurrence write's report (lc4m-15.79 US-9): the changed
+ * files and the edited block, then one line per subject with its
+ * declaration, `present` or `absent`, `changed` or `unchanged`, and its
+ * effective metadata before and after.
+ */
+function occurrenceLines(op: Mutation['op'], result: MetadataOccurrenceResult): string[] {
+  return [
+    `  ${op}: ${result.changedFiles.length > 0 ? `changed ${result.changedFiles.join(', ')}` : 'no file changed'}` +
+      `; block ${result.block} ${result.blockRead ? 'read' : 'not read'}`,
+    ...result.subjects.map(subject => [
+      `    subject ${subjectText(subject)}`,
+      rangeText(subject.file, subject.sourceRange),
+      subject.present ? 'present' : 'absent',
+      subject.changed ? 'changed' : 'unchanged',
+      `before ${JSON.stringify(subject.before)}`,
+      `after ${JSON.stringify(subject.after)}`,
+    ].join('  ')),
+  ];
 }
 
 function assertNever(x: never): never {
@@ -697,6 +719,10 @@ export function runOperation(mutator: LikeC4Mutator, mutation: Mutation): Operat
       const { op, tags, links, metadata, ...selector } = mutation;
       const result = mutator.updateDeploymentExtend(selector, { tags, links, metadata });
       return done(result, [`  ${op}: updated an extension of '${selector.node}' in '${selector.file}'`]);
+    }
+    case 'editMetadataOccurrence': {
+      const result = mutator.editMetadataOccurrence(mutation.owner, mutation.edit);
+      return done(result, occurrenceLines(mutation.op, result));
     }
     default:
       return assertNever(mutation);
