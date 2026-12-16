@@ -87,6 +87,9 @@ it.each([
   ['relationship', (m: LikeC4Mutator, opts: Options) => m.addDeploymentRelationship(west, east, opts)],
   ['move', (m: LikeC4Mutator, opts: Options) => m.moveDeploymentNode('west', { parent: null, ...opts })],
 ] as const)('preserves destination and content fields for %s (row 48)', (op, write) => {
+  const open = LikeC4Mutator.fromFiles({ [file]: spec + left + 'deployment {\n  zone east\n' });
+  denied(open, 'block', () => write(open, { block }));
+  denied(open, 'file', () => write(open, { file, block }));
   const m = LikeC4Mutator.fromFiles({ [file]: spec + left + right + 'views {' });
   denied(m, 'block', () => write(m, { block }));
   denied(m, 'file', () => write(m, { file, block }));
@@ -94,6 +97,39 @@ it.each([
   if (op === 'node') denied(m, 'name', () => m.addDeploymentNode(null, { name: 'east', kind: 'zone', block }));
   if (op === 'relationship') denied(m, 'target.id', () => m.addDeploymentRelationship(west, { id: 'missing' }, { block }));
   if (op === 'move') denied(m, 'id', () => m.moveDeploymentNode('unknown', { parent: null, block }));
+});
+
+it.each([[{ block }, 'block'], [{ block, file }, 'file']] as const)(
+  'attributes a generated link without a URI to the addressed deployment destination (%#)', (opts, field) => {
+    const m = LikeC4Mutator.fromFiles({ [file]: spec + left + right });
+    const links = [{ url: '/*x*/' }];
+    denied(m, field, () => m.addDeploymentNode(null, { ...fresh, ...opts, links }));
+    denied(m, field, () => m.addDeploymentRelationship(west, east, { ...opts, links }));
+  },
+);
+
+it('keeps ordinary deployment syntax errors without an address (row 48)', () => {
+  const files = { [file]: spec + left + right + 'views {' };
+  const m = LikeC4Mutator.fromFiles(files);
+  for (const write of [
+    () => m.addDeploymentNode(null, fresh),
+    () => m.addDeploymentRelationship(west, east),
+  ]) {
+    expect(write).toThrow(expect.objectContaining({ code: 'INVALID_EDIT_SYNTAX' }));
+    expect(m.serialize()).toEqual(files);
+  }
+  const moving = LikeC4Mutator.fromFiles({ [file]: spec + left, 'other.c4': 'deployment { zone east {} }\nviews {' });
+  denied(moving, 'parent', () => moving.moveDeploymentNode('west', { parent: 'east' }));
+});
+
+it('distinguishes local shadowing from a lost import when moving an instance owner (row 48)', () => {
+  const files = {
+    'source.c4': spec + 'model { root = service { leaf = service } }\ndeployment { zone origin { x = instanceOf leaf } }\n',
+    [file]: 'model { holder = service { root = service } }\ndeployment {}\n',
+  };
+  const m = LikeC4Mutator.fromFiles(files);
+  expect(m.getDeploymentInstance('origin.x')?.element).toBe('root.leaf');
+  denied(m, 'parent', () => m.moveDeploymentNode('origin', { parent: null, block: first }));
 });
 
 it.each(['icon ./icon.svg', 'link ./doc.md'])('names the destination for a relative %s (row 48)', property => {
@@ -118,6 +154,23 @@ it.each([
   expect(m.getDeploymentInstance('origin.remote')?.element).toBe('@provider.remote');
   denied(m, field, () => m.moveDeploymentNode('origin', { parent: null, block: destination, ...options }));
   expect(m.getDeploymentInstance('origin.remote')?.element).toBe('@provider.remote');
+});
+
+it('identifies the protected shared use before local deployment capture (row 49)', async () => {
+  const path = 'app/m.c4';
+  const shared = 'shared/s.c4';
+  const files = {
+    [path]: spec + 'model { fresh = service }\ndeployment {}\nviews { deployment view local { include fresh } }\n',
+    [shared]: 'views { deployment view external { include fresh } }\n',
+  };
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files,
+    configs: { 'app/.likec4rc': '{name:"app",include:{paths:["../shared"]}}' } })).bind('app');
+  const offset = files[shared].indexOf('fresh');
+  expect(() => m.addDeploymentNode(null, { ...fresh, block: { file: path, index: 0 } }))
+    .toThrow(expect.objectContaining({ field: 'name', related: [expect.objectContaining({
+      project: 'app', file: shared, construct: 'project-reference', range: { offset, end: offset + 5, line: 0, column: offset },
+    })] }));
+  expect(m.serialize()).toEqual(files);
 });
 
 it.each([undefined, first])('keeps the ordinary deployment capture policy (row 49) %#', async block => {
