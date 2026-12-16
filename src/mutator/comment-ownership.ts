@@ -335,7 +335,7 @@ function removalSpans(text: string, removals: readonly PropertyRemoval[]): Remov
   const spans: RemovalSpan[] = [];
   for (const span of sorted) {
     const last = spans.at(-1);
-    if (last && (span.offset < last.end || /^[ \t]*$/.test(text.slice(last.end, span.offset)))) {
+    if (last && sameBody(last, span) && (span.offset < last.end || /^[ \t]*$/.test(text.slice(last.end, span.offset)))) {
       last.end = Math.max(last.end, span.end);
       last.kept.push(...span.kept);
       continue;
@@ -350,11 +350,19 @@ function removalSpans(text: string, removals: readonly PropertyRemoval[]): Remov
   return spans;
 }
 
-/** Spans sharing a line, in source order. */
+/** Whether two spans remove properties of the same body: their kept comments stay in it. */
+function sameBody(a: RemovalSpan, b: RemovalSpan): boolean {
+  return a.enclosing.open === b.enclosing.open && a.enclosing.close === b.enclosing.close;
+}
+
+/** Spans of one body sharing a line, in source order; spans of different bodies never share a group. */
 function lineGroups(text: string, spans: readonly RemovalSpan[]): RemovalSpan[][] {
   const groups: RemovalSpan[][] = [];
   for (const span of spans) {
-    const group = groups.at(-1);
+    let group: RemovalSpan[] | undefined;
+    for (let index = groups.length - 1; index >= 0 && !group; index--) {
+      if (sameBody(groups[index]!.at(-1)!, span)) group = groups[index];
+    }
     if (group && lineStartOffset(text, span.offset) <= lineEndOffset(text, group.at(-1)!.end)) group.push(span);
     else groups.push([span]);
   }
