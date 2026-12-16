@@ -37,6 +37,16 @@ describe('kind style reset (row 61)', () => {
     }
   });
 
+  it.each(['element', 'deploymentNode'])('checks a %s style object before earlier semantic failures', async type => {
+    const files = { [file]: 'specification { ' + type + ' service }\n' };
+    const r = await run(files, { mutations: [
+      { op: 'removeColor', name: 'missing' },
+      { ...reset(type), style: { color: 42 } },
+    ] });
+    expect(r.stderr).toContain('mutations[1].style.color');
+    expect([r.code, r.stdout, r.files]).toEqual([1, '', files]);
+  });
+
   it('checks the relationship reset before lookup and before earlier semantic errors', async () => {
     const files = { [file]: 'specification { element service { style { color red } } }\n' };
     const cli = await run(files, { command, flags: flags('relationship') });

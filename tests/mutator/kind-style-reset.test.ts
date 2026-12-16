@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LikeC4Mutator } from '../../src/index.js';
+import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
 import { expectDeploymentNodesAgreeWithLikeC4, expectElementStylesAgreeWithLikeC4, expectValidLikeC4 } from '../helpers/likec4-model.js';
 
 const file = 'spec.c4';
@@ -70,6 +70,15 @@ describe.each(['element', 'deploymentNode'] as const)('reset %s kind', type => {
     expect(m.serialize()[file]).toBe(declaration("    title 'New'\n    // keep\n" + written));
     expect(detail(m).style).toBeUndefined();
     await expectValidLikeC4(m.serialize());
+  });
+
+  it('skips a write only for the empty style reset on a read-only kind (row 60)', async () => {
+    const files = { 'app/use.c4': use, 'shared/spec.c4': 'specification { ' + type + ' service }\n' };
+    const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files,
+      configs: { 'app/.likec4rc': '{name:"app",include:{paths:["../shared"]}}' } })).bind('app');
+    expect(m.updateKind(type, 'service', { style: null })).toEqual({ changedFiles: [] });
+    expect(() => m.updateKind(type, 'service', { title: null })).toThrow(expect.objectContaining({ field: 'name' }));
+    expect(m.serialize()).toEqual(files);
   });
 
   it('distinguishes clearing every field from resetting a block (row 60)', () => {
