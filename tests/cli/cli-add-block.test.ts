@@ -49,7 +49,7 @@ describe('add-block and apply (row 15)', () => {
     { type: 'views', name: 'shared/s.c4', field: 'file' },
   ])('rejects $type in $name on $field with no publication', async ({ type, name, field, folder }) => {
     const shared = name === 'shared/s.c4';
-    const input = shared ? { 'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+    const input: Record<string, string> = shared ? { 'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
       'app/m.c4': 'model {}', 'shared/s.c4': 'views {}' } : { ...files, 'broken.c4': 'model {' };
     const options = shared ? ['--project', 'app'] : [];
     const args = ['--type', type, ...(name ? ['--file', name] : []), ...(folder ? ['--folder', folder] : [])];
