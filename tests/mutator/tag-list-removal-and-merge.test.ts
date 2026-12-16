@@ -223,3 +223,48 @@ describe('a no-op keeps content-bound addresses, another edit of the file invali
     expect(mutator.updateImport({ address: after }, {})).toEqual({ changedFiles: [] });
   });
 });
+
+describe('clearing a body\'s tags and metadata in one update agrees the boundaries of both removals (review w2 finding 2, US-2, ИНВ-3)', () => {
+  const spec = 'specification {\n  element service\n  deploymentNode node\n  tag a\n}\n';
+  type Owner = { name: string; text: (body: string) => string; write: (m: LikeC4Mutator) => unknown };
+  const pair = 'model {\n  x = service\n  y = service\n';
+  const OWNERS: Owner[] = [
+    { name: 'element declaration', text: (b) => `${spec}model {\n  x = service {\n${b}  }\n}\n`, write: (m) => m.updateElement('x', { tags: [], metadata: { k: null } }) },
+    { name: 'element extension', text: (b) => `${spec}${pair}  extend x {\n${b}  }\n}\n`, write: (m) => m.updateElement('x', { tags: [], metadata: { k: null } }) },
+    { name: 'relationship declaration', text: (b) => `${spec}${pair}  x -> y {\n${b}  }\n}\n`, write: (m) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: [], metadata: { k: null } }) },
+    { name: 'relationship extension', text: (b) => `${spec}${pair}  x -> y\n  extend x -> y {\n${b}  }\n}\n`, write: (m) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: [], metadata: { k: null } }) },
+    { name: 'deployment node declaration', text: (b) => `${spec}deployment {\n  n = node {\n${b}  }\n}\n`, write: (m) => m.updateDeploymentNode('n', { tags: [], metadata: { k: null } }) },
+    { name: 'deployment node extension', text: (b) => `${spec}deployment {\n  n = node\n  extend n {\n${b}  }\n}\n`, write: (m) => m.updateDeploymentNode('n', { tags: [], metadata: { k: null } }) },
+  ];
+  // Each input body, then the body the update leaves.
+  const LAYOUTS: [string, string, string][] = [
+    ['the list and the block on one line', `    #a metadata { k 'x' }\n`, ''],
+    ['the block on the next line, with trailing spaces', `    #a\n    metadata { k 'x' }  \n`, ''],
+    ['text after both on their line stays at the line\'s indentation', `    #a metadata { k 'x' } link https://x.example\n`, '    link https://x.example\n'],
+    ['the list\'s trailing comment stays on its line', `    #a // list note\n    metadata { k 'x' }\n`, '    // list note\n'],
+    ['the list\'s comment before the block becomes a line of its own', `    #a /* c */ metadata { k 'x' }\n`, '    /* c */\n'],
+    ['a block with a comment after its brace stays, emptied (ИНВ-3)', `    #a metadata { k 'x' } // block note\n`, '    metadata { } // block note\n'],
+  ];
+  const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+
+  it.each(OWNERS.flatMap((owner) => LAYOUTS.flatMap(([layout, body, left]) =>
+    (['LF', 'CRLF'] as const).map((eol) => [owner.name, layout, eol, owner, body, left] as const))))(
+    '%s: %s (%s)', async (_owner, _layout, eol, owner, body, left) => {
+      const convert = eol === 'CRLF' ? crlf : (text: string) => text;
+      const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: convert(owner.text(body)) });
+      owner.write(m);
+      const written = m.serialize()[TAG_FILE]!;
+      expect(written).toBe(convert(owner.text(left)));
+      expect(m.validate()).toEqual([]);
+      await valid(written.replace(/\r\n/g, '\n'));
+    },
+  );
+
+  it('the reads after the write have neither the tag nor the key', () => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: OWNERS[1]!.text(`    #a metadata { k 'x' }\n`) });
+    OWNERS[1]!.write(m);
+    const element = m.getElement('x')!;
+    expect(element.tags).toBeUndefined();
+    expect(element.metadata).toBeUndefined();
+  });
+});

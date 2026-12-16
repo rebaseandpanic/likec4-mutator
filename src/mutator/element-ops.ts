@@ -605,7 +605,7 @@ export function clearExtendContributionsEdits(
     edits.push(...buildStripMetadataKeysEdits(node, fullText, new Set(clear.metadataKeys), edits));
   }
   const links = clear.links ? planBodyLinkReplacement(node, fullText, indent, [], inserts) : undefined;
-  return inserts.apply(links?.(edits) ?? edits);
+  return inserts.apply(mergeAdjacentRemovals(fullText, links?.(edits) ?? edits));
 }
 
 // ---------------------------------------------------------------------------

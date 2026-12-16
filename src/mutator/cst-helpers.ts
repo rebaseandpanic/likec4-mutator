@@ -222,25 +222,72 @@ export function removePropertiesKeepingComments(source: string, properties: read
   return [...removalEditsForRanges(source, plain, { keepLineComments: true }), ...edits];
 }
 
-/** Adjacent property removals can both take the whitespace between them. */
+/**
+ * The removals of one write in one body, with their boundaries agreed:
+ * property removals that overlap only in whitespace (each took the
+ * whitespace or the line break between them) or that touch become one
+ * removal, and a merged removal that leaves its line holding only
+ * whitespace takes that whole line with its line break, as a removal of
+ * one construct alone on its lines does.  So `#a metadata { k 'x' }`, or
+ * `#a` and `metadata { k 'x' }` on lines of their own, both removed, leave
+ * no line behind.  Other edits pass unchanged.
+ */
 export function mergeAdjacentRemovals(source: string, edits: readonly TextEdit[]): TextEdit[] {
   const result: TextEdit[] = [];
+  const merged = new Set<TextEdit>();
+  const removal = (edit: TextEdit) => !edit.copies && /^[ \t]*$/.test(edit.newText);
   for (const edit of orderedTextEdits(edits)) {
     const previous = result.at(-1);
-    if (previous && previous.offset < edit.offset && edit.offset < previous.end && previous.end < edit.end &&
-      !previous.copies && !edit.copies && /^[ \t]*$/.test(previous.newText) && /^[ \t]*$/.test(edit.newText) &&
-      /^\s+$/.test(source.slice(edit.offset, previous.end))) {
-      result[result.length - 1] = {
+    if (previous && previous.offset < edit.offset && edit.offset <= previous.end && previous.end < edit.end &&
+      removal(previous) && removal(edit) && /^\s*$/.test(source.slice(edit.offset, previous.end))) {
+      const joined: TextEdit = {
         offset: previous.offset,
         end: edit.end,
         newText: previous.newText || edit.newText,
         preserveStandaloneLineComments: previous.preserveStandaloneLineComments || edit.preserveStandaloneLineComments,
       };
+      merged.delete(previous);
+      merged.add(joined);
+      result[result.length - 1] = joined;
     } else {
       result.push(edit);
     }
   }
+  for (const edit of merged) wholeLineWhenBlank(source, edit, result);
   return result;
+}
+
+/**
+ * Replace `edit` in `all` by its whole lines with the line break after them
+ * when only whitespace stays on its line.  When a comment the removal keeps
+ * is written on a new line after that line (US-2, other text was to stay),
+ * the line's text goes up to that insertion and the insertion starts the
+ * line itself instead of a new one.
+ */
+function wholeLineWhenBlank(source: string, edit: TextEdit, all: TextEdit[]): void {
+  if (edit.newText !== '') return;
+  const lineStart = lineStartOffset(source, edit.offset);
+  const newline = source.indexOf('\n', edit.end);
+  if (newline === -1 || source[edit.end - 1] === '\n') return;
+  if (!/^[ \t]*$/.test(source.slice(lineStart, edit.offset)) || !/^[ \t]*\r?$/.test(source.slice(edit.end, newline))) return;
+  const lineEnd = source[newline - 1] === '\r' ? newline - 1 : newline;
+  const others = all.filter((other) => other !== edit && (other.offset === other.end
+    ? lineStart < other.offset && other.offset <= newline
+    : other.offset <= newline && lineStart < other.end));
+  const index = all.indexOf(edit);
+  if (others.length === 0) {
+    all[index] = { ...edit, offset: lineStart, end: newline + 1 };
+    return;
+  }
+  const kept = others.length === 1 ? others[0]! : undefined;
+  const lineBreak = kept && kept.offset === kept.end && kept.offset === lineEnd ? /^\r?\n/.exec(kept.newText)?.[0] : undefined;
+  if (!kept || lineBreak === undefined) return;
+  all[index] = { ...edit, offset: lineStart, end: lineEnd };
+  all[all.indexOf(kept)] = {
+    ...kept,
+    newText: kept.newText.slice(lineBreak.length),
+    ...(kept.copies && { copies: kept.copies.map((copy) => ({ ...copy, at: copy.at - lineBreak.length })) }),
+  };
 }
 
 /**
