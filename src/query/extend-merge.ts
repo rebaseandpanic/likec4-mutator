@@ -12,6 +12,8 @@ import {
   readMetadataBlock, readMetadataGrouped, readMetadataOccurrences,
   type DeclaredMetadataMap, type MetadataMap, type MetadataScalar, type MetadataSourceMap, type MetadataValues,
 } from '../mutator/metadata-ops.js';
+import { tagNameToken } from '../mutator/tag-list.js';
+import type { CstNode } from 'langium';
 import { toSingleLine } from './likec4-text.js';
 
 /** Link as reported by the read API. */
@@ -212,13 +214,13 @@ function mergeMetadata<T>(existing: MetadataValues<T>, incoming: MetadataValues<
 function readTagGroups(body: BodyLike): string[][] {
   const groups: string[][] = [];
   for (let group = body.tags; group; group = group.prev) {
-    // The standalone parser does not resolve cross-references, so tag names
-    // are recovered from the leading-`#` CST text of each TagRef.
+    // The standalone parser does not resolve cross-references, so a tag's
+    // name is the token LikeC4 reads as it: the TagRef's name token, which a
+    // comment or a line break may part from its `#`.
     const names: string[] = [];
     for (const tagRef of group.values ?? []) {
-      const txt = tagRef?.$cstNode?.text ?? tagRef?.$refText;
-      if (typeof txt !== 'string') continue;
-      names.push(txt.startsWith('#') ? txt.slice(1) : txt);
+      const name = tagRef?.$cstNode ? tagNameToken(tagRef.$cstNode as CstNode)?.text : tagRef?.$refText?.replace(/^#/, '');
+      if (name !== undefined) names.push(name);
     }
     groups.push(names);
   }

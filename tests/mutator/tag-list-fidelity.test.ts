@@ -132,10 +132,62 @@ describe('normalization and no-op (US-4, ОСТ-2-2)', () => {
     const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: oldTagElement('# /* keep */ old') });
     m.updateElement('x', { tags: ['new'] });
     expect(m.serialize()[TAG_FILE]).toBe(oldTagElement('# /* keep */ new'));
-    // The SDK reads this tag with its comment, as 0.26.0 does (ИНВ-4); LikeC4 reads the name.
+    expect(m.getElement('x')?.tags).toEqual(['new']);
     const native = await buildLikeC4Model({ [TAG_FILE]: m.serialize()[TAG_FILE]! });
     expect(native.errors).toEqual([]);
     expect(ELEMENT.native(native)).toEqual(['new']);
+  });
+});
+
+describe('a tag written with a comment or a line break after `#` reads by its name, as LikeC4 reads it (review w2 finding 1)', () => {
+  const SPEC = 'specification {\n  element service\n  tag old\n  tag new\n  tag keep\n}\n';
+  const GAPS = [['a comment', '# /* keep */ '], ['a line break', '#\n    ']] as const;
+  /** The element `x` with `list` in its declaration, or in an `extend x` of its own file. */
+  const declared = (list: string) => ({ 'm.c4': `${SPEC}model {\n  x = service {\n    ${list}\n  }\n}\n` });
+  const extended = (list: string) => ({ 'm.c4': `${SPEC}model {\n  x = service\n}\n`, 'e.c4': `model {\n  extend x {\n    ${list}\n  }\n}\n` });
+  /** What LikeC4 reads as the tags of `x`, read without the SDK. */
+  async function likec4Tags(files: Record<string, string>) {
+    const native = await buildLikeC4Model(files);
+    expect(native.errors).toEqual([]);
+    return native.elements['x']?.tags;
+  }
+
+  it.each(GAPS)('%s: the untouched tag reads `old` in every projection, order and repeats as LikeC4 reads them', async (_, gap) => {
+    const list = `${gap}old, #keep #old`;
+    const own = LikeC4Mutator.fromFiles(declared(list)).getElement('x')!;
+    expect(own.tags).toEqual(['keep', 'old']);
+    expect(own.declared.tags).toEqual(['old', 'keep', 'old']);
+    expect(await likec4Tags(declared(list))).toEqual(['keep', 'old']);
+    const extension = LikeC4Mutator.fromFiles(extended(list)).getElement('x')!;
+    expect(extension.tags).toEqual(['keep', 'old']);
+    expect(extension.declared.tags ?? []).toEqual([]);
+    expect(extension.extendedBy.map((entry) => entry.tags)).toEqual([['old', 'keep', 'old']]);
+    expect(await likec4Tags(extended(list))).toEqual(['keep', 'old']);
+  });
+
+  it.each(GAPS)('%s: a replace renames the name token and reads the new name; the same request again writes nothing', async (_, gap) => {
+    for (const [files, file, write] of [
+      [declared(`${gap}old`), 'm.c4', (m: LikeC4Mutator) => m.updateElement('x', { tags: ['new'] })],
+      [extended(`${gap}old`), 'e.c4', (m: LikeC4Mutator) => m.updateElementExtend({ fqn: 'x', file: 'e.c4' }, { tags: ['new'] })],
+    ] as const) {
+      const m = LikeC4Mutator.fromFiles(files);
+      expect(write(m)).toEqual({ changedFiles: [file] });
+      const text = m.serialize()[file]!;
+      expect(text).toBe(files[file as keyof typeof files]!.replace(`${gap}old`, `${gap}new`));
+      expect(m.getElement('x')!.tags).toEqual(['new']);
+      expect(await likec4Tags({ ...files, ...m.serialize() })).toEqual(['new']);
+      expect(write(m)).toEqual({ changedFiles: [] });
+      expect(m.serialize()[file]).toBe(text);
+    }
+  });
+
+  it.each(GAPS)('%s: a later extension merge into the list reads the merged names', async (_, gap) => {
+    const files = extended(`${gap}old`);
+    const m = LikeC4Mutator.fromFiles(files);
+    m.addElementExtend('x', { file: 'e.c4', tags: ['new'] });
+    expect(m.serialize()['e.c4']).toBe(files['e.c4'].replace(`${gap}old`, `${gap}old #new`));
+    expect(m.getElement('x')!.tags).toEqual(['old', 'new']);
+    expect(await likec4Tags({ ...files, ...m.serialize() })).toEqual(['old', 'new']);
   });
 });
 

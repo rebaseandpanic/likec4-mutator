@@ -65,10 +65,8 @@ export function tagListPositions(fullText: string, tags: TagListNode): TagListLa
     const positions = (node.values ?? []).flatMap((value): TagPosition[] => {
       if (!value.$cstNode) return [];
       const { offset, end } = value.$cstNode;
-      // `#` and the name are separate tokens, a comment may stand between them: the name is the last visible token.
-      const leaves = [...CstUtils.flattenCst(value.$cstNode as CstNode)].filter((leaf) => !leaf.hidden);
-      const name = leaves.at(-1);
-      if (!name || name.text.startsWith('#')) throw new Error('Internal error: a tag without its name token');
+      const name = tagNameToken(value.$cstNode as CstNode);
+      if (!name) throw new Error('Internal error: a tag without its name token');
       return [{ range: { offset, end }, nameOffset: name.offset, name: name.text, index: index++, group }];
     });
     return { positions, ...(comma && { comma: { offset: comma.offset, end: comma.end } }) };
@@ -81,6 +79,17 @@ export function tagListPositions(fullText: string, tags: TagListNode): TagListLa
     ...(semicolon && { semicolon: { offset: semicolon.offset, end: semicolon.end } }),
     reading: [...groups].reverse().flatMap((group) => group.positions),
   };
+}
+
+/**
+ * The token of a tag reference that LikeC4 reads as the tag's name.  `#` and
+ * the name are separate tokens and a comment or a line break may stand
+ * between them: the name is the last visible token.
+ * Undefined when the reference has no name token (a recovered `#`).
+ */
+export function tagNameToken(tagRef: CstNode): CstNode | undefined {
+  const name = [...CstUtils.flattenCst(tagRef)].filter((leaf) => !leaf.hidden).at(-1);
+  return name && !name.text.startsWith('#') ? name : undefined;
 }
 
 function requireCst(node: TagListNode): CstNode {
