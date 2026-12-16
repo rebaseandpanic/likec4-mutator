@@ -95,6 +95,68 @@ describe.each([false, true])('removeBlock dependencies, bound = %s', bound => {
     ]);
   });
 
+  it('checks an implicit parent of a short instance reference in a deployment view (row 21)', async () => {
+    const source = spec + 'model { app = service }\ndeployment { zone prod }\n'
+      + 'deployment { extend prod { inst = instanceOf app } }\nviews { deployment view d { include inst } }';
+    expect(refused(await open(source, bound), 'deployment')).toEqual([
+      site('extend-node-target', 4, 21), site('predicate-item', 5, 37, { view: 'd' }),
+    ]);
+  });
+
+  it('distinguishes ambiguous child paths from declarations outside the cut (rows 21 and 23)', async () => {
+    const model = 'model { app = service { api = service } }\nmodel { extend app { api = service } }\n'
+      + 'model { client = service client -> app.api }\n';
+    const deployment = 'deployment { zone prod { zone vm } }\ndeployment { extend prod { zone vm } }\n'
+      + 'deployment { zone dev }\ndeployment { prod.vm -> dev }\n';
+    const m = await open(spec + model + deployment, bound);
+    for (const index of [0, 1]) {
+      expect(refused(m, 'model', index)).toContainEqual(site('relationship-endpoint', 4, 36));
+      expect(refused(m, 'deployment', index)).toContainEqual(site('deployment-relationship-endpoint', 8, 14));
+    }
+    const unrelated = await open(spec + model + deployment + 'deployment { zone spare }\n', bound);
+    unrelated.removeBlock('deployment', { file, index: 4 });
+    expect(unrelated.serialize()[file]).toBe(spec + model + deployment);
+  });
+
+  it('protects a unique child of a duplicated deployment parent only for relevant cuts (row 21)', async () => {
+    const source = spec + 'deployment { zone prod { zone vm } }\ndeployment { zone prod }\n'
+      + 'deployment { zone dev }\ndeployment { vm -> dev }\n';
+    const m = await open(source + 'deployment { zone spare }\n', bound);
+    expect(refused(m, 'deployment', 1)).toContainEqual(site('deployment-relationship-endpoint', 5, 14));
+    m.removeBlock('deployment', { file, index: 4 });
+    expect(m.serialize()[file]).toBe(source);
+  });
+
+  it('skips a strict extension of duplicated elements outside the selected block (row 23)', async () => {
+    const source = spec + 'model { a = service }\nmodel { a = service }\nmodel { extend a { #active } }\n';
+    const m = await open(source + 'model { spare = service }\ndeployment { zone unused }\n', bound);
+    m.removeBlock('model', { file, index: 3 });
+    m.removeBlock('deployment', first);
+    expect(m.serialize()[file]).toBe(source);
+  });
+
+  it('keeps logical dependencies without unique global or view declarations (row 21)', async () => {
+    const style = 'global { style s * { color red } }\n';
+    const view = 'views { view base { include * } }\n';
+    const source = spec + style + style + view + view + 'model { a = service }\n'
+      + 'views {\n  global style s\n  view v {\n    global style s\n    include a with { navigateTo base }\n  }\n}';
+    const m = await open(source, bound);
+    for (const index of [0, 1]) {
+      expect(refused(m, 'global', index)).toEqual([
+        site('global-reference', 8, 16, { viewsBlock: { file, index: 2 } }),
+        site('global-reference', 10, 18, { view: 'v' }),
+      ]);
+      expect(refused(m, 'views', index)).toEqual([site('navigate-to', 11, 33, { view: 'v' })]);
+    }
+  });
+
+  it('does not promote an incompatible view type to an ambiguous extends target (row 21)', async () => {
+    const kept = 'views { view child extends base { include * } }\n';
+    const m = await open(spec + 'views { dynamic view base { include * } }\n' + kept, bound);
+    m.removeBlock('views', first);
+    expect(m.serialize()[file]).toBe(spec + kept);
+  });
+
   it('protects extended views and navigation targets (row 21)', async () => {
     const source = spec + 'model { a = service }\nviews { view base { include * } }\n'
       + 'views {\n  view v extends base {\n    include a with { navigateTo base }\n  }\n}';
@@ -131,6 +193,25 @@ describe.each([false, true])('removeBlock dependencies, bound = %s', bound => {
     const unknown = await open(spec + a + 'model { extend a { #active } }\n', bound, { [other]: a });
     expect(refused(unknown, 'model')).toEqual([site('extend-element-target', 3, 16)]);
   });
+});
+
+it('keeps the second receiver of an extension with an imported endpoint (row 20)', async () => {
+  const head = "import remote from 'provider'\n" + spec + 'model { a = service }\n';
+  const edge = 'model { a -> remote }\n';
+  const ext = 'model { extend a -> remote { #active } }\n';
+  const files = { [file]: head + edge + edge + ext, 'provider/p.c4': spec + 'model { remote = service }' };
+  const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files,
+    configs: { ...config, 'provider/.likec4rc': '{name:"provider"}' } });
+  const m = workspace.bind('app');
+  m.removeBlock('model', { file, index: 1 });
+  expect(m.serialize()).toEqual({ ...files, [file]: head + edge + ext });
+});
+
+it('reports an extension that loses its provable endpoint only after removal (row 20)', async () => {
+  const source = spec + 'model { a = service a -> b }\nmodel { b = service }\nmodel { extend a -> b { #active } }\n';
+  const refs = refused(await open(source, false), 'model');
+  expect(refs).toContainEqual(site('unprovable-extend-match', 4, 9));
+  expect(refs).toContainEqual(site('extend-relationship-endpoint', 4, 16));
 });
 
 it('lists named uses, typed colors and exact import tokens despite duplicate declarations (row 22)', async () => {
