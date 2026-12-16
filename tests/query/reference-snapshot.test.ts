@@ -941,6 +941,20 @@ describe('references that start resolving (lc4m-15.86 row 8)', () => {
     expect(found).toMatchObject({ file: 'm.c4', role: 'relationship target', text: 'ghost', offset: kept });
   });
 
+  it('does not pair an unresolved extends target with an of target at the same offset', () => {
+    const source = SPEC + 'model { ghost = service } views { view child extends ghost { include * } }';
+    const before = snapshot(parse({ 'm.c4': source }));
+    const after = snapshot(parse({ 'm.c4': source.replace('extends', 'of     ') }));
+    const [old] = recordsOf(before, 'view extends', 'ghost');
+    expect(old!.target).toBeUndefined();
+    expect(after.records.filter(r => r.offset === old!.offset)).toMatchObject([
+      { text: 'ghost', target: { key: 'element:ghost' } },
+    ]);
+    const unchanged: CarryReferenceLocation = location => location;
+    expect(changedContributionReference(before, after, unchanged, () => true, unchanged, { newlyResolved: true }))
+      .toBeUndefined();
+  });
+
   it('pairs equal targets at shifted sites in one file, respecting the protected site', async () => {
     // Two other children keep the short name ambiguous outside the second scope.
     const header = '// shifted\n';
