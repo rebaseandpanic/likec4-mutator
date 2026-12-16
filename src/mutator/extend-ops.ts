@@ -63,26 +63,46 @@ export function checkAuthoredRelationshipPosition(value: unknown): void {
   }
 }
 
+/**
+ * How an authored extension is selected.  `usable: false` (a read, never a
+ * write) takes the block from a file with syntax errors as the parser
+ * recovered it (lc4m-15.79 ИНВ-10, D6).
+ */
+export interface AuthoredExtendSelection {
+  usable?: boolean;
+}
+
+/** The syntax errors of `doc` as related constructs, 1-based; an error past the text is placed after its last character. */
+export function syntaxDiagnostics(file: string, doc: ParsedDocument): RelatedConstruct[] {
+  const lines = doc.fullText.split(/\r\n|\r|\n/);
+  return doc.errors.map(({ line, column }): RelatedConstruct => ({
+    file,
+    line: line > 0 ? line : lines.length,
+    column: column > 0 ? column : lines.at(-1)!.length + 1,
+    construct: 'syntax-diagnostic',
+  }));
+}
+
 /** Check the extension's file independently of the permissions on its owner. */
 export function authoredExtendDocument(
   address: ExtendAddress,
   documents: ReadonlyMap<string, ParsedDocument>,
   editable: ReadonlySet<string> | undefined,
   prefix: string,
+  selection: AuthoredExtendSelection = {},
 ): ParsedDocument {
   const { file } = address;
   const field = extendField(prefix, 'file');
   if (!documents.has(file)) checkFile(file, documents.keys(), field);
   const doc = documents.get(file)!;
+  if (selection.usable === false) {
+    if (editable && !editable.has(file)) {
+      throw new InvalidWriteError(field, "'" + file + "' is outside the selected project's editable sources");
+    }
+    return doc;
+  }
   if (doc.errors.length > 0) {
-    const lines = doc.fullText.split(/\r\n|\r|\n/);
-    const related = doc.errors.map(({ line, column }): RelatedConstruct => ({
-      file,
-      line: line > 0 ? line : lines.length,
-      column: column > 0 ? column : lines.at(-1)!.length + 1,
-      construct: 'syntax-diagnostic',
-    }));
-    throw new AuthoredExtendError(field, 'unusable-extend-file', 'the selected extension file has syntax errors', related);
+    throw new AuthoredExtendError(field, 'unusable-extend-file', 'the selected extension file has syntax errors', syntaxDiagnostics(file, doc));
   }
   const imbalance = checkBraceBalance(doc.fullText);
   if (imbalance !== null) {
@@ -160,10 +180,11 @@ export function selectAuthoredElementExtend(
   address: ExtendAddress,
   ownerField: string,
   prefix: string,
+  selection: AuthoredExtendSelection = {},
 ): SelectedAuthoredExtend<ExtendBlockRef> {
   checkReferenceForm(fqn, ownerField);
   checkExtendAddress(address, prefix);
-  const doc = authoredExtendDocument(address, documents, editable, prefix);
+  const doc = authoredExtendDocument(address, documents, editable, prefix, selection);
   const blocks = workspace.extendBlocks(fqn);
   if (!workspace.declarationName(fqn)) {
     throw new AuthoredExtendError(ownerField, 'indeterminate-extend-set', 'expected one local declaration for ' + JSON.stringify(fqn),

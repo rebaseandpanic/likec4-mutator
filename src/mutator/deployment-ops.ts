@@ -21,7 +21,7 @@ import type { TextInput } from './text-values.js';
 import { blockInsertEdit, chooseBlockPlacement, type BlockPlacement } from './block-placement.js';
 import { getNodeIndent } from './indent.js';
 import { BodyInsertions } from './body-layout.js';
-import { authoredExtendDocument, authoredExtendLocations, checkExtendAddress, selectAuthoredExtend, type SelectedAuthoredExtend } from './extend-ops.js';
+import { authoredExtendDocument, authoredExtendLocations, checkExtendAddress, selectAuthoredExtend, type AuthoredExtendSelection, type SelectedAuthoredExtend } from './extend-ops.js';
 import type { BodyOwnerNode, CstNodeLike } from './cst-helpers.js';
 import type { DeclarationForm, ElementStyle, RelationshipStyle } from './codegen.js';
 import type { RelationshipStylePatch } from './style-ops.js';
@@ -532,6 +532,8 @@ export function checkSelectorForm(selector: DeploymentRelationshipSelector): voi
  *
  * @param relations - Every deployment relationship of the index
  * @param reported  - The relationships as listed by the reads
+ * @param writes    - Whether the caller writes: an addressed file must then
+ *   also be editable (a read takes a read-only file, lc4m-15.79 D6)
  * @throws {InvalidWriteError} on `source` when no relationship matches, or
  *   several do (naming them)
  */
@@ -542,6 +544,7 @@ export function selectDeploymentRelationship(
   fileKey: (file: string) => string,
   files: Iterable<string>,
   editable: (file: string) => boolean,
+  writes = true,
 ): { relation: DeploymentRelationRef; info: DeploymentRelationshipInfo } {
   const matches = reported.filter((info) => {
     if (selector.kind !== undefined && info.kind !== selector.kind) return false;
@@ -559,7 +562,7 @@ export function selectDeploymentRelationship(
       throw new InvalidWriteError('address.file', 'expected a file below the workspace root');
     }
     const documents = [...files].filter(file => fileKey(file) === key);
-    if (documents.length !== 1 || !editable(documents[0]!)) {
+    if (documents.length !== 1 || (writes && !editable(documents[0]!))) {
       throw new InvalidWriteError('address.file', `file ${JSON.stringify(selector.address.file)} must identify one loaded editable document`);
     }
     const addressed = matches.filter(info => info.file === documents[0])[selector.address.occurrence - 1];
@@ -696,10 +699,11 @@ export function selectAuthoredDeploymentExtend(
   address: ExtendAddress,
   ownerField: string,
   prefix: string,
+  selection: AuthoredExtendSelection = {},
 ): SelectedAuthoredExtend<DeploymentExtendRef> {
   checkReferenceForm(node, ownerField);
   checkExtendAddress(address, prefix);
-  const doc = authoredExtendDocument(address, documents, editable, prefix);
+  const doc = authoredExtendDocument(address, documents, editable, prefix, selection);
   const blocks = index.extendBlocks(node);
   const owners = index.declarations(node);
   if (owners.length !== 1 || owners[0]?.type !== 'node' || resolver.resolveStrictText(node) !== node) {

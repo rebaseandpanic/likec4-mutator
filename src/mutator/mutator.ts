@@ -61,7 +61,7 @@ import { buildFqnIndex, forEachElementDeclaration, readStrictFqnRef, resolveFqnR
 import { isSameHierarchy } from '@likec4/core/utils';
 import type { LikeC4StyleDefaults } from '@likec4/core/styles';
 import { projectStyleDefaults } from '../query/style-read.js';
-import { GrammarUtils, type CstNode } from 'langium';
+import { AstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import { kindPlaces, type KindPlace } from '../query/kind-places.js';
 import { readKindSpec } from '../query/kind-specs.js';
 import {
@@ -74,7 +74,8 @@ import {
   type ExtendRelationBlockRef,
   type ResolvedRelation,
 } from '../query/workspace-index.js';
-import { buildRemovalEdit, collectLeaves, composeEdits, removalEditsForRanges, type CstNodeLike } from './cst-helpers.js';
+import { buildRemovalEdit, collectLeaves, composeEdits, removalEditsForRanges, type BodyOwnerNode, type CstNodeLike } from './cst-helpers.js';
+import { relationKind } from '../query/relation-node.js';
 import {
   carryRewrittenReference,
   declarationText,
@@ -97,6 +98,12 @@ import { removeIndent } from '../query/likec4-text.js';
 import { workspaceKey } from '../workspace/paths.js';
 import { effectiveMetadataSource, readContribution, readDeclared, type Decorations } from '../query/extend-merge.js';
 import type {
+  MetadataOwner,
+  MetadataOwnerKey,
+  MetadataSubject,
+  MetadataSubjectChange,
+  MetadataSubjectEntry,
+  SourceRange,
   DeploymentEndpoint,
   DeploymentInstanceInfo,
   DeploymentNodeInfo,
@@ -398,6 +405,7 @@ import {
   selectAuthoredExtend,
   authoredExtendLocations,
   selectAuthoredElementExtend,
+  syntaxDiagnostics,
   type AddElementExtendOpts,
   type AddRelationshipExtendOpts,
   type ExtendContributions,
@@ -447,6 +455,8 @@ import {
   isInRelationExpression,
   projectReferenceError,
   type ViewRuleText,
+  MetadataOccurrenceError,
+  withFieldPrefix,
 } from './write-checks.js';
 import type {
   GlobalRuleItemAddress,
@@ -3170,14 +3180,26 @@ export class LikeC4Mutator {
     return { changedFiles: this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'source', undefined, { removed: [{ file, range }] }) };
   }
 
-  private selectElementExtension(selector: ElementExtendSelector) {
+  /**
+   * The authored element extension `selector` addresses.  A read
+   * (`writes: false`) also takes it from a read-only file or one with syntax
+   * errors (lc4m-15.79 D6).
+   */
+  private selectElementExtension(selector: ElementExtendSelector, writes = true) {
     checkExtendAddress(selector, '');
-    return selectAuthoredElementExtend(this.workspace, this.documents, this.editableFiles, selector.fqn, selector, 'fqn', '');
+    return selectAuthoredElementExtend(this.workspace, this.documents, writes ? this.editableFiles : undefined, selector.fqn, selector, 'fqn', '',
+      { usable: writes });
   }
 
-  private selectRelationshipExtension(selector: RelationshipExtendSelector) {
+  /**
+   * The authored relationship extension `selector` addresses, with the
+   * relationships it applies to.  A read (`writes: false`) also takes it from
+   * a read-only file or one with syntax errors and needs no `shared` consent
+   * (lc4m-15.79 D6).
+   */
+  private selectRelationshipExtension(selector: RelationshipExtendSelector, writes = true) {
     checkRelationshipExtendSelector(selector);
-    const doc = authoredExtendDocument(selector, this.documents, this.editableFiles, '');
+    const doc = authoredExtendDocument(selector, this.documents, writes ? this.editableFiles : undefined, '', { usable: writes });
     const relationship = this.selectRelationship(selector);
     const index = this.authoredRelationshipIndex();
     const found = index.extensions(relationship.file, relationship.relation.node as object, selector.file);
@@ -3206,11 +3228,11 @@ export class LikeC4Mutator {
       throw new AuthoredExtendError('source', 'indeterminate-extend-set',
         'the effective recipients do not agree with the proven physical relationships', effectiveRecipients);
     }
-    if (effectiveRecipients.length > 1 && selector.shared !== true) {
+    if (writes && effectiveRecipients.length > 1 && selector.shared !== true) {
       throw new InvalidWriteError('shared', 'the selected extension contributes to several relationships. Pass shared: true to edit it',
         provenRecipients);
     }
-    return selection;
+    return { ...selection, recipients: recipients.members };
   }
 
   private writeAuthoredExtendPatch(
@@ -8358,9 +8380,10 @@ export class LikeC4Mutator {
     return { removedRelationships: [{ source, target, ...(title !== undefined && { title }) }] };
   }
 
-  private selectDeploymentRelationship(selector: DeploymentRelationshipSelector) {
+  /** The deployment relationship `selector` addresses; a read (`writes: false`) also takes an address in a read-only file (D6). */
+  private selectDeploymentRelationship(selector: DeploymentRelationshipSelector, writes = true) {
     return selectDeploymentRelationship(this.deployments.relations(), this.listDeploymentRelationships(), selector,
-      this.workspace.fileKey, this.documents.keys(), file => this.editableFiles?.has(file) ?? true);
+      this.workspace.fileKey, this.documents.keys(), file => this.editableFiles?.has(file) ?? true, writes);
   }
 
   /**
@@ -8427,9 +8450,11 @@ export class LikeC4Mutator {
     return this.writeAuthoredExtendPatch(this.deploymentExtendPlacement(selector.node, selector, 'node', ''), patch);
   }
 
-  private deploymentExtendPlacement(node: string, address: ExtendAddress, ownerField: string, prefix: string) {
+  /** The authored deployment node extension at `address`; a read (`writes: false`) as for {@link selectElementExtension}. */
+  private deploymentExtendPlacement(node: string, address: ExtendAddress, ownerField: string, prefix: string, writes = true) {
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    return selectAuthoredDeploymentExtend(this.deployments, resolver, this.documents, this.editableFiles, node, address, ownerField, prefix);
+    return selectAuthoredDeploymentExtend(this.deployments, resolver, this.documents, writes ? this.editableFiles : undefined,
+      node, address, ownerField, prefix, { usable: writes });
   }
 
   private stagedDeploymentExtend(
@@ -8760,6 +8785,225 @@ export class LikeC4Mutator {
       return { file, doc: this.document(file) };
     });
     return selectRelationship(documents, selector, this.workspace);
+  }
+
+  /**
+   * The body whose metadata blocks `owner` selects, its file and the
+   * owner's subjects (lc4m-15.79 ИНВ-10, ИНВ-7; D6): step 3 of the validation
+   * order, and in mode `write` step 4.  The selection is that of the owner's
+   * existing update; its refusals come under `owner.<key>` (the field itself
+   * for a scalar selector).  Mode `write` adds that update's editability
+   * checks, the `shared` consent and the refusal of a file with syntax
+   * errors; mode `read` applies none of them.
+   *
+   * @param owner - An owner whose shape `checkMetadataOwnerShape` accepted
+   * @throws {MetadataOccurrenceError} `owner-not-found` on `owner.<key>` when
+   *   the element has no local declaration; `unusable-file` on `owner` for a
+   *   non-extension body in a file with syntax errors (write only)
+   * @throws {InvalidWriteError} the selection's own refusals, prefixed
+   */
+  private resolveMetadataOwner(owner: MetadataOwner, mode: 'read' | 'write'): ResolvedMetadataOwner {
+    const key = Object.keys(owner)[0] as MetadataOwnerKey;
+    try {
+      return this.selectMetadataOwner(owner, key, mode === 'write');
+    } catch (error) {
+      if (error instanceof MetadataOccurrenceError || !(error instanceof InvalidWriteError)) throw error;
+      throw withFieldPrefix(error, 'owner.' + key, key === 'element' || key === 'deploymentNode' || key === 'deploymentInstance');
+    }
+  }
+
+  private selectMetadataOwner(owner: MetadataOwner, key: MetadataOwnerKey, writes: boolean): ResolvedMetadataOwner {
+    switch (key) {
+      case 'element': {
+        const fqn = owner.element!;
+        const site = this.elementSubjectSite(fqn);
+        if (!site) throw new MetadataOccurrenceError('owner.element', 'owner-not-found', `no local declaration of '${fqn}' in the loaded files`);
+        if (writes) this.requireWritableOwnerFile(site.file, 'fqn');
+        return { file: site.file, body: site.node as BodyOwnerNode, subjects: [site] };
+      }
+      case 'elementExtend': {
+        const selector = owner.elementExtend!;
+        const selected = this.selectElementExtension(selector, writes);
+        const site = this.elementSubjectSite(selector.fqn);
+        if (!site) throw new Error(`Internal error: the extended element '${selector.fqn}' has no declaration`);
+        return { file: selected.address.file, body: selected.block.node as BodyOwnerNode, subjects: [site] };
+      }
+      case 'relationship': {
+        const selector = owner.relationship!;
+        const { file, relation } = this.selectRelationship(selector);
+        if (writes) this.requireWritableOwnerFile(file, selector.position === undefined ? 'source' : 'position');
+        const identity = relationIdentity(relation);
+        const site: MetadataSubjectSite = {
+          type: 'relationship', file, node: relation.node as MetadataSubjectNode,
+          identity: relationshipSubjectIdentity(identity.sourceFqn, identity.targetFqn, identity.isBidirectional, identity.kind, identity.title),
+        };
+        return { file, body: relation.node as BodyOwnerNode, subjects: [site] };
+      }
+      case 'relationshipExtend': {
+        const selected = this.selectRelationshipExtension(owner.relationshipExtend!, writes);
+        const subjects = selected.recipients.map((member): MetadataSubjectSite => ({
+          type: 'relationship', file: member.file, node: member.node as MetadataSubjectNode,
+          identity: relationshipSubjectIdentity(member.source?.fqn ?? member.sourceText, member.target?.fqn ?? member.targetText,
+            member.node.isBidirectional === true, relationKind(member.node), relationTitle(member.node)),
+        }));
+        return { file: selected.address.file, body: selected.block.node as BodyOwnerNode, subjects };
+      }
+      case 'deploymentNode':
+      case 'deploymentInstance': {
+        const id = (key === 'deploymentNode' ? owner.deploymentNode : owner.deploymentInstance)!;
+        const declaration = key === 'deploymentNode' ? nodeDeclaration(this.deployments, id, 'id') : instanceDeclaration(this.deployments, id, 'id');
+        const { file } = declaration;
+        if (file === undefined) throw new Error(`Internal error: declaration of '${id}' has no file name`);
+        if (writes) this.requireWritableOwnerFile(file, 'id');
+        const site: MetadataSubjectSite = { type: key, file, node: declaration.node as MetadataSubjectNode, identity: { type: key, id } };
+        return { file, body: declaration.node as BodyOwnerNode, subjects: [site] };
+      }
+      case 'deploymentExtend': {
+        const selector = owner.deploymentExtend!;
+        const selected = this.deploymentExtendPlacement(selector.node, selector, 'node', '', writes);
+        const [declaration] = this.deployments.declarations(selector.node);
+        if (declaration?.file === undefined) throw new Error(`Internal error: the extended node '${selector.node}' has no declaration`);
+        const site: MetadataSubjectSite = {
+          type: 'deploymentNode', file: declaration.file, node: declaration.node as MetadataSubjectNode,
+          identity: { type: 'deploymentNode', id: selector.node },
+        };
+        return { file: selected.address.file, body: selected.block.node as BodyOwnerNode, subjects: [site] };
+      }
+      case 'deploymentRelationship': {
+        const { relation, info } = this.selectDeploymentRelationship(owner.deploymentRelationship!, writes);
+        const { file } = relation;
+        if (file === undefined) throw new Error('Internal error: a deployment relationship without a file name');
+        if (writes) this.requireWritableOwnerFile(file, 'source');
+        const site: MetadataSubjectSite = { type: 'deploymentRelationship', file, node: relation.node as MetadataSubjectNode, identity: deploymentRelationshipIdentity(info) };
+        return { file, body: relation.node as BodyOwnerNode, subjects: [site] };
+      }
+    }
+  }
+
+  /** The declaration of element `fqn` its existing metadata update edits: in the first file holding it, in load order. */
+  private elementSubjectSite(fqn: string): MetadataSubjectSite | undefined {
+    const file = this.findFileContaining(fqn);
+    const node = file === null ? undefined : buildFqnIndex(this.document(file).ast).get(fqn)?.node;
+    if (file === null || !node) return undefined;
+    return { type: 'element', file, node: node as MetadataSubjectNode, identity: { type: 'element', fqn } };
+  }
+
+  /** The write checks of a non-extension owner's file: editable, then free of syntax errors (ИНВ-10). */
+  private requireWritableOwnerFile(file: string, field: string): void {
+    this.requireEditable(file, field);
+    const doc = this.document(file);
+    if (doc.errors.length > 0) {
+      throw new MetadataOccurrenceError('owner', 'unusable-file', `'${file}' has syntax errors`, syntaxDiagnostics(file, doc));
+    }
+    const imbalance = checkBraceBalance(doc.fullText);
+    if (imbalance !== null) throw new MetadataOccurrenceError('owner', 'unusable-file', `'${file}' has syntax errors: ${imbalance}`);
+  }
+
+  /**
+   * Each subject with its effective metadata in the current state, ordered
+   * by file (load order), then position (lc4m-15.79 ИНВ-7, D12).
+   */
+  private metadataSubjects(sites: readonly MetadataSubjectSite[]): MetadataSubjectReport[] {
+    return this.orderedSubjects(sites.map(site => ({ site, entry: this.metadataSubjectEntry(site) })));
+  }
+
+  /**
+   * The subjects of `before` after a write: each declaration is found again
+   * at its start offset carried through the applied edits, its range taken
+   * from the new parse, and read as before (lc4m-15.79 ИНВ-7, US-9, D12).
+   * Never refuses.
+   *
+   * @param before  - The subjects read before the write
+   * @param sources - The texts the write was applied to, by file
+   * @param applied - The edits the write applied, by file
+   */
+  private subjectChanges(
+    before: readonly MetadataSubjectReport[],
+    sources: ReadonlyMap<string, string>,
+    applied: ReadonlyMap<string, readonly TextEdit[]>,
+  ): MetadataSubjectChange[] {
+    const after = before.map(({ site, entry }) => {
+      const source = sources.get(site.file);
+      const edits = applied.get(site.file);
+      const written = source === undefined || edits === undefined ? [] : withLineEnding(edits, lineEndingOf(source));
+      const start = site.node.$cstNode?.offset ?? entry.sourceRange.offset;
+      const offset = carriedOffset(start, written);
+      const doc = this.document(site.file);
+      const node = findDeclarationAt(doc.ast, site.node.$type, offset);
+      const identity = subjectIdentity(entry);
+      const report: MetadataSubjectReport = node
+        ? { site: { ...site, node, identity }, entry: this.metadataSubjectEntry({ ...site, node, identity }) }
+        : {
+          site,
+          entry: {
+            ...identity, file: site.file, present: false, metadata: {},
+            sourceRange: textRange(doc.fullText, offset, carriedOffset(entry.sourceRange.end, written)),
+          } as MetadataSubjectEntry,
+        };
+      return { report, before: entry.metadata };
+    });
+    const order = new Map(this.orderedSubjects(after.map(item => item.report)).map((report, index) => [report, index]));
+    return after
+      .sort((a, b) => order.get(a.report)! - order.get(b.report)!)
+      .map(({ report: { entry }, before: previous }) => {
+        const { metadata, ...subject } = entry;
+        return { ...subject, before: previous, after: metadata, changed: !sameMetadata(previous, metadata) } as MetadataSubjectChange;
+      });
+  }
+
+  /** `reports` ordered by file in load order, then declaration offset. */
+  private orderedSubjects(reports: readonly MetadataSubjectReport[]): MetadataSubjectReport[] {
+    const files = [...this.documents.keys()];
+    return [...reports].sort((a, b) =>
+      files.indexOf(a.entry.file) - files.indexOf(b.entry.file) || a.entry.sourceRange.offset - b.entry.sourceRange.offset);
+  }
+
+  /**
+   * The subject declared by `site.node`, with whether the SDK model has it
+   * and its effective metadata as the existing read of its type returns it;
+   * `site.identity` stands for the identity when that read does not report
+   * the subject (ИНВ-7).
+   */
+  private metadataSubjectEntry(site: MetadataSubjectSite): MetadataSubjectEntry {
+    const { file, node, identity } = site;
+    const sourceRange = toSourceRange(node.$cstNode);
+    const absent = { ...identity, file, sourceRange, present: false, metadata: {} } as MetadataSubjectEntry;
+    switch (site.type) {
+      case 'element': {
+        let fqn: string | undefined;
+        forEachElementDeclaration(this.document(file).ast, (declared, id) => {
+          if (declared === (node as object)) fqn = id;
+        });
+        const info = fqn === undefined ? null : this.getElement(fqn);
+        if (fqn === undefined || !info) return absent;
+        return { type: 'element', fqn, file, sourceRange, present: true, metadata: info.metadata ?? {} };
+      }
+      case 'relationship': {
+        const bidirectional = (node as { isBidirectional?: boolean }).isBidirectional === true;
+        const info = this.queries.get(file)?.getRelationships().find(candidate =>
+          candidate.sourceRange.offset === sourceRange.offset && candidate.sourceRange.end === sourceRange.end &&
+          candidate.bidirectional === bidirectional);
+        if (!info) return absent;
+        return {
+          ...relationshipSubjectIdentity(info.sourceFqn, info.targetFqn, info.bidirectional, info.kind, info.title),
+          file, sourceRange, present: true, metadata: info.metadata ?? {},
+        };
+      }
+      case 'deploymentNode':
+      case 'deploymentInstance': {
+        const id = this.deployments.ids().find(candidate =>
+          this.deployments.declarations(candidate).some(declaration => declaration.file === file && declaration.node === (node as object)));
+        if (id === undefined) return absent;
+        const info = site.type === 'deploymentNode' ? this.getDeploymentNode(id) : this.getDeploymentInstance(id);
+        return { type: site.type, id, file, sourceRange, present: info !== null, metadata: info?.metadata ?? {} };
+      }
+      case 'deploymentRelationship': {
+        const info = this.listDeploymentRelationships().find(candidate =>
+          candidate.file === file && candidate.sourceRange.offset === sourceRange.offset);
+        if (!info) return absent;
+        return { ...deploymentRelationshipIdentity(info), file, sourceRange, present: true, metadata: info.metadata ?? {} };
+      }
+    }
   }
 
   /**
@@ -10821,6 +11065,93 @@ function carryLocations(copies: ReadonlyMap<string, readonly SourceCopy[]>, uniq
     const range = carryReferenceRange(old.range, candidates);
     return range && { file: old.file, range };
   };
+}
+
+/** A subject's declaration node, as the subject report finds it again by type and offset. */
+interface MetadataSubjectNode {
+  $type: string;
+  $cstNode?: { offset: number; end: number; range?: { start?: { line?: number; character?: number } } };
+}
+
+/** A subject's identity: a {@link MetadataSubject} without its declaration. */
+type MetadataSubjectIdentity = MetadataSubject extends infer S ? S extends MetadataSubject ? Omit<S, 'file' | 'sourceRange'> : never : never;
+
+/** A subject of a metadata owner at its declaration (lc4m-15.79 ИНВ-7, D12). */
+interface MetadataSubjectSite {
+  type: MetadataSubject['type'];
+  file: string;
+  node: MetadataSubjectNode;
+  /** The identity reported when the existing read of the type does not report the subject */
+  identity: MetadataSubjectIdentity;
+}
+
+/** A subject with what the report says of it in one state. */
+interface MetadataSubjectReport {
+  site: MetadataSubjectSite;
+  entry: MetadataSubjectEntry;
+}
+
+/** The body a metadata owner selects (lc4m-15.79 ИНВ-10). */
+interface ResolvedMetadataOwner {
+  file: string;
+  body: BodyOwnerNode;
+  subjects: MetadataSubjectSite[];
+}
+
+function relationshipSubjectIdentity(
+  sourceFqn: string, targetFqn: string, bidirectional: boolean, kind: string | undefined, title: string | undefined,
+): MetadataSubjectIdentity {
+  return {
+    type: 'relationship', sourceFqn, targetFqn, bidirectional,
+    ...(kind !== undefined && { kind }), ...(title !== undefined && title !== '' && { title }),
+  };
+}
+
+function deploymentRelationshipIdentity(info: DeploymentRelationshipInfo): MetadataSubjectIdentity {
+  const { source, target, bidirectional, kind, title } = info;
+  return { type: 'deploymentRelationship', source, target, bidirectional, ...(kind !== undefined && { kind }), ...(title !== undefined && { title }) };
+}
+
+function subjectIdentity(entry: MetadataSubjectEntry): MetadataSubjectIdentity {
+  const { file: _file, sourceRange: _range, present: _present, metadata: _metadata, ...identity } = entry;
+  return identity as MetadataSubjectIdentity;
+}
+
+/** `offset` of the original text in the text `edits` produce; an edit ending at or before it shifts it. */
+function carriedOffset(offset: number, edits: readonly TextEdit[]): number {
+  let carried = offset;
+  for (const edit of edits) {
+    if (edit.end <= offset) carried += edit.newText.length - (edit.end - edit.offset);
+  }
+  return carried;
+}
+
+/** The AST node of type `type` whose source starts at `offset`. */
+function findDeclarationAt(ast: unknown, type: string, offset: number): MetadataSubjectNode | undefined {
+  return AstUtils.streamAst(ast as AstNode).find(node => node.$type === type && node.$cstNode?.offset === offset) as MetadataSubjectNode | undefined;
+}
+
+/** The source range `[offset, end)` of `text`, with its 0-based line and column. */
+function textRange(text: string, offset: number, end: number): SourceRange {
+  const before = text.slice(0, offset);
+  const breaks = before.match(/\r\n|\r|\n/g) ?? [];
+  const lineStart = before.search(/[^\r\n]*$/);
+  return { offset, end, line: breaks.length, column: offset - lineStart };
+}
+
+/** Whether two effective metadata maps are equal: key sets, JSON types and array items in order (ИНВ-7). */
+function sameMetadata(a: MetadataMap, b: MetadataMap): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(key => {
+    if (!Object.hasOwn(b, key)) return false;
+    const left = a[key]!;
+    const right = b[key]!;
+    if (Array.isArray(left) || Array.isArray(right)) {
+      return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, i) => item === right[i]);
+    }
+    return left === right;
+  });
 }
 
 /** Append `edits` to the group of `file` (empty lists are ignored). */

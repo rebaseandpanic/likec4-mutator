@@ -1,5 +1,9 @@
 import type { DeclaredMetadataMap, MetadataMap } from '../mutator/metadata-ops.js';
 import type { ElementStyle, RelationshipStyle } from '../mutator/codegen.js';
+import type { DeploymentExtendSelector, DeploymentRelationshipSelector } from '../mutator/deployment-ops.js';
+import type { ElementExtendSelector } from '../mutator/extend-ops.js';
+import type { RelationshipExtendSelector, RelationshipSelector } from '../mutator/relationship-selector.js';
+import type { TextInput } from '../mutator/text-values.js';
 import type { LinkedTarget } from './deployment-resolver.js';
 import type { SourceAddress } from '../workspace/source-address.js';
 
@@ -1296,4 +1300,199 @@ export type ViewFlowPartMoveResult = ViewFlowRemovalResult;
 export interface ViewStepWriteResult extends ViewFlowRemovalResult {
   /** Pre-write paths of the `par` blocks removed because the write left them empty */
   removedParallelBlocks: number[][];
+}
+
+// ---------------------------------------------------------------------------
+// Metadata occurrences (lc4m-15.79)
+// ---------------------------------------------------------------------------
+
+/**
+ * The selector each key of a {@link MetadataOwner} takes: the selector of
+ * that construct's existing update (lc4m-15.79 Public operations, ИНВ-10).
+ */
+export interface MetadataOwnerSelectors {
+  /** FQN of the element: the declaration in the first file holding it, in load order */
+  element: string;
+  /** One authored extension of an element; only that block's own body */
+  elementExtend: ElementExtendSelector;
+  /** One model relationship */
+  relationship: RelationshipSelector;
+  /** One authored relationship extension; `shared` is the write's consent for several recipients */
+  relationshipExtend: RelationshipExtendSelector;
+  /** Deployment ID of the node */
+  deploymentNode: string;
+  /** One authored deployment node extension; only that block's own body */
+  deploymentExtend: DeploymentExtendSelector;
+  /** Deployment ID of the instance */
+  deploymentInstance: string;
+  /** One deployment relationship */
+  deploymentRelationship: DeploymentRelationshipSelector;
+}
+
+/** A key of a {@link MetadataOwner}. */
+export type MetadataOwnerKey = keyof MetadataOwnerSelectors;
+
+/**
+ * The construct whose metadata blocks a metadata occurrence read or write
+ * works on: an object with exactly one key of {@link MetadataOwnerSelectors}
+ * (lc4m-15.79 Public operations, ИНВ-10).
+ */
+export type MetadataOwner = {
+  [K in MetadataOwnerKey]: { [P in K]: MetadataOwnerSelectors[K] } & { [P in Exclude<MetadataOwnerKey, K>]?: never };
+}[MetadataOwnerKey];
+
+/**
+ * How a metadata occurrence write lays out its value (lc4m-15.79 US-6, US-8):
+ * `preserve` keeps the selected attribute's form, `array` writes one array
+ * literal, `repeat` writes one attribute per value.
+ */
+export type MetadataGrouping = 'preserve' | 'array' | 'repeat';
+
+/** One attribute of a metadata block: its key and its 1-based occurrence among the attributes with that key (lc4m-15.79 US-8). */
+export interface MetadataAttributeAnchor {
+  key: string;
+  occurrence: number;
+}
+
+/** Where an `insert` places its attributes: exactly one of `before` and `after` (lc4m-15.79 US-8). */
+export type MetadataInsertPosition =
+  | { before: MetadataAttributeAnchor; after?: never }
+  | { after: MetadataAttributeAnchor; before?: never };
+
+/** A value a metadata occurrence write supplies: one text or Boolean, or a non-empty list of them (lc4m-15.79 US-6). */
+export type MetadataOccurrenceValue = TextInput | boolean | Array<TextInput | boolean>;
+
+/**
+ * One edit of a metadata occurrence write (lc4m-15.79 US-6, US-7, US-8,
+ * Public operations): `set` replaces, `remove` deletes, `insert` adds
+ * attributes of `key` in the 1-based metadata block `block` of the owner.
+ */
+export type MetadataOccurrenceEdit =
+  | {
+    action: 'set';
+    block: number;
+    key: string;
+    /** 1-based occurrence of the key in the block; without it, every occurrence as one group */
+    occurrence?: number;
+    value: MetadataOccurrenceValue;
+    /** Default `preserve` */
+    grouping?: MetadataGrouping;
+    position?: never;
+  }
+  | {
+    action: 'remove';
+    block: number;
+    key: string;
+    /** 1-based occurrence of the key in the block; without it, every occurrence */
+    occurrence?: number;
+    value?: never;
+    grouping?: never;
+    position?: never;
+  }
+  | {
+    action: 'insert';
+    block: number;
+    key: string;
+    occurrence?: never;
+    value: MetadataOccurrenceValue;
+    /** Default `preserve` */
+    grouping?: MetadataGrouping;
+    /** Default: the end of the block */
+    position?: MetadataInsertPosition;
+  };
+
+/** The written form of a metadata value (lc4m-15.79 US-5, US-6). */
+export type MetadataValueForm = 'text' | 'boolean' | 'array';
+
+/** One attribute of a metadata block as written (lc4m-15.79 US-5). */
+export interface MetadataSourceAttribute {
+  key: string;
+  /** 1-based occurrence among the attributes with this key in the same block */
+  occurrence: number;
+  /** The attribute, from its key to its value or separator */
+  sourceRange: SourceRange;
+  /**
+   * The declared value: text as in {@link ElementDecorations.metadata}
+   * (escapes decoded, whitespace not normalized), a Boolean or the items of
+   * an array; absent when the parser recovered the attribute without a value
+   */
+  value?: string | boolean | string[];
+  /** The value's written form; absent with `value` */
+  form?: MetadataValueForm;
+}
+
+/** One metadata block of an owner's own body (lc4m-15.79 US-5). */
+export interface MetadataSourceBlock {
+  /** 1-based number among the metadata blocks of the body, in source order */
+  block: number;
+  file: string;
+  sourceRange: SourceRange;
+  /** Whether LikeC4 reads the block: only the first block of a body */
+  read: boolean;
+  /** Attributes in source order */
+  attributes: MetadataSourceAttribute[];
+}
+
+/** Where a metadata subject is declared, in the text the report describes (lc4m-15.79 ИНВ-7, D12). */
+export interface MetadataSubjectDeclaration {
+  file: string;
+  sourceRange: SourceRange;
+}
+
+/**
+ * A construct whose effective metadata an owner's blocks contribute to,
+ * identified as the existing read of its type identifies it, plus its
+ * declaration (lc4m-15.79 ИНВ-7, D12).
+ */
+export type MetadataSubject = MetadataSubjectDeclaration & (
+  | { type: 'element'; fqn: string }
+  | { type: 'relationship'; sourceFqn: string; targetFqn: string; bidirectional: boolean; kind?: string; title?: string }
+  | { type: 'deploymentNode'; id: string }
+  | { type: 'deploymentInstance'; id: string }
+  | {
+    type: 'deploymentRelationship';
+    source: DeploymentEndpoint;
+    target: DeploymentEndpoint;
+    bidirectional: boolean;
+    kind?: string;
+    title?: string;
+  }
+);
+
+/** A subject with its effective metadata, as a read reports it (lc4m-15.79 ИНВ-7, US-5). */
+export type MetadataSubjectEntry = MetadataSubject & {
+  /** Whether the SDK model has the subject */
+  present: boolean;
+  /** Effective metadata as the existing read returns it; empty when absent or without metadata */
+  metadata: MetadataMap;
+};
+
+/** A subject's effective metadata before and after a write (lc4m-15.79 ИНВ-7, US-9). */
+export type MetadataSubjectChange = MetadataSubject & {
+  /** Whether the SDK model has the subject */
+  present: boolean;
+  before: MetadataMap;
+  after: MetadataMap;
+  /** Whether `before` and `after` differ: key sets, JSON types, array items in order */
+  changed: boolean;
+};
+
+/** Result of `getMetadataSource` (lc4m-15.79 US-5). */
+export interface MetadataSourceInfo {
+  /** One entry per subject of the owner, ordered by file, then position */
+  subjects: MetadataSubjectEntry[];
+  /** The metadata blocks of the owner's own body, in source order */
+  blocks: MetadataSourceBlock[];
+}
+
+/** Result of `editMetadataOccurrence` (lc4m-15.79 US-9). */
+export interface MetadataOccurrenceResult {
+  /** Files whose text changed; empty for a no-op */
+  changedFiles: string[];
+  /** The edited block's number */
+  block: number;
+  /** Whether LikeC4 reads the edited block */
+  blockRead: boolean;
+  /** One entry per subject of the owner, ordered by file, then position */
+  subjects: MetadataSubjectChange[];
 }

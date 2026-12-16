@@ -102,7 +102,56 @@ export interface RelatedConstruct {
     | 'import-item' | 'unrecovered'
     | 'deployment-path' | 'extend-block' | 'where-condition' | 'relationship'
     | 'kind-declaration' | 'tag-declaration' | 'color-declaration'
-    | 'color-reference' | 'icon-color-reference' | 'syntax-diagnostic' | 'project-reference';
+    | 'color-reference' | 'icon-color-reference' | 'syntax-diagnostic' | 'project-reference'
+    | 'metadata-block' | 'metadata-attribute';
+}
+
+/**
+ * Stable reasons of a {@link MetadataOccurrenceError} (lc4m-15.79 ИНВ-8,
+ * Errors).
+ */
+export type MetadataOccurrenceReason =
+  | 'invalid-owner' | 'owner-not-found' | 'unusable-file' | 'invalid-edit'
+  | 'block-out-of-range' | 'key-not-found' | 'occurrence-out-of-range' | 'position-not-found'
+  | 'grouping-required' | 'not-representable';
+
+/**
+ * A refusal of a metadata occurrence read or write with a stable machine
+ * `reason` (lc4m-15.79 ИНВ-8).  `field` is relative to the operation input
+ * (`owner`, `owner.<key>`, `edit.block`, `edit.value[1]`, ...); refusals
+ * that name candidate blocks or attributes list them as related constructs.
+ */
+export class MetadataOccurrenceError extends InvalidWriteError {
+  constructor(
+    field: string,
+    readonly reason: MetadataOccurrenceReason,
+    detail: string,
+    related?: readonly RelatedConstruct[],
+  ) {
+    super(field, detail, related);
+    this.name = 'MetadataOccurrenceError';
+  }
+}
+
+/**
+ * The same refusal under `prefix`: every field becomes `prefix.<field>`,
+ * or `prefix` itself with `scalar` (a selector that is one string).  The
+ * copy keeps the class, `reason`, `detail`, `related`, `candidates`,
+ * `cause` and every other own property of `error` (lc4m-15.79 D6).
+ */
+export function withFieldPrefix<E extends InvalidWriteError>(error: E, prefix: string, scalar = false): E {
+  const field = scalar || error.field === '' ? prefix : prefix + '.' + error.field;
+  const copy = Object.create(Object.getPrototypeOf(error) as object, Object.getOwnPropertyDescriptors(error)) as E;
+  Object.defineProperty(copy, 'field', { value: field, enumerable: true, writable: true, configurable: true });
+  const message = `Invalid ${field}: ${error.detail}`;
+  Object.defineProperty(copy, 'message', { value: message, enumerable: false, writable: true, configurable: true });
+  const head = `${error.name}: ${error.message}`;
+  if (typeof error.stack === 'string' && error.stack.startsWith(head)) {
+    Object.defineProperty(copy, 'stack', {
+      value: `${error.name}: ${message}${error.stack.slice(head.length)}`, enumerable: false, writable: true, configurable: true,
+    });
+  }
+  return copy;
 }
 
 /**
