@@ -217,6 +217,7 @@ import {
   placementContainer,
   relationEndpointInSubtree,
   selectAuthoredDeploymentExtend,
+  authoredDeploymentExtendBlock,
   selectDeploymentRelationship,
   singleDeclaration,
   selectExtendBlock,
@@ -405,6 +406,9 @@ import {
   selectAuthoredExtend,
   authoredExtendLocations,
   selectAuthoredElementExtend,
+  authoredElementExtendBlock,
+  selectAuthoredExtendBlock,
+  type AuthoredExtendBlock,
   syntaxDiagnostics,
   type AddElementExtendOpts,
   type AddRelationshipExtendOpts,
@@ -3180,23 +3184,31 @@ export class LikeC4Mutator {
     return { changedFiles: this.applyAuthoredExtendEdits(new Map([[file, edits]]), 'source', undefined, { removed: [{ file, range }] }) };
   }
 
-  /**
-   * The authored element extension `selector` addresses.  A read
-   * (`writes: false`) also takes it from a read-only file or one with syntax
-   * errors (lc4m-15.79 D6).
-   */
-  private selectElementExtension(selector: ElementExtendSelector, writes = true) {
+  private selectElementExtension(selector: ElementExtendSelector) {
     checkExtendAddress(selector, '');
-    return selectAuthoredElementExtend(this.workspace, this.documents, writes ? this.editableFiles : undefined, selector.fqn, selector, 'fqn', '',
-      { usable: writes });
+    return selectAuthoredElementExtend(this.workspace, this.documents, this.editableFiles, selector.fqn, selector, 'fqn', '');
+  }
+
+  /**
+   * The authored element extension `selector` addresses, as a read selects
+   * it: also in a read-only file or one with syntax errors, without the
+   * body's insertion points (lc4m-15.79 D6).
+   */
+  private readElementExtension(selector: ElementExtendSelector) {
+    checkExtendAddress(selector, '');
+    return authoredElementExtendBlock(this.workspace, this.documents, undefined, selector.fqn, selector, 'fqn', '', { usable: false });
   }
 
   /**
    * The authored relationship extension `selector` addresses, with the
    * relationships it applies to.  A read (`writes: false`) also takes it from
-   * a read-only file or one with syntax errors and needs no `shared` consent
-   * (lc4m-15.79 D6).
+   * a read-only file or one with syntax errors, without the body's insertion
+   * points, and needs no `shared` consent (lc4m-15.79 D6).
    */
+  private selectRelationshipExtension(selector: RelationshipExtendSelector, writes?: true):
+    SelectedAuthoredExtend<AuthoredRelationshipMember> & { recipients: readonly AuthoredRelationshipMember[] };
+  private selectRelationshipExtension(selector: RelationshipExtendSelector, writes: false):
+    AuthoredExtendBlock<AuthoredRelationshipMember> & { recipients: readonly AuthoredRelationshipMember[] };
   private selectRelationshipExtension(selector: RelationshipExtendSelector, writes = true) {
     checkRelationshipExtendSelector(selector);
     const doc = authoredExtendDocument(selector, this.documents, writes ? this.editableFiles : undefined, '', { usable: writes });
@@ -3211,7 +3223,9 @@ export class LikeC4Mutator {
       throw new AuthoredExtendError('source', 'no-applicable-extend', 'no authored extension applies to the selected relationship in ' + JSON.stringify(selector.file),
         [{ ...positionOf(relationship), construct: 'relationship' }]);
     }
-    const selection = selectAuthoredExtend(found.members, selector, doc, 'source', '');
+    const selection = writes
+      ? selectAuthoredExtend(found.members, selector, doc, 'source', '')
+      : selectAuthoredExtendBlock(found.members, selector, doc, 'source', '');
     const recipients = index.recipients(selector.file, selection.block.node);
     if (!recipients.complete) {
       throw new AuthoredExtendError('source', 'indeterminate-extend-set', 'the set of relationships receiving this extension cannot be established', recipients.related);
@@ -8451,10 +8465,15 @@ export class LikeC4Mutator {
   }
 
   /** The authored deployment node extension at `address`; a read (`writes: false`) as for {@link selectElementExtension}. */
-  private deploymentExtendPlacement(node: string, address: ExtendAddress, ownerField: string, prefix: string, writes = true) {
+  private deploymentExtendPlacement(node: string, address: ExtendAddress, ownerField: string, prefix: string) {
     const resolver = new DeploymentResolver(this.deployments, this.workspace);
-    return selectAuthoredDeploymentExtend(this.deployments, resolver, this.documents, writes ? this.editableFiles : undefined,
-      node, address, ownerField, prefix, { usable: writes });
+    return selectAuthoredDeploymentExtend(this.deployments, resolver, this.documents, this.editableFiles, node, address, ownerField, prefix);
+  }
+
+  /** The authored deployment node extension at `address`, as a read selects it (see {@link readElementExtension}). */
+  private readDeploymentExtend(node: string, address: ExtendAddress, ownerField: string, prefix: string) {
+    const resolver = new DeploymentResolver(this.deployments, this.workspace);
+    return authoredDeploymentExtendBlock(this.deployments, resolver, this.documents, undefined, node, address, ownerField, prefix, { usable: false });
   }
 
   private stagedDeploymentExtend(
@@ -8823,7 +8842,7 @@ export class LikeC4Mutator {
       }
       case 'elementExtend': {
         const selector = owner.elementExtend!;
-        const selected = this.selectElementExtension(selector, writes);
+        const selected = writes ? this.selectElementExtension(selector) : this.readElementExtension(selector);
         const site = this.elementSubjectSite(selector.fqn);
         if (!site) throw new Error(`Internal error: the extended element '${selector.fqn}' has no declaration`);
         return { file: selected.address.file, body: selected.block.node as BodyOwnerNode, subjects: [site] };
@@ -8840,7 +8859,9 @@ export class LikeC4Mutator {
         return { file, body: relation.node as BodyOwnerNode, subjects: [site] };
       }
       case 'relationshipExtend': {
-        const selected = this.selectRelationshipExtension(owner.relationshipExtend!, writes);
+        const selected = writes
+          ? this.selectRelationshipExtension(owner.relationshipExtend!)
+          : this.selectRelationshipExtension(owner.relationshipExtend!, false);
         const subjects = selected.recipients.map((member): MetadataSubjectSite => ({
           type: 'relationship', file: member.file, node: member.node as MetadataSubjectNode,
           identity: relationshipSubjectIdentity(member.source?.fqn ?? member.sourceText, member.target?.fqn ?? member.targetText,
@@ -8860,7 +8881,9 @@ export class LikeC4Mutator {
       }
       case 'deploymentExtend': {
         const selector = owner.deploymentExtend!;
-        const selected = this.deploymentExtendPlacement(selector.node, selector, 'node', '', writes);
+        const selected = writes
+          ? this.deploymentExtendPlacement(selector.node, selector, 'node', '')
+          : this.readDeploymentExtend(selector.node, selector, 'node', '');
         const [declaration] = this.deployments.declarations(selector.node);
         if (declaration?.file === undefined) throw new Error(`Internal error: the extended node '${selector.node}' has no declaration`);
         const site: MetadataSubjectSite = {

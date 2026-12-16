@@ -119,10 +119,15 @@ interface ExtendCandidate {
   node: { $cstNode?: Parameters<typeof toSourceRange>[0] };
 }
 
-export interface SelectedAuthoredExtend<Block> {
+/** One authored extension block, as a read selects it (lc4m-15.79 D6). */
+export interface AuthoredExtendBlock<Block> {
   block: Block;
   address: AuthoredExtendAddress;
   doc: ParsedDocument;
+}
+
+/** One authored extension block with the insertion points of its body, as a write selects it. */
+export interface SelectedAuthoredExtend<Block> extends AuthoredExtendBlock<Block> {
   inserts: BodyInsertions;
 }
 
@@ -135,7 +140,7 @@ export function authoredExtendLocations(blocks: readonly ExtendCandidate[]): Rel
   });
 }
 
-/** Resolve an ordinal only after the caller proved the candidates of its chosen identity. */
+/** Resolve an ordinal only after the caller proved the candidates of its chosen identity; with the body's insertion points. */
 export function selectAuthoredExtend<Block extends ExtendCandidate>(
   blocks: readonly Block[],
   address: ExtendAddress,
@@ -143,6 +148,27 @@ export function selectAuthoredExtend<Block extends ExtendCandidate>(
   identityField: string,
   prefix: string,
 ): SelectedAuthoredExtend<Block> {
+  return withInsertions(selectAuthoredExtendBlock(blocks, address, doc, identityField, prefix));
+}
+
+/** The insertion points of a selected block's body; a write only, the body must have its closing brace. */
+export function withInsertions<Block extends ExtendCandidate>(selected: AuthoredExtendBlock<Block>): SelectedAuthoredExtend<Block> {
+  const node = selected.block.node as BodyOwnerNode;
+  const { fullText } = selected.doc;
+  return { ...selected, inserts: BodyInsertions.forBody(node, fullText, getNodeIndent(node, fullText)) };
+}
+
+/**
+ * {@link selectAuthoredExtend} without the insertion points: a read takes a
+ * body the parser recovered without its closing brace (lc4m-15.79 D6).
+ */
+export function selectAuthoredExtendBlock<Block extends ExtendCandidate>(
+  blocks: readonly Block[],
+  address: ExtendAddress,
+  doc: ParsedDocument,
+  identityField: string,
+  prefix: string,
+): AuthoredExtendBlock<Block> {
   const { file, occurrence } = address;
   const candidates = blocks.filter(block => block.file === file);
   if (candidates.length === 0) {
@@ -163,12 +189,7 @@ export function selectAuthoredExtend<Block extends ExtendCandidate>(
     throw new AuthoredExtendError(identityField, 'indeterminate-extend-set', 'the selected extension has no identifiable authored body',
       authoredExtendLocations([selected.block]));
   }
-  return {
-    block: selected.block,
-    address: selected.address,
-    doc,
-    inserts: BodyInsertions.forBody(node, doc.fullText, getNodeIndent(node, doc.fullText)),
-  };
+  return { block: selected.block, address: selected.address, doc };
 }
 
 /** Select the block of one uniquely declared local element. */
@@ -180,8 +201,24 @@ export function selectAuthoredElementExtend(
   address: ExtendAddress,
   ownerField: string,
   prefix: string,
-  selection: AuthoredExtendSelection = {},
 ): SelectedAuthoredExtend<ExtendBlockRef> {
+  return withInsertions(authoredElementExtendBlock(workspace, documents, editable, fqn, address, ownerField, prefix));
+}
+
+/**
+ * {@link selectAuthoredElementExtend} without the insertion points; with
+ * `usable: false` (a read) also in a file with syntax errors (D6).
+ */
+export function authoredElementExtendBlock(
+  workspace: WorkspaceIndex,
+  documents: ReadonlyMap<string, ParsedDocument>,
+  editable: ReadonlySet<string> | undefined,
+  fqn: string,
+  address: ExtendAddress,
+  ownerField: string,
+  prefix: string,
+  selection: AuthoredExtendSelection = {},
+): AuthoredExtendBlock<ExtendBlockRef> {
   checkReferenceForm(fqn, ownerField);
   checkExtendAddress(address, prefix);
   const doc = authoredExtendDocument(address, documents, editable, prefix, selection);
@@ -190,7 +227,7 @@ export function selectAuthoredElementExtend(
     throw new AuthoredExtendError(ownerField, 'indeterminate-extend-set', 'expected one local declaration for ' + JSON.stringify(fqn),
       authoredExtendLocations(blocks.filter(block => block.file === address.file)));
   }
-  return selectAuthoredExtend(blocks, address, doc, ownerField, prefix);
+  return selectAuthoredExtendBlock(blocks, address, doc, ownerField, prefix);
 }
 
 /** What an `extend` block contributes. */

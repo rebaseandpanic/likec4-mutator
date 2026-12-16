@@ -21,7 +21,10 @@ import type { TextInput } from './text-values.js';
 import { blockInsertEdit, chooseBlockPlacement, type BlockPlacement } from './block-placement.js';
 import { getNodeIndent } from './indent.js';
 import { BodyInsertions } from './body-layout.js';
-import { authoredExtendDocument, authoredExtendLocations, checkExtendAddress, selectAuthoredExtend, type AuthoredExtendSelection, type SelectedAuthoredExtend } from './extend-ops.js';
+import {
+  authoredExtendDocument, authoredExtendLocations, checkExtendAddress, selectAuthoredExtendBlock, withInsertions,
+  type AuthoredExtendBlock, type AuthoredExtendSelection, type SelectedAuthoredExtend,
+} from './extend-ops.js';
 import type { BodyOwnerNode, CstNodeLike } from './cst-helpers.js';
 import type { DeclarationForm, ElementStyle, RelationshipStyle } from './codegen.js';
 import type { RelationshipStylePatch } from './style-ops.js';
@@ -699,8 +702,25 @@ export function selectAuthoredDeploymentExtend(
   address: ExtendAddress,
   ownerField: string,
   prefix: string,
-  selection: AuthoredExtendSelection = {},
 ): SelectedAuthoredExtend<DeploymentExtendRef> {
+  return withInsertions(authoredDeploymentExtendBlock(index, resolver, documents, editable, node, address, ownerField, prefix));
+}
+
+/**
+ * {@link selectAuthoredDeploymentExtend} without the insertion points; with
+ * `usable: false` (a read) also in a file with syntax errors (lc4m-15.79 D6).
+ */
+export function authoredDeploymentExtendBlock(
+  index: DeploymentIndex,
+  resolver: DeploymentResolver,
+  documents: ReadonlyMap<string, ParsedDocument>,
+  editable: ReadonlySet<string> | undefined,
+  node: string,
+  address: ExtendAddress,
+  ownerField: string,
+  prefix: string,
+  selection: AuthoredExtendSelection = {},
+): AuthoredExtendBlock<DeploymentExtendRef> {
   checkReferenceForm(node, ownerField);
   checkExtendAddress(address, prefix);
   const doc = authoredExtendDocument(address, documents, editable, prefix, selection);
@@ -710,7 +730,7 @@ export function selectAuthoredDeploymentExtend(
     throw new AuthoredExtendError(ownerField, 'indeterminate-extend-set', 'expected one declared deployment node for ' + JSON.stringify(node),
       authoredExtendLocations(blocks.filter(block => block.file === address.file)));
   }
-  return selectAuthoredExtend(blocks, address, doc, ownerField, prefix);
+  return selectAuthoredExtendBlock(blocks, address, doc, ownerField, prefix);
 }
 
 /** Ids of the nodes and instances declared directly in the body of the `extend` block `block`. */
