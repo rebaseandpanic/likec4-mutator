@@ -51,10 +51,13 @@ it('rejects parent, extension, nested and conflicting file selectors (row 36)', 
   for (const write of [
     () => m.addElement('a', { ...fresh, block }),
     () => m.addElement('a', { ...fresh, block, extend }),
+    () => m.addElement(null, { ...fresh, block, extend }),
     () => m.addRelationship('a', 'b', undefined, { placement: 'nested', block }),
     () => m.addRelationship('a', 'b', undefined, { extend, block }),
     () => m.moveElement('b', { parent: 'a', block }),
     () => m.moveElement('b', { parent: 'a', extend, block }),
+    () => m.moveElement('b', { parent: 'a', extend: { file, occurrence: 9 }, block }),
+    () => m.moveElement('b', { parent: null, extend, block }),
     () => m.addElement(null, { ...fresh, ...conflict }),
     () => m.addRelationship('a', 'b', undefined, conflict),
     () => m.moveElement('a', { parent: null, ...conflict }),
@@ -62,6 +65,31 @@ it('rejects parent, extension, nested and conflicting file selectors (row 36)', 
 });
 
 describe('top-level moves (row 37)', () => {
+  it('does not reappend the first sibling within its own block', () => {
+    const input = { [file]: spec + 'model {\n  a = service\n  // next\n  b = service\n}\n' };
+    const m = LikeC4Mutator.fromFiles(input);
+    expect(m.moveElement('a', { parent: null, block: first })).toEqual({ fqn: 'a', changedFiles: [] });
+    expect(m.serialize()).toEqual(input);
+  });
+
+  it('allows an editable view to follow a lifted element while protecting its original binding on capture', async () => {
+    const path = 'app/m.c4';
+    const source = spec + 'model { app = service { api = service } }\nviews { view v { include api } }\n';
+    const input = { [path]: source };
+    const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: input,
+      configs: { 'app/.likec4rc': '{name:"app"}' } })).bind('app');
+    const block = { file: path, index: 0 };
+    const offset = source.lastIndexOf('api');
+    expect(await linkedCatalogueReferences(input)).toMatchObject([{ target: { model: 'app.api' } }]);
+    expect(() => m.addElement(null, { name: 'api', kind: 'service', block })).toThrow(expect.objectContaining({
+      field: 'name', related: [{ file: path, project: 'app', line: 3, column: 26, construct: 'project-reference',
+        range: { offset, end: offset + 3, line: 2, column: 25 } }],
+    }));
+    expect(m.serialize()).toEqual(input);
+    expect(m.moveElement('app.api', { parent: null, block })).toEqual({ fqn: 'api', changedFiles: [path] });
+    expect(await linkedCatalogueReferences(m.serialize())).toMatchObject([{ text: 'api', target: { model: 'api' } }]);
+  });
+
   it('moves comments and preserves linked uses, with a no-op only at the exact destination', async () => {
     const uses = 'deployment { zone prod { x = instanceOf a } }\n';
     const original = spec + 'model {\n  // own\n  a = service // tail\n}\n' + b + uses;
@@ -95,9 +123,23 @@ const paths = [
 ] as const;
 
 describe('model destination fields (row 38)', () => {
-  // Inputs are grammar checked before rendering. A damaged file reaches the
-  // same parse boundary as a syntax error introduced by a generated edit.
+  it.each([[{ block }, 'block'], [{ block, file }, 'file']] as const)(
+    'attributes generated link damage and a failed reference rewrite to %s', (opts, field) => {
+      const links = [{ url: '/*x*/' }];
+      const clean = LikeC4Mutator.fromFiles(files);
+      refused(clean, field, () => clean.addElement(null, { ...fresh, ...opts, links }));
+      refused(clean, field, () => clean.addRelationship('a', 'b', undefined, { ...opts, links }));
+      const moving = LikeC4Mutator.fromFiles({ [file]: spec + 'model {}\nmodel {}\n',
+        'from.c4': 'model { a = service { api = service } }\n',
+        'uses.c4': 'deployment { zone prod { x = instanceOf a.api } }\n§' });
+      refused(moving, field, () => moving.moveElement('a.api', { parent: null, ...opts }));
+    },
+  );
+
   it.each(paths)('distinguishes bad index and destination syntax for %s', (op, write) => {
+    const open = LikeC4Mutator.fromFiles({ [file]: spec + a + 'model {\n  b = service\n' });
+    refused(open, 'block', () => write(open, { block }));
+    refused(open, 'file', () => write(open, { block, file }));
     const m = LikeC4Mutator.fromFiles({ [file]: files[file] + 'views {' });
     refused(m, 'block', () => write(m, { block }));
     refused(m, 'file', () => write(m, { block, file }));
