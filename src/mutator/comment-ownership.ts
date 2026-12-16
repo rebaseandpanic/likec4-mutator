@@ -28,7 +28,7 @@
  * places the kept comments by the three cases of US-2.  Explicit removals of
  * whole constructs keep their own rule (`ownedRemovalEdits`).
  */
-import { commentRanges } from '../parser/grammar.js';
+import { commentRanges, multiLineTokenRanges } from '../parser/grammar.js';
 import { lineEndOffset, lineIndentOf, lineStartOffset } from './cst-helpers.js';
 import { lineEndingOf, type LineEnding, type SourceCopy, type TextEdit } from './text-edit.js';
 import type { TextRange } from './write-checks.js';
@@ -232,8 +232,11 @@ export function propertyRemovalEdits(
   fullText: string, removals: readonly PropertyRemoval[], fixed: readonly TextRange[] = [],
 ): TextEdit[] {
   const eol = lineEndingOf(fullText);
-  return lineGroups(fullText, removalSpans(fullText, removals))
-    .flatMap((group) => groupEdits(fullText, group, fixed, eol));
+  const groups = lineGroups(fullText, removalSpans(fullText, removals));
+  const opaque = groups.some((group) => group.some((span) => span.kept.length > 0))
+    ? [...multiLineTokenRanges(fullText), ...commentRanges(fullText), ...fixed]
+    : [];
+  return groups.flatMap((group) => groupEdits(fullText, group, fixed, opaque, eol));
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +372,23 @@ function lineGroups(text: string, spans: readonly RemovalSpan[]): RemovalSpan[][
   return groups;
 }
 
-function groupEdits(text: string, group: readonly RemovalSpan[], fixed: readonly TextRange[], eol: LineEnding): TextEdit[] {
+/**
+ * The end of the line holding `offset`, past every multi-line token, block
+ * comment or fixed range that holds its line break: text inserted there
+ * lands outside them.
+ */
+function lineEndOutside(text: string, offset: number, opaque: readonly TextRange[]): number {
+  let at = lineEndOffset(text, offset);
+  for (;;) {
+    const inside = opaque.find((range) => range.offset < at && range.end > at);
+    if (!inside) return at;
+    at = lineEndOffset(text, inside.end);
+  }
+}
+
+function groupEdits(
+  text: string, group: readonly RemovalSpan[], fixed: readonly TextRange[], opaque: readonly TextRange[], eol: LineEnding,
+): TextEdit[] {
   const kept = group.flatMap((span) => span.kept);
   if (kept.length === 0) {
     return group.map((span) => group.length === 1 ? cutConstruct(text, span.offset, span.end, fixed) : cutPart(text, span.offset, span.end, fixed));
@@ -377,7 +396,7 @@ function groupEdits(text: string, group: readonly RemovalSpan[], fixed: readonly
   const first = group[0]!;
   const last = group.at(-1)!;
   const lineStart = lineStartOffset(text, first.offset);
-  const lineEnd = lineEndOffset(text, last.end);
+  const lineEnd = lineEndOutside(text, last.end, opaque);
   const indent = lineIndentOf(text, lineStart);
   const { open, close } = last.enclosing;
   const edits = group.slice(0, -1).map((span) => cutPart(text, span.offset, span.end, fixed));
