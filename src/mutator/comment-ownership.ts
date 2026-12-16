@@ -270,6 +270,9 @@ function ownerInsideBlock(
 function positionOwner(
   text: string, comments: readonly TextRange[], positions: readonly TextRange[], comment: TextRange,
 ): number | 'container' {
+  // A comment inside a position (`# /* note */ name`) goes with it.
+  const inside = positions.findIndex((position) => position.offset <= comment.offset && comment.end <= position.end);
+  if (inside !== -1) return inside;
   const next = positions.findIndex((position) => position.offset >= comment.end);
   if (next === -1) return 'container';
   if (onOneLine(text, comment.end, positions[next]!.offset)) return next;

@@ -9,18 +9,18 @@
  * order: that is the reading order of the list's positions.  Comments belong
  * to positions or to the list (ИНВ-9, `tagListCommentOwners`); groups own none.
  */
-import { GrammarUtils, type CstNode } from 'langium';
+import { CstUtils, GrammarUtils, type CstNode } from 'langium';
 import { propertyRemovalEdits, type PropertyRemoval, type TagListComments, type TagListNode } from './comment-ownership.js';
 import { lineIndentOf, ownLineIndent } from './cst-helpers.js';
 import { formatTag } from './codegen.js';
 import type { TextEdit } from './text-edit.js';
 import type { TextRange } from './write-checks.js';
 
-/** One written tag: its token (`#` and the name, which a line break may separate) and its name. */
+/** One written tag: `#` and the name, which whitespace or a comment may separate, and its name. */
 export interface TagPosition {
-  /** The `TagRef` token. */
+  /** The `TagRef`, from `#` to the end of the name. */
   readonly range: TextRange;
-  /** Start of the name inside the token, after `#` and any whitespace. */
+  /** Start of the name token, after `#` and any whitespace or comment. */
   readonly nameOffset: number;
   /** The name as written, without `#`. */
   readonly name: string;
@@ -65,8 +65,11 @@ export function tagListPositions(fullText: string, tags: TagListNode): TagListLa
     const positions = (node.values ?? []).flatMap((value): TagPosition[] => {
       if (!value.$cstNode) return [];
       const { offset, end } = value.$cstNode;
-      const nameOffset = offset + /^#\s*/.exec(fullText.slice(offset, end))![0].length;
-      return [{ range: { offset, end }, nameOffset, name: fullText.slice(nameOffset, end), index: index++, group }];
+      // `#` and the name are separate tokens, a comment may stand between them: the name is the last visible token.
+      const leaves = [...CstUtils.flattenCst(value.$cstNode as CstNode)].filter((leaf) => !leaf.hidden);
+      const name = leaves.at(-1);
+      if (!name || name.text.startsWith('#')) throw new Error('Internal error: a tag without its name token');
+      return [{ range: { offset, end }, nameOffset: name.offset, name: name.text, index: index++, group }];
     });
     return { positions, ...(comma && { comma: { offset: comma.offset, end: comma.end } }) };
   });
