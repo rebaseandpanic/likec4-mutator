@@ -20,6 +20,14 @@ the selected project's editable files as an overlay for a matching workspace.
 An I/O error during publication can leave some files already written.
 [Destination flags](cli.md#apply) · [Overlay example](cli.md#apply-a-configured-overlay)
 
+## Addresses after a write
+
+Writes keep the written form of what they leave — metadata separators and comments, the trailing comments of removed properties, tag commas and comments ([what writes keep](write-behavior.md#what-existing-writes-keep)) — so an edited file's layout differs from the 0.26.0 output. An address is valid for the text it was read from:
+
+- An address that names a source position — a relationship `position`, an extension `occurrence` counted after a layout change, a line and column — can name another construct after a write that changed its file. Read every address of an affected file again from the current text; an address computed from a 0.26.0 result is no exception.
+- An address bound to a file's content — an import or icon `fingerprint`, a live source `revision` — changes whenever any part of that file's text changes, even when its coordinates do not move. An old one stays valid only when the whole file text is unchanged: a full no-op, such as a tag list that already reads in the requested order with nothing else written to that file, keeps it valid where 0.26.0 invalidated it; the same unchanged list together with another edit of the file, such as an extension contribution stripped by the same `updateElement`, invalidates it.
+- Two extension tag merges (`addElementExtend`, `addRelationshipExtend` into an existing block) change meaning: tags merged into a list with several comma groups now read last, a new effective order; a merge into a list ending with `;` now succeeds where 0.26.0 refused it. A batch that relied on the 0.26.0 outcome must read the result again.
+
 ## Operations
 
 The [placement table](write-behavior.md#placement-and-file-choice) lists all writes that accept a top-level `block`. Address errors identify `mutations[i].block`, `.block.file` or `.block.index`. Incompatible selectors fail on `.block`. A destination error uses `.file` when provided and `.block` otherwise. A read such as `listBlocks` has no batch operation.

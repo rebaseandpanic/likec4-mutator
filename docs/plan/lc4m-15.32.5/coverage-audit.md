@@ -820,7 +820,7 @@ Each task is under `lc4m-15` with a `discovered-from` edge to `lc4m-15.32`. The 
 
 ### lc4m-15.81
 
-**Preserve comments and separators around regenerated source constructs.** Value edits keep parsed tokens, and matched link replacement preserves supported separators and trailing comments. A replacement that regenerates another construct uses canonical formatting. Specify comment ownership and carry written separators or indentation across regenerated edits when the corresponding source construct survives.
+**Resolved in lc4m-15.87.** Metadata updates rewrite only the values of surviving attributes, keeping `:`, `;`, comments and indentation; a removed key or tag list keeps the comments it owns on its own line; the metadata cleanup never changes the block LikeC4 reads; instance copies keep the form of their sources; tag lists keep commas and comments and are filled in LikeC4 reading order, with extension merges appended so that new tags read last. One comment ownership rule covers metadata and tag lists. [Replacing and removing metadata attributes](../../guides/text-and-metadata.md#replacing-and-removing-metadata-attributes) · [Replacing and removing tag lists](../../guides/text-and-metadata.md#replacing-and-removing-tag-lists) · [What existing writes keep](../../guides/write-behavior.md#what-existing-writes-keep) · [Addresses after a write](../../guides/batch-mutations.md#addresses-after-a-write)
 
 [Matrix section](../../likec4-coverage.md#text-form-and-preservation) · [README · Source and workspace handling](../../../README.md#source-and-workspace-handling)
 

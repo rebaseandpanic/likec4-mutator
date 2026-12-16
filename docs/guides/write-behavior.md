@@ -22,6 +22,17 @@ A trailing line comment becomes a standalone comment with its original
 indentation and line ending. When replacement links occupy that slot, they
 are written before the comment in the requested order.
 
+## What existing writes keep
+
+The metadata and tag writes edit what they leave in its written form; the reads after them are those of 0.26.0, only the text differs:
+
+- **Metadata form.** A replaced metadata value keeps the attribute's `:`, `;`, comments and indentation, and an array keeps its positions and their comments ([Replacing and removing metadata attributes](text-and-metadata.md#replacing-and-removing-metadata-attributes)). An instance that copies its element's metadata copies each attribute in its written form ([deployment instances](deployment-writes.md)).
+- **Trailing comments of removed properties.** A removed metadata key or tag list leaves its comments on their own line inside the body ([Property removals](#property-removals)).
+- **Block visibility.** A metadata cleanup never changes which `metadata { }` block LikeC4 reads: the first block stays while a later one remains.
+- **Tag commas and comments.** A replaced tag list keeps its commas, lines and comments and reads in the requested order; extension merges append so that new tags read last ([Replacing and removing tag lists](text-and-metadata.md#replacing-and-removing-tag-lists)).
+
+Positions later in an edited file move, and content-bound addresses change: [Addresses after a write](batch-mutations.md#addresses-after-a-write).
+
 ## Property removals
 
 An update that removes a single property — a metadata key set to `null`, a later occurrence of a patched key, or a key an update moves out of an `extend` block — keeps the comments the property owns outside its value: its trailing comment and a comment inside it. Each keeps its bytes and order and ends up on its own line inside the enclosing body:

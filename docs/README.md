@@ -17,6 +17,7 @@ Use the [quick start](../README.md#quick-start) for installation and first examp
 | Edit an element, select a relationship or contribute through `extend` | [Logical model](guides/model.md) · [Relationship selectors](guides/model.md#selecting-a-relationship) · [Extensions](guides/model.md#extend-blocks) |
 | Set kind defaults, tags and palette colors | [Specification defaults](guides/specification.md) |
 | Write Markdown, quoted text or metadata | [Text forms and metadata](guides/text-and-metadata.md) |
+| Know what metadata and tag updates keep, or refresh addresses after a write | [What existing writes keep](guides/write-behavior.md#what-existing-writes-keep) · [Metadata attributes](guides/text-and-metadata.md#replacing-and-removing-metadata-attributes) · [Tag lists](guides/text-and-metadata.md#replacing-and-removing-tag-lists) · [Property removals](guides/write-behavior.md#property-removals) · [Addresses after a write](guides/batch-mutations.md#addresses-after-a-write) |
 | Read deployment nodes, instances and relationships | [Deployment reads](guides/deployment.md) |
 | Add, update or remove deployment constructs | [Deployment writes](guides/deployment-writes.md) |
 | Read views, edit view properties, organize folders or set shared styles | [Views and folders](guides/views.md) · [View folders and views blocks](guides/views.md#view-folders-and-views-blocks) |
