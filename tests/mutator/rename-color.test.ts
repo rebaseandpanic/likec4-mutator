@@ -56,6 +56,21 @@ it.each(paletteNameCases)('refuses $label on name (row 63)', async entry => {
   refused(m, 'fresh', 'name', entry.places);
 });
 
+it('locates a typed use in a global style of a different project (row 63)', async () => {
+  const files = { 'app/a.c4': paletteDeclaration, 'other/o.c4': 'global { style hero * { iconColor brand } }\n' };
+  const configs = { 'app/.likec4rc': '{name:"app"}', 'other/.likec4rc': '{name:"other"}' };
+  const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files, configs })).bind('app');
+  const places = [{ file: 'other/o.c4', line: 1, column: 35, construct: 'icon-color-reference',
+    project: 'other', global: { type: 'style', name: 'hero' } }];
+  refused(m, 'fresh', 'name', places);
+});
+
+it('excludes an adjacent unrecovered name from the preceding shared style (row 63)', () => {
+  const m = LikeC4Mutator.fromFiles({ 'a.c4': paletteDeclaration, 'b.c4': 'views { style * { color red }brand }\n' });
+  const places = [{ file: 'b.c4', line: 1, column: 30, construct: 'unrecovered' }];
+  refused(m, 'fresh', 'name', places);
+});
+
 it.each(paletteNewNameCases)('refuses $newName on newName (row 64)', ({ newName, extra, places }) => {
   const files = { 'a.c4': paletteDeclaration, 'b.c4': extra };
   refused(LikeC4Mutator.fromFiles(files), newName, 'newName', places);
