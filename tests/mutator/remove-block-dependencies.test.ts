@@ -27,7 +27,11 @@ function refused(m: LikeC4Mutator, type: BlockType, index = 0) {
     expect(m.listBlocks()).toEqual(blocks);
     expect(failure.references.length).toBeGreaterThan(0);
     for (const ref of failure.references) {
-      expect(failure.detail).toContain(ref.role + ' at ' + ref.file + ':' + ref.line + ':' + ref.column);
+      const at = ref.role + ' at ' + ref.file + ':' + ref.line + ':' + ref.column;
+      expect(failure.detail).toContain(at);
+      if (ref.view) expect(failure.detail).toContain(at + ' (view ' + ref.view + ')');
+      if (ref.global) expect(failure.detail).toContain(at + ' (' + ref.global.type + ' ' + ref.global.name + ')');
+      if (ref.viewsBlock) expect(failure.detail).toContain(at + ' (views ' + ref.viewsBlock.file + '#' + ref.viewsBlock.index + ')');
     }
     return failure.references;
   }
@@ -160,9 +164,75 @@ it('isolates local specification uses and keeps every local site despite duplica
   ]);
 });
 
-it('includes names in unrecovered text (row 22)', async () => {
-  const m = await open('specification { deploymentNode vm }\nmodel {\n  a -> -> vm\n}\n', false);
-  expect(refused(m, 'specification')).toContainEqual(site('unrecovered', 3, 11));
+it.each([
+  ['specification', 'specification { deploymentNode vm }', 'vm'],
+  ['specification', 'specification { tag hot }', '#hot'],
+  ['views', 'views { view gone { include * } }', 'gone'],
+  ['deployment', 'deployment { zone prod }', 'prod'],
+  ['global', 'global { style tint * { color red } }', 'tint'],
+] as const)('includes names in unrecovered text outside %s (row 22)', async (type, declaration, name) => {
+  const broken = 'app/broken.c4';
+  const m = await open(declaration, false, { [broken]: 'model {\n  a -> -> ' + name + '\n}\n' });
+  const refs = refused(m, type);
+  expect(refs).toContainEqual(site('unrecovered', 2, 11, { file: broken }));
+  expect(refs).toContainEqual(expect.objectContaining({ role: 'syntax-diagnostic', file: broken }));
+});
+
+it.each([
+  ['views', 'views { view gone { include * } }', 'views { view safe { include * } }'],
+  ['deployment', 'deployment { zone gone }', 'deployment { zone safe }'],
+  ['global', 'global { style gone * { color red } }', 'global { style safe * { color red } }'],
+] as const)('ignores unrecovered names from neighbouring %s blocks and equal offsets in other files', async (type, gone, safe) => {
+  for (const sameFile of [true, false]) {
+    const m = await open(sameFile ? gone + '\n' + safe : gone, false, {
+      ...(!sameFile && { 'app/other.c4': safe }),
+      'app/broken.c4': 'model {\n  a -> -> safe\n}\n',
+    });
+    const refs = refused(m, type);
+    expect(refs).toContainEqual(expect.objectContaining({ role: 'syntax-diagnostic' }));
+    expect(refs.filter(r => r.role === 'unrecovered')).toEqual([]);
+  }
+});
+
+it('keeps unrecovered uses of a duplicated node and a token touching the exclusive end', async () => {
+  const duplicate = 'deployment { zone prod }\n';
+  const m = await open(duplicate + duplicate + 'model {\n  a -> -> prod\n}', false);
+  expect(refused(m, 'deployment')).toContainEqual(site('unrecovered', 4, 11));
+  const adjacent = await open('views { view gone { include * } }gone', false);
+  expect(refused(adjacent, 'views')).toContainEqual(site('unrecovered', 1, 34));
+});
+
+it('orders cross-file kind and color uses by file, line and column independently of the cut offsets', async () => {
+  const a = 'app/a.c4';
+  const z = 'app/z.c4';
+  const source = 'specification { element service color brand #3366ff tag hot }\n';
+  const m = await open(source, false, {
+    [z]: 'model { c = service { style { color brand } } }',
+    [a]: '\n\nmodel { a = service { style { color brand } } b = service { #hot } }',
+  });
+  expect(refused(m, 'specification')).toEqual([
+    site('declaration:element', 3, 13, { file: a }), site('color-reference', 3, 37, { file: a }),
+    site('declaration:element', 3, 51, { file: a }), site('tags:element', 3, 61, { file: a }),
+    site('declaration:element', 1, 13, { file: z }), site('color-reference', 1, 37, { file: z }),
+  ]);
+  const earlier = await open('model { a = service }\n' + source, false);
+  expect(refused(earlier, 'specification')).toEqual([site('declaration:element', 1, 13)]);
+});
+
+it('keeps tag, kind, connector and color namespaces separate (row 22)', async () => {
+  const common = 'specification { element x }\n';
+  const filter = 'views { view v { include * where kind is x } }\n';
+  const tag = await open('specification { tag x }\n' + common + 'model { a = x { #x } }\n' + filter, false);
+  expect(refused(tag, 'specification')).toEqual([site('tags:element', 3, 17)]);
+  const rel = await open('specification { relationship x }\n' + common + 'model { a = x b = x a -[x]-> b }\n', false);
+  expect(refused(rel, 'specification')).toEqual([site('connector:model-relationship', 3, 25)]);
+  const color = await open('specification { color x #3366ff }\n' + common + filter, false);
+  expect(color.removeBlock('specification', first)).toEqual({ changedFiles: [file] });
+  expect(color.serialize()[file]).toBe(common + filter);
+  const styled = 'specification { color x #3366ff element job { style { color x } } }\n';
+  const unusedTag = await open('specification { tag x }\n' + styled, false);
+  expect(unusedTag.removeBlock('specification', first)).toEqual({ changedFiles: [file] });
+  expect(unusedTag.serialize()[file]).toBe(styled);
 });
 
 it('reports the physical shared source in the selected project (row 23)', async () => {
