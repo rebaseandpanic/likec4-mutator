@@ -377,7 +377,7 @@ function lineGroups(text: string, spans: readonly RemovalSpan[]): RemovalSpan[][
  * comment or fixed range that holds its line break: text inserted there
  * lands outside them.
  */
-function lineEndOutside(text: string, offset: number, opaque: readonly TextRange[]): number {
+export function lineEndOutside(text: string, offset: number, opaque: readonly TextRange[]): number {
   let at = lineEndOffset(text, offset);
   for (;;) {
     const inside = opaque.find((range) => range.offset < at && range.end > at);

@@ -9,10 +9,11 @@
  * `comment-ownership.ts` (ИНВ-9, ИНВ-2).
  */
 import { GrammarUtils, type CstNode } from 'langium';
-import { isLikeC4Id } from '../parser/grammar.js';
+import { commentRanges, isLikeC4Id } from '../parser/grammar.js';
 import {
   blockHoldsComment,
   cutPart,
+  lineEndOutside,
   propertyRemovalEdits,
   type MetadataAttributeRanges,
   type MetadataBlockRanges,
@@ -252,7 +253,10 @@ function arrayRewriteEdits(
     const lines = texts.slice(matched)
       .map((text, index) => itemIndent + formatMetadataValue(text, itemIndent, `${field}[${matched + index}]`))
       .join(',\n');
-    const lineEnd = lineEndOffset(fullText, last.end);
+    // The line ending the last item's line may lie inside a block comment: the items go after the whole comment.
+    const comments = commentRanges(fullText.slice(last.end, close))
+      .map((comment) => ({ offset: comment.offset + last.end, end: comment.end + last.end }));
+    const lineEnd = lineEndOutside(fullText, last.end, comments);
     if (close < lineEnd || lineEnd === last.end) {
       // The closing bracket follows on the last item's line, or nothing does: the items go right after it.
       edits.push({ offset: last.end, end: last.end, newText: `,\n${lines}` });
