@@ -211,11 +211,37 @@ describe('local attributes without an effective value pair with the copies (US-3
     expect(sdk).toEqual({ t: ['p', 'q'], z: 'n' });
   });
 
-  it('removes the local attributes of a patched key and keeps their trailing comment (US-2)', async () => {
+  it('a patched key replaces the value of its first local attribute in its written form (US-1, review w2 finding 5)', async () => {
     const files = { 'm.c4': model("metadata {\n  a 'x'\n}"), 'd.c4': deployment("metadata {\n  a: '' // local\n}") };
-    const { output, sdk } = await write(files, { a: 'p' });
-    expect(output['d.c4']).toBe(materialized("  // local\n  a 'p'"));
+    const { output, sdk, native } = await write(files, { a: 'p' });
+    expect(output['d.c4']).toBe(materialized("  a: 'p' // local"));
     expect(sdk).toEqual({ a: 'p' });
+    expect(native).toEqual({ a: 'p' });
+  });
+
+  it('a patched array keeps the `;` and the comments of its matched local positions (US-1)', async () => {
+    const files = { 'm.c4': model("metadata {\n  t ['x', 'y']\n}"), 'd.c4': deployment("metadata {\n  t: ['', /* c0 */ ''];\n}") };
+    const { output, sdk, native } = await write(files, { t: ['p', 'q'] });
+    expect(output['d.c4']).toBe(materialized("  t: ['p', /* c0 */ 'q'];"));
+    expect(sdk).toEqual({ t: ['p', 'q'] });
+    expect(native).toEqual({ t: ['p', 'q'] });
+  });
+
+  it('the other local attributes of a patched key go and keep their trailing comment (US-2); copies of other keys follow in the inherited order', async () => {
+    const files = {
+      'm.c4': model("metadata {\n  a 'x'\n  b 'y'\n}"),
+      'd.c4': deployment("metadata {\n  a: '' // local\n  a '' /* second */\n}"),
+    };
+    const { output, sdk } = await write(files, { a: 'p' });
+    expect(output['d.c4']).toBe(materialized("  /* second */\n  a: 'p' // local\n  b 'y'"));
+    expect(sdk).toEqual({ a: 'p', b: 'y' });
+  });
+
+  it('a deleted key removes its local attributes and keeps their trailing comment (US-2)', async () => {
+    const files = { 'm.c4': model("metadata {\n  a 'x'\n  b 'y'\n}"), 'd.c4': deployment("metadata {\n  a: '' // local\n}") };
+    const { output, sdk } = await write(files, { a: null });
+    expect(output['d.c4']).toBe(materialized("  // local\n  b 'y'"));
+    expect(sdk).toEqual({ b: 'y' });
   });
 });
 

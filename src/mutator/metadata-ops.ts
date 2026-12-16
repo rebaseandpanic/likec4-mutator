@@ -348,8 +348,11 @@ function removalWithCleanup(
  * value.  Those of a copied key are paired with its copies in source order:
  * the pair is the local attribute with the copied value rewritten (US-1),
  * moved with its own comments to the key's place; unpaired copies follow the
- * pairs, unpaired local attributes are removed (US-2).  Attributes of a
- * patched or deleted key are removed (US-2); attributes of other keys stay.
+ * pairs, unpaired local attributes are removed (US-2).  A patched key's
+ * value replaces the value of its first local attribute the same way (US-1:
+ * separators, comments and matched array positions stay), moved to the
+ * key's place; its other local attributes, and every one of a deleted key,
+ * are removed (US-2).  Attributes of other keys stay.
  * Text after a kept or copied `//` comment starts on a new line.
  */
 export function buildMaterializedMetadataEdits(
@@ -379,18 +382,24 @@ export function buildMaterializedMetadataEdits(
     }
     const own = locals(key);
     if (Object.hasOwn(patch, key)) {
-      for (const attribute of own) removals.push(attributeRemoval(owners, first!, attribute));
       const value = patch[key];
-      if (value !== null && value !== undefined) {
-        entries.push({ text: `${key} ${formatMetadataValue(value, at, `metadata.${key}`, own[0]?.slots)}`, lineComment: false });
+      if (value === null || value === undefined) {
+        for (const attribute of own) removals.push(attributeRemoval(owners, first!, attribute));
+        continue;
       }
+      // The patched value replaces the key's first local attribute in its written form (US-1), the others go (US-2).
+      const [replaced, ...others] = own;
+      entries.push(replaced
+        ? pairedEntry(fullText, first!, replaced, value, owners, key, removals)
+        : { text: `${key} ${formatMetadataValue(value, at, `metadata.${key}`)}`, lineComment: false });
+      for (const attribute of others) removals.push(attributeRemoval(owners, first!, attribute));
       continue;
     }
     const copies = copyGroups(inherited[key]!);
     copies.forEach((items, index) => {
       const local = own[index];
       entries.push(local
-        ? pairedEntry(fullText, first!, local, items, owners, key, removals)
+        ? pairedEntry(fullText, first!, local, groupValue(items), owners, key, removals)
         : copiedEntry(key, items, at, lineEndingOf(fullText)));
     });
     for (const attribute of own.slice(copies.length)) removals.push(attributeRemoval(owners, first!, attribute));
@@ -434,15 +443,16 @@ function groupValue(items: readonly MetadataSourceItem[]): MetadataInputValue {
 }
 
 /**
- * A local attribute without an effective value paired with a copy: its text,
- * with the copied value written under US-1 and its own comments, moved to the
- * key's place.  Its old place goes with all its text.
+ * A local attribute without an effective value paired with a copy, or the
+ * first local attribute of a patched key: its text, with `value` (the copied
+ * items' value, or the patch's) written under US-1 and its own comments,
+ * moved to the key's place.  Its old place goes with all its text.
  */
 function pairedEntry(
   fullText: string,
   block: MetadataSourceBlock,
   local: MetadataSourceAttribute,
-  items: readonly MetadataSourceItem[],
+  value: MetadataInputValue,
   owners: readonly OwnedComment<MetadataCommentOwner>[],
   key: string,
   removals: PropertyRemoval[],
@@ -450,7 +460,7 @@ function pairedEntry(
   const kept = attributeKeptComments(owners, local);
   const end = Math.max(local.end, ...kept.map((comment) => comment.end));
   const lineIndent = lineIndentOf(fullText, local.offset);
-  const rewrite = rewriteAttributeValueEdits(fullText, local, groupValue(items), { indent: lineIndent, field: `metadata.${key}`, owners });
+  const rewrite = rewriteAttributeValueEdits(fullText, local, value, { indent: lineIndent, field: `metadata.${key}`, owners });
   removals.push({ offset: local.offset, end, kept: [], enclosing: { open: block.open, close: block.close } });
   const text = applyEdits(fullText.slice(local.offset, end),
     rewrite.map((edit) => ({ ...edit, offset: edit.offset - local.offset, end: edit.end - local.offset })));
