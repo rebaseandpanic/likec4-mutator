@@ -27,6 +27,15 @@ async function refused(files: Record<string, string>, flags: string[], options: 
 }
 
 describe('remove-color and apply (row 72)', () => {
+  it.each([
+    [{ replacement: 42 }, 'replacement'],
+    [{ cascade: 'true' }, 'cascade'],
+  ] as const)('checks the second strategy before looking up the first color (%#)', async (options, field) => {
+    const result = await run(source, { mutations: [{ ...remove, name: 'missing' }, { ...remove, ...options }] });
+    expect(result.stderr).toContain('mutations[1].' + field);
+    expect([result.code, result.stdout, result.files]).toEqual([1, '', source]);
+  });
+
   it('reports only shared styles as viewsBlock when unnamed and named views coexist', async () => {
     const files = { 'a.c4': paletteDeclaration, 'v.c4': paletteViews };
     const cli = await run(files, { command, flags: [...name, '--cascade', '--json'] });

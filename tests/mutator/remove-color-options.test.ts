@@ -52,6 +52,11 @@ describe('color replacement (row 67)', () => {
 // icon property, tag). Only editable project files reach a rewrite, so a
 // valid project-wide replacement cannot be invalid at an individual use.
 describe('invalid replacement (row 68)', () => {
+  it('rejects a non-string value without invoking its conversion methods', () => {
+    const replacement = { toString: 0 } as unknown as string;
+    refused(LikeC4Mutator.fromFiles(used), { replacement }, 'replacement', []);
+  });
+
   it.each(['#12', 'rgb(1,256,3)'])('rejects a declared color omitted from the palette for %s', literal => {
     for (const files of [unused, used]) {
       const m = LikeC4Mutator.fromFiles({ ...files, 'c.c4': `specification { color broken ${literal} }\n` });
@@ -71,7 +76,7 @@ describe('invalid replacement (row 68)', () => {
   });
 
   it.each([
-    ['unknown', '', []], ['brand', '', []], ['constructor', 'specification { color constructor #abc }', []],
+    ['unknown', '', []], ['bad name', '', []], ['brand', '', []], ['constructor', 'specification { color constructor #abc }', []],
     ['twice', 'specification { color twice #123 }\nspecification { color twice #def }', [
       { file: 'c.c4', line: 1, column: 23, construct: 'color-declaration' },
       { file: 'c.c4', line: 2, column: 23, construct: 'color-declaration' },
@@ -86,8 +91,22 @@ describe('invalid replacement (row 68)', () => {
 describe('cascade (row 69)', () => {
   it('distinguishes a shared style from named and unnamed view styles', () => {
     const m = LikeC4Mutator.fromFiles({ ...unused, 'v.c4': paletteViews });
-    expect(m.removeColor('brand', { cascade: true }).cascaded).toEqual(paletteViewCascade);
+    const { cascaded } = m.removeColor('brand', { cascade: true });
+    expect(cascaded).toEqual(paletteViewCascade);
+    expect(Object.hasOwn(cascaded![0]!, 'view')).toBe(false);
+    expect(Object.hasOwn(cascaded![2]!, 'view')).toBe(false);
     expect(m.serialize()).toEqual({ 'a.c4': 'specification { }\n', 'v.c4': paletteViewsAfter });
+  });
+
+  it('does not borrow shared style context at matching offsets in another file', () => {
+    const m = LikeC4Mutator.fromFiles({ ...unused,
+      'b.c4': 'views { style * { color brand iconColor red } }\n',
+      'c.c4': 'views { view v { style * { color brand } } }\n',
+    });
+    expect(m.removeColor('brand', { cascade: true }).cascaded).toEqual([
+      { file: 'b.c4', line: 1, column: 25, role: 'color-reference', viewsBlock: { file: 'b.c4', index: 0 } },
+      { file: 'c.c4', line: 1, column: 34, role: 'color-reference', view: 'v' },
+    ]);
   });
 
   it('keeps every owner and reports each token in its original context', async () => {
@@ -251,9 +270,17 @@ describe.each([{ replacement: 'blue' }, { cascade: true }])('protects sites with
       ? [...entry.places, { file: 'b.c4', line: 2, column: 8, construct: 'syntax-diagnostic' }] : entry.places;
     refused(m, options, 'name', places);
   });
-  it('rejects damaged syntax and ignores a longer import', () => {
-    refused(LikeC4Mutator.fromFiles({ ...unused, 'b.c4': 'model { § }' }), options, 'name',
-      [{ file: 'b.c4', line: 1, column: 9, construct: 'syntax-diagnostic' }]);
+  it.each([
+    ['model { § }', [[1, 9]]],
+    ['model { § }\nviews { § }', [[1, 9], [2, 9]]],
+    ['views {', [[1, 8]]],
+    ['}   ', [[1, 1]]],
+  ] as const)('reports each original syntax position exactly once in %j', (source, positions) => {
+    refused(LikeC4Mutator.fromFiles({ ...unused, 'b.c4': source }), options, 'name',
+      positions.map(([line, column]) => ({ file: 'b.c4', line, column, construct: 'syntax-diagnostic' })));
+  });
+
+  it('ignores a longer import', () => {
     const m = LikeC4Mutator.fromFiles({ ...unused, 'b.c4': "import branded from 'p'\n" });
     expect(m.removeColor('brand', options).changedFiles).toEqual(['a.c4']);
   });
