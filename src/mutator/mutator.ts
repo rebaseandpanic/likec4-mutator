@@ -8924,10 +8924,75 @@ export class LikeC4Mutator {
 
   /**
    * Each subject with its effective metadata in the current state, ordered
-   * by file (load order), then position (lc4m-15.79 ИНВ-7, D12).
+   * by file (LikeC4 document order), then position (lc4m-15.79 ИНВ-7, D12).
    */
   private metadataSubjects(sites: readonly MetadataSubjectSite[]): MetadataSubjectReport[] {
-    return this.orderedSubjects(sites.map(site => ({ site, entry: this.metadataSubjectEntry(site) })));
+    const reads = this.subjectReads();
+    return this.orderedSubjects(sites.map(site => ({ site, entry: this.metadataSubjectEntry(site, reads) })));
+  }
+
+  /**
+   * The reads a subject report needs in the current state, each built at
+   * most once per file and state, whatever the number of subjects: the
+   * relationships of a file by declaration range and direction, the element
+   * declarations of a file, the deployment ids by declaration, the deployment
+   * relationships by file and offset, and the declarations of a file by type
+   * and offset.
+   */
+  private subjectReads(): SubjectReads {
+    const relationships = new Map<string, Map<string, RelationshipInfo>>();
+    const elements = new Map<string, Map<object, string>>();
+    const declarations = new Map<string, Map<string, MetadataSubjectNode>>();
+    let deploymentIds: Map<object, string> | undefined;
+    let deploymentRelationships: Map<string, DeploymentRelationshipInfo> | undefined;
+    const relationshipKey = (offset: number, end: number, bidirectional: boolean) => `${offset}:${end}:${bidirectional}`;
+    return {
+      relationship: (file, range, bidirectional) => {
+        let byKey = relationships.get(file);
+        if (!byKey) {
+          byKey = new Map();
+          for (const info of this.queries.get(file)?.getRelationships() ?? []) {
+            byKey.set(relationshipKey(info.sourceRange.offset, info.sourceRange.end, info.bidirectional), info);
+          }
+          relationships.set(file, byKey);
+        }
+        return byKey.get(relationshipKey(range.offset, range.end, bidirectional));
+      },
+      elementFqn: (file, node) => {
+        let byNode = elements.get(file);
+        if (!byNode) {
+          const found = new Map<object, string>();
+          forEachElementDeclaration(this.document(file).ast, (declared, id) => found.set(declared as object, id));
+          elements.set(file, byNode = found);
+        }
+        return byNode.get(node);
+      },
+      deploymentId: (node) => {
+        if (!deploymentIds) {
+          deploymentIds = new Map();
+          for (const id of this.deployments.ids()) {
+            for (const declaration of this.deployments.declarations(id)) deploymentIds.set(declaration.node as object, id);
+          }
+        }
+        return deploymentIds.get(node);
+      },
+      deploymentRelationship: (file, offset) => {
+        deploymentRelationships ??= new Map(this.listDeploymentRelationships().map(info => [`${info.file}:${info.sourceRange.offset}`, info]));
+        return deploymentRelationships.get(`${file}:${offset}`);
+      },
+      declarationAt: (file, type, offset) => {
+        let byKey = declarations.get(file);
+        if (!byKey) {
+          byKey = new Map();
+          for (const node of AstUtils.streamAst(this.document(file).ast as AstNode)) {
+            const key = `${node.$type}:${node.$cstNode?.offset}`;
+            if (node.$cstNode && !byKey.has(key)) byKey.set(key, node as MetadataSubjectNode);
+          }
+          declarations.set(file, byKey);
+        }
+        return byKey.get(`${type}:${offset}`);
+      },
+    };
   }
 
   /**
@@ -8945,22 +9010,31 @@ export class LikeC4Mutator {
     sources: ReadonlyMap<string, string>,
     applied: ReadonlyMap<string, readonly TextEdit[]>,
   ): MetadataSubjectChange[] {
+    const reads = this.subjectReads();
+    const writtenByFile = new Map<string, readonly TextEdit[]>();
+    const writtenIn = (file: string): readonly TextEdit[] => {
+      let written = writtenByFile.get(file);
+      if (!written) {
+        const source = sources.get(file);
+        const edits = applied.get(file);
+        written = source === undefined || edits === undefined ? [] : withLineEnding(edits, lineEndingOf(source));
+        writtenByFile.set(file, written);
+      }
+      return written;
+    };
     const after = before.map(({ site, entry }) => {
-      const source = sources.get(site.file);
-      const edits = applied.get(site.file);
-      const written = source === undefined || edits === undefined ? [] : withLineEnding(edits, lineEndingOf(source));
+      const written = writtenIn(site.file);
       const start = site.node.$cstNode?.offset ?? entry.sourceRange.offset;
       const offset = carriedOffset(start, written);
-      const doc = this.document(site.file);
-      const node = findDeclarationAt(doc.ast, site.node.$type, offset);
+      const node = reads.declarationAt(site.file, site.node.$type, offset);
       const identity = subjectIdentity(entry);
       const report: MetadataSubjectReport = node
-        ? { site: { ...site, node, identity }, entry: this.metadataSubjectEntry({ ...site, node, identity }) }
+        ? { site: { ...site, node, identity }, entry: this.metadataSubjectEntry({ ...site, node, identity }, reads) }
         : {
           site,
           entry: {
             ...identity, file: site.file, present: false, metadata: {},
-            sourceRange: textRange(doc.fullText, offset, carriedOffset(entry.sourceRange.end, written)),
+            sourceRange: textRange(this.document(site.file).fullText, offset, carriedOffset(entry.sourceRange.end, written)),
           } as MetadataSubjectEntry,
         };
       return { report, before: entry.metadata };
@@ -8993,25 +9067,19 @@ export class LikeC4Mutator {
    * `site.identity` stands for the identity when that read does not report
    * the subject (ИНВ-7).
    */
-  private metadataSubjectEntry(site: MetadataSubjectSite): MetadataSubjectEntry {
+  private metadataSubjectEntry(site: MetadataSubjectSite, reads: SubjectReads): MetadataSubjectEntry {
     const { file, node, identity } = site;
     const sourceRange = toSourceRange(node.$cstNode);
     const absent = { ...identity, file, sourceRange, present: false, metadata: {} } as MetadataSubjectEntry;
     switch (site.type) {
       case 'element': {
-        let fqn: string | undefined;
-        forEachElementDeclaration(this.document(file).ast, (declared, id) => {
-          if (declared === (node as object)) fqn = id;
-        });
+        const fqn = reads.elementFqn(file, node);
         const info = fqn === undefined ? null : this.getElement(fqn);
         if (fqn === undefined || !info) return absent;
         return { type: 'element', fqn, file, sourceRange, present: true, metadata: info.metadata ?? {} };
       }
       case 'relationship': {
-        const bidirectional = (node as { isBidirectional?: boolean }).isBidirectional === true;
-        const info = this.queries.get(file)?.getRelationships().find(candidate =>
-          candidate.sourceRange.offset === sourceRange.offset && candidate.sourceRange.end === sourceRange.end &&
-          candidate.bidirectional === bidirectional);
+        const info = reads.relationship(file, sourceRange, (node as { isBidirectional?: boolean }).isBidirectional === true);
         if (!info) return absent;
         return {
           ...relationshipSubjectIdentity(info.sourceFqn, info.targetFqn, info.bidirectional, info.kind, info.title),
@@ -9020,15 +9088,13 @@ export class LikeC4Mutator {
       }
       case 'deploymentNode':
       case 'deploymentInstance': {
-        const id = this.deployments.ids().find(candidate =>
-          this.deployments.declarations(candidate).some(declaration => declaration.file === file && declaration.node === (node as object)));
+        const id = reads.deploymentId(node);
         if (id === undefined) return absent;
         const info = site.type === 'deploymentNode' ? this.getDeploymentNode(id) : this.getDeploymentInstance(id);
         return { type: site.type, id, file, sourceRange, present: info !== null, metadata: info?.metadata ?? {} };
       }
       case 'deploymentRelationship': {
-        const info = this.listDeploymentRelationships().find(candidate =>
-          candidate.file === file && candidate.sourceRange.offset === sourceRange.offset);
+        const info = reads.deploymentRelationship(file, sourceRange.offset);
         if (!info) return absent;
         return { ...deploymentRelationshipIdentity(info), file, sourceRange, present: true, metadata: info.metadata ?? {} };
       }
@@ -11155,9 +11221,18 @@ function carriedOffset(offset: number, edits: readonly TextEdit[]): number {
   return carried;
 }
 
-/** The AST node of type `type` whose source starts at `offset`. */
-function findDeclarationAt(ast: unknown, type: string, offset: number): MetadataSubjectNode | undefined {
-  return AstUtils.streamAst(ast as AstNode).find(node => node.$type === type && node.$cstNode?.offset === offset) as MetadataSubjectNode | undefined;
+/** The reads of one state a subject report uses, see `subjectReads`. */
+interface SubjectReads {
+  /** The relationship a file's read reports with this declaration range and direction. */
+  relationship(file: string, range: { offset: number; end: number }, bidirectional: boolean): RelationshipInfo | undefined;
+  /** The FQN of the element declared by `node` in `file`. */
+  elementFqn(file: string, node: object): string | undefined;
+  /** The id of the deployment node or instance declared by `node`. */
+  deploymentId(node: object): string | undefined;
+  /** The deployment relationship the reads report at this file and offset. */
+  deploymentRelationship(file: string, offset: number): DeploymentRelationshipInfo | undefined;
+  /** The AST node of type `type` whose source starts at `offset` in `file`. */
+  declarationAt(file: string, type: string, offset: number): MetadataSubjectNode | undefined;
 }
 
 /** The source range `[offset, end)` of `text`, with its 0-based line and column. */
