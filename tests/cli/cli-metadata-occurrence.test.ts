@@ -59,15 +59,32 @@ const OWNERS: [string, MetadataOwner, string, string, string][] = [
     'model/main.c4', 'd1', 'd2'],
 ];
 
-/** The three actions on an owner and the text each writes, spelled from the spec. */
-function actions(first: string, second: string): [string, MetadataOccurrenceEdit, (text: string) => string][] {
+/**
+ * The subject each owner kind reports, spelled from the fixture: its
+ * identity as the result line prints it, the 1-based line of its
+ * declaration in model/main.c4 and the values of `k` in its effective map
+ * (the declaration's, then its extension's; an instance has its own map).
+ */
+const SUBJECTS: Record<string, { identity: string; line: number; values: string[] }> = {
+  element: { identity: 'element api', line: 2, values: ['e1', 'e2', 'x1', 'x2'] },
+  elementExtend: { identity: 'element api', line: 2, values: ['e1', 'e2', 'x1', 'x2'] },
+  relationship: { identity: 'relationship api -> db', line: 6, values: ['r1', 'r2', 'y1', 'y2'] },
+  relationshipExtend: { identity: 'relationship api -> db', line: 6, values: ['r1', 'r2', 'y1', 'y2'] },
+  deploymentNode: { identity: 'deploymentNode prod', line: 11, values: ['n1', 'n2', 'z1', 'z2'] },
+  deploymentExtend: { identity: 'deploymentNode prod', line: 11, values: ['n1', 'n2', 'z1', 'z2'] },
+  deploymentInstance: { identity: 'deploymentInstance prod.inst', line: 13, values: ['i1', 'i2'] },
+  deploymentRelationship: { identity: 'deploymentRelationship east -> prod', line: 18, values: ['d1', 'd2'] },
+};
+
+/** The three actions on an owner, the text each writes and the values of `k` it leaves, spelled from the spec. */
+function actions(first: string, second: string): [string, MetadataOccurrenceEdit, (text: string) => string, (values: string[]) => string[]][] {
   return [
     ['set the second occurrence', { action: 'set', block: 1, key: 'k', occurrence: 2, value: 'NEW' },
-      (text) => text.replace(`k '${second}'`, "k 'NEW'")],
+      (text) => text.replace(`k '${second}'`, "k 'NEW'"), (values) => values.map((value) => value === second ? 'NEW' : value)],
     ['remove the first occurrence', { action: 'remove', block: 1, key: 'k', occurrence: 1 },
-      (text) => text.replace(`k '${first}'; `, '')],
+      (text) => text.replace(`k '${first}'; `, ''), (values) => values.filter((value) => value !== first)],
     ['insert after the second occurrence', { action: 'insert', block: 1, key: 'k', value: 'n', position: { after: { key: 'k', occurrence: 2 } } },
-      (text) => text.replace(`k '${second}'`, `k '${second}' k 'n'`)],
+      (text) => text.replace(`k '${second}'`, `k '${second}' k 'n'`), (values) => values.flatMap((value) => value === second ? [value, 'n'] : [value])],
   ];
 }
 
@@ -138,21 +155,43 @@ function resultLines(result: MetadataOccurrenceResult): string[] {
   ];
 }
 
+/**
+ * The result lines of a write that changed `file`, for the subject of
+ * `kind` with `before` and `after` values of `k`, spelled from the
+ * fixture; the declaration's column and range come from a fresh read of
+ * the written files.
+ */
+function expectedLines(kind: string, owner: MetadataOwner, file: string, written: Record<string, string>, before: string[], after: string[]): string[] {
+  const { identity, line } = SUBJECTS[kind]!;
+  const [subject] = LikeC4Mutator.fromFiles(written).getMetadataSource(owner).subjects;
+  expect(subject).toMatchObject({ file: 'model/main.c4', sourceRange: { line: line - 1 } });
+  const { offset, end, column } = subject!.sourceRange;
+  return [
+    `  editMetadataOccurrence: changed ${file}; block 1 read`,
+    `    subject ${identity}  model/main.c4:${line}:${column + 1} (${offset}-${end})  present  changed  ` +
+      `before ${JSON.stringify({ k: before })}  after ${JSON.stringify({ k: after })}`,
+  ];
+}
+
 describe('row 54: the SDK, apply and the command write the same bytes and report the same result', SLOW, () => {
   const cases = OWNERS.flatMap(([kind, owner, file, first, second]) =>
-    actions(first, second).map(([action, edit, write]) => [`${kind}: ${action}`, owner, file, edit, write] as const));
+    actions(first, second).map(([action, edit, write, values]) => [`${kind}: ${action}`, kind, owner, file, edit, write, values] as const));
 
-  it.each(cases)('%s', async (_, owner, file, edit, write) => {
+  it.each(cases)('%s', async (_, kind, owner, file, edit, write, values) => {
     const expected = { ...files, [file]: write(files[file]!) };
     const sdk = LikeC4Mutator.fromFiles(files);
     const result = sdk.editMetadataOccurrence(owner, edit);
     expect({ ...files, ...sdk.serialize() }).toEqual(expected);
     expect(result.changedFiles).toEqual([file]);
+    const before = SUBJECTS[kind]!.values;
+    const lines = expectedLines(kind, owner, file, expected, before, values(before));
 
     const viaApply = await apply([occurrence(owner, edit)]);
-    expect(viaApply).toEqual({ code: 0, stderr: '', files: expected, stdout: [...resultLines(result), SUMMARY, ''].join('\n') });
+    expect(viaApply).toEqual({ code: 0, stderr: '', files: expected, stdout: [...lines, SUMMARY, ''].join('\n') });
     const viaCommand = await command(owner, edit);
-    expect(viaCommand).toEqual({ code: 0, stderr: '', files: expected, stdout: [...resultLines(result), ''].join('\n') });
+    expect(viaCommand).toEqual({ code: 0, stderr: '', files: expected, stdout: [...lines, ''].join('\n') });
+    // The same lines the SDK result gives.
+    expect(viaCommand.stdout).toBe([...resultLines(result), ''].join('\n'));
     const json = await command(owner, edit, ['--json']);
     expect(json.files).toEqual(expected);
     expect(JSON.parse(json.stdout)).toStrictEqual({ operation: 'editMetadataOccurrence', result: JSON.parse(JSON.stringify(result)) });
@@ -198,11 +237,13 @@ describe('row 56: a batch resolves each operation against the result of the earl
     const written = files['model/main.c4']!.replace("metadata { k 'e1'; k 'e2' }", "metadata { k 'first' k 'e1'; k 'NEW' }");
     expect(viaApply.stderr).toBe('');
     expect(viaApply.files).toEqual({ ...files, 'model/main.c4': written });
-    const lines = viaApply.stdout.split('\n');
-    // The element's map also holds the values of its extension in ext/blocks.c4.
-    expect(lines[1]).toContain('before {"k":["e1","e2","x1","x2"]}  after {"k":["first","e1","e2","x1","x2"]}');
-    expect(lines[3]).toContain('before {"k":["first","e1","e2","x1","x2"]}  after {"k":["first","e1","NEW","x1","x2"]}');
-    expect(lines.slice(4)).toEqual(['Applied 2 mutation(s) successfully', '']);
+    // Each operation's lines describe the text after it; the element's map also holds the values of its extension in ext/blocks.c4.
+    const afterInsert = { ...files, 'model/main.c4': files['model/main.c4']!.replace("metadata { k 'e1'; k 'e2' }", "metadata { k 'first' k 'e1'; k 'e2' }") };
+    expect(viaApply.stdout).toBe([
+      ...expectedLines('element', owner, 'model/main.c4', afterInsert, ['e1', 'e2', 'x1', 'x2'], ['first', 'e1', 'e2', 'x1', 'x2']),
+      ...expectedLines('element', owner, 'model/main.c4', viaApply.files, ['first', 'e1', 'e2', 'x1', 'x2'], ['first', 'e1', 'NEW', 'x1', 'x2']),
+      'Applied 2 mutation(s) successfully', '',
+    ].join('\n'));
   });
 
   it('a refused later operation: no file written, no success line', async () => {
