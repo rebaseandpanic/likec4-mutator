@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
+import { MutationsFileError, parseMutationsFile } from '../../src/mutations-file.js';
 import {
   AuthoredExtendError,
   DeploymentRelationshipAmbiguityError,
@@ -86,6 +87,9 @@ const STEP_1: Refusal[] = [
   refusal('an empty list of values', api, { ...setA, value: [] }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
   refusal('a value of the wrong type', api, { ...setA, value: 5 }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
   refusal('a list item of the wrong type', api, { ...setA, value: ['x', 5] }, 'edit.value[1]', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a text input with md and txt: no text input shape', api, { ...setA, value: badText }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a list item with md and txt: no text input shape', api, { ...setA, value: ['x', badText], grouping: 'repeat' }, 'edit.value[1]',
+    MetadataOccurrenceError, 'invalid-edit'),
   refusal('an unknown action', api, { ...setA, action: 'nope' }, 'edit.action', MetadataOccurrenceError, 'invalid-edit'),
   refusal('an unknown grouping', api, { ...setA, grouping: 'x' }, 'edit.grouping', MetadataOccurrenceError, 'invalid-edit'),
   refusal('block 0', api, { ...setA, block: 0 }, 'edit.block', MetadataOccurrenceError, 'invalid-edit'),
@@ -102,8 +106,10 @@ const STEP_1: Refusal[] = [
 
 const STEP_2: Refusal[] = [
   refusal('a key that is no LikeC4 id', api, { ...setA, key: 'bad-key!' }, 'edit.key', MetadataOccurrenceError, 'invalid-edit'),
-  refusal('a text input with md and txt', api, { ...setA, value: badText }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
-  refusal('a list item with md and txt', api, { ...setA, value: ['x', badText], grouping: 'repeat' }, 'edit.value[1]', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a well-shaped txt that cannot be written: a line break in ordinary text', api, { ...setA, value: { txt: 'a\nb' } }, 'edit.value',
+    MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a well-shaped list item that cannot be written', api, { ...setA, value: ['x', { txt: 'a\nb' }], grouping: 'repeat' }, 'edit.value[1]',
+    MetadataOccurrenceError, 'invalid-edit'),
   refusal('a list of blank texts', api, { ...setA, value: ['', ' '], grouping: 'repeat' }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
   refusal('one blank text', api, { ...setA, value: '  ' }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
 ];
@@ -150,6 +156,10 @@ const COMBINED: Refusal[] = [
     { ...setA, value: badText }, 'owner.elementExtend.occurrence', InvalidWriteError),
   refusal('all blank text and an absent owner: step 2 before selection', { element: 'zzz' }, { ...setA, value: ['', ''], grouping: 'array' },
     'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('well-shaped text that cannot be written and an absent owner: step 2 before selection', { element: 'zzz' },
+    { ...setA, value: { txt: 'a\nb' } }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('well-shaped text that cannot be written and an unknown edit field: step 1 first', api,
+    { ...setA, value: { txt: 'a\nb' }, foo: 1 }, 'edit.foo', MetadataOccurrenceError, 'invalid-edit'),
   refusal("repeat ['', false]: step 6, not step 2", api, { ...setA, value: ['', false], grouping: 'repeat' }, 'edit.value[0]',
     MetadataOccurrenceError, 'not-representable'),
   refusal('array [false] in an absent block: step 5 before step 6', api, { ...setA, value: [false], grouping: 'array', block: 7 }, 'edit.block',
@@ -286,31 +296,32 @@ function temporaryDir(prefix: string): string {
   return dir;
 }
 
-function workspaceDir(): string {
+function workspaceDir(sources: Record<string, string>): string {
   const dir = temporaryDir('likec4-mutator-occurrence-errors-');
-  for (const [name, text] of Object.entries(files)) {
+  for (const [name, text] of Object.entries(sources)) {
     mkdirSync(join(dir, name, '..'), { recursive: true });
     writeFileSync(join(dir, name), text, 'utf-8');
   }
   return dir;
 }
 
-async function run(args: (dir: string) => string[]): Promise<Run> {
-  const dir = workspaceDir();
+/** A run of the program over a directory holding `sources`, and every one of those files afterwards. */
+async function run(args: (dir: string) => string[], sources: Record<string, string> = files): Promise<Run> {
+  const dir = workspaceDir(sources);
   let stdout = '';
   let stderr = '';
   const program = buildProgram({ stdout: { write: (s: string) => (stdout += s) }, stderr: { write: (s: string) => (stderr += s) } });
   const code = await program.run(args(dir));
-  return { code, stdout, stderr, files: Object.fromEntries(Object.keys(files).map((name) => [name, readFileSync(join(dir, name), 'utf-8')])) };
+  return { code, stdout, stderr, files: Object.fromEntries(Object.keys(sources).map((name) => [name, readFileSync(join(dir, name), 'utf-8')])) };
 }
 
-const command = (owner: unknown, edit: unknown) =>
-  run((dir) => ['edit-metadata-occurrence', '--dir', dir, '--owner', JSON.stringify(owner), '--edit', JSON.stringify(edit)]);
+const command = (owner: unknown, edit: unknown, sources?: Record<string, string>, extra: string[] = []) =>
+  run((dir) => ['edit-metadata-occurrence', '--dir', dir, ...extra, '--owner', JSON.stringify(owner), '--edit', JSON.stringify(edit)], sources);
 
-function apply(mutations: unknown[]): Promise<Run> {
+function apply(mutations: unknown[], sources?: Record<string, string>, extra: string[] = []): Promise<Run> {
   const batch = join(temporaryDir('likec4-mutator-occurrence-batch-'), 'mutations.json');
   writeFileSync(batch, JSON.stringify({ mutations }), 'utf-8');
-  return run((dir) => ['apply', '--dir', dir, '--mutations', batch, '--in-place']);
+  return run((dir) => ['apply', '--dir', dir, ...extra, '--mutations', batch, '--in-place'], sources);
 }
 
 /** The detail the channels print: `[reason]` for a refusal with one, then each related location the detail does not name. */
@@ -319,6 +330,16 @@ function printedDetail(error: InvalidWriteError): string {
   const locations = (error.related ?? []).map(({ file, line, column }) => `${file}:${line}:${column}`)
     .filter((location) => !error.detail.includes(location));
   return [`${reason === undefined ? '' : `[${reason}] `}${error.detail}`, ...locations.map((location) => `  ${location}`)].join('\n');
+}
+
+/** The first printed line starts with the channel's field path and, for a refusal with a reason, `[reason]`; then the detail. */
+function expectRefusalLine(printed: Run, path: string, reason: string | undefined): void {
+  expect(printed.code).toBe(1);
+  expect(printed.stdout).toBe('');
+  const prefix = `Error: ${path}: ${reason === undefined ? '' : `[${reason}] `}`;
+  expect(printed.stderr.startsWith(prefix), printed.stderr).toBe(true);
+  expect(printed.stderr.length).toBeGreaterThan(prefix.length + 1);
+  if (reason === undefined) expect(printed.stderr.slice('Error: '.length + path.length + 2).startsWith('[')).toBe(false);
 }
 
 describe('row 55: the command and apply refuse each input of the table as the SDK does', SLOW, () => {
@@ -330,6 +351,27 @@ describe('row 55: the command and apply refuse each input of the table as the SD
     expect(viaApply).toEqual({ code: 1, stdout: '', stderr: `Error: mutations[0].${r.field}: ${detail}\n`, files });
   });
 
+  it('a read-only body and an absent block: the write check (step 4) on both channels, nothing written (review w2 finding 11)', async () => {
+    const sources = {
+      'shared/s.c4': spec + "model {\n  service api {\n    metadata { k 'ro' }\n  }\n}\n",
+      'app/a.c4': 'model {\n}\n',
+      'app/likec4.config.json': JSON.stringify({ name: 'app', include: { paths: ['../shared'] } }),
+    };
+    const edit = { action: 'set', block: 9, key: 'k', value: 'w' };
+    const { 'app/likec4.config.json': config, ...modelFiles } = sources;
+    const m = (await LikeC4Workspace.fromFiles({ rootName: 'workspace', files: modelFiles, configs: { 'app/likec4.config.json': config } })).bind('app');
+    const sdk = caught(() => m.editMetadataOccurrence(api, edit as MetadataOccurrenceEdit));
+    expect([sdk.constructor, sdk.field]).toEqual([InvalidWriteError, 'owner.element']);
+    const viaCommand = await command(api, edit, sources, ['--project', 'app']);
+    const viaApply = await apply([{ op: 'editMetadataOccurrence', owner: api, edit }], sources, ['--project', 'app']);
+    for (const [printed, path] of [[viaCommand, '--owner.element'], [viaApply, 'mutations[0].owner.element']] as const) {
+      expectRefusalLine(printed, path, undefined);
+      expect(printed.stderr.split('\n')).toHaveLength(2);
+      expect(printed.files).toEqual(sources);
+      expect(printed.stderr).toBe(`Error: ${path}: ${sdk.detail}\n`);
+    }
+  });
+
   it('a later refused operation of a batch: the path names its index, nothing is written', async () => {
     const r = STEP_6[1]!;
     const viaApply = await apply([{ op: 'editMetadataOccurrence', owner: api, edit: { action: 'remove', block: 1, key: 't' } },
@@ -338,7 +380,16 @@ describe('row 55: the command and apply refuse each input of the table as the SD
   });
 
   it('batch file shape errors keep their class and format', async () => {
-    const extra = await apply([{ op: 'editMetadataOccurrence', owner: api, edit: { action: 'remove', block: 1, key: 'a' }, extra: 1 }]);
+    const mutations = [{ op: 'editMetadataOccurrence', owner: api, edit: { action: 'remove', block: 1, key: 'a' }, extra: 1 }];
+    let thrown: unknown;
+    try {
+      parseMutationsFile({ mutations });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(MutationsFileError);
+    expect(thrown).toMatchObject({ path: 'mutations[0].extra', detail: "unknown field 'extra' for op 'editMetadataOccurrence'; expected one of op, owner, edit" });
+    const extra = await apply(mutations);
     expect(extra).toEqual({ code: 1, stdout: '', files,
       stderr: "Error: mutations[0].extra: unknown field 'extra' for op 'editMetadataOccurrence'; expected one of op, owner, edit\n" });
     const json = await run((dir) => ['edit-metadata-occurrence', '--dir', dir, '--owner', '{bad', '--edit', '{}']);
