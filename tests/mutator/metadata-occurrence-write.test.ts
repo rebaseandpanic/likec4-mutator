@@ -281,17 +281,34 @@ describe('row 45: insert adds an occurrence at the end, before or after an attri
     await expectValidLikeC4(after);
   });
 
-  it.each<[string, unknown]>([
-    ['an array laid out one item per line', ['v', 'w']],
-    ['explicit Markdown', { md: 'line\nnext' }],
-    ['one text', 'one'],
-  ])('%s is placed as the existing addition of a key places it', (_, value) => {
-    for (const body of ["    metadata { a 'x'; b 'y' }\n", "    metadata {\n      a 'x'\n    }\n", '    metadata { }\n']) {
+  const BODIES = ["    metadata { a 'x'; b 'y' }\n", "    metadata {\n      a 'x'\n    }\n", '    metadata { }\n'];
+  it.each<[string, unknown, string, [string, string, string]]>([
+    ['an array laid out one item per line', ['v', 'w'], "k [\n        'v',\n        'w'\n      ]", [
+      "    metadata { a 'x'; b 'y' k [\n        'v',\n        'w'\n      ] }\n",
+      "    metadata {\n      a 'x'\n      k [\n        'v',\n        'w'\n      ]\n    }\n",
+      "    metadata { k [\n        'v',\n        'w'\n      ] }\n",
+    ]],
+    ['explicit Markdown', { md: 'line\nnext' }, "k '''\n        line\n        next\n      '''", [
+      "    metadata { a 'x'; b 'y' k '''\n        line\n        next\n      ''' }\n",
+      "    metadata {\n      a 'x'\n      k '''\n        line\n        next\n      '''\n    }\n",
+      "    metadata { k '''\n        line\n        next\n      ''' }\n",
+    ]],
+    ['one text', 'one', "k 'one'", [
+      "    metadata { a 'x'; b 'y' k 'one' }\n",
+      "    metadata {\n      a 'x'\n      k 'one'\n    }\n",
+      "    metadata { k 'one' }\n",
+    ]],
+  ])('%s is placed as the existing addition of a key places it (review w2 finding 14)', async (_, value, entry, expected) => {
+    for (const [index, body] of BODIES.entries()) {
       const files = { 'spec.c4': spec, 'a.c4': apiFile(body) };
-      const added = LikeC4Mutator.fromFiles(files);
-      added.updateElement('api', { metadata: { k: value as string } });
       const inserted = LikeC4Mutator.fromFiles(files);
       inserted.editMetadataOccurrence({ element: 'api' }, { action: 'insert', block: 1, key: 'k', value: value as string });
+      expect(inserted.serialize()['a.c4']).toBe(apiFile(expected[index]!));
+      expect(expected[index]).toContain(entry);
+      await expectValidLikeC4({ ...files, ...inserted.serialize() });
+      // The same text as the addition of the key by an update.
+      const added = LikeC4Mutator.fromFiles(files);
+      added.updateElement('api', { metadata: { k: value as string } });
       expect(inserted.serialize()).toEqual(added.serialize());
     }
   });
