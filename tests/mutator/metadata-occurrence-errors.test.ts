@@ -234,6 +234,24 @@ describe('rows 49–52: each refusal has its field, class and reason, in the ord
   });
 });
 
+describe('a hole in a sparse list of values is a missing value: step 1 (review w2 finding 8)', () => {
+  // A list of length 2 with only index 1 set.
+  const sparse: unknown[] = [];
+  sparse[1] = 'x';
+  it.each<[string, unknown]>([
+    ['an existing owner', api],
+    ['a missing owner: step 1 comes before the owner is looked up', { element: 'zzz' }],
+  ])('%s', (_, owner) => {
+    expect([sparse.length, 0 in sparse]).toEqual([2, false]);
+    for (const edit of [{ ...setA, value: sparse }, { ...insertA, value: sparse }]) {
+      const error = sdkRefusal({ label: '', owner, edit, field: 'edit.value[0]', type: MetadataOccurrenceError });
+      expect(error.constructor).toBe(MetadataOccurrenceError);
+      expect((error as MetadataOccurrenceError).reason).toBe('invalid-edit');
+      expect(error.field).toBe('edit.value[0]');
+    }
+  });
+});
+
 describe('row 53: a refusal changes nothing, and the next write works', () => {
   it.each([
     ['step 1', STEP_1[0]!], ['step 2', STEP_2[0]!], ['step 3', STEPS_3_TO_5[0]!], ['step 4', STEPS_3_TO_5[3]!],

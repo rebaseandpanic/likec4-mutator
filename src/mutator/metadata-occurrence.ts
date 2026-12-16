@@ -67,7 +67,8 @@ function checkValueShape(value: unknown, field: string): void {
   };
   if (!Array.isArray(value)) return item(value, field);
   if (value.length === 0) throw invalidEdit(field, 'expected a value or a non-empty list of values');
-  value.forEach((input, index) => item(input, `${field}[${index}]`));
+  // Every index up to the length: a hole of a sparse list is a missing value, not a skipped one.
+  for (let index = 0; index < value.length; index++) item(value[index], `${field}[${index}]`);
 }
 
 function checkAnchor(anchor: unknown, field: string): void {
