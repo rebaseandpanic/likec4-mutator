@@ -632,6 +632,24 @@ export function buildReplaceTagsInPlaceEdit(
   return { offset: tagsCst.offset, end: tagsCst.end, newText: tags.map((t) => formatTag(t)).join(separator) };
 }
 
+/** Offset of the start of the line holding `offset` (after an optional UTF-8 signature). */
+export function lineStartOffset(fullText: string, offset: number): number {
+  return Math.max(sourcePayloadStart(fullText), fullText.lastIndexOf('\n', offset - 1) + 1);
+}
+
+/** Offset of the line break ending the line holding `offset` (`\r` of a `\r\n`), or the text's end. */
+export function lineEndOffset(fullText: string, offset: number): number {
+  const newline = fullText.indexOf('\n', offset);
+  if (newline === -1) return fullText.length;
+  return newline > offset && fullText[newline - 1] === '\r' ? newline - 1 : newline;
+}
+
+/** The leading whitespace of the line holding `offset`, whatever follows it on that line. */
+export function lineIndentOf(fullText: string, offset: number): string {
+  const start = lineStartOffset(fullText, offset);
+  return /^[ \t]*/.exec(fullText.slice(start, lineEndOffset(fullText, start)))![0];
+}
+
 /**
  * The leading whitespace of the line holding `offset` when only whitespace
  * precedes `offset` on that line, else undefined.
