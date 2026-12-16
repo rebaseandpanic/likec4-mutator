@@ -100,56 +100,102 @@ describe('row 40: the result on every surface', () => {
     expect(sdk.getMetadataSource(owner).blocks).not.toEqual([]);
   });
 
-  it('names subjects, blocks and attributes in the text lines', async () => {
-    expect(await read('--owner', '{"element":"api"}')).toEqual({ code: 0, stderr: '', stdout: [
-      'subject element api  model/main.c4:2:3 (10-115)  present  metadata {"owner":"it\'s","on":true,"e":"x"}',
-      'block 1  model/main.c4:3:5 (28-78)  read',
-      '  owner #1  model/main.c4:4:7 (45-58)  text "it\'s"',
-      '  on #1  model/main.c4:5:7 (65-72)  boolean true',
-      'block 2  model/main.c4:7:5 (83-111)  not read',
-      '  late #1  model/main.c4:7:16 (94-109)  array ["a","b"]',
-      '',
-    ].join('\n') });
-    expect(await read('--owner', '{"relationship":{"source":"db","target":"api"}}')).toEqual({ code: 0, stderr: '', stdout: [
-      'subject relationship db <-> api  model/main.c4:11:3 (178-188)  present  metadata {}',
-      'No metadata blocks found',
-      '',
-    ].join('\n') });
+  it('names subjects, blocks and attributes in the text lines (review w2 finding 14)', async () => {
+    const main = 'model/main.c4';
+    expect(lines(await read('--owner', '{"element":"api"}'))).toEqual([
+      { line: 'subject', name: 'element api', ...place(main, 'service api {', "['a', 'b'] }\n  }"), state: 'present', value: '{"owner":"it\'s","on":true,"e":"x"}' },
+      { line: 'block', name: '1', ...place(main, 'metadata {\n      owner', 'on true\n    }'), state: 'read' },
+      { line: 'attribute', name: 'owner #1', ...place(main, "owner 'it", "\\'s'"), state: 'text', value: '"it\'s"' },
+      { line: 'attribute', name: 'on #1', ...place(main, 'on true'), state: 'boolean', value: 'true' },
+      { line: 'block', name: '2', ...place(main, 'metadata { late', "['a', 'b'] }"), state: 'not read' },
+      { line: 'attribute', name: 'late #1', ...place(main, "late ['a', 'b']"), state: 'array', value: '["a","b"]' },
+    ]);
+    const reverse = await read('--owner', '{"relationship":{"source":"db","target":"api"}}');
+    expect(reverse.stdout.split('\n')).toHaveLength(3);
+    expect(lines(reverse)).toEqual([{ line: 'subject', name: 'relationship db <-> api', ...place(main, 'db <-> api'), state: 'present', value: '{}' }]);
+    expect(reverse.stdout.split('\n')[1]).toBe('No metadata blocks found');
     const extension = { relationshipExtend: { source: 'api', target: 'db', file: 'ext/blocks.c4', position: calls } };
-    expect(await read('--owner', JSON.stringify(extension))).toEqual({ code: 0, stderr: '', stdout: [
-      'subject relationship api -> db  [calls]  "T"  model/main.c4:10:3 (131-175)  present  metadata {"r":"x","re":"x"}',
-      'block 1  ext/blocks.c4:3:34 (77-96)  read',
-      '  re #1  ext/blocks.c4:3:45 (88-94)  text "x"',
-      '',
-    ].join('\n') });
+    expect(lines(await read('--owner', JSON.stringify(extension)))).toEqual([
+      { line: 'subject', name: 'relationship api -> db  [calls]  "T"', ...place(main, "api -[calls]-> db 'T' { metadata { r 'x' } }"), state: 'present',
+        value: '{"r":"x","re":"x"}' },
+      { line: 'block', name: '1', ...place('ext/blocks.c4', "metadata { re 'x' }"), state: 'read' },
+      { line: 'attribute', name: 're #1', ...place('ext/blocks.c4', "re 'x'"), state: 'text', value: '"x"' },
+    ]);
   });
 
   it('keeps an attribute recovered without a value', async () => {
-    expect(await read('--owner', '{"element":"gone"}')).toEqual({ code: 0, stderr: '', stdout: [
-      'subject element gone  broken/b.c4:2:3 (10-69)  present  metadata {"k":"v"}',
-      'block 1  broken/b.c4:3:5 (29-65)  read',
-      '  k #1  broken/b.c4:4:7 (46-51)  text "v"',
-      '  k #2  broken/b.c4:5:7 (58-59)  no value',
-      '',
-    ].join('\n') });
+    const broken = 'broken/b.c4';
+    expect(lines(await read('--owner', '{"element":"gone"}'))).toEqual([
+      { line: 'subject', name: 'element gone', ...place(broken, 'service gone {', '      k\n    }\n  }'), state: 'present', value: '{"k":"v"}' },
+      { line: 'block', name: '1', ...place(broken, 'metadata {', '      k\n    }'), state: 'read' },
+      { line: 'attribute', name: 'k #1', ...place(broken, "k 'v'"), state: 'text', value: '"v"' },
+      { line: 'attribute', name: 'k #2', ...place(broken, 'k\n    }', 'k'), state: 'no value' },
+    ]);
   });
 });
 
+/**
+ * The place of a construct in the fixture: from the first `start` (at or
+ * after `from`) to the end of the first `last` after it, as `file`, 1-based
+ * line and column and the offsets.
+ */
+function place(file: string, start: string, last = start, from = 0) {
+  const text = files[file]!;
+  const offset = text.indexOf(start, from);
+  const end = text.indexOf(last, offset) + last.length;
+  if (offset < 0 || end < last.length) throw new Error(`fixture: ${JSON.stringify(start)} or ${JSON.stringify(last)} not found in ${file}`);
+  const before = text.slice(0, offset);
+  return { file, at: `${before.split('\n').length}:${offset - before.lastIndexOf('\n')}`, offset, end };
+}
+
+/** The fields of each printed line: its kind, name, place, state and value. */
+function lines(result: { code: number; stdout: string; stderr: string }) {
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  expect(result.stdout.endsWith('\n')).toBe(true);
+  return result.stdout.slice(0, -1).split('\n').filter((line) => line !== 'No metadata blocks found').map((line) => {
+    const subject = /^subject (.+?)  ([^ ]+):(\d+:\d+) \((\d+)-(\d+)\)  (present|absent)  metadata (.*)$/.exec(line);
+    if (subject) return { line: 'subject', name: subject[1], file: subject[2], at: subject[3], offset: +subject[4]!, end: +subject[5]!, state: subject[6], value: subject[7] };
+    const block = /^block (\d+)  ([^ ]+):(\d+:\d+) \((\d+)-(\d+)\)  (read|not read)$/.exec(line);
+    if (block) return { line: 'block', name: block[1], file: block[2], at: block[3], offset: +block[4]!, end: +block[5]!, state: block[6] };
+    const attribute = /^ {2}([^ ]+ #\d+)  ([^ ]+):(\d+:\d+) \((\d+)-(\d+)\)  (text|boolean|array|no value)(?: (.*))?$/.exec(line);
+    if (!attribute) throw new Error(`unexpected line ${JSON.stringify(line)}`);
+    return { line: 'attribute', name: attribute[1], file: attribute[2], at: attribute[3], offset: +attribute[4]!, end: +attribute[5]!, state: attribute[6],
+      ...(attribute[7] !== undefined && { value: attribute[7] }) };
+  });
+}
+
 describe('row 41: refusals of the read', () => {
-  it.each<[string, string, string]>([
-    ['malformed JSON', '{element', '--owner: expected a JSON value, got "{element"'],
-    ['no key', '{}', '--owner: [invalid-owner] expected one of element, elementExtend, relationship, relationshipExtend, deploymentNode, deploymentExtend, deploymentInstance, deploymentRelationship'],
-    ['an empty scalar', '{"element":""}', '--owner.element: [invalid-owner] expected a non-empty string'],
-    ['a nested shape', '{"relationship":{"source":"api"}}', '--owner.relationship.target: [invalid-owner] required non-empty string is missing'],
-    ['a reused shape check', '{"elementExtend":{"fqn":"api"}}', '--owner.elementExtend.file: expected a non-empty source file'],
-    ['an owner not found', '{"element":"nope"}', "--owner.element: [owner-not-found] no local declaration of 'nope' in the loaded files"],
-    ['an extension not found', '{"deploymentExtend":{"node":"west","file":"ext/blocks.c4"}}', '--owner.deploymentExtend.node: [no-applicable-extend] '],
+  it('refuses malformed JSON on --owner, with exit code 1 and nothing on stdout', async () => {
+    const result = await read('--owner', '{element');
+    expect([result.code, result.stdout]).toEqual([1, '']);
+    expect(result.stderr.startsWith('Error: --owner: '), result.stderr).toBe(true);
+    expect(result.stderr).toContain('"{element"');
+  });
+
+  it.each<[string, string, string, string | undefined]>([
+    ['no key', '{}', 'owner', 'invalid-owner'],
+    ['an empty scalar', '{"element":""}', 'owner.element', 'invalid-owner'],
+    ['a nested shape', '{"relationship":{"source":"api"}}', 'owner.relationship.target', 'invalid-owner'],
+    ['a reused shape check', '{"elementExtend":{"fqn":"api"}}', 'owner.elementExtend.file', undefined],
+    ['an owner not found', '{"element":"nope"}', 'owner.element', 'owner-not-found'],
+    ['an extension not found', '{"deploymentExtend":{"node":"west","file":"ext/blocks.c4"}}', 'owner.deploymentExtend.node', 'no-applicable-extend'],
     ['an ambiguous deployment relationship', '{"deploymentRelationship":{"source":{"id":"east"},"target":{"id":"west"}}}',
-      "--owner.deploymentRelationship.source: 2 deployment relationships match from 'east' to 'west'"],
-  ])('refuses %s on the flag path of the SDK field, with exit code 1 and nothing on stdout', async (_, owner, message) => {
+      'owner.deploymentRelationship.source', undefined],
+  ])('refuses %s on the flag path of the SDK field and its reason, with exit code 1 and nothing on stdout (review w2 finding 14)', async (_, owner, field, reason) => {
     const result = await read('--owner', owner);
     expect([result.code, result.stdout]).toEqual([1, '']);
-    expect(result.stderr.startsWith(`Error: ${message}`), result.stderr).toBe(true);
+    const prefix = `Error: --${field}: ${reason === undefined ? '' : `[${reason}] `}`;
+    expect(result.stderr.startsWith(prefix), result.stderr).toBe(true);
+    if (reason === undefined) expect(result.stderr.slice(`Error: --${field}: `.length).startsWith('[')).toBe(false);
+    let refusal: InvalidWriteError | undefined;
+    try {
+      sdk.getMetadataSource(JSON.parse(owner) as MetadataOwner);
+    } catch (error) {
+      refusal = error as InvalidWriteError;
+    }
+    expect(refusal?.field).toBe(field);
+    // The detail is the SDK's.
+    expect(result.stderr.slice(prefix.length).startsWith(refusal!.detail.split('\n')[0]!)).toBe(true);
   });
 
   it('prints the SDK field under --owner', async () => {
