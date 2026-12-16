@@ -8974,11 +8974,17 @@ export class LikeC4Mutator {
       });
   }
 
-  /** `reports` ordered by file in load order, then declaration offset. */
+  /**
+   * `reports` ordered by file in LikeC4's document order (the workspace
+   * index's merge order, independent of the order files were given), then
+   * declaration offset (ИНВ-7).
+   */
   private orderedSubjects(reports: readonly MetadataSubjectReport[]): MetadataSubjectReport[] {
-    const files = [...this.documents.keys()];
+    const rank = new Map<string, number>();
+    for (const { file } of this.workspace.documents) if (file !== undefined && !rank.has(file)) rank.set(file, rank.size);
+    for (const file of this.documents.keys()) if (!rank.has(file)) rank.set(file, rank.size);
     return [...reports].sort((a, b) =>
-      files.indexOf(a.entry.file) - files.indexOf(b.entry.file) || a.entry.sourceRange.offset - b.entry.sourceRange.offset);
+      rank.get(a.entry.file)! - rank.get(b.entry.file)! || a.entry.sourceRange.offset - b.entry.sourceRange.offset);
   }
 
   /**
