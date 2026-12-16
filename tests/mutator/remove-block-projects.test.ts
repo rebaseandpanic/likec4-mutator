@@ -82,12 +82,37 @@ describe('provider and consumer dependencies (row 24)', () => {
     expect(flat.serialize()).toEqual({ [file]: spec, [foreign]: source });
   });
 
-  it('reports syntax damage in the consumer', async () => {
-    const failure = denied(await bind({ ...plain, [foreign]: 'views {' }));
+  it.each([
+    ['views {', 8],
+    ['}   ', 1],
+  ] as const)('reports only the original syntax position in the consumer (%j)', async (source, column) => {
+    const failure = denied(await bind({ ...plain, [foreign]: source }));
     expect(failure).toBeInstanceOf(ReferencedRemovalError);
-    expect(failure).toHaveProperty('references', expect.arrayContaining([
-      expect.objectContaining({ role: 'syntax-diagnostic', project: 'consumer', file: foreign, cascadable: false }),
-    ]));
+    expect(failure).toHaveProperty('references', [
+      { role: 'syntax-diagnostic', project: 'consumer', file: foreign, line: 1, column, cascadable: false },
+    ]);
+  });
+
+  it('locates unrecovered text inside the consumer’s own global definition', async () => {
+    const source = 'global { style tint * {\n  color red\n  app\n} }\n';
+    const error = denied(await bind({ ...plain, [foreign]: source })) as ReferencedRemovalError;
+    expect(error.references).toContainEqual({ file: foreign, project: 'consumer', role: 'unrecovered',
+      line: 3, column: 3, cascadable: false, global: { type: 'style', name: 'tint' } });
+  });
+
+  it('does not match a flat import against duplicated deployment nodes', () => {
+    const node = 'deployment { zone app }\n';
+    const files = { [file]: node + node, [foreign]: imported };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.removeBlock('deployment', first)).toEqual({ changedFiles: [file] });
+    expect(m.serialize()).toEqual({ ...files, [file]: node });
+  });
+
+  it('keeps a homonymous consumer extension independent of the provider cut', async () => {
+    const source = spec + 'specification { tag active }\nmodel { app = service b = service app -> b extend app -> b { #active } }\n';
+    const m = await bind({ ...plain, [foreign]: source });
+    m.removeBlock('model', first);
+    expect(m.serialize()).toEqual({ [file]: spec, [foreign]: source });
   });
 });
 
@@ -96,22 +121,25 @@ describe('strict survivors (row 25)', () => {
   const kept = 'model { app = service { right = service { worker = service } } }\n';
   const uses = 'model {\n  client = service\n  client -> app.worker\n  client -> app.worker\n}\n';
 
-  it.each(['default', 'provider', 'consumer'])('reports both original ranges in %s', async project => {
-    const from = project === 'consumer' ? foreign : file;
-    const files = project === 'consumer'
+  it.each(['default', 'provider', 'consumer', 'shared'])('reports both original ranges in %s', async scope => {
+    const project = scope === 'shared' ? 'provider' : scope;
+    const from = scope === 'shared' ? shared : project === 'consumer' ? foreign : file;
+    const files = scope === 'shared' ? { [file]: spec + removed + kept, [shared]: uses } : project === 'consumer'
       ? { [file]: spec + removed + kept, [foreign]: imported + spec + uses }
       : { [file]: spec + removed + kept + uses };
-    const m = project === 'default' ? LikeC4Mutator.fromFiles(files) : await bind(files, project === 'consumer' ? consumerConfigs : configs);
+    const projects = scope === 'shared' ? { 'provider/.likec4rc': '{name:"provider",include:{paths:["../shared"]}}' }
+      : project === 'consumer' ? consumerConfigs : configs;
+    const m = project === 'default' ? LikeC4Mutator.fromFiles(files) : await bind(files, projects);
     const error = denied(m);
     expect(error.constructor).toBe(InvalidWriteError);
     const source = files[from]!;
-    const line = project === 'consumer' ? 5 : 6;
+    const line = scope === 'shared' ? 3 : project === 'consumer' ? 5 : 6;
     const at = (line: number, offset: number) => ({ project, file: from, line, column: 13, construct: 'project-reference',
       range: { offset, end: offset + 10, line: line - 1, column: 12 } });
     expect(error.related).toEqual([at(line, source.indexOf('app.worker')), at(line + 1, source.lastIndexOf('app.worker'))]);
     const prefix = project === 'consumer' ? '[consumer] ' : '';
-    expect(error.detail).toContain(prefix + from + ':' + line + ':13');
-    expect(error.detail).toContain(prefix + from + ':' + (line + 1) + ':13');
+    const sites = [...error.detail.matchAll(/(?:\[[^\]]+\] )?[\w./-]+\.c4:\d+:\d+/g)].map(match => match[0]);
+    expect(sites).toEqual([prefix + from + ':' + line + ':13', prefix + from + ':' + (line + 1) + ':13']);
   });
 
   it('rejects a short name changing between two surviving declarations', async () => {
@@ -126,8 +154,26 @@ describe('strict survivors (row 25)', () => {
     const error = denied(LikeC4Mutator.fromFiles(files));
     expect(error.constructor).toBe(InvalidWriteError);
     const offset = files[file].lastIndexOf('worker');
+    expect(error.detail).toContain(file + ':6:8');
     expect(error.related).toEqual([{ project: 'default', file, line: 6, column: 8, construct: 'project-reference',
       range: { offset, end: offset + 6, line: 5, column: 7 } }]);
+  });
+
+  it('reports the original path when the new short-name target lacks its child', async () => {
+    const left = 'model { left = service { worker = service } }\n';
+    const right = 'model { right = service { worker = service } }\n';
+    const edges = 'model {\n  a = service\n  a -> worker.child\n}\n';
+    const files = { [file]: spec + left + right + edges, 'root.c4': 'model { worker = service { child = service } }\n' };
+    const after = { ...files, [file]: spec + right + edges };
+    const target = async (sources: typeof files) => (await linkedCatalogueReferences(sources)).find(r => r.text === 'worker.child')?.target;
+    expect(await target(files)).toEqual({ model: 'worker.child' });
+    expect(await target(after)).toBeNull();
+    const error = denied(LikeC4Mutator.fromFiles(files));
+    expect(error.constructor).toBe(InvalidWriteError);
+    const offset = files[file].indexOf('worker.child');
+    expect(error.related).toEqual([{ project: 'default', file, line: 6, column: 8, construct: 'project-reference',
+      range: { offset, end: offset + 12, line: 5, column: 7 } }]);
+    expect(error.detail).toContain(file + ':6:8');
   });
 
   it('accepts stable explicit paths in the consumer', async () => {
