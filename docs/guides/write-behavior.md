@@ -341,6 +341,7 @@ Writes LikeC4 would reject are refused the same way:
 | `addDeploymentRelationship` | an endpoint does not resolve to a node or instance, or its element part to an element of that instance (LikeC4: `DeploymentRelation target '…' not resolved`); the endpoints are one node or instance, or a parent and its descendant (LikeC4: `Invalid parent-child relationship`); `kind` is not declared as a relationship kind; a tag is not declared (fields `source.id`, `source.element`, `target.id`, `target.element`, `target`, `kind`, `tags[i]`; see [Adding deployment relationships](deployment-writes.md#adding-deployment-relationships)). |
 | `updateDeploymentRelationship`, `removeDeploymentRelationship` | the selector matches no relationship or several without an address (`source`); the addressed file or occurrence is unavailable (`address.file`, `address.occurrence`); `tags`, `links` or `metadata` of an update while a loaded file has syntax errors; an identity update cannot prove its completed endpoints, original scope or final connector (`identity` and its fields). |
 | `addDeploymentExtend` | `node` is not one declared node, or is an instance (LikeC4: `ExtendDeployment allows only DeploymentNode`); nothing to contribute (`tags`); a tag is not declared; neither `file` nor `block` is supplied, or the selected file is unavailable. |
+| `editMetadataOccurrence` | see [Editing a metadata occurrence](text-and-metadata.md#editing-a-metadata-occurrence): the owner's selection and the write checks of its update, then the address (`edit.block`, `edit.key`, `edit.occurrence`, `edit.position`) and what the grouping can write (`edit.grouping`, `edit.value`). |
 | `removeDeploymentExtend` | the file has no such block, or a rule of a deployment view refers to something declared in it, or the removal would change what a surviving reference links to (`node`); several blocks of the node in the file and no valid `occurrence` (`occurrence`). |
 
 Where new text goes is described in [Placement and file choice](#placement-and-file-choice).
@@ -359,6 +360,23 @@ View identity refusals are a `ViewIdentityError` (exported, an `InvalidWriteErro
 | `interpretation-conflict` | the input that caused the divergence (`newId`, `target`, `extends`, the selector or `file`) | `conflicts`: `{ file, line, column, text, bindings }` per reference — the existing reference's position and text, or for a clause the operation adds the view header's position and the proposed clause text; `bindings` holds one `{ project, binding }` per interpretation, `binding` being `edited` (links to the declaration the operation edits or selects), `none` (links to nothing) or `other` (links to another declaration, with its `file`, `line` and `column`) |
 
 A write whose selector names no authored declaration is refused as `generated-view` when LikeC4 generates a view with that id, and as `generated-views-unavailable` when that cannot be decided from the sources the write sees (a model LikeC4 cannot build, or unrecovered text that could change it); any other miss keeps the plain "no such view" refusal ([Writes by a generated id](views.md#writes-by-a-generated-id)).
+
+Metadata source refusals are a `MetadataOccurrenceError` (exported, an `InvalidWriteError`), raised by `getMetadataSource` and `editMetadataOccurrence`. A selector's own refusal keeps its class and reason (an `AuthoredExtendError` for an extension, for example), and a body in a read-only file keeps its update's error:
+
+| `reason` | Field | Listed items (`related`) |
+| --- | --- | --- |
+| `invalid-owner` | `owner`, `owner.<key>`, `owner.relationship.<field>` | — |
+| `owner-not-found` | `owner.element` | — |
+| `unusable-file` | `owner` | `syntax-diagnostic` per syntax error of the body's file |
+| `invalid-edit` | the `edit` field, such as `edit.action` or `edit.position.before.key`; `edit.key`, `edit.value`, `edit.value[i]` | — |
+| `block-out-of-range` | `edit.block` | `metadata-block` per block of the body |
+| `key-not-found` | `edit.key` | — |
+| `occurrence-out-of-range` | `edit.occurrence` | `metadata-attribute` per occurrence of the key in the block |
+| `position-not-found` | `edit.position` | `metadata-attribute` per attribute of the block |
+| `grouping-required` | `edit.grouping` | — |
+| `not-representable` | `edit.value`, `edit.value[i]` | — |
+
+Each item is `{ file, line, column, range, construct }`, 1-based. The CLI commands and `apply` print the field path, the detail prefixed with `[<reason>]` and one `  <file>:<line>:<column>` line per item, as for a `ViewIdentityError`. [Reading the metadata source](text-and-metadata.md#reading-the-metadata-source) · [Editing a metadata occurrence](text-and-metadata.md#editing-a-metadata-occurrence)
 
 Positions are 1-based. A failed generated-view read is not a write refusal: it throws a `GeneratedViewsUnavailableError` (exported) with `reason: 'generated-views-unavailable'`, a `detail` and no field.
 

@@ -832,6 +832,6 @@ Each task is under `lc4m-15` with a `discovered-from` edge to `lc4m-15.32`. The 
 
 ### lc4m-15.79
 
-**Edit a selected repeated metadata block or occurrence.** Effective metadata follows the first block and normalizes or groups repeated values. Current patches address effective keys, retaining inheritance and validation rules. Offer explicit source occurrence edits that can preserve or choose literal grouping while predicting the effective value.
+**Resolved in lc4m-15.87.** `getMetadataSource` reads every metadata block of an owner's own body as written, numbered, with the attribute occurrences of each key and the effective metadata of each construct it contributes to. `editMetadataOccurrence` (the `apply` operation and `edit-metadata-occurrence`) sets, removes or inserts a selected occurrence or key in any block, preserving the written grouping or choosing an array or repeated attributes, and reports each construct's effective metadata before and after; it never changes which block LikeC4 reads. Refusals are a `MetadataOccurrenceError` with a `reason`. [Reading the metadata source](../../guides/text-and-metadata.md#reading-the-metadata-source) · [Editing a metadata occurrence](../../guides/text-and-metadata.md#editing-a-metadata-occurrence) · [Machine reasons](../../guides/write-behavior.md#machine-reasons) · matrix rows `MetadataProperty`, `MetadataAttribute`
 
 [Matrix section](../../likec4-coverage.md#model) · [README · Declarations and relationships](../../../README.md#declarations-and-relationships)

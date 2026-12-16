@@ -88,7 +88,7 @@ The [coverage matrix](docs/likec4-coverage.md) lists support by DSL operation fo
 
 ### Declarations and relationships
 
-- Explicit positional placement covers logical element title, summary and technology. An opaque fourth string stays in place, and an edit that would shift it is refused. Editing repeated metadata by occurrence remains pending. [Declaration text](docs/guides/text-and-metadata.md#declaration-text-removal-and-placement) · [Shared properties](docs/likec4-coverage.md#shared-fragments-and-values)
+- Explicit positional placement covers logical element title, summary and technology. An opaque fourth string stays in place, and an edit that would shift it is refused. Repeated metadata keys and later metadata blocks are read and edited by occurrence. [Declaration text](docs/guides/text-and-metadata.md#declaration-text-removal-and-placement) · [Metadata occurrences](docs/guides/text-and-metadata.md#editing-a-metadata-occurrence) · [Shared properties](docs/likec4-coverage.md#shared-fragments-and-values)
 
 ### Views, rules and flows
 
