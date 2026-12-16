@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-16
+
 ### Added
 
 - Remove a custom color with a replacement or cascade, reporting each removed use and preserving its owner. (lc4m-15.37, lc4m-15.86.2.4.4)

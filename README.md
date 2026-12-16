@@ -76,12 +76,11 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
-## What's new in 0.25.0
+## What's new in 0.26.0
 
-- Append a root to a selected import declaration or replace an existing root or provider through the SDK, CLI or batch. [Imports](docs/guides/model.md#imports)
-- Rename a custom library icon along with its bound references. [Renaming a library icon](docs/guides/model.md#renaming-a-library-icon)
-- Read workspace include threshold warnings in the SDK and on CLI stderr. [Include file threshold warnings](docs/guides/library.md#include-file-threshold-warnings)
-- Get a consistent error when a deployment relationship reaches an imported descendant through a local instance and LikeC4 cannot compute the project's views. [Writes by a generated id](docs/guides/views.md#writes-by-a-generated-id)
+- List, add and remove top-level blocks, and choose the destination block when writing elements, deployment nodes, views or specification declarations. [Block occurrences](docs/guides/write-behavior.md#block-occurrences)
+- Reset the style of an element or deployment node kind with `updateKind` and `style: null` or `update-kind --unset-style`. [Writing specifications](docs/guides/specification.md#writing)
+- Rename custom colors along with their references, or remove an in-use color by replacing it or cascading the removal. [Palette and tag colors](docs/guides/specification.md#palette-and-tag-colors)
 
 ## Known coverage limits
 
