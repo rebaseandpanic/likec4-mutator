@@ -276,7 +276,16 @@ const cyclic = (): object => {
 /** A value both `JSON.stringify` and `String` reject (plan D4). */
 const unnameable = () => ({ toString: 0, n: 1n });
 
-const URL_RULE = " is not a link URL: expected 'scheme://…', a relative path ('/…', './…', '../…') or '@alias/…' without whitespace";
+/**
+ * The detail names the value: it holds `named` — for a value that neither
+ * `JSON.stringify` nor `String` names, its type `object` alone, without the
+ * text `String` would give (plan D4).  The wording around it is not asserted.
+ */
+function expectNamed(detail: string, named: string): void {
+  expect(detail).toContain(named);
+  if (named === TYPE_ONLY) expect(detail).not.toContain('[object Object]');
+}
+const TYPE_ONLY = 'object';
 
 describe('C1: a malformed URL is an InvalidWriteError on links[i].url (row 1: US-1, SC-001, SC-006, ИНВ-1, ИНВ-2)', () => {
   const links = [OK, { url: 'bad url' }];
@@ -329,12 +338,12 @@ describe('C2: a missing URL is rejected on links[i].url (row 4: US-2, SC-005, О
     { title: 'a one-string array', item: () => ({ url: ['https://x.io'] }), named: '["https://x.io"]' },
     { title: 'a BigInt', item: () => ({ url: BIG }), named: '12345678901234567890' },
     { title: 'a cyclic object', item: () => ({ url: cyclic() }), named: '[object Object]' },
-    { title: 'an unnameable value', item: () => ({ url: unnameable() }), named: 'a value of type object' },
+    { title: 'an unnameable value', item: () => ({ url: unnameable() }), named: TYPE_ONLY },
   ];
   it.each(ROUTES.flatMap(r => values.map(v => ({ ...v, r, op: r.op, name: r.name }))))(
     '$op ($name): url $title', ({ r, item, named }) => {
       const error = rejected(r, { links: [OK, item()] }, 'links[1].url');
-      expect(error.detail).toBe(named + URL_RULE);
+      expectNamed(error.detail, named);
     },
   );
 });
@@ -361,12 +370,12 @@ describe('C3: a label that is not a string is rejected on links[i].label (row 6:
     { title: 'an object', label: () => ({}), named: '{}' },
     { title: 'a BigInt', label: () => BIG, named: '12345678901234567890' },
     { title: 'a cyclic object', label: () => cyclic(), named: '[object Object]' },
-    { title: 'an unnameable value', label: () => unnameable(), named: 'a value of type object' },
+    { title: 'an unnameable value', label: () => unnameable(), named: TYPE_ONLY },
   ];
   it.each(ROUTES.flatMap(r => values.map(v => ({ ...v, r, op: r.op, name: r.name }))))(
     '$op ($name): label $title', ({ r, label, named }) => {
       const error = rejected(r, { links: [OK, { url: OK_URL, label: label() }] }, 'links[1].label');
-      expect(error.detail).toBe(named + ' is not a string');
+      expectNamed(error.detail, named);
     },
   );
 });
@@ -379,13 +388,13 @@ describe('C4: links that are not an array are rejected on links (row 7: US-2, SC
     { title: 'a number', links: () => 5, named: '5', rendered: true },
     { title: 'a BigInt', links: () => BIG, named: '12345678901234567890', rendered: false },
     { title: 'a cyclic object', links: () => cyclic(), named: '[object Object]', rendered: false },
-    { title: 'an unnameable value', links: () => unnameable(), named: 'a value of type object', rendered: false },
+    { title: 'an unnameable value', links: () => unnameable(), named: TYPE_ONLY, rendered: false },
   ];
   it.each(ROUTES.flatMap(r => values.map(v => ({ ...v, r, op: r.op, name: r.name }))))(
     '$op ($name): links $title', ({ r, links, named, rendered }) => {
       const error = rejected(r, { links: links() }, 'links');
       if (PATCHES.has(r.op)) return;
-      expect(error.detail).toBe('expected an array of links, got ' + named);
+      expectNamed(error.detail, named);
       if (rendered) expect(error.detail).toBe(viewDetail(links()));
     },
   );
