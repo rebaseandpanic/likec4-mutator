@@ -7,7 +7,10 @@
  * and would become one tag per character.  {@link parseMutationsFile} checks
  * every field the `apply` command reads, rejects fields it does not know (a
  * misspelled field would otherwise be silently ignored) and reports the first
- * violation with its JSON path, e.g. `mutations[2].links[0].url`.
+ * violation with its JSON path, e.g. `mutations[2].links[0].url`.  The link
+ * URLs of every operation that accepts links are among these checks, so a
+ * malformed URL is reported before the source is loaded and before any
+ * mutation runs.
  */
 import { checkRelationshipPlacements, DECLARATION_FORMS, type DeclarationForm, type ElementStyle, type RelationshipPlacements, type RelationshipStyle } from './mutator/codegen.js';
 import type { AddKindOpts, UpdateKindPatch } from './mutator/specification-ops.js';
@@ -1291,7 +1294,8 @@ export function mutationFieldPath(op: Mutation['op'], path: string, field: strin
 
 /**
  * Run the library's value checks that need no loaded files (identifier and
- * reference form, style values, include rules), reporting a violation with its
+ * reference form, style values, include rules, the link URLs of every
+ * operation that accepts links), reporting a violation with its
  * JSON path.  Checks that depend on the loaded files (declared tags and kinds,
  * duplicate names, resolved endpoints) run when the mutation is applied.
  */
@@ -2275,6 +2279,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkBodyIcon(m.bodyIcon as string | undefined);
         checkKind(m.kind as string, 'element', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
       });
       return;
@@ -2295,6 +2300,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         if (m.kind !== undefined) checkKind(m.kind as string, 'element', undefined);
         if (m.bodyIcon !== null) checkBodyIcon(m.bodyIcon as string | undefined);
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkDeclarationStylePatch(m.style, 'element');
       });
       return;
@@ -2421,6 +2427,7 @@ export function validateMutation(m: JsonObject, path: string): void {
           checkReferenceForm(m.target as string, 'target');
         }
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
       });
       return;
@@ -2463,6 +2470,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       formChecks('updateRelationship', path, () => {
         if (m.identity !== undefined) checkRelationshipIdentity(m.identity, checkLogicalRelationshipEndpoint);
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkDeclarationStylePatch(m.style, 'relationship');
       });
       const updateFields = [
@@ -2840,6 +2848,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkElementName(m.name as string);
         checkKind(m.kind as string, 'deploymentNode', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
       });
       return;
@@ -2858,6 +2867,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       formChecks(m.op, path, () => {
         if (m.op === 'updateDeploymentNode' && m.kind !== undefined) checkKind(m.kind as string, 'deploymentNode', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkDeclarationStylePatch(m.style, 'element');
       });
       requirePatchField(m, path, [
@@ -2904,6 +2914,7 @@ export function validateMutation(m: JsonObject, path: string): void {
           checkReferenceInput(m.element as string, 'element');
         } else checkReferenceForm(m.element as string, 'element');
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkStyle(m.style as ElementStyle | undefined, 'element', undefined);
       });
       return;
@@ -2923,6 +2934,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkEndpointForm(m.target as DeploymentEndpoint, 'target');
         if (m.kind !== undefined) checkKind(m.kind as string, 'relationship', undefined);
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkStyle(m.style as RelationshipStyle | undefined, 'relationship', undefined);
       });
       return;
@@ -2939,6 +2951,7 @@ export function validateMutation(m: JsonObject, path: string): void {
         checkSelectorForm(deploymentRelationshipSelector(m));
         if (m.identity !== undefined) checkDeploymentRelationshipIdentity(m.identity);
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
         checkDeclarationStylePatch(m.style, 'relationship');
       });
       requirePatchField(m, path, ['identity', 'title', 'description', 'technology', 'tags', 'links', 'metadata', 'style']);
@@ -2962,6 +2975,7 @@ export function validateMutation(m: JsonObject, path: string): void {
       formChecks('addDeploymentExtend', path, () => {
         checkReferenceForm(m.node as string, 'node');
         checkTags(m.tags as string[] | undefined, undefined);
+        checkLinks(m.links as LinkSpec[] | undefined);
       });
       const contributes =
         (m.tags as string[] | undefined)?.length ||

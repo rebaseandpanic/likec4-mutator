@@ -6,6 +6,13 @@ The JSON file contains a `mutations` array. Each mutation has an `op` field and 
 
 The whole JSON file is validated before any mutation runs. A missing required field or a value of the wrong type, such as `"tags": "internal"` instead of `["internal"]`, aborts with exit code 1 and an error naming its location, such as `mutations[2].links[0].url`.
 
+The links of every operation that accepts them are checked while the file is validated. A malformed link URL is reported as `mutations[i].links[j].url`, with the detail the library gives, before the source is loaded and before any mutation runs, so it wins over a failure an earlier mutation would meet only when it runs (an unknown parent, a duplicate name, an unresolved target). Within one mutation the reported link fault depends on the operation:
+
+- `updateElementExtend`, `updateRelationshipExtend` and `updateDeploymentExtend` check the links one by one, in index order, the URL of a link (malformed, missing or empty, or an item that is not an object) before its label;
+- every other operation that accepts links first checks the shape of the whole list — `links` that are not an array (`mutations[i].links`), an item that is not an object (`mutations[i].links[j]`), a missing, empty or non-string URL (`mutations[i].links[j].url`), a label that is not a string (`mutations[i].links[j].label`), the lowest index first and within one link the URL before the label — and only then the malformed URLs, the lowest index first. So `[{"url":"bad url"},{"url":""}]` is reported on `links[1].url` here and on `links[0].url` in an extension patch, and `[{"url":"bad url","label":false}]` on `links[0].label` here and on `links[0].url` in an extension patch.
+
+An item that is not an object is reported on `mutations[i].links[j]`, except in the three extension patches, where it is `mutations[i].links[j].url` as in the library. When several mutations have such a fault, the first in file order is reported.
+
 The validated operations run in order on one binding of the selected project.
 Use `apply --project <id>` to choose an exact ID. With no selector, the CLI uses
 the sole configured project, or `default` when there are no configurations.
