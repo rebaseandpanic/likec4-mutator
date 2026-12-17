@@ -76,11 +76,11 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
-## What's new in 0.26.0
+## What's new in 0.27.0
 
-- List, add and remove top-level blocks, and choose the destination block when writing elements, deployment nodes, views or specification declarations. [Block occurrences](docs/guides/write-behavior.md#block-occurrences)
-- Reset the style of an element or deployment node kind with `updateKind` and `style: null` or `update-kind --unset-style`. [Writing specifications](docs/guides/specification.md#writing)
-- Rename custom colors along with their references, or remove an in-use color by replacing it or cascading the removal. [Palette and tag colors](docs/guides/specification.md#palette-and-tag-colors)
+- Read and edit individual metadata occurrences in the SDK and CLI, with control over how values are grouped. [Editing a metadata occurrence](docs/guides/text-and-metadata.md#editing-a-metadata-occurrence)
+- Preserve written separators and comments when updating metadata and tags, including comments after removed properties. [What existing writes keep](docs/guides/write-behavior.md#what-existing-writes-keep)
+- Find the invalid URL by index in SDK, CLI and batch errors. The CLI and `apply` flag invalid URLs before loading source files. [Write validation](docs/likec4-coverage.md#outside-the-grammar)
 
 ## Known coverage limits
 
