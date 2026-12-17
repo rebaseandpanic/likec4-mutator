@@ -343,10 +343,15 @@ describe('addDeploymentExtend with links: [] only (row 19: Edge cases)', () => {
   const extend = NEW.find(o => o.op === 'addDeploymentExtend')!;
 
   it('is refused as a whole for lack of a contribution, before the source is loaded', () => sandbox(async box => {
-    expectRejectedAt(await apply(box, [{ ...extend.mutation, links: [] }], box.missing, 'in-place'), 'mutations[0]');
+    const applied = await apply(box, [{ ...extend.mutation, links: [] }], box.missing, 'in-place');
+    expectRejectedAt(applied, 'mutations[0]');
     const result = await command(box, extend, [], box.missing, 'in-place');
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');
+    // The command reports the reason of the whole operation that apply reports
+    // under mutations[0] — not a field, and not a failure to load the source.
+    expect(result.stderr.startsWith('Error: '), result.stderr).toBe(true);
+    expect(result.stderr.slice('Error: '.length)).toBe(applied.stderr.slice('Error: mutations[0]: '.length));
     expect(result.stderr).not.toContain('--links');
     expect(result.stderr).not.toContain('--tags');
   }));
