@@ -189,6 +189,9 @@ const ROUTES: readonly Route[] = [
     (m, f) => m.addDeploymentRelationship({ id: 'inner' }, { id: 'prod' },
       { title: 'added', extend: { node: 'stage', file: 'ext.c4' }, ...f } as never),
     deploymentRelationship('added')),
+  route('addDeploymentRelationship', 'nested in the source body',
+    (m, f) => m.addDeploymentRelationship({ id: 'prod' }, { id: 'stage' }, { title: 'added', placement: 'nested', ...f } as never),
+    deploymentRelationship('added')),
   route('updateDeploymentRelationship', 'target with a body',
     (m, f) => m.updateDeploymentRelationship({ source: { id: 'prod.withBody' }, target: { id: 'prod.bare' } }, { ...TAGGED, ...f } as never),
     deploymentRelationship('with body')),
@@ -197,15 +200,26 @@ const ROUTES: readonly Route[] = [
     deploymentRelationship('no body')),
   ...(['element', 'relationship', 'deploymentNode'] as const).map(type =>
     route('addKind', type, (m, f) => m.addKind(type, 'addedkind', { ...f } as never), kind(type, 'addedkind'))),
+  ...(['element', 'relationship', 'deploymentNode'] as const).map(type =>
+    route('addKind', type + ' in an addressed block',
+      (m, f) => m.addKind(type, 'addedkind', { block: { file: 'spec.c4', index: 0 }, ...f } as never), kind(type, 'addedkind'))),
   ...([['element', 'boxed', 'service'], ['relationship', 'styled', 'calls'], ['deploymentNode', 'area', 'zone']] as const)
     .flatMap(([type, withBody, bare]) => [
       route('updateKind', type + ' kind with a body', (m, f) => m.updateKind(type, withBody, { ...TAGGED, ...f } as never), kind(type, withBody)),
       route('updateKind', type + ' kind without a body', (m, f) => m.updateKind(type, bare, { ...TAGGED, ...f } as never), kind(type, bare)),
     ]),
   route('addElementExtend', 'file', (m, f) => m.addElementExtend('bare', { file: 'ext.c4', ...TAGGED, ...f } as never), element('bare')),
+  route('addElementExtend', 'addressed block',
+    (m, f) => m.addElementExtend('bare', { block: { file: 'ext.c4', index: 0 }, ...TAGGED, ...f } as never), element('bare')),
   route('addRelationshipExtend', 'file',
     (m, f) => m.addRelationshipExtend({ source: 'withBody', target: 'bare' }, { file: 'ext.c4', ...TAGGED, ...f } as never),
     relationship('with body')),
+  route('addRelationshipExtend', 'addressed block',
+    (m, f) => m.addRelationshipExtend({ source: 'withBody', target: 'bare' },
+      { block: { file: 'ext.c4', index: 0 }, ...TAGGED, ...f } as never),
+    relationship('with body')),
+  route('addDeploymentExtend', 'addressed block',
+    (m, f) => m.addDeploymentExtend('prod', { block: { file: 'ext.c4', index: 0 }, ...TAGGED, ...f } as never), node('prod')),
   route('addDeploymentExtend', 'file', (m, f) => m.addDeploymentExtend('prod', { file: 'ext.c4', ...TAGGED, ...f } as never), node('prod')),
   route('updateElementExtend', 'authored extension',
     (m, f) => m.updateElementExtend({ fqn: 'linked', file: 'ext.c4' }, { ...TAGGED, ...f } as never), element('linked')),
@@ -216,6 +230,9 @@ const ROUTES: readonly Route[] = [
     (m, f) => m.updateDeploymentExtend({ node: 'stage', file: 'ext.c4' }, { ...TAGGED, ...f } as never), node('stage')),
   ...(['element', 'dynamic', 'deployment'] as const).map(type =>
     route('addView', type + ' view', (m, f) => m.addView({ id: 'added', type, ...f } as never), view('added'))),
+  ...(['element', 'dynamic', 'deployment'] as const).map(type =>
+    route('addView', type + ' view in an addressed block',
+      (m, f) => m.addView({ id: 'added', type, block: { file: 'model.c4', index: 0 }, ...f } as never), view('added'))),
   ...([['element', 'v'], ['dynamic', 'dv'], ['deployment', 'dpv']] as const).map(([type, id]) =>
     route('updateView', type + ' view', (m, f) => m.updateView(id, { ...TAGGED, ...f } as never), view(id))),
 ];
