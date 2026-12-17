@@ -814,7 +814,7 @@ Each task is under `lc4m-15` with a `discovered-from` edge to `lc4m-15.32`. The 
 
 ### lc4m-15.78
 
-**Report indexed URL errors consistently across editable link fields.** Some write paths report links[i].url, while other SDK and CLI paths reject malformed URLs without an indexed field. Failures already preserve source. Unify field paths for standalone, SDK and batch receivers in direct declarations, defaults, extensions and view links with precedence for late batch errors.
+**Resolved in lc4m-15.78.** Every write that accepts links — direct declarations, kind defaults, extensions and views — rejects a malformed link URL before anything changes on `links[i].url` in the library, `--links[i].url` in the commands and `mutations[k].links[i].url` in `apply`, with one detail; `apply` and the commands find it while the input is validated, so it wins over a later runtime failure of an earlier mutation, and the library rejects the other link faults on `links`, `links[i].url` or `links[i].label`. [Rejected writes](../../guides/write-behavior.md#rejected-writes) · [Batch mutations](../../guides/batch-mutations.md) · [CLI](../../guides/cli.md)
 
 [Matrix section](../../likec4-coverage.md#specification) · [README · Source and workspace handling](../../../README.md#source-and-workspace-handling)
 
