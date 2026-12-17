@@ -86,6 +86,23 @@ describe('instance materialization keeps the written form of its sources (US-3)'
   });
 });
 
+describe('a copy moves every line of its source to the instance\'s indentation (US-3)', () => {
+  it.each([
+    ['a source at column 0', `${SPEC}model {\n  x = service {\nmetadata {\nt [\n'p',\n'q'\n]\n}\n  }\n}\n`,
+      "  t [\n  'p',\n  'q'\n  ]\n  z 'n'", { t: ['p', 'q'], z: 'n' }],
+    ['a source file without a line break', "specification { element service deploymentNode vm } model { x = service { metadata { a 'x' } } }",
+      "  a 'x'\n  z 'n'", { a: 'x', z: 'n' }],
+    ['a source indented with tabs and spaces', `${SPEC}model {\n\tx = service {\n\t\tmetadata {\n\t\tt [\n\t\t  'p',\n\t\t  'q'\n\t\t]\n\t\t}\n\t}\n}\n`,
+      "  t [\n    'p',\n    'q'\n  ]\n  z 'n'", { t: ['p', 'q'], z: 'n' }],
+  ])('%s', async (_, source, entries, read) => {
+    const { output, sdk, native } = await write({ 'm.c4': source, 'd.c4': deployment() }, { z: 'n' });
+    expect(output['d.c4']).toBe(materialized(entries));
+    expect(output['m.c4']).toBe(source);
+    expect(sdk).toEqual(read);
+    expect(native).toEqual(read);
+  });
+});
+
 describe('copied array items carry only their own comments (US-3, SC-009)', () => {
   it('copies every position comment and the array comment of a fully copied array', async () => {
     const files = {
@@ -257,13 +274,21 @@ describe('a line break follows every kept or copied // comment (US-3, ОСТ-3-5
     expect(native).toEqual({ a: 'x', b: 'y', z: 'n' });
   });
 
-  it('moves the closing brace of a one-line block off the line of a last // comment', async () => {
+  it.each([
+    ['a one-line block', "metadata { c '' }", deployment("metadata { c '' a 'p' b 'y' // src b\n}")],
+    ['a one-line block with spaces before its brace', "metadata { c ''  }", deployment("metadata { c '' a 'p' b 'y' // src b\n}")],
+    // What the block's line holds after its last entry moves with the brace, at the block line's indentation.
+    ['a one-line block with a comment before its brace', "metadata { c '' /* note */ }", deployment("metadata { c '' a 'p' b 'y' // src b\n/* note */ }")],
+    ['a multi-line block whose brace closes the last entry\'s line', "metadata {\n  c '' }", materialized("  c ''\n  a 'p'\n  b 'y' // src b")],
+  ])('moves the closing brace off the line of a last // comment: %s', async (_, block, expected) => {
     const files = {
       'm.c4': model("metadata {\n  a 'x'\n  b 'y' // src b\n}"),
-      'd.c4': deployment("metadata { c '' }"),
+      'd.c4': deployment(block),
     };
-    const { output, native } = await write(files, { a: 'p' });
-    expect(output['d.c4']).toBe(deployment("metadata { c '' a 'p' b 'y' // src b\n}"));
+    const { output, sdk, native } = await write(files, { a: 'p' });
+    expect(output['d.c4']).toBe(expected);
+    expect(occurrences(output['d.c4']!, '/* note */')).toBe(occurrences(block, '/* note */'));
+    expect(sdk).toEqual({ a: 'p', b: 'y' });
     expect(native).toEqual({ a: 'p', b: 'y' });
   });
 

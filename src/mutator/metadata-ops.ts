@@ -490,6 +490,7 @@ function copiedEntry(key: string, items: readonly MetadataSourceItem[], at: stri
   const shifted = (line: string) => line.startsWith(sourceIndent) ? at + line.slice(sourceIndent.length) : line;
 
   const edits: TextEdit[] = [];
+  const cuts: TextEdit[] = [];
   const field = `metadata.${key}`;
   if (!items[0]!.sourceArray || !attribute.items) {
     if (attribute.value) edits.push({ offset: attribute.value.offset, end: attribute.value.end, newText: renderedItem(items[0]!, at, field, lineEnding) });
@@ -528,14 +529,18 @@ function copiedEntry(key: string, items: readonly MetadataSourceItem[], at: stri
     // Inside brackets a cut needs a space only where two identifier characters would meet,
     // or after a kept comment.  The copied positions are re-rendered in place, not fixed:
     // the whitespace that separated a dropped position from them goes with it.
-    edits.push(...propertyRemovalEdits(source, removals, []).map((edit) =>
+    cuts.push(...propertyRemovalEdits(source, removals, []).map((edit) =>
       edit.newText === ' ' && !joinsIdentifier(source[edit.offset - 1], source[edit.end]) && !source.startsWith('*/', edit.offset - 2)
         ? { ...edit, newText: '' } : edit));
+    edits.push(...cuts);
   }
   // The attribute's later lines move to the instance's indentation, outside comments and multi-line literals.
+  // A line a cut starts at keeps its indentation for the cut; a position re-rendered from its line's start
+  // gets the new indentation before it.
   const opaque = [...commentRanges(source), ...multiLineTokenRanges(source), ...edits];
   for (let lineStart = source.indexOf('\n', attribute.offset) + 1; lineStart > 0 && lineStart < end; lineStart = source.indexOf('\n', lineStart) + 1) {
-    if (opaque.some((range) => range.offset < lineStart && lineStart < range.end || range.offset === lineStart && range.end > lineStart)) continue;
+    if (opaque.some((range) => range.offset < lineStart && lineStart < range.end)) continue;
+    if (cuts.some((cut) => cut.offset === lineStart && cut.end > lineStart)) continue;
     const lineIndent = /^[ \t]*/.exec(source.slice(lineStart))![0];
     edits.push({ offset: lineStart, end: lineStart + lineIndent.length, newText: shifted(lineIndent) });
   }

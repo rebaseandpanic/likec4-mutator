@@ -810,8 +810,10 @@ export function blockEntryLayout(
       const at = lastKept ? lastKept.end : openingBrace + 1;
       const newText = entries.map((entry, index) => `${index > 0 && lineComments[index - 1] ? `\n${indent}` : ' '}${entry}`).join('');
       if (lineComments[entries.length - 1]) {
-        // The closing brace leaves the comment's line, at the indentation of the block's line.
-        const end = /^[ \t]*$/.test(fullText.slice(at, closingBrace)) ? closingBrace : at;
+        // What follows on the block's line, the closing brace or a comment before it, leaves the comment's
+        // line and starts at the indentation of the block's line.
+        let end = at;
+        while (fullText[end] === ' ' || fullText[end] === '\t') end++;
         return { offset: at, end, newText: `${newText}\n${lineIndentOf(fullText, block.offset)}` };
       }
       const trailing = fullText[at] === '}' ? ' ' : '';
