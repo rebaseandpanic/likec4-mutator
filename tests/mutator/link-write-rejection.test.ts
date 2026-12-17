@@ -371,6 +371,10 @@ describe('C2a: a position that holds no link object is rejected on its own links
     { title: 'a string', links: () => [OK, 'https://x.io', OK] },
     { title: 'a number', links: () => [OK, 5, OK] },
     { title: 'an empty position of a sparse array', links: () => [OK, , OK] },
+    {
+      title: 'an empty position of a sparse array whose prototype holds a link there',
+      links: () => Object.setPrototypeOf([OK, , OK], Object.setPrototypeOf([, OK], Array.prototype)) as unknown[],
+    },
   ];
   it.each(ROUTES.flatMap(r => lists.map(l => ({ ...l, r, op: r.op, name: r.name }))))(
     '$op ($name): item $title', ({ r, links }) => {

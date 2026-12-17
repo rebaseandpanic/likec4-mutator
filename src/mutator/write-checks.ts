@@ -740,7 +740,8 @@ export function checkLinks(links: unknown, field = 'links'): void {
     throw new InvalidWriteError(field, `expected an array of links, got ${nameLinkValue(links)}`);
   }
   for (let i = 0; i < links.length; i++) {
-    const link: unknown = links[i];
+    // A position without an own item is empty, whatever the prototype holds there.
+    const link: unknown = Object.hasOwn(links, i) ? links[i] : undefined;
     const url: unknown = typeof link === 'object' && link !== null ? (link as { url?: unknown }).url : undefined;
     if (typeof url !== 'string' || !isLinkUrl(url)) {
       throw new InvalidWriteError(
