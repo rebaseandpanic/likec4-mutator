@@ -278,7 +278,10 @@ export function mergeAdjacentRemovals(source: string, edits: readonly TextEdit[]
  * when only whitespace stays on its line.  When a comment the removal keeps
  * is written on a new line after that line (US-2, other text was to stay),
  * the line's text goes up to that insertion and the insertion starts the
- * line itself instead of a new one.
+ * line itself instead of a new one.  A removal of the same write that
+ * starts at the line's line break (the next construct, removed with the
+ * line break before it) leaves that insertion the line's last text, so it
+ * does not keep the line.
  */
 function wholeLineWhenBlank(source: string, edit: TextEdit, all: TextEdit[]): void {
   if (edit.newText !== '') return;
@@ -295,7 +298,9 @@ function wholeLineWhenBlank(source: string, edit: TextEdit, all: TextEdit[]): vo
     all[index] = { ...edit, offset: lineStart, end: newline + 1 };
     return;
   }
-  const kept = others.length === 1 ? others[0]! : undefined;
+  const rest = others.filter((other) => !(other.offset === lineEnd && other.offset < other.end &&
+    !other.copies && /^[ \t]*$/.test(other.newText)));
+  const kept = rest.length === 1 ? rest[0]! : undefined;
   const lineBreak = kept && kept.offset === kept.end && kept.offset === lineEnd ? /^\r?\n/.exec(kept.newText)?.[0] : undefined;
   if (!kept || lineBreak === undefined) return;
   all[index] = { ...edit, offset: lineStart, end: lineEnd };

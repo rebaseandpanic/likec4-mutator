@@ -226,16 +226,19 @@ describe('a no-op keeps content-bound addresses, another edit of the file invali
 
 describe('clearing a body\'s tags and metadata in one update agrees the boundaries of both removals (review w2 finding 2, US-2, ИНВ-3)', () => {
   const spec = 'specification {\n  element service\n  deploymentNode node\n  tag a\n}\n';
-  type Owner = { name: string; text: (body: string) => string; write: (m: LikeC4Mutator) => unknown };
+  // Fields written beside `tags: []` and `metadata: { k: null }`.
+  type Extra = { links?: []; technology?: null };
+  type Owner = { name: string; text: (body: string) => string; write: (m: LikeC4Mutator, extra?: Extra) => unknown };
   const pair = 'model {\n  x = service\n  y = service\n';
   const OWNERS: Owner[] = [
-    { name: 'element declaration', text: (b) => `${spec}model {\n  x = service {\n${b}  }\n}\n`, write: (m) => m.updateElement('x', { tags: [], metadata: { k: null } }) },
-    { name: 'element extension', text: (b) => `${spec}${pair}  extend x {\n${b}  }\n}\n`, write: (m) => m.updateElement('x', { tags: [], metadata: { k: null } }) },
-    { name: 'relationship declaration', text: (b) => `${spec}${pair}  x -> y {\n${b}  }\n}\n`, write: (m) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: [], metadata: { k: null } }) },
-    { name: 'relationship extension', text: (b) => `${spec}${pair}  x -> y\n  extend x -> y {\n${b}  }\n}\n`, write: (m) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: [], metadata: { k: null } }) },
-    { name: 'deployment node declaration', text: (b) => `${spec}deployment {\n  n = node {\n${b}  }\n}\n`, write: (m) => m.updateDeploymentNode('n', { tags: [], metadata: { k: null } }) },
-    { name: 'deployment node extension', text: (b) => `${spec}deployment {\n  n = node\n  extend n {\n${b}  }\n}\n`, write: (m) => m.updateDeploymentNode('n', { tags: [], metadata: { k: null } }) },
+    { name: 'element declaration', text: (b) => `${spec}model {\n  x = service {\n${b}  }\n}\n`, write: (m, extra) => m.updateElement('x', { tags: [], metadata: { k: null }, ...extra }) },
+    { name: 'element extension', text: (b) => `${spec}${pair}  extend x {\n${b}  }\n}\n`, write: (m, extra) => m.updateElement('x', { tags: [], metadata: { k: null }, ...extra }) },
+    { name: 'relationship declaration', text: (b) => `${spec}${pair}  x -> y {\n${b}  }\n}\n`, write: (m, extra) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: [], metadata: { k: null }, ...extra }) },
+    { name: 'relationship extension', text: (b) => `${spec}${pair}  x -> y\n  extend x -> y {\n${b}  }\n}\n`, write: (m, extra) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: [], metadata: { k: null }, ...extra }) },
+    { name: 'deployment node declaration', text: (b) => `${spec}deployment {\n  n = node {\n${b}  }\n}\n`, write: (m, extra) => m.updateDeploymentNode('n', { tags: [], metadata: { k: null }, ...extra }) },
+    { name: 'deployment node extension', text: (b) => `${spec}deployment {\n  n = node\n  extend n {\n${b}  }\n}\n`, write: (m, extra) => m.updateDeploymentNode('n', { tags: [], metadata: { k: null }, ...extra }) },
   ];
+  const declarations = OWNERS.filter((owner) => owner.name.endsWith('declaration'));
   // Each input body, then the body the update leaves.
   const LAYOUTS: [string, string, string][] = [
     ['the list and the block on one line', `    #a metadata { k 'x' }\n`, ''],
@@ -253,6 +256,28 @@ describe('clearing a body\'s tags and metadata in one update agrees the boundari
       const convert = eol === 'CRLF' ? crlf : (text: string) => text;
       const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: convert(owner.text(body)) });
       owner.write(m);
+      const written = m.serialize()[TAG_FILE]!;
+      expect(written).toBe(convert(owner.text(left)));
+      expect(m.validate()).toEqual([]);
+      await valid(written.replace(/\r\n/g, '\n'));
+    },
+  );
+
+  // A third removal of the same update beside the two: the owners it is
+  // written for, the layout, the input body, the extra fields, the body left.
+  const NEIGHBOURS: [Owner[], string, string, Extra, string][] = [
+    [declarations, 'the list\'s comment kept before a removed property, the block removed with the line break before it',
+      `    #a /* c */ technology 't'\n    metadata { k 'x' }\n`, { technology: null }, '    /* c */\n'],
+    [OWNERS, 'the list\'s comment kept before a removed link, the block removed with the line break before it',
+      `    #a /* c */ link https://x.example\n    metadata { k 'x' }\n`, { links: [] }, '    /* c */\n'],
+  ];
+
+  it.each(NEIGHBOURS.flatMap(([owners, layout, body, extra, left]) => owners.flatMap((owner) =>
+    (['LF', 'CRLF'] as const).map((eol) => [owner.name, layout, eol, owner, body, extra, left] as const))))(
+    'with a third removal, %s: %s (%s)', async (_owner, _layout, eol, owner, body, extra, left) => {
+      const convert = eol === 'CRLF' ? crlf : (text: string) => text;
+      const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: convert(owner.text(body)) });
+      owner.write(m, extra);
       const written = m.serialize()[TAG_FILE]!;
       expect(written).toBe(convert(owner.text(left)));
       expect(m.validate()).toEqual([]);
