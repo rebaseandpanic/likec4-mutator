@@ -146,8 +146,6 @@ const STEPS_3_TO_5: Refusal[] = [
     MetadataOccurrenceError, 'block-out-of-range', ['metadata-block']),
   refusal('a deployment extension absent from its file: the selector refusal', { deploymentExtend: { node: 'prod', file: 'deploy.c4' } }, setA,
     'owner.deploymentExtend.node', AuthoredExtendError, 'no-applicable-extend'),
-  refusal('a deployment extension in a file not loaded: the selector refusal', { deploymentExtend: { node: 'prod', file: 'nope.c4' } }, setA,
-    'owner.deploymentExtend.file', InvalidWriteError),
   refusal('an instance without its own block', { deploymentInstance: 'prod.inst' }, setA, 'edit.block', MetadataOccurrenceError, 'block-out-of-range', []),
   refusal('set of a key absent in the block', api, { ...setA, key: 'zz' }, 'edit.key', MetadataOccurrenceError, 'key-not-found'),
   refusal('remove of a key absent in the block', api, { action: 'remove', block: 1, key: 'zz' }, 'edit.key', MetadataOccurrenceError, 'key-not-found'),
@@ -258,6 +256,27 @@ describe('rows 49–52: each refusal has its field, class and reason, in the ord
     if (r.related !== undefined) expect((error.related ?? []).map((related) => related.construct)).toEqual(r.related);
   });
 
+  it.each(TABLE.filter((r) => r.field.startsWith('owner.') && r.type === InvalidWriteError || r.label === 'owner null').map((r) => [r.label, r] as const))(
+    'the refusal carries the name, message and stack its class builds: %s', (_, r) => {
+      const error = sdkRefusal(r);
+      expect(error.name).toBe(r.type.name);
+      expect(error.message).toBe(`Invalid ${error.field}: ${error.detail}`);
+      expect(error.stack!.startsWith(`${error.name}: ${error.message}\n`), error.stack).toBe(true);
+      // As the class's constructor builds it: field and detail own enumerable keys, message and stack not.
+      expect(Object.keys(error)).toEqual(expect.arrayContaining(['field', 'detail', 'name']));
+      expect(Object.keys(error)).not.toContain('message');
+      expect(Object.keys(error)).not.toContain('stack');
+      expect(JSON.parse(JSON.stringify(error))).toEqual({ field: error.field, detail: error.detail, name: error.name, ...('reason' in error && { reason: error.reason }) });
+      for (const key of ['field', 'message', 'stack'] as const) {
+        const own = Object.getOwnPropertyDescriptor(error, key)!;
+        expect([own.enumerable, own.configurable], key).toEqual([key === 'field', true]);
+      }
+      const writable = error as { field: string; message: string };
+      writable.field = 'x';
+      writable.message = 'x';
+      expect([error.field, error.message]).toEqual(['x', 'x']);
+    });
+
   it('the related constructs name the candidates where they are written', () => {
     const block = sdkRefusal(TABLE.find((r) => r.label === 'a block number past the blocks')!);
     expect(block.related!.map(({ file, line, column }) => `${file}:${line}:${column}`)).toEqual(['model.c4:3:5', 'model.c4:10:5']);
@@ -278,10 +297,35 @@ describe('rows 49–52: each refusal has its field, class and reason, in the ord
     expect(error.related!.map(({ file, line, column }) => [file, line, column])).toEqual([['one.c4', 1, 23]]);
   });
 
+  it('a syntax error at the end of a file without a final line break is related after its last character, printed once on both channels', SLOW, async () => {
+    const sources = { 'spec.c4': spec, 'model.c4': 'model {\n  service api\n  service db\n}\n', 'broken/e.c4': "model {\n  extend db {\n    metadata { b 'x' }" };
+    const owner = { elementExtend: { fqn: 'db', file: 'broken/e.c4' } };
+    const edit = { ...setA, key: 'b' };
+    const m = LikeC4Mutator.fromFiles(sources);
+    const error = caught(() => m.editMetadataOccurrence(owner, edit));
+    expect(error).toMatchObject({ field: 'owner.elementExtend.file', reason: 'unusable-extend-file' });
+    expect(error.related).toEqual([{ file: 'broken/e.c4', line: 3, column: 23, construct: 'syntax-diagnostic' }]);
+    for (const [printed, path] of [
+      [await command(owner, edit, sources), '--owner.elementExtend.file'],
+      [await apply([{ op: 'editMetadataOccurrence', owner, edit }], sources), 'mutations[0].owner.elementExtend.file'],
+    ] as const) {
+      expectRefusalLine(printed, path, 'unusable-extend-file');
+      expect(printed.stderr.split('\n').slice(1)).toEqual(['  broken/e.c4:3:23', '']);
+      expect(printed.files).toEqual(sources);
+    }
+  });
+
   it("repeat [false, 'x'] is accepted and writes a Boolean and text", () => {
     const m = LikeC4Mutator.fromFiles(files);
     m.editMetadataOccurrence(api, { action: 'set', block: 1, key: 't', value: [false, 'x'], grouping: 'repeat' });
     expect(m.serialize()['model.c4']).toBe(files['model.c4']!.replace("      t 'x'\n", "      t false\n      t 'x'\n"));
+  });
+
+  it('a deployment extension in a file not loaded: the selector refusal on its file', () => {
+    // Not in the table: the detail lists the loaded files in load order, which the channels take from the directory.
+    const error = sdkRefusal(refusal('', { deploymentExtend: { node: 'prod', file: 'nope.c4' } }, setA, 'owner.deploymentExtend.file', InvalidWriteError));
+    expect(error.constructor).toBe(InvalidWriteError);
+    expect(error.field).toBe('owner.deploymentExtend.file');
   });
 
   it('a read-only body and an absent block: the write check (step 4) before the address (step 5)', async () => {
@@ -456,6 +500,25 @@ describe('row 55: the command and apply refuse each input of the table as the SD
     const viaApply = await apply([{ op: 'editMetadataOccurrence', owner: api, edit: { action: 'remove', block: 1, key: 't' } },
       { op: 'editMetadataOccurrence', owner: r.owner, edit: r.edit }]);
     expect(viaApply).toEqual({ code: 1, stdout: '', stderr: `Error: mutations[1].${r.field}: ${printedDetail(sdkRefusal(r))}\n`, files });
+  });
+
+  it.each<[string, unknown, string, string]>([
+    ['a later edit that step 2 refuses', { ...setA, value: '  ' }, 'mutations[1].edit.value', 'invalid-edit'],
+    ['a later owner that step 1 refuses', setA, 'mutations[1].owner', 'invalid-owner'],
+  ])('the batch checks steps 1 and 2 of every operation before running any: %s', async (label, edit, path, reason) => {
+    const later = label.includes('owner') ? { owner: {}, edit } : { owner: api, edit };
+    const mutations = [{ op: 'editMetadataOccurrence', owner: { element: 'zzz' }, edit: setA }, { op: 'editMetadataOccurrence', ...later }];
+    let thrown: unknown;
+    try {
+      parseMutationsFile({ mutations });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(MutationsFileError);
+    expect(thrown).toMatchObject({ path });
+    const viaApply = await apply(mutations);
+    expectRefusalLine(viaApply, path, reason);
+    expect(viaApply.files).toEqual(files);
   });
 
   it('batch file shape errors keep their class and format', async () => {
