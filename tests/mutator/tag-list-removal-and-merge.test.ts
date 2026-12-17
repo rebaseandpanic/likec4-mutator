@@ -35,6 +35,43 @@ describe('tags: [] keeps the list\'s comment on its own line (US-2, SC-002 cases
     },
   );
 
+  // The element's list, the comment line left (or none): a comment of a
+  // position goes with it, a comment of the list stays, once.
+  const [element] = TAG_OWNERS;
+  it.each([
+    ['a position\'s comment before the comma, the list\'s trailing comment', '#a /* ca */, #b // x', '// x'],
+    ['a position\'s // comment, the next position on the next line', '#a // ca\n    #b', undefined],
+    ['the list\'s comment before its `;`', '#a /* c */;', '/* c */'],
+    ['a comment between `#` and the name', '# /* c */ a', undefined],
+  ])('updateElement with %s', async (_, list, left) => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: element!.text(list) });
+    element!.write(m, []);
+    const text = m.serialize()[TAG_FILE]!;
+    expect(text).toBe(left === undefined ? element!.text('-').replace('    -\n', '') : element!.text(left));
+    expect(element!.read(m) ?? []).toEqual([]);
+    await valid(text);
+  });
+
+  it('removes a header list on the line after the endpoints, the last line of a file without a final line break', async () => {
+    const before = `${SPEC}model {\n  x = service\n  y = service\n  x -> y\n    #a}`;
+    expect((await buildLikeC4Model({ [TAG_FILE]: before })).relations[0]?.tags).toEqual(['a']);
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: before });
+    expect(m.getRelationships()[0]?.tags).toEqual(['a']);
+    m.updateRelationship({ source: 'x', target: 'y' }, { tags: [] });
+    const text = m.serialize()[TAG_FILE]!;
+    expect(text).toBe(`${SPEC}model {\n  x = service\n  y = service\n  x -> y\n    }`);
+    await valid(text);
+  });
+
+  it('replaces a header list after a removed title', async () => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: `${SPEC}model {\n  x = service\n  y = service\n  x -> y 'T' #a\n}\n` });
+    m.updateRelationship({ source: 'x', target: 'y' }, { label: null, tags: ['b'] });
+    const text = m.serialize()[TAG_FILE]!;
+    expect(text).toBe(`${SPEC}model {\n  x = service\n  y = service\n  x -> y #b\n}\n`);
+    expect(m.getRelationships()[0]?.tags).toEqual(['b']);
+    await valid(text);
+  });
+
   it('keeps the comment of a body list removed because the header list is replaced', async () => {
     const before = `${SPEC}model {\n  x = service\n  y = service\n  x -> y #a {\n    #b // body note\n  }\n}\n`;
     const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: before });
@@ -120,6 +157,24 @@ describe('a /* */ comment before the enclosing closing brace (US-2 case 3, SC-00
       after: `${SPEC}model {\n  x = service {\n    /* c */\n  }\n}\n`,
       write: (m: LikeC4Mutator) => m.updateElement('x', { tags: [] }),
     },
+    {
+      name: 'a brace closing the last line of a file without a final line break',
+      before: 'specification { element service tag a }\nmodel {\n  x = service {\n    #a /* c */ }}',
+      after: 'specification { element service tag a }\nmodel {\n  x = service {\n    /* c */\n  }}',
+      write: (m: LikeC4Mutator) => m.updateElement('x', { tags: [] }),
+    },
+    {
+      name: 'a one-line body in a one-line file',
+      before: 'specification { element service tag a }\nmodel { x = service { #a /* c */ } }',
+      after: 'specification { element service tag a }\nmodel { x = service {\n  /* c */\n} }',
+      write: (m: LikeC4Mutator) => m.updateElement('x', { tags: [] }),
+    },
+    {
+      name: 'a one-line kind body opened on the next line',
+      before: 'specification {\n  element service\n  { #a /* c */ }\n  tag a\n}\n',
+      after: 'specification {\n  element service\n  {\n    /* c */\n  }\n  tag a\n}\n',
+      write: (m: LikeC4Mutator) => m.updateKind('element', 'service', { tags: [] }),
+    },
   ])('$name', async ({ before, after, write }) => {
     const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: before });
     write(m);
@@ -161,6 +216,8 @@ describe('extension merges append to the end of the reading order (ИНВ-4 (a),
     { list: '#a #b;', written: '#a #b #d;', reads: ['a', 'b', 'd'] },
     // (a) and (b) together.
     { list: '#a, #b;', written: '#a #d, #b;', reads: ['b', 'a', 'd'] },
+    // A comment between tags of the group: the new tag takes the group's space, not the comment.
+    { list: '#a /* c */ #b', written: '#a /* c */ #b #d', reads: ['a', 'b', 'd'] },
   ];
   it.each(merges.flatMap((merge) => cases.map((c) => ({ ...c, ...merge }))))(
     '$name merges d into $list', async ({ list, written, reads, text, merge, read }) => {
@@ -209,6 +266,18 @@ describe('a no-op keeps content-bound addresses, another edit of the file invali
     expect(mutator.updateImport({ address: before }, {})).toEqual({ changedFiles: [] });
   });
 
+  it.each([
+    ['an element', `${SPEC}model {\n  x = service {\n    link https://x.example\n  }\n}\n`, (m: LikeC4Mutator) => m.updateElement('x', { tags: [] })],
+    ['a relationship', `${SPEC}model {\n  x = service\n  y = service\n  x -> y {\n    link https://x.example\n  }\n}\n`,
+      (m: LikeC4Mutator) => m.updateRelationship({ source: 'x', target: 'y' }, { tags: [] })],
+    ['a kind', 'specification {\n  element service {\n    style {\n      color red\n    }\n  }\n  tag a\n}\n',
+      (m: LikeC4Mutator) => m.updateKind('element', 'service', { tags: [] })],
+  ])('tags: [] on %s whose body has no list writes nothing', (_, text, write) => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: text });
+    expect(write(m)).toEqual({ changedFiles: [] });
+    expect(m.serialize()).toEqual({ [TAG_FILE]: text });
+  });
+
   it('an unchanged list with an extension stripped in the same file invalidates the address at the same coordinates', async () => {
     const { mutator, address } = await open('  extend x {\n    #t\n  }\n');
     const before = address();
@@ -227,7 +296,7 @@ describe('a no-op keeps content-bound addresses, another edit of the file invali
 describe('clearing a body\'s tags and metadata in one update agrees the boundaries of both removals (review w2 finding 2, US-2, ИНВ-3)', () => {
   const spec = 'specification {\n  element service\n  deploymentNode node\n  tag a\n}\n';
   // Fields written beside `tags: []` and `metadata: { k: null }`.
-  type Extra = { links?: []; technology?: null };
+  type Extra = { links?: []; technology?: null; description?: null; title?: string };
   type Owner = { name: string; text: (body: string) => string; write: (m: LikeC4Mutator, extra?: Extra) => unknown };
   const pair = 'model {\n  x = service\n  y = service\n';
   const OWNERS: Owner[] = [
@@ -263,18 +332,43 @@ describe('clearing a body\'s tags and metadata in one update agrees the boundari
     },
   );
 
-  // A third removal of the same update beside the two: the owners it is
+  // Other fields of the same update beside the two: the owners they are
   // written for, the layout, the input body, the extra fields, the body left.
+  const titled = OWNERS.filter((owner) => owner.name === 'element declaration' || owner.name === 'deployment node declaration');
   const NEIGHBOURS: [Owner[], string, string, Extra, string][] = [
     [declarations, 'the list\'s comment kept before a removed property, the block removed with the line break before it',
       `    #a /* c */ technology 't'\n    metadata { k 'x' }\n`, { technology: null }, '    /* c */\n'],
     [OWNERS, 'the list\'s comment kept before a removed link, the block removed with the line break before it',
       `    #a /* c */ link https://x.example\n    metadata { k 'x' }\n`, { links: [] }, '    /* c */\n'],
+    [declarations, 'a removed property ending where the block\'s removal starts',
+      `    #a technology 't'\n    metadata { k 'x' }\n`, { technology: null }, ''],
+    [OWNERS, 'a removed link between the list and the block on one line',
+      `    #a link https://x.example 'X' metadata { k 'x' }\n`, { links: [] }, ''],
+    [titled, 'a replaced title written against the removed block keeps a space before the next property',
+      `    title 'q'metadata{ k 'x' }description 'd'\n`, { title: 'r' }, `    title 'r' description 'd'\n`],
+    [titled, 'a replaced title written against a removed property keeps a space before the next property',
+      `    title 'q'technology 't'description 'd'\n`, { title: 'r', technology: null }, `    title 'r' description 'd'\n`],
+    [declarations, 'removals ending on a line break leave the blank line after them',
+      `    #a\n    technology 't'\n\n    description 'd'\n`, { technology: null }, `\n    description 'd'\n`],
+    [OWNERS, 'removed lines ending on a line break leave the blank line after them',
+      `    #a\n    link https://x.example\n\n    metadata { j 'y' }\n`, { links: [] }, `\n    metadata { j 'y' }\n`],
+    [declarations, 'the line before the emptied line edited too',
+      `    #a\n    description 'd' metadata { k 'x' }\n`, { description: null }, ''],
+    [OWNERS, 'the line before the emptied line edited too, by a removed link',
+      `    #a\n    link https://x.example metadata { k 'x' }\n`, { links: [] }, ''],
+    [declarations, 'the line after the emptied line removed too',
+      `    #a metadata { k 'x' }\n    description 'd'\n`, { description: null }, ''],
+    [OWNERS, 'the line after the emptied line removed too, a link',
+      `    #a metadata { k 'x' }\n    link https://x.example\n`, { links: [] }, ''],
+    [declarations, 'the list\'s comment kept on the emptied line, the next line removed',
+      `    #a /* c */ metadata { k 'x' }\n    description 'd'\n`, { description: null }, '    /* c */\n'],
+    [OWNERS, 'the list\'s comment kept on the emptied line, the next line a removed link',
+      `    #a /* c */ metadata { k 'x' }\n    link https://x.example\n`, { links: [] }, '    /* c */\n'],
   ];
 
   it.each(NEIGHBOURS.flatMap(([owners, layout, body, extra, left]) => owners.flatMap((owner) =>
     (['LF', 'CRLF'] as const).map((eol) => [owner.name, layout, eol, owner, body, extra, left] as const))))(
-    'with a third removal, %s: %s (%s)', async (_owner, _layout, eol, owner, body, extra, left) => {
+    'beside other fields, %s: %s (%s)', async (_owner, _layout, eol, owner, body, extra, left) => {
       const convert = eol === 'CRLF' ? crlf : (text: string) => text;
       const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: convert(owner.text(body)) });
       owner.write(m, extra);
@@ -308,6 +402,15 @@ describe('clearing a body\'s tags and metadata in one update agrees the boundari
       await valid(written.replace(/\r\n/g, '\n'));
     },
   );
+
+  it('a header list\'s comment goes on its own line after the header while the body\'s list and block go', async () => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: `${spec}${pair}  x -> y #a /* c */ {\n    #a metadata { k 'x' }\n  }\n}\n` });
+    m.updateRelationship({ source: 'x', target: 'y' }, { tags: [], metadata: { k: null } });
+    const text = m.serialize()[TAG_FILE]!;
+    expect(text).toBe(`${spec}${pair}  x -> y {\n  /* c */\n  }\n}\n`);
+    expect(m.validate()).toEqual([]);
+    await valid(text);
+  });
 
   it('the reads after the write have neither the tag nor the key', () => {
     const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: OWNERS[1]!.text(`    #a metadata { k 'x' }\n`) });
