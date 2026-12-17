@@ -66,6 +66,8 @@ const STEP_1: Refusal[] = [
   refusal('owner without a key', {}, setA, 'owner', MetadataOccurrenceError, 'invalid-owner'),
   refusal('owner with two keys', { element: 'api', deploymentNode: 'prod' }, setA, 'owner', MetadataOccurrenceError, 'invalid-owner'),
   refusal('owner with an unknown key', { node: 'x' }, setA, 'owner', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('owner null', null, setA, 'owner', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('a relationship selector that is no object', { relationship: 'api' }, setA, 'owner.relationship', MetadataOccurrenceError, 'invalid-owner'),
   refusal('an empty scalar selector', { element: '' }, setA, 'owner.element', MetadataOccurrenceError, 'invalid-owner'),
   refusal('a scalar selector that is no string', { deploymentInstance: 5 }, setA, 'owner.deploymentInstance', MetadataOccurrenceError, 'invalid-owner'),
   refusal('an extension selector given as a string: the reused form', { elementExtend: 'api' }, setA, 'owner.elementExtend.file', InvalidWriteError),
@@ -76,6 +78,12 @@ const STEP_1: Refusal[] = [
   refusal('a simple relationship selector without its target (D7)', { relationship: { source: 'api' } }, setA,
     'owner.relationship.target', MetadataOccurrenceError, 'invalid-owner'),
   refusal('edit not an object', api, 'x', 'edit', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('edit null', api, null, 'edit', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a missing action', api, { block: 1, key: 'a', value: 'v' }, 'edit.action', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a remove without its key', api, { action: 'remove', block: 1 }, 'edit.key', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a value null', api, { ...setA, value: null }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a value object with an unknown field', api, { ...setA, value: { foo: 'x' } }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a Markdown input that is no string', api, { ...setA, value: { md: 5 } }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
   refusal('an unknown edit field', api, { ...setA, foo: 1 }, 'edit.foo', MetadataOccurrenceError, 'invalid-edit'),
   refusal('occurrence for insert', api, { ...insertA, occurrence: 1 }, 'edit.occurrence', MetadataOccurrenceError, 'invalid-edit'),
   refusal('value for remove', api, { action: 'remove', block: 1, key: 'a', value: 'v' }, 'edit.value', MetadataOccurrenceError, 'invalid-edit'),
@@ -96,6 +104,18 @@ const STEP_1: Refusal[] = [
   refusal('a fractional block', api, { ...setA, block: 1.5 }, 'edit.block', MetadataOccurrenceError, 'invalid-edit'),
   refusal('occurrence 0', api, { ...setA, occurrence: 0 }, 'edit.occurrence', MetadataOccurrenceError, 'invalid-edit'),
   refusal('a position with neither side', api, { ...insertA, position: {} }, 'edit.position', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a position that is no object', api, { ...insertA, position: 'x' }, 'edit.position', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a position with an unknown field', api, { ...insertA, position: { before: { key: 'a', occurrence: 1 }, foo: 1 } }, 'edit.position.foo',
+    MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an anchor that is no object', api, { ...insertA, position: { before: 'x' } }, 'edit.position.before', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an anchor with an unknown field', api, { ...insertA, position: { before: { key: 'a', occurrence: 1, foo: 1 } } }, 'edit.position.before.foo',
+    MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an anchor without its key', api, { ...insertA, position: { before: { occurrence: 1 } } }, 'edit.position.before.key',
+    MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an anchor key that is no string', api, { ...insertA, position: { before: { key: 5, occurrence: 1 } } }, 'edit.position.before.key',
+    MetadataOccurrenceError, 'invalid-edit'),
+  refusal('an anchor without its occurrence', api, { ...insertA, position: { before: { key: 'a' } } }, 'edit.position.before.occurrence',
+    MetadataOccurrenceError, 'invalid-edit'),
   refusal('a position with both sides', api, { ...insertA, position: { before: { key: 'a', occurrence: 1 }, after: { key: 'a', occurrence: 1 } } },
     'edit.position', MetadataOccurrenceError, 'invalid-edit'),
   refusal('an anchor key that is no LikeC4 id', api, { ...insertA, position: { before: { key: 'bad key', occurrence: 1 } } },
@@ -122,6 +142,12 @@ const STEPS_3_TO_5: Refusal[] = [
     'owner.elementExtend.file', AuthoredExtendError, 'unusable-extend-file', ['syntax-diagnostic']),
   refusal('a declaration in a file with syntax errors', { element: 'bad' }, { ...setA, key: 'k' }, 'owner', MetadataOccurrenceError, 'unusable-file', ['syntax-diagnostic']),
   refusal('a block number past the blocks', api, { ...setA, block: 3 }, 'edit.block', MetadataOccurrenceError, 'block-out-of-range', blockKinds),
+  refusal('a block number past the one block of an extension', { elementExtend: { fqn: 'api', file: 'ext.c4' } }, { ...setA, key: 'e', block: 2 }, 'edit.block',
+    MetadataOccurrenceError, 'block-out-of-range', ['metadata-block']),
+  refusal('a deployment extension absent from its file: the selector refusal', { deploymentExtend: { node: 'prod', file: 'deploy.c4' } }, setA,
+    'owner.deploymentExtend.node', AuthoredExtendError, 'no-applicable-extend'),
+  refusal('a deployment extension in a file not loaded: the selector refusal', { deploymentExtend: { node: 'prod', file: 'nope.c4' } }, setA,
+    'owner.deploymentExtend.file', InvalidWriteError),
   refusal('an instance without its own block', { deploymentInstance: 'prod.inst' }, setA, 'edit.block', MetadataOccurrenceError, 'block-out-of-range', []),
   refusal('set of a key absent in the block', api, { ...setA, key: 'zz' }, 'edit.key', MetadataOccurrenceError, 'key-not-found'),
   refusal('remove of a key absent in the block', api, { action: 'remove', block: 1, key: 'zz' }, 'edit.key', MetadataOccurrenceError, 'key-not-found'),
@@ -140,6 +166,7 @@ const STEP_6: Refusal[] = [
   refusal('a list in a Boolean slot', api, { action: 'set', block: 1, key: 'on', value: ['x'] }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
   refusal('a Boolean in a text slot', api, { action: 'set', block: 1, key: 't', value: true }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
   refusal('a list in a text slot', api, { action: 'set', block: 1, key: 't', value: ['x'] }, 'edit.value', MetadataOccurrenceError, 'not-representable'),
+  refusal('a Boolean first in a list under array', api, { ...setA, value: [true, 'x'], grouping: 'array' }, 'edit.value[0]', MetadataOccurrenceError, 'not-representable'),
   refusal('Booleans in a list under array: the first one', api, { ...setA, value: ['x', true, false], grouping: 'array' }, 'edit.value[1]',
     MetadataOccurrenceError, 'not-representable'),
   refusal('a Boolean in a list for a preserve array slot', api, { action: 'set', block: 1, key: 'list', value: ['x', true] }, 'edit.value[1]',
@@ -150,8 +177,28 @@ const STEP_6: Refusal[] = [
     MetadataOccurrenceError, 'not-representable'),
 ];
 
+const relationship = { source: 'api', target: 'db' };
+
 /** Combined faults: the first failing step wins (row 52). */
 const COMBINED: Refusal[] = [
+  refusal('an element extension with an fqn that is no reference and an invalid edit: the selector shape, step 1', { elementExtend: { fqn: 'bad fqn', file: 'ext.c4' } }, 'x',
+    'owner.elementExtend.fqn', InvalidWriteError),
+  refusal('a relationship extension without its file and an invalid edit: step 1', { relationshipExtend: relationship }, 'x', 'owner.relationshipExtend.file', InvalidWriteError),
+  refusal('a deployment extension without its file and an invalid edit: step 1', { deploymentExtend: { node: 'prod' } }, 'x', 'owner.deploymentExtend.file', InvalidWriteError),
+  refusal('a deployment extension with a node that is no reference and an invalid edit: step 1', { deploymentExtend: { node: 'bad node', file: 'deploy.c4' } }, 'x',
+    'owner.deploymentExtend.node', InvalidWriteError),
+  refusal('a relationship selector with an empty source and an invalid edit: the owner first', { relationship: { ...relationship, source: '' } }, 'x',
+    'owner.relationship.source', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('a match kind that is no string and an invalid edit: the owner first', { relationship: { ...relationship, matchKind: 5 } }, 'x',
+    'owner.relationship.matchKind', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('a match kind and title as strings and an invalid edit: the edit', { relationship: { ...relationship, matchKind: 'k', matchTitle: 't' } }, 'x',
+    'edit', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a match direction that is no Boolean and an invalid edit: the owner first', { relationship: { ...relationship, matchBidirectional: 'yes' } }, 'x',
+    'owner.relationship.matchBidirectional', MetadataOccurrenceError, 'invalid-owner'),
+  refusal('a match direction false and an invalid edit: the edit', { relationship: { ...relationship, matchBidirectional: false } }, 'x',
+    'edit', MetadataOccurrenceError, 'invalid-edit'),
+  refusal('a position on line 0 and an invalid edit: the owner first', { relationship: { ...relationship, position: { file: 'model.c4', line: 0, column: 1 } } }, 'x',
+    'owner.relationship.position.line', MetadataOccurrenceError, 'invalid-owner'),
   refusal('a malformed nested selector and invalid text: step 1', { elementExtend: { fqn: 'api', file: 'ext.c4', occurrence: 0 } },
     { ...setA, value: badText }, 'owner.elementExtend.occurrence', InvalidWriteError),
   refusal('all blank text and an absent owner: step 2 before selection', { element: 'zzz' }, { ...setA, value: ['', ''], grouping: 'array' },
@@ -216,10 +263,19 @@ describe('rows 49–52: each refusal has its field, class and reason, in the ord
     expect(block.related!.map(({ file, line, column }) => `${file}:${line}:${column}`)).toEqual(['model.c4:3:5', 'model.c4:10:5']);
     const occurrence = sdkRefusal(TABLE.find((r) => r.label === 'an occurrence past the occurrences')!);
     expect(occurrence.related!.map(({ file, line, column }) => `${file}:${line}:${column}`)).toEqual(['model.c4:4:7', 'model.c4:5:7']);
+    const extension = sdkRefusal(TABLE.find((r) => r.label === 'a block number past the one block of an extension')!);
+    expect(extension.related!.map(({ file, line, column }) => `${file}:${line}:${column}`)).toEqual(['ext.c4:3:5']);
     const syntax = sdkRefusal(TABLE.find((r) => r.label === 'a declaration in a file with syntax errors')!);
     expect(syntax.related!.map(({ file, line }) => `${file}:${line}`)).toEqual(['broken/b.c4:8']);
     const ambiguous = sdkRefusal(COMBINED.at(-1)!) as DeploymentRelationshipAmbiguityError;
     expect(ambiguous.candidates.map(({ address }) => address)).toEqual([{ file: 'deploy.c4', occurrence: 1 }, { file: 'deploy.c4', occurrence: 2 }]);
+  });
+
+  it('a block on the first line of a file is related at line 1, its column 1-based', () => {
+    const m = LikeC4Mutator.fromFiles({ 'spec.c4': spec, 'one.c4': "model { service api { metadata { a 'x' } } }\n" });
+    const error = caught(() => m.editMetadataOccurrence(api, { ...setA, block: 2 }));
+    expect(error).toMatchObject({ field: 'edit.block', reason: 'block-out-of-range' });
+    expect(error.related!.map(({ file, line, column }) => [file, line, column])).toEqual([['one.c4', 1, 23]]);
   });
 
   it("repeat [false, 'x'] is accepted and writes a Boolean and text", () => {
