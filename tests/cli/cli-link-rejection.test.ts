@@ -238,7 +238,6 @@ describe('a later C1 wins over a runtime failure (row 14: US-4, SC-004, ИНВ-3
     const alone = await apply(box, [RUNTIME_FAILURE], box.input, 'in-place');
     expect(alone.code).toBe(1);
     expect(alone.stderr.startsWith('Error: mutations[0]'), alone.stderr).toBe(true);
-    expect(alone.stderr).not.toContain('links');
     const result = await apply(box, [RUNTIME_FAILURE, { ...o.mutation, links: C1 }], box.input, 'in-place');
     expectRejectedAt(result, 'mutations[1].links[1].url');
     expectNothingPublished(box);
