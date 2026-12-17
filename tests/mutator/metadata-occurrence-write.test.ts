@@ -456,6 +456,27 @@ describe('row 46: the report gives every subject its maps before and after, at i
     expect(result.subjects).toMatchObject([{ before: { v: '1' }, after: { v: '1' }, changed: false }]);
   });
 
+  it("an instance whose own map is replaced by an inherited one of the same size with other keys is changed", async () => {
+    const source = {
+      'spec.c4': spec,
+      'a.c4': "model {\n  api = service {\n    metadata {\n      w '2'\n    }\n  }\n}\n" +
+        "deployment {\n  zone z {\n    i = instanceOf api {\n      metadata {\n        v '9'\n      }\n    }\n  }\n}\n",
+    };
+    const { result } = await written(source, { deploymentInstance: 'z.i' }, { action: 'remove', block: 1, key: 'v' });
+    expect(result.subjects).toMatchObject([{ id: 'z.i', before: { v: '9' }, after: { w: '2' }, changed: true }]);
+  });
+
+  it.each<[string, string, MetadataOccurrenceEdit, string, MetadataMap, MetadataMap]>([
+    ['two values become one whose text is as long as the list', "    metadata { a 'x'; a 'y' }\n",
+      { action: 'set', block: 1, key: 'a', value: ['xy'], grouping: 'repeat' }, "    metadata { a 'xy'; }\n", { a: ['x', 'y'] }, { a: 'xy' }],
+    ['one value becomes two', "    metadata { a 'xy' }\n",
+      { action: 'insert', block: 1, key: 'a', value: 'n' }, "    metadata { a 'xy' a 'n' }\n", { a: 'xy' }, { a: ['xy', 'n'] }],
+  ])('a key whose value changes between a list and one text is changed: %s', async (_, body, edit, expected, before, after) => {
+    const { result, files: written_ } = await written({ 'spec.c4': spec, 'a.c4': apiFile(body) }, { element: 'api' }, edit);
+    expect(written_['a.c4']).toBe(apiFile(expected));
+    expect(result.subjects).toMatchObject([{ before, after, changed: true }]);
+  });
+
   it('an edit in an ignored block: changed false for every subject; the edit is never refused for its effect', async () => {
     const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a 'x' }\n    metadata { b 'y' }\n") };
     const { result } = await written(source, { element: 'api' }, { action: 'remove', block: 2, key: 'b' });
@@ -571,17 +592,29 @@ describe('row 48: the write selects and checks its owner as the matching update 
 
   it.each<[string, MetadataOwner, string]>([
     ['an element declared read-only', { element: 'api' }, 'owner.element'],
+    ['a relationship declared read-only', { relationship: { source: 'api', target: 'db' } }, 'owner.relationship.source'],
+    ['a relationship at its position in a read-only file', { relationship: { source: 'api', target: 'db', position: { file: 'shared/s.c4', line: 10, column: 3 } } },
+      'owner.relationship.position'],
+    ['a deployment node declared read-only', { deploymentNode: 'east' }, 'owner.deploymentNode'],
+    ['a deployment instance declared read-only', { deploymentInstance: 'east.i' }, 'owner.deploymentInstance'],
+    ['a deployment relationship found without an address in a read-only file only', {
+      deploymentRelationship: { source: { id: 'west' }, target: { id: 'east' } },
+    }, 'owner.deploymentRelationship.source'],
     ['a deployment relationship addressed in a read-only file', {
       deploymentRelationship: { source: { id: 'east' }, target: { id: 'west' }, address: { file: 'shared/s.c4', occurrence: 1 } },
     }, 'owner.deploymentRelationship.address.file'],
-  ])("%s is refused with the update's error on its field", async (_, owner, field) => {
+  ])("%s is refused with the update's error on its field; its block is read", async (_, owner, field) => {
     const files = {
-      'shared/s.c4': spec + "model {\n  service api {\n    metadata { k 'ro' }\n  }\n}\ndeployment {\n  zone east\n  zone west\n" +
-        "  east -> west { metadata { k 'ro' } }\n}\n",
+      'shared/s.c4': spec + "model {\n  service api {\n    metadata { k 'ro' }\n  }\n  service db\n  api -> db { metadata { k 'ro' } }\n}\n" +
+        "deployment {\n  zone east {\n    metadata { k 'ro' }\n    i = instanceOf api { metadata { k 'ro' } }\n  }\n  zone west\n" +
+        "  east -> west { metadata { k 'ro' } }\n  west -> east { metadata { k 'ro' } }\n}\n",
       'app/d.c4': 'deployment {\n  east -> west\n}\n',
     };
     const m = await workspace(files)();
     const sources = m.serialize();
+    // The read of the same owner is not refused: the refusal is the write's.
+    expect(m.getMetadataSource(owner).blocks.map((block) => [block.file, block.attributes.map(({ key, value }) => [key, value])]))
+      .toEqual([['shared/s.c4', [['k', 'ro']]]]);
     let refused: unknown;
     try {
       m.editMetadataOccurrence(owner, { action: 'set', block: 1, key: 'k', value: 'w' });
