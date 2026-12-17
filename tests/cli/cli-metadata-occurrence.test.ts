@@ -231,6 +231,31 @@ describe('row 54: the SDK, apply and the command write the same bytes and report
   });
 });
 
+describe('row 54: the result line of a block LikeC4 does not read and of a subject absent from the model', SLOW, () => {
+  const source = {
+    'm.c4': "specification {\n  element service\n  deploymentNode zone\n}\nmodel {\n  service api {\n    metadata { a 'x' }\n    metadata { b 'y' }\n  }\n}\n" +
+      "deployment {\n  zone prod {\n    ghost = instanceOf missing { metadata { k 'a' } }\n  }\n}\n",
+  };
+  it.each<[string, MetadataOwner, MetadataOccurrenceEdit, string, string[]]>([
+    ['a later block: not read', { element: 'api' }, { action: 'set', block: 2, key: 'b', value: 'z' }, source['m.c4'].replace("b 'y'", "b 'z'"), [
+      '  editMetadataOccurrence: changed m.c4; block 2 not read',
+      '    subject element api  m.c4:6:3 (68-131)  present  unchanged  before {"a":"x"}  after {"a":"x"}',
+    ]],
+    ['an instance of an element not in the model: absent', { deploymentInstance: 'prod.ghost' }, { action: 'set', block: 1, key: 'k', value: 'b' },
+      source['m.c4'].replace("k 'a'", "k 'b'"), [
+        '  editMetadataOccurrence: changed m.c4; block 1 read',
+        '    subject deploymentInstance prod.ghost  m.c4:13:5 (165-214)  absent  unchanged  before {}  after {}',
+      ]],
+  ])('%s', async (_, owner, edit, written, lines) => {
+    const result = LikeC4Mutator.fromFiles(source).editMetadataOccurrence(owner, edit);
+    expect(resultLines(result)).toEqual(lines);
+    const viaCommand = await command(owner, edit, [], source);
+    expect(viaCommand).toEqual({ code: 0, stderr: '', files: { 'm.c4': written }, stdout: [...lines, ''].join('\n') });
+    const viaApply = await apply([occurrence(owner, edit)], source);
+    expect(viaApply).toEqual({ code: 0, stderr: '', files: { 'm.c4': written }, stdout: [...lines, SUMMARY, ''].join('\n') });
+  });
+});
+
 describe('row 56: a batch resolves each operation against the result of the earlier ones', SLOW, () => {
   it('an insert, then a set by the number the insert shifted; each reports its own before and after', async () => {
     const owner = { element: 'api' };
@@ -266,6 +291,16 @@ describe('row 57: every file field of the owner takes the host separator in the 
   it('the fixture covers each file field of an owner', () => {
     expect(withFiles.map(([kind]) => kind)).toEqual(['elementExtend', 'relationship', 'relationshipExtend', 'deploymentExtend', 'deploymentRelationship']);
     expect(JSON.stringify(backslashed(withFiles[2]![1]))).toBe('{"relationshipExtend":{"source":"api","target":"db","file":"ext\\\\blocks.c4","position":{"file":"model\\\\main.c4","line":6,"column":3}}}');
+  });
+
+  it.each(OWNERS.filter(([, owner]) => !JSON.stringify(owner).includes('.c4')))('%s, with no file field, is written under the host separator', async (_, owner, file, first, second) => {
+    const [, edit, write] = actions(first, second)[0]!;
+    const expected = { ...files, [file]: write(files[file]!) };
+    host.separator = '\\';
+    const viaCommand = await command(owner, edit);
+    const viaApply = await apply([occurrence(owner, edit)]);
+    for (const result of [viaCommand, viaApply]) expect([result.code, result.stderr, result.files]).toEqual([0, '', expected]);
+    expect(viaApply.stdout).toBe(viaCommand.stdout + `${SUMMARY}\n`);
   });
 
   it.each(withFiles)('%s', async (_, owner, file, first, second) => {
