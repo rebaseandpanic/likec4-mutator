@@ -285,6 +285,30 @@ describe('clearing a body\'s tags and metadata in one update agrees the boundari
     },
   );
 
+  // Removals that meet after other text of their line, nothing after them:
+  // the joined removal takes the whitespace before it, as one removal does.
+  const kindSpec = (body: string) => `specification {\n  element service {\n${body}  }\n  tag a\n}\n`;
+  const header = (line: string) => `${spec}${pair}  ${line}\n}\n`;
+  const MEETING: [string, string, (m: LikeC4Mutator) => unknown, string][] = [
+    ['an element body opened on the declaration line', `${spec}model {\n  x = service { #a metadata { k 'x' }\n  }\n}\n`,
+      (m: LikeC4Mutator) => m.updateElement('x', { tags: [], metadata: { k: null } }), `${spec}model {\n  x = service {\n  }\n}\n`],
+    ['a relationship header losing its title and its tags', header("x -> y 'T' #a"),
+      (m: LikeC4Mutator) => m.updateRelationship({ source: 'x', target: 'y' }, { label: null, tags: [] }), header('x -> y')],
+    ['a kind body line holding the list and the title', kindSpec("    #a title 'T'\n    style {\n      color red\n    }\n"),
+      (m: LikeC4Mutator) => m.updateKind('element', 'service', { tags: [], title: null }), kindSpec('    style {\n      color red\n    }\n')],
+  ];
+  it.each(MEETING.flatMap((row) => (['LF', 'CRLF'] as const).map((eol) => [...row, eol] as const)))(
+    'removals after other text of their line: %s (%s)', async (_name, before, write, after, eol) => {
+      const convert = eol === 'CRLF' ? crlf : (text: string) => text;
+      const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: convert(before) });
+      write(m);
+      const written = m.serialize()[TAG_FILE]!;
+      expect(written).toBe(convert(after));
+      expect(m.validate()).toEqual([]);
+      await valid(written.replace(/\r\n/g, '\n'));
+    },
+  );
+
   it('the reads after the write have neither the tag nor the key', () => {
     const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: OWNERS[1]!.text(`    #a metadata { k 'x' }\n`) });
     OWNERS[1]!.write(m);

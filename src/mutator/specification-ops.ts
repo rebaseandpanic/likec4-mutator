@@ -10,7 +10,7 @@ import {
   elementStyleEntries, escapeString, formatLinkUrl, formatTag, generateStyleBlock,
   relationshipStyleEntries, type ElementStyle, type RelationshipStyle,
 } from './codegen.js';
-import { editLinkSpans, planLinkReplacement, removalEditsForRanges, type CstNodeLike } from './cst-helpers.js';
+import { editLinkSpans, mergeAdjacentRemovals, planLinkReplacement, removalEditsForRanges, type CstNodeLike } from './cst-helpers.js';
 import { getNodeIndent } from './indent.js';
 import { ownedRemovalEdits } from './rename-ops.js';
 import { patchStyleFields } from './style-ops.js';
@@ -334,5 +334,5 @@ export function updateKindEdits(node: KindNode, type: KindType, doc: ParsedDocum
     if (blocks.length) edits.push(...ownedRemovalEdits(fullText, blocks, edits).edits);
   }
   // Link edits can fold all preceding edits on the same line into a single span.
-  return inserts.apply(links ? editLinkSpans(fullText, links.existing, edits, inserts.contentStart) : edits);
+  return inserts.apply(mergeAdjacentRemovals(fullText, links ? editLinkSpans(fullText, links.existing, edits, inserts.contentStart) : edits));
 }

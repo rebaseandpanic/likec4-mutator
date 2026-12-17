@@ -246,7 +246,11 @@ export function removePropertiesKeepingComments(source: string, properties: read
  * whitespace takes that whole line with its line break, as a removal of
  * one construct alone on its lines does.  So `#a metadata { k 'x' }`, or
  * `#a` and `metadata { k 'x' }` on lines of their own, both removed, leave
- * no line behind.  Other edits pass unchanged.
+ * no line behind.  A merged removal after other text of its line takes the
+ * horizontal whitespace before it when nothing but whitespace follows it on
+ * the line, or nothing separates it from the next token, as the removal of
+ * one construct does ({@link buildRemovalEdit}): `x = service { #a
+ * metadata { k 'x' }` leaves `x = service {`.  Other edits pass unchanged.
  */
 export function mergeAdjacentRemovals(source: string, edits: readonly TextEdit[]): TextEdit[] {
   const result: TextEdit[] = [];
@@ -269,8 +273,37 @@ export function mergeAdjacentRemovals(source: string, edits: readonly TextEdit[]
       result.push(edit);
     }
   }
-  for (const edit of merged) wholeLineWhenBlank(source, edit, result);
+  for (const edit of merged) {
+    wholeLineWhenBlank(source, edit, result);
+    spaceBeforeWhenLast(source, edit, result);
+  }
   return result;
+}
+
+/**
+ * Replace `edit` in `all` by an edit that also takes the horizontal
+ * whitespace before it, when other text stays before it on its line and
+ * only whitespace up to the line's end, or no whitespace, follows it (the
+ * side {@link buildRemovalEdit} takes).  Whitespace touched by another edit
+ * of `all` stays, as with one removal; a space separates two tokens the
+ * removal would join.
+ */
+function spaceBeforeWhenLast(source: string, edit: TextEdit, all: TextEdit[]): void {
+  const index = all.indexOf(edit);
+  if (index === -1 || edit.newText !== '') return;
+  const lineStart = lineStartOffset(source, edit.offset);
+  if (/^[ \t]*$/.test(source.slice(lineStart, edit.offset))) return;
+  const newline = source.indexOf('\n', edit.end);
+  const lineEnd = newline === -1 ? source.length : source[newline - 1] === '\r' ? newline - 1 : newline;
+  let stop = edit.end;
+  while (source[stop] === ' ' || source[stop] === '\t') stop++;
+  if (stop !== edit.end && stop !== lineEnd) return;
+  let start = edit.offset;
+  while (start > lineStart && (source[start - 1] === ' ' || source[start - 1] === '\t')) start--;
+  if (start === edit.offset) return;
+  if (all.some((other) => other !== edit && other.offset <= edit.offset && start <= other.end)) return;
+  const joins = stop === edit.end && edit.end < lineEnd && !/\s/.test(source[edit.end]!);
+  all[index] = { ...edit, offset: start, newText: joins ? ' ' : '' };
 }
 
 /**

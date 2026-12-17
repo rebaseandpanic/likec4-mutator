@@ -371,7 +371,7 @@ export function relationPatchEdits(
   }
   if (!rel.body?.$cstNode) {
     addNewRelationDecorations(patch, inserts);
-    return inserts.apply(edits);
+    return inserts.apply(mergeAdjacentRemovals(fullText, edits));
   }
   if (patch.tags !== undefined || clearBodyTags) {
     edits.push(...buildRelationReplaceTagsEdit(rel, fullText, patch.tags ?? [], inserts));
