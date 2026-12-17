@@ -101,6 +101,25 @@ describe('a copy moves every line of its source to the instance\'s indentation (
     expect(sdk).toEqual(read);
     expect(native).toEqual(read);
   });
+
+  it('copies a value with inner spaces and a double-quoted value byte for byte', async () => {
+    const { output, sdk, native } = await write({ 'm.c4': model("metadata {\n  pad '  x'\n  dq \"y\"\n}"), 'd.c4': deployment() }, { z: 'n' });
+    expect(output['d.c4']).toBe(materialized("  pad '  x'\n  dq \"y\"\n  z 'n'"));
+    expect(sdk).toEqual({ pad: 'x', dq: 'y', z: 'n' });
+    expect(native).toEqual({ pad: 'x', dq: 'y', z: 'n' });
+  });
+
+  it.each([
+    ['a scalar: its content one level past the copy, its closing quotes at the copy\'s indentation',
+      "metadata {\n  a '''\n    note\n  '''\n}", "  a '''\n    note\n  '''\n  z 'n'", { a: 'note', z: 'n' }],
+    ['a position on its own line: its content one level past the position, its closing quotes at the position\'s indentation',
+      "metadata {\n  t [\n    '''\n      note\n    ''',\n    'b'\n  ]\n}", "  t [\n    '''\n      note\n    ''',\n    'b'\n  ]\n  z 'n'", { t: ['note', 'b'], z: 'n' }],
+  ])('copies a Markdown value at the instance\'s indentation: %s', async (_, block, entries, read) => {
+    const { output, sdk, native } = await write({ 'm.c4': model(block), 'd.c4': deployment() }, { z: 'n' });
+    expect(output['d.c4']).toBe(materialized(entries));
+    expect(sdk).toEqual(read);
+    expect(native).toEqual(read);
+  });
 });
 
 describe('copied array items carry only their own comments (US-3, SC-009)', () => {
@@ -128,6 +147,17 @@ describe('copied array items carry only their own comments (US-3, SC-009)', () =
     expect(occurrences(output['d.c4']!, '/* elist */')).toBe(0);
     expect(sdk).toEqual({ tags: ['a', 'b', 'c'], z: 'n' });
     expect(native).toEqual({ tags: ['a', 'b', 'c'], z: 'n' });
+  });
+
+  it.each([
+    ['a position deduplicated away after the last copied one, with its comma', "metadata {\n  tags ['c', 'b']\n}"],
+    ['the array comment of a partial copy, with the spaces before it', "metadata {\n  tags ['b', 'c'  /* elist */ ]\n}"],
+  ])('drops %s', async (_, block) => {
+    const files = { 'm.c4': model("metadata {\n  tags ['b']\n}"), 'e.c4': extension(block), 'd.c4': deployment() };
+    const { output, sdk, native } = await write(files, { z: 'n' });
+    expect(output['d.c4']).toBe(materialized("  tags ['b']\n  tags ['c']\n  z 'n'"));
+    expect(sdk).toEqual({ tags: ['b', 'c'], z: 'n' });
+    expect(native).toEqual({ tags: ['b', 'c'], z: 'n' });
   });
 
   it('drops a multi-line position deduplicated away with its comment and keeps the others', async () => {
@@ -217,6 +247,29 @@ describe('local attributes without an effective value pair with the copies (US-3
     expect(native).toEqual({ k: ['true', 'text'], z: 'n' });
   });
 
+  it('a pair takes the Markdown form of its source, after its own `:`', async () => {
+    const files = { 'm.c4': model("metadata {\n  a '''\n    note\n  '''\n}"), 'd.c4': deployment("metadata {\n  a: ''\n}") };
+    const { output, sdk, native } = await write(files, { z: 'n' });
+    expect(output['d.c4']).toBe(materialized("  a: '''\n    note\n  '''\n  z 'n'"));
+    expect(sdk).toEqual({ a: 'note', z: 'n' });
+    expect(native).toEqual({ a: 'note', z: 'n' });
+  });
+
+  it('a local array longer than the copy keeps the copied positions and drops the others', async () => {
+    const files = { 'm.c4': model("metadata {\n  t ['p']\n}"), 'd.c4': deployment("metadata {\n  t ['', '']\n}") };
+    const { output, sdk, native } = await write(files, { z: 'n' });
+    expect(output['d.c4']).toBe(materialized("  t ['p']\n  z 'n'"));
+    expect(sdk).toEqual({ t: 'p', z: 'n' });
+    expect(native).toEqual({ t: 'p', z: 'n' });
+  });
+
+  it('a later block of the instance loses the copied keys, keeps its other keys and stays', async () => {
+    const files = { 'm.c4': model("metadata {\n  a 'x'\n}"), 'd.c4': deployment("metadata {\n  a ''\n}\nmetadata {\n  a 'old'\n  b 'keep'\n}") };
+    const { output, sdk } = await write(files, { z: 'n' });
+    expect(output['d.c4']).toBe(deployment("metadata {\n  a 'x'\n  z 'n'\n}\nmetadata {\n  b 'keep'\n}"));
+    expect(sdk).toEqual({ a: 'x', z: 'n' });
+  });
+
   it('pairs a local array of blank items position by position', async () => {
     const files = {
       'm.c4': model("metadata {\n  t ['p', 'q'] // src\n}"),
@@ -260,6 +313,13 @@ describe('local attributes without an effective value pair with the copies (US-3
     expect(output['d.c4']).toBe(materialized("  // local\n  b 'y'"));
     expect(sdk).toEqual({ b: 'y' });
   });
+
+  it('a deleted key next to a pair on one line: the line keeps the trailing comment, the pair moves', async () => {
+    const files = { 'm.c4': model("metadata {\n  a 'x'\n  b 'y'\n}"), 'd.c4': deployment("metadata {\n  a '' b '' // nb\n}") };
+    const { output, sdk } = await write(files, { b: null });
+    expect(output['d.c4']).toBe(materialized("  // nb\n  a 'x'"));
+    expect(sdk).toEqual({ a: 'x' });
+  });
 });
 
 describe('a line break follows every kept or copied // comment (US-3, ОСТ-3-5)', () => {
@@ -292,6 +352,14 @@ describe('a line break follows every kept or copied // comment (US-3, ОСТ-3-5
     expect(native).toEqual({ a: 'p', b: 'y' });
   });
 
+  it('an inner // comment of a copy does not end it: the next copy follows on its line', async () => {
+    const files = { 'm.c4': model("metadata {\n  a: // why\n    'x'\n  b 'y'\n}"), 'd.c4': deployment("metadata { c '' }") };
+    const { output, sdk, native } = await write(files, { z: 'n' });
+    expect(output['d.c4']).toBe(deployment("metadata { c '' a: // why\n    'x' b 'y' z 'n' }"));
+    expect(sdk).toEqual({ a: 'x', b: 'y', z: 'n' });
+    expect(native).toEqual({ a: 'x', b: 'y', z: 'n' });
+  });
+
   it('keeps a local /* */ comment of a pair in a one-line block', async () => {
     const files = { 'm.c4': model("metadata {\n  a 'x'\n}"), 'd.c4': deployment("metadata { a '' /* local */ }") };
     const { output, sdk } = await write(files, { z: 'n' });
@@ -315,8 +383,11 @@ describe('the copied values and the rollback check stay as in 0.26.0 (ИНВ-4)'
     expect(native).toEqual({ ...expected, flag: 'false' });
   });
 
-  it('rejects a deletion that would leave no own map, with the field of 0.26.0, and changes no file', () => {
-    const files = { 'm.c4': model("metadata {\n  region 'eu' // r\n}"), 'd.c4': deployment() };
+  it.each([
+    ['without a block of its own', deployment()],
+    ['whose own block holds only the key', deployment("metadata { region '' }")],
+  ])('rejects a deletion that would leave no own map, with the field of 0.26.0, and changes no file: an instance %s', (_, instance) => {
+    const files = { 'm.c4': model("metadata {\n  region 'eu' // r\n}"), 'd.c4': instance };
     const m = LikeC4Mutator.fromFiles(files);
     let error: unknown;
     try {
