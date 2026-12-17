@@ -90,10 +90,76 @@ describe('an array replaced by an array keeps its positions (US-1, SC-010, ИН�
       value: ['c'],
       expected: "metadata {\n  k [\n     'c'\n   ]\n}",
     },
+    {
+      name: 'a new position goes before a `]` on the last item\'s line',
+      block: "metadata {\n  k [\n    'a',\n    'b']\n}",
+      value: ['a', 'b', 'c'],
+      expected: "metadata {\n  k [\n    'a',\n    'b',\n    'c']\n}",
+    },
+    {
+      name: 'a new position follows the last one, before a comment line before the `]`',
+      block: "metadata {\n  k [\n    'a',\n    'b'\n    // c\n  ]\n}",
+      value: ['a', 'b', 'c'],
+      expected: "metadata {\n  k [\n    'a',\n    'b',\n    'c'\n    // c\n  ]\n}",
+    },
+    {
+      name: 'two new positions of a one-line array',
+      block: "metadata {\n  k ['a']\n}",
+      value: ['a', 'b', 'c'],
+      expected: "metadata {\n  k ['a', 'b', 'c']\n}",
+    },
+    {
+      name: 'two new positions of a multi-line array, each on its own line',
+      block: "metadata {\n  k [\n    'a',\n    'b'\n  ]\n}",
+      value: ['a', 'b', 'c', 'd'],
+      expected: "metadata {\n  k [\n    'a',\n    'b',\n    'c',\n    'd'\n  ]\n}",
+    },
+    {
+      name: 'a new position takes the indentation of the items, not of the attribute plus one level',
+      block: "metadata {\n  k [\n      'a',\n      'b'\n  ]\n}",
+      value: ['a', 'b', 'c'],
+      expected: "metadata {\n  k [\n      'a',\n      'b',\n      'c'\n  ]\n}",
+    },
+    {
+      name: 'a new position takes the indentation of the last item',
+      block: "metadata {\n  k [\n    'a',\n      'b'\n  ]\n}",
+      value: ['a', 'b', 'c'],
+      expected: "metadata {\n  k [\n    'a',\n      'b',\n      'c'\n  ]\n}",
+    },
+    {
+      name: 'a new position takes the indentation of the only item on its own line',
+      block: "metadata {\n  k ['a',\n      'b', 'c'\n  ]\n}",
+      value: ['a', 'b', 'c', 'd'],
+      expected: "metadata {\n  k ['a',\n      'b', 'c',\n      'd'\n  ]\n}",
+    },
+    {
+      name: 'a new position of an array without an item on its own line is indented one level past the attribute',
+      block: "metadata {\n  k ['a', 'b'\n  ]\n}",
+      value: ['a', 'b', 'c'],
+      expected: "metadata {\n  k ['a', 'b',\n    'c'\n  ]\n}",
+    },
   ])('$name', ({ block, value, expected }) => {
     const { m, text } = written(UPDATE, block, { k: value });
     expect(text).toBe(UPDATE.text(expected));
     expect(UPDATE.read(m)).toEqual({ k: value.length === 1 ? value[0] : value });
+  });
+
+  it.each([
+    {
+      name: 'of a one-line array: the closing quotes at the attribute\'s indentation',
+      block: "metadata {\n  k ['a', 'b']\n}",
+      expected: "metadata {\n  k ['c', '''\n    m\n  ''']\n}",
+    },
+    {
+      name: 'of a multi-line array: the closing quotes at the item\'s indentation',
+      block: "metadata {\n  k [\n    'a',\n    'b'\n  ]\n}",
+      expected: "metadata {\n  k [\n    'c',\n    '''\n      m\n    '''\n  ]\n}",
+    },
+  ])('a Markdown value replacing a position $name', async ({ block, expected }) => {
+    const { m, text } = written(UPDATE, block, { k: ['c', { md: 'm' }] });
+    expect(text).toBe(UPDATE.text(expected));
+    expect(UPDATE.read(m)).toEqual({ k: ['c', 'm'] });
+    expect(UPDATE.native(await buildLikeC4Model({ [FILE]: text }))).toEqual({ k: ['c', 'm'] });
   });
 });
 
@@ -124,8 +190,56 @@ describe('comments inside an array belong to one position or to the array (ИН�
       block: "metadata {\n  k [\n    'a', // same\n    'b', // same\n    'c'\n  ]\n}",
       expected: "metadata {\n  k [\n    'x' // same\n  ]\n}",
     },
-  ])('$name', ({ block, expected }) => {
-    const { text } = written(UPDATE, block, { k: ['x'] });
+    {
+      name: 'a comment touching the next position goes with it',
+      block: "metadata {\n  k ['a', /* c */'b']\n}",
+      expected: "metadata {\n  k ['x']\n}",
+    },
+    {
+      name: 'a comment after the `[` with nothing after it on its line belongs to the array',
+      block: "metadata {\n  k [ /* c */\n    'a',\n    'b'\n  ]\n}",
+      expected: "metadata {\n  k [ /* c */\n    'x'\n  ]\n}",
+    },
+    {
+      name: 'a comment after a comma at the start of a line goes with the next position, not the previous line\'s',
+      block: "metadata {\n  k [\n    'a'\n    , /* c */\n    'b'\n  ]\n}",
+      expected: "metadata {\n  k [\n    'x'\n  ]\n}",
+    },
+    {
+      name: 'a comment after another one after a position stays with that position',
+      block: "metadata {\n  k [\n    'a', /* x */ /* c */\n    'b'\n  ]\n}",
+      expected: "metadata {\n  k [\n    'x' /* x */ /* c */\n  ]\n}",
+    },
+    {
+      name: 'a comment touching the position before it stays with that position',
+      block: "metadata {\n  k [\n    'a'/* c */,\n    'b'\n  ]\n}",
+      expected: "metadata {\n  k [\n    'x'/* c */\n  ]\n}",
+    },
+    {
+      name: 'two comments after a position, the first touching it, stay with that position',
+      block: "metadata {\n  k [\n    'a'/* x */ /* c */,\n    'b'\n  ]\n}",
+      expected: "metadata {\n  k [\n    'x'/* x */ /* c */\n  ]\n}",
+    },
+    {
+      name: 'a comment touching a position at the start of its line stays with that position',
+      block: "metadata {\n  k [\n'a'/* c */,\n'b'\n  ]\n}",
+      expected: "metadata {\n  k [\n'x'/* c */\n  ]\n}",
+    },
+    {
+      name: 'a comment of another attribute\'s position at the same index stays',
+      block: "metadata {\n  k ['a', 'b']\n  j ['x', /* keep */ 'y']\n}",
+      value: ['a'],
+      expected: "metadata {\n  k ['a']\n  j ['x', /* keep */ 'y']\n}",
+    },
+    {
+      // The space before the comment touches the rewrite of the kept position, so it stays (propertyRemovalEdits).
+      name: 'a comment holding a comma goes with the position after it, with the comma after it',
+      block: "metadata {\n  k ['a', 'b' /* x, y */, 'c']\n}",
+      value: ['a', 'b'],
+      expected: "metadata {\n  k ['a', 'b' ]\n}",
+    },
+  ])('$name', ({ block, expected, value }) => {
+    const { text } = written(UPDATE, block, { k: value ?? ['x'] });
     expect(text).toBe(UPDATE.text(expected));
   });
 
