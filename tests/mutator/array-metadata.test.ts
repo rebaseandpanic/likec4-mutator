@@ -90,6 +90,16 @@ describe('array metadata — addRelationship / updateRelationship', () => {
     expect(m.validate()).toHaveLength(0);
   });
 
+  it.each<[string, Record<string, string[] | { md: string }>, string]>([
+    ['an array: its items one level past the entry, its bracket at the entry', { tags: ['a', 'b'] }, "      tags [\n        'a',\n        'b'\n      ]\n"],
+    ['a Markdown value: its text one level past the entry, its quotes at the entry', { note: { md: 'x' } }, "      note '''\n        x\n      '''\n"],
+  ])('updateElement gives a body without metadata a new block, %s', (_, metadata, entry) => {
+    const m = newMutator();
+    m.updateElement('app', { metadata });
+    expect(m.serialize()['model.c4']).toBe(baseSource.replace("    description 'has body'\n", `    description 'has body'\n    metadata {\n${entry}    }\n`));
+    expect(m.validate()).toHaveLength(0);
+  });
+
   it.each([
     [[], 'metadata.aliases'],
     [['ok', false], 'metadata.aliases[1]'],
