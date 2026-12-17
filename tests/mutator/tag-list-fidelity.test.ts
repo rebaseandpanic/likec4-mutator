@@ -71,9 +71,34 @@ describe('positions and new tags (US-4, SC-010, ИНВ-9 (1))', () => {
     expect(result.effective).toEqual(['a', 'c']);
   });
 
-  it('new tags after a group of several tags take that group\'s separator', async () => {
-    const result = await replaced('#a  #b', ['a', 'b', 'c']);
-    expect(result.text).toBe(ELEMENT.text('#a  #b  #c'));
+  it.each([
+    ['two tags', '#a  #b', ['a', 'b', 'c'], '#a  #b  #c'],
+    ['three tags', '#a  #b  #c', ['a', 'b', 'c', 'd'], '#a  #b  #c  #d'],
+    ['a comment between two tags: the separator is the space after it', '#a /* c */ #b', ['a', 'b', 'c'], '#a /* c */ #b #c'],
+  ])('new tags after a group of several tags take that group\'s separator: %s', async (_, list, tags, written) => {
+    const result = await replaced(list, tags);
+    expect(result.text).toBe(ELEMENT.text(written));
+    expect(result.effective).toEqual(tags);
+  });
+
+  it('new tags after a one-tag group of a one-line body follow on a space', async () => {
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: ELEMENT.text('#a').replace('x = service {\n    #a\n  }', 'x = service { #a }') });
+    ELEMENT.write(m, ['a', 'b']);
+    const text = m.serialize()[TAG_FILE]!;
+    expect(text).toBe(ELEMENT.text('#a').replace('x = service {\n    #a\n  }', 'x = service { #a #b }'));
+    expect(ELEMENT.native(await buildLikeC4Model({ [TAG_FILE]: text }))).toEqual(['a', 'b']);
+  });
+
+  it('new tags after a one-tag header group on the line after the endpoints follow on a space', async () => {
+    const header = TAG_OWNERS.find((owner) => owner.name === 'updateRelationship header')!;
+    const before = header.text('#a').replace(" 'r' #a", " 'r'\n    #a");
+    expect(header.native(await buildLikeC4Model({ [TAG_FILE]: before }))).toEqual(['a']);
+    const m = LikeC4Mutator.fromFiles({ [TAG_FILE]: before });
+    header.write(m, ['a', 'b']);
+    const text = m.serialize()[TAG_FILE]!;
+    expect(text).toBe(header.text('#a').replace(" 'r' #a", " 'r'\n    #a #b"));
+    expect(header.read(m)).toEqual(['a', 'b']);
+    expect(header.native(await buildLikeC4Model({ [TAG_FILE]: text }))).toEqual(['a', 'b']);
   });
 
   it.each(TAG_OWNERS.map((owner) => [owner.name, owner] as const))(
@@ -95,6 +120,7 @@ describe('groups (US-4, ОСТ-3-3, ОСТ-Р-4)', () => {
     { name: 'an empty group after the first kept one stays', list: '#a, #b, , #c', tags: ['c', 'b'], written: '#b, , #c' },
     { name: 'the list starts with a position and keeps its `;`', list: '#a, , #b;', tags: ['b'], written: '#b;' },
     { name: 'a comment between commas goes with the position it leads', list: '#a, /* c */, #b;', tags: ['b'], written: '/* c */ #b;' },
+    { name: 'a comment on its own line before the list is no position\'s', list: '// note\n    #a, #b', tags: ['b'], written: '// note\n    #b' },
   ])('$name', async ({ list, tags, written }) => {
     const result = await replaced(list, tags);
     expect(result.text).toBe(ELEMENT.text(written));
@@ -188,6 +214,15 @@ describe('a tag written with a comment or a line break after `#` reads by its na
     expect(m.serialize()['e.c4']).toBe(files['e.c4'].replace(`${gap}old`, `${gap}old #new`));
     expect(m.getElement('x')!.tags).toEqual(['old', 'new']);
     expect(await likec4Tags({ ...files, ...m.serialize() })).toEqual(['old', 'new']);
+  });
+
+  it('a `#` without a name (a syntax error) is no tag in any read', () => {
+    const own = LikeC4Mutator.fromFiles({ 'm.c4': `${SPEC}model {\n  x = service {\n    #old #\n  }\n}\n` }).getElement('x')!;
+    expect(own.tags).toEqual(['old']);
+    expect(own.declared.tags).toEqual(['old']);
+    const extension = LikeC4Mutator.fromFiles({ 'm.c4': `${SPEC}model {\n  x = service\n  extend x {\n    #old #\n  }\n}\n` }).getElement('x')!;
+    expect(extension.tags).toEqual(['old']);
+    expect(extension.extendedBy.map((entry) => entry.tags)).toEqual([['old']]);
   });
 });
 
