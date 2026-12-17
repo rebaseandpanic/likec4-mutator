@@ -615,6 +615,16 @@ deployment {
     await expectAcceptedWrite(before, after);
     await expectReadsAgree(after);
   });
+
+  it('writes the tags and title of a deployment node kind into its body, read by its nodes', SLOW, async () => {
+    const mutator = LikeC4Mutator.fromFiles({ 'm.c4': STYLED });
+    mutator.updateKind('deploymentNode', 'pod', { title: 'Pod', tags: ['core'] });
+    const after = mutator.serialize();
+    expect(after['m.c4']).toBe(STYLED.replace('  deploymentNode pod {\n    style {\n      color green\n    }\n  }\n',
+      "  deploymentNode pod {\n    #core\n    style {\n      color green\n    }\n    title 'Pod'\n  }\n"));
+    expect(LikeC4Mutator.fromFiles(after).getDeploymentNode('p')?.tags).toEqual(['core']);
+    await expectReadsAgree(after);
+  });
 });
 
 describe('file choice (row 111)', () => {
