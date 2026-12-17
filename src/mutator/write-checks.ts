@@ -702,30 +702,57 @@ export function checkDeclarationStylePatch(style: unknown, target: 'element' | '
 }
 
 /**
- * Links of a view write: each URL one of the LikeC4 URI forms (`scheme://…`,
- * `/…`, `./…`, `../…`, `@alias/…`) without whitespace, each label — when
- * given — a string.  The links of existing operations keep the plain
- * `Error` of `formatLinkUrl`.
- *
- * @throws {InvalidWriteError} on `<field>[i].url` / `<field>[i].label`
+ * Text naming a value in the detail of a link rejection; it never throws.
+ * The JSON text when `JSON.stringify` renders the value (`undefined` when it
+ * renders nothing), else `String(value)` (a BigInt, a cyclic object), else —
+ * when converting the value throws too — its type alone, read with `typeof`
+ * and without calling anything on the value.
  */
-export function checkLinks(
-  links: ReadonlyArray<{ url: string; label?: string }> | undefined,
-  field = 'links',
-): void {
-  links?.forEach((link, i) => {
-    const url: unknown = link?.url;
+function nameLinkValue(value: unknown): string {
+  try {
+    return `${JSON.stringify(value)}`;
+  } catch {
+    try {
+      return String(value);
+    } catch {
+      return `a value of type ${typeof value}`;
+    }
+  }
+}
+
+/**
+ * Links of a write: `links` omitted (`undefined`) or an array; each position,
+ * from 0 to `length - 1` (an empty position of a sparse array included), an
+ * object whose URL is one of the LikeC4 URI forms (`scheme://…`, `/…`, `./…`,
+ * `../…`, `@alias/…`) without whitespace, and whose label — when given and
+ * not `undefined` — is a string.  Positions are checked in index order, the
+ * URL of a link before its label.  Every write operation that accepts links
+ * calls it with the other value checks of the call, before anything changes.
+ *
+ * @throws {InvalidWriteError} on `<field>` when `links` is not an array
+ *   (`null` included), on `<field>[i].url` when the position holds no object
+ *   or its URL is missing, not a string or not a link URL, on
+ *   `<field>[i].label` when the label is not a string
+ */
+export function checkLinks(links: unknown, field = 'links'): void {
+  if (links === undefined) return;
+  if (!Array.isArray(links)) {
+    throw new InvalidWriteError(field, `expected an array of links, got ${nameLinkValue(links)}`);
+  }
+  for (let i = 0; i < links.length; i++) {
+    const link: unknown = links[i];
+    const url: unknown = typeof link === 'object' && link !== null ? (link as { url?: unknown }).url : undefined;
     if (typeof url !== 'string' || !isLinkUrl(url)) {
       throw new InvalidWriteError(
         `${field}[${i}].url`,
-        `${quote(url)} is not a link URL: expected 'scheme://…', a relative path ('/…', './…', '../…') or '@alias/…' without whitespace`,
+        `${nameLinkValue(url)} is not a link URL: expected 'scheme://…', a relative path ('/…', './…', '../…') or '@alias/…' without whitespace`,
       );
     }
-    const label: unknown = link.label;
+    const label: unknown = (link as { label?: unknown }).label;
     if (label !== undefined && typeof label !== 'string') {
-      throw new InvalidWriteError(`${field}[${i}].label`, `${quote(label)} is not a string`);
+      throw new InvalidWriteError(`${field}[${i}].label`, `${nameLinkValue(label)} is not a string`);
     }
-  });
+  }
 }
 
 // ---------------------------------------------------------------------------

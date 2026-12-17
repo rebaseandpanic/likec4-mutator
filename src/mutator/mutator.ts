@@ -1921,6 +1921,9 @@ export class LikeC4Mutator {
    * together with a parent, whose file is the one written (`InvalidWriteError`
    * on `file`, nothing changed).
    *
+   * A faulty link is rejected before anything changes, with an
+   * `InvalidWriteError` on `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string).
+   *
    * The file is automatically reparsed after the edit.
    *
    * The write is rejected with an `InvalidWriteError` on `name`, with no
@@ -1942,6 +1945,7 @@ export class LikeC4Mutator {
     checkElementName(opts.name);
     checkKind(opts.kind, 'element', this.workspace);
     checkTags(opts.tags, this.workspace);
+    checkLinks(opts.links);
     checkStyle(opts.style, 'element', this.workspace);
     checkBodyIcon(opts.bodyIcon, this.workspace);
     checkMetadata(opts.metadata);
@@ -2055,7 +2059,9 @@ export class LikeC4Mutator {
    * Because an `extend` block may hide in a file that does not parse, a
    * `tags`, `links` or `metadata` update is rejected — before anything is
    * changed — while any loaded file has syntax errors (as reported by
-   * {@link validate}).
+   * {@link validate}).  A faulty link is rejected before anything changes,
+   * the `extend` blocks of other files included, with an `InvalidWriteError`
+   * on `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string).
    *
    * The operation is atomic in memory: when any step fails, every file is
    * restored and the error is rethrown.
@@ -2078,6 +2084,7 @@ export class LikeC4Mutator {
     }
     checkMetadata(props.metadata, true);
     checkTags(props.tags, this.workspace);
+    checkLinks(props.links);
     checkDeclarationStylePatch(props.style, 'element', this.workspace);
     if (props.bodyIcon !== null) checkBodyIcon(props.bodyIcon, this.workspace);
     const authored = strict ? this.uniqueAuthoredElement(fqn) : undefined;
@@ -2589,7 +2596,8 @@ export class LikeC4Mutator {
    *    declaration (`element view`; `element model` is accepted); a kind of
    *    that type declared in a loaded file;
    *  - on `summary`: a summary for a relationship kind;
-   *  - on `tags[i]` / `links[i].url`: an undeclared tag, an invalid link;
+   *  - on `tags[i]`: an undeclared tag;
+   *  - on `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string): a faulty link;
    *  - on `file`: a file that is not loaded.
    * With `opts.block` (batch `block`, CLI `--block`), append to that existing block.
    * Invalid addresses fail on `block` or its fields. A conflicting file fails on
@@ -2625,7 +2633,8 @@ export class LikeC4Mutator {
    *    (D94);
    *  - on `patch`: an empty patch;
    *  - on `summary`: a summary for a relationship kind;
-   *  - on `tags[i]` / `links[i].url`: an undeclared tag, an invalid link;
+   *  - on `tags[i]`: an undeclared tag;
+   *  - on `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string): a faulty link;
    *  - on `title`: a relationship kind's title change that would make an
    *    `extend a -> b` block start or stop applying to a relationship of
    *    that kind written without a title — LikeC4 matches the blocks by the
@@ -3248,8 +3257,9 @@ export class LikeC4Mutator {
    *  - on `file`: missing without an address, or not a loaded file;
    *  - on `block` or its fields: invalid address or conflicting file.
    *    Destination syntax errors use the supplied `file`, otherwise `block`;
-   *  - on `tags[i]`, `links[i].url`, `metadata.<key>`: an undeclared tag, an
-   *    invalid link or metadata value; a metadata key the element already
+   *  - on `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string): a faulty link;
+   *  - on `tags[i]`, `metadata.<key>`: an undeclared tag, an invalid
+   *    metadata value; a metadata key the element already
    *    has, in its declaration or in any `extend` block of any loaded file
    *    (D86: a second value would make LikeC4 read an array);
    *  - on `tags`: nothing to add — no tag, link or metadata key, or only
@@ -3460,7 +3470,7 @@ export class LikeC4Mutator {
    *    the corresponding endpoint at its destination;
    *  - on `shared`: other relationships share the identity and `shared` is
    *    not set; `related` lists them (`construct: 'relationship'`);
-   *  - on `file`, `block` or its fields, `tags[i]`, `links[i].url`, `metadata.<key>`, `tags`: as
+   *  - on `file`, `block` or its fields, `tags[i]`, `links`, `links[i].url`, `links[i].label`, `metadata.<key>`, `tags`: as
    *    {@link addElementExtend}, the metadata keys being those of the
    *    relationship, of the other relationships of its identity (with
    *    `shared`, the block applies to them too) and of every block applying
@@ -3703,6 +3713,7 @@ export class LikeC4Mutator {
    *  - on `file`: a file that is not loaded, or a `file` with `nested`
    *    (the source's declaration decides the file);
    *  - on `tags[i]` / `style.*`: an undeclared tag, an invalid style value;
+   *  - on `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string): a faulty link;
    *  - on `file` (top level) or `source` (nested, the source's declaration
    *    decides the file): an edit the edited file would not parse, as when
    *    it already has a syntax error;
@@ -3776,6 +3787,7 @@ export class LikeC4Mutator {
       throw new InvalidWriteError('file', "'file' is accepted for a top-level relationship only; a nested one goes into the file of its source's declaration");
     }
     checkTags(opts?.tags, this.workspace);
+    checkLinks(opts?.links);
     checkStyle(opts?.style, 'relationship', this.workspace);
     const addressed = opts?.block === undefined ? undefined : checkPlacementAddress('model', opts.block,
       { file: opts.file, nested: placementKind === 'nested' || address !== undefined }, this.documents, this.editableScope());
@@ -3977,7 +3989,8 @@ export class LikeC4Mutator {
    *
    * A `label`, `tags`, `links` or `metadata` update is rejected — before
    * anything is changed — while any loaded file has syntax errors (as
-   * reported by {@link validate}).  The operation is atomic in memory: when
+   * reported by {@link validate}).  A faulty link is rejected before anything
+   * changes, with an `InvalidWriteError` on `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string).  The operation is atomic in memory: when
    * any step fails, every file is restored and the error is rethrown.
    *
    * The relationship is the one `selector` addresses (see
@@ -3998,6 +4011,7 @@ export class LikeC4Mutator {
     }
     checkMetadata(patch.metadata, true);
     checkTags(patch.tags, this.workspace);
+    checkLinks(patch.links);
     checkDeclarationStylePatch(patch.style, 'relationship', this.workspace);
     const { file: filename, relation } = this.selectRelationship(selector);
     this.requireEditable(filename, selector.position === undefined ? 'source' : 'position');
@@ -4386,8 +4400,8 @@ export class LikeC4Mutator {
    *    `extends` parent's, scope; declared kinds, tags and colors; no
    *    construct LikeC4 drops) — `includes[i]`;
    *  - `autoLayout` is not a layout directive — `autoLayout`;
-   *  - a tag is not declared — `tags[i]`; a link URL is not valid —
-   *    `links[i].url`; `variant` is given for a view that is not dynamic,
+   *  - a tag is not declared — `tags[i]`; a link is faulty —
+   *    `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string); `variant` is given for a view that is not dynamic,
    *    or is not `'diagram'` or `'sequence'` — `variant` (the checks of
    *    {@link LikeC4Mutator.updateView});
    *  - `folder` is not a string or null, or has a line break — `folder`.
@@ -4442,10 +4456,7 @@ export class LikeC4Mutator {
       if (!Array.isArray(opts.tags)) throw new InvalidWriteError('tags', `expected an array of tags, got ${JSON.stringify(opts.tags)}`);
       checkTags(opts.tags, this.workspace);
     }
-    if (opts.links !== undefined) {
-      if (!Array.isArray(opts.links)) throw new InvalidWriteError('links', `expected an array of links, got ${JSON.stringify(opts.links)}`);
-      checkLinks(opts.links);
-    }
+    checkLinks(opts.links);
     checkNewViewVariant(opts.variant, opts.type);
     checkAutoLayout(opts.autoLayout);
     checkViewsFolder(opts.folder);
@@ -4564,8 +4575,9 @@ export class LikeC4Mutator {
    *   not loaded), `id.occurrence` (not a whole number from 1, or past the
    *   unnamed views of the file),
    *   `title` / `description` (invalid text form), `tags` / `tags[i]`
-   *   (not an array, an undeclared tag), `links` / `links[i].url`
-   *   (not an array, an invalid URL), `autoLayout` (not a layout directive),
+   *   (not an array, an undeclared tag), `links` / `links[i].url` /
+   *   `links[i].label` (not an array; no link object, a missing or invalid
+   *   URL; a label that is not a string), `autoLayout` (not a layout directive),
    *   `order`, `routing`, `variant` (not a value of the property),
    *   `folder` (not a string or null, a line break, or a move that would
    *   change what a reference links to)
@@ -4581,10 +4593,7 @@ export class LikeC4Mutator {
       if (!Array.isArray(patch.tags)) throw new InvalidWriteError('tags', `expected an array of tags, got ${JSON.stringify(patch.tags)}`);
       checkTags(patch.tags, this.workspace);
     }
-    if (patch.links !== undefined) {
-      if (!Array.isArray(patch.links)) throw new InvalidWriteError('links', `expected an array of links, got ${JSON.stringify(patch.links)}`);
-      checkLinks(patch.links);
-    }
+    checkLinks(patch.links);
     if (patch.order !== undefined && patch.order !== null && !(Number.isSafeInteger(patch.order) && patch.order >= 0)) {
       throw new InvalidWriteError('order', `${JSON.stringify(patch.order)} is not a non-negative safe integer (null removes the property)`);
     }
@@ -7258,6 +7267,7 @@ export class LikeC4Mutator {
    *  - the declaration form is invalid — `declarationForm`;
    *  - a tag is not declared, or a style value is invalid — `tags[i]`,
    *    `style.<field>`;
+   *  - a link is faulty — `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string);
    *  - `parentId` is not declared, is an instance, or is declared more than
    *    once — `parent`;
    *  - `file` is given for a child node, or is not a loaded file — `file`;
@@ -7279,6 +7289,7 @@ export class LikeC4Mutator {
     if (opts.extend !== undefined) checkDeploymentExtendPlacement(opts.extend, parentId, opts.file, 'parent');
     checkKind(opts.kind, 'deploymentNode', this.workspace);
     checkTags(opts.tags, this.workspace);
+    checkLinks(opts.links);
     checkStyle(opts.style, 'element', this.workspace);
     checkMetadata(opts.metadata);
     const addressed = opts.block === undefined ? undefined : checkPlacementAddress('deployment', opts.block,
@@ -7378,8 +7389,8 @@ export class LikeC4Mutator {
    *   cannot prove its authored source; on `kind` when the requested kind is
    *   invalid or ambiguous, or the result cannot retain affected bindings;
    *   on `tags[i]` / `style.<field>`
-   *   for an invalid value; on `tags`, `links` or `metadata` while a file has
-   *   syntax errors
+   *   for an invalid value; on `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string) for a faulty
+   *   link; on `tags`, `links` or `metadata` while a file has syntax errors
    */
   updateDeploymentNode(id: string, patch: UpdateDeploymentNodePatch): UpdateDeploymentNodeResult {
     const { kind, declarationForm } = patch;
@@ -7393,6 +7404,7 @@ export class LikeC4Mutator {
       checkDeclarationTextInputs(patch);
     }
     checkTags(patch.tags, this.workspace);
+    checkLinks(patch.links);
     checkDeclarationStylePatch(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
     const declaration = nodeDeclaration(this.deployments, id, 'id');
@@ -8002,6 +8014,7 @@ export class LikeC4Mutator {
    *    instances are never candidates) — `element`;
    *  - a tag is not declared, or a style value is invalid — `tags[i]`,
    *    `style.<field>`;
+   *  - a link is faulty — `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string);
    *  - `file` is given — `file`;
    *  - `nodeId` is not declared, is an instance, or is declared more than
    *    once — `node`;
@@ -8023,6 +8036,7 @@ export class LikeC4Mutator {
     checkReferenceInput(opts.element, 'element');
     if (opts.extend !== undefined) checkDeploymentExtendPlacement(opts.extend, nodeId, opts.file, 'node');
     checkTags(opts.tags, this.workspace);
+    checkLinks(opts.links);
     checkStyle(opts.style, 'element', this.workspace);
     checkMetadata(opts.metadata);
     if (opts.file !== undefined) {
@@ -8145,8 +8159,9 @@ export class LikeC4Mutator {
    * @returns The files that changed.
    * @throws {InvalidWriteError} on `id` when no instance has the id, it is a
    *   node or it is declared more than once (naming the declarations); on
-   *   `tags[i]` / `style.<field>` for an invalid value; on `tags`, `links` or
-   *   `metadata` while a file has syntax errors; on `metadata.<key>` when a
+   *   `tags[i]` / `style.<field>` for an invalid value; on
+   *   `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string) for a faulty link; on `tags`,
+   *   `links` or `metadata` while a file has syntax errors; on `metadata.<key>` when a
    *   patched key would not read as requested
    */
   updateDeploymentInstance(id: string, patch: UpdateDeploymentInstancePatch): UpdateDeploymentInstanceResult {
@@ -8164,6 +8179,7 @@ export class LikeC4Mutator {
       if (patch.element !== undefined) checkReferenceInput(patch.element, 'element');
     }
     checkTags(patch.tags, this.workspace);
+    checkLinks(patch.links);
     checkDeclarationStylePatch(patch.style, 'element', this.workspace);
     checkMetadata(patch.metadata, true);
     const declaration = instanceDeclaration(this.deployments, id, 'id');
@@ -8277,6 +8293,7 @@ export class LikeC4Mutator {
    *    it — `source.element` / `target.element`;
    *  - `kind` is not a declared relationship kind, a tag is not declared,
    *    or a style value is invalid — `kind`, `tags[i]`, `style.<field>`;
+   *  - a link is faulty — `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string);
    *  - a metadata key or value cannot be written — `metadata.<key>`;
    *  - `file` is not a loaded file — `file`;
    *  - the endpoints are the same node or instance, or one lies below the
@@ -8300,6 +8317,7 @@ export class LikeC4Mutator {
     checkDeploymentRelationshipPlacement(opts);
     if (opts.kind !== undefined) checkKind(opts.kind, 'relationship', this.workspace);
     checkTags(opts.tags, this.workspace);
+    checkLinks(opts.links);
     checkStyle(opts.style, 'relationship', this.workspace);
     checkMetadata(opts.metadata);
     const addressed = opts.block === undefined ? undefined : checkPlacementAddress('deployment', opts.block,
@@ -8402,7 +8420,8 @@ export class LikeC4Mutator {
    * @throws {InvalidWriteError} on `source` when no relationship or several
    *   match (naming them); on `source.id`, `source.element`, `target.id`,
    *   `target.element` for a malformed endpoint; on `tags[i]`,
-   *   `style.<field>`, `metadata.<key>` for an invalid value; on `tags`,
+   *   `style.<field>`, `metadata.<key>` for an invalid value; on
+   *   `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string) for a faulty link; on `tags`,
    *   `links` or `metadata` while a file has syntax errors
    */
   updateDeploymentRelationship(
@@ -8412,6 +8431,7 @@ export class LikeC4Mutator {
     checkSelectorForm(selector);
     if (patch.identity !== undefined) checkDeploymentRelationshipIdentity(patch.identity);
     checkTags(patch.tags, this.workspace);
+    checkLinks(patch.links);
     checkDeclarationStylePatch(patch.style, 'relationship', this.workspace);
     checkMetadata(patch.metadata, true);
     const { relation } = this.selectDeploymentRelationship(selector);
@@ -8553,6 +8573,8 @@ export class LikeC4Mutator {
    *    DeploymentNode") — `node`;
    *  - a tag is not declared, metadata cannot be written — `tags[i]`,
    *    `metadata.<key>`;
+   *  - a link is faulty — `links` (not an array), `links[i].url` (no link object, a missing or invalid URL), `links[i].label` (not a string) (checked before
+   *    the contributions are counted);
    *  - there is no tag, link or metadata key to contribute — `tags`;
    *  - `file` is missing or not a loaded file — `file`.
    *
@@ -8566,6 +8588,7 @@ export class LikeC4Mutator {
   addDeploymentExtend(nodeId: string, opts: AddDeploymentExtendOpts): void {
     checkReferenceForm(nodeId, 'node');
     checkTags(opts.tags, this.workspace);
+    checkLinks(opts.links);
     checkMetadata(opts.metadata);
     if (!(opts.tags?.length || opts.links?.length || Object.keys(opts.metadata ?? {}).length)) {
       throw new InvalidWriteError(

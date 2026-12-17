@@ -130,8 +130,7 @@ it.each([routes[0]!, routes[5]!])('rejects invalid $host URLs without publishing
     ] as const) {
       const result = await run([...args, '--dir', input, '--output', output]);
       expect([result.code, result.stdout]).toEqual([1, '']);
-      if (route.host === 'view') expect(result.stderr).toContain(field);
-      else expect(result.stderr).not.toContain('links[1].url');
+      expect(result.stderr).toContain(field);
       expect(readFileSync(file, 'utf8')).toBe(source);
       expect(readdirSync(output)).toEqual(['sentinel.txt']);
       expect(readFileSync(join(output, 'sentinel.txt'), 'utf8')).toBe('unchanged');

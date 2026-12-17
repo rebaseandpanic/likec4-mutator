@@ -43,7 +43,7 @@ mutator.addDeploymentNode(null, { name: 'stage', kind: 'environment', file: 'dep
 
 - **A child node without `extend`** goes at the end of the parent's declaration body. The library creates the body if needed. Use `extend` to select a different authored body of that parent. `file` is available for root nodes.
 - **A root node** goes into a `deployment` block. Without a block address, `file` selects the destination (one of the loaded files; no file is created): the first `deployment` block of that file, else a new block at the end of that file. Without `file`: the first `deployment` block of the first file in LikeC4's document order that has one; else a new block at the end of the first file (in that order) with a `model` block; else of the first file.
-- **Rejected**, with nothing changed: a `name` that is not one identifier or is reserved, or whose id is already used by a node or instance of a loaded file — children declared in `extend` blocks included (`name`); a `kind` no specification declares as a deployment node kind (`kind`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); a `parentId` that is not declared, is an instance or is declared more than once (`parent`, naming the declarations); `file` on a child node, or a `file` that is not loaded (`file`).
+- **Rejected**, with nothing changed: a `name` that is not one identifier or is reserved, or whose id is already used by a node or instance of a loaded file — children declared in `extend` blocks included (`name`); a `kind` no specification declares as a deployment node kind (`kind`); an undeclared tag (`tags[i]`); a faulty link (`links`, `links[i].url`, `links[i].label`); an invalid style value (`style.<field>`); a `parentId` that is not declared, is an instance or is declared more than once (`parent`, naming the declarations); `file` on a child node, or a `file` that is not loaded (`file`).
 - **References stay as they are.** A new node can change how LikeC4 links a reference that is already written: with `prod { inner { x } y }`, `prod.x` links to `prod.inner.x`, the only `x` below `prod`, until `prod.y.x` exists. The write is rejected on `name` when a reference that resolved before — a deployment relationship endpoint, an `instanceOf` target, an `extend` target, a deployment view rule or a reference of the logical model — would then resolve to another target or not at all.
 
 On creation, both plain empty summary forms write `summary ''`. A node then
@@ -72,7 +72,8 @@ mutator.updateDeploymentNode('prod.eu.vm1', { kind: 'container', declarationForm
 
 A node update rejects a missing or duplicate declaration, an instance id, or a
 read-only declaration on `id`. Invalid tags and style values identify their
-own fields. Tags, links and metadata edits also require enough syntax to locate
+own fields, and a faulty link is rejected on `links`, `links[i].url` or
+`links[i].label` before anything changes. Tags, links and metadata edits also require enough syntax to locate
 extension contributions in every loaded file. Spelling changes and text unsets
 check syntax in changed files and require provable surviving bindings. A kind
 request checks that the full path of an enclosing `extend` resolves uniquely,
@@ -145,7 +146,7 @@ mutator.addDeploymentInstance('prod.eu.vm1', { element: 'shop.api', name: 'api3'
 
 - **`element`** accepts a visible written reference or an imported identity such as `@catalogue.platform.api`. The reference resolves in the model scope of the file that receives the instance. That is the node's declaration file by default and the selected extension file when `extend` is supplied. LikeC4 resolves the first segment through document scope and visible project roots and imports. Each further segment resolves among the unique descendants of the previous one.
 - **Without `name`** the instance is unnamed, and LikeC4 names it after the last segment of the reference written after `instanceOf`. For example, `shop.db` and a visible `@catalogue.shop.db` both produce `db`. That id must be free. When a node or instance already has it, give a `name`.
-- **Rejected**, with nothing changed: a malformed or reserved `name`, or an id already used by a loaded node or instance, including children declared in `extend` blocks (`name`); a malformed `element` reference or identity, or one whose intended declaration has no visible spelling in the destination file (`element`); an undeclared tag (`tags[i]`); an invalid style value (`style.<field>`); an absent, duplicate or instance-valued `nodeId` (`node`); a top-level `file` option (`file`).
+- **Rejected**, with nothing changed: a malformed or reserved `name`, or an id already used by a loaded node or instance, including children declared in `extend` blocks (`name`); a malformed `element` reference or identity, or one whose intended declaration has no visible spelling in the destination file (`element`); an undeclared tag (`tags[i]`); a faulty link (`links`, `links[i].url`, `links[i].label`); an invalid style value (`style.<field>`); an absent, duplicate or instance-valued `nodeId` (`node`); a top-level `file` option (`file`).
 - **References stay as they are**, as for [nodes](#adding-nodes): the write is rejected on `name` when a reference that resolved before would then resolve to another target or not at all. With `n1 { instanceOf app.db }` and a top-level `n2.web -> db`, `db` links to the only instance named `db`; an unnamed `instanceOf app.db` in another node would make it ambiguous, while `db2 = instanceOf app.db` is accepted. A rule of a deployment view that names an instance by its name alone is protected the same way.
 
 ## Updating instances
@@ -185,7 +186,7 @@ mutator.updateDeploymentInstance('prod.other', { metadata: { region: null } });
 // rejected on metadata.region: without an own map LikeC4 reads the element's, where region is 'eu'
 ```
 
-Rejected, with nothing changed: an `id` no instance has, that is a node or that is declared more than once (`id`, naming the declarations); an undeclared tag or an invalid style value; a metadata key that would not read as requested (`metadata.<key>`); a `tags`, `links` or `metadata` update while any loaded file has syntax errors (field `tags`, `links` or `metadata`: the element values the instance inherits could hide in that file); the other fields can still be updated then.
+Rejected, with nothing changed: an `id` no instance has, that is a node or that is declared more than once (`id`, naming the declarations); an undeclared tag or an invalid style value; a faulty link (`links`, `links[i].url`, `links[i].label`); a metadata key that would not read as requested (`metadata.<key>`); a `tags`, `links` or `metadata` update while any loaded file has syntax errors (field `tags`, `links` or `metadata`: the element values the instance inherits could hide in that file); the other fields can still be updated then.
 
 ## Renaming instances
 
@@ -269,6 +270,7 @@ Rejected, with nothing changed:
 - an `id` that is not a reference, does not resolve to one node or instance from the insertion point (an unknown or ambiguous name, a logical element, a name visible only in another file's `deployment` blocks), or itself steps into an element — `source.id` / `target.id`;
 - an `element` that is not an FQN, is given for a node, is not below the instance's element, or is not reached by the written path — `source.element` / `target.element`;
 - endpoints that are the same node or instance, or a node and something below it (LikeC4: `Invalid parent-child relationship`; only the `id` parts count, so two elements of one instance are rejected too) — `target`;
+- a faulty link — `links`, `links[i].url`, `links[i].label`;
 - an undeclared `kind`, an undeclared tag, an invalid style value, metadata LikeC4 cannot hold, a `file` that is not loaded — `kind`, `tags[i]`, `style.<field>`, `metadata.<key>`, `file`.
 
 ## Updating deployment relationships
@@ -312,6 +314,7 @@ Rejected, with nothing changed:
 - a completed pair with equal or ancestor-related deployment IDs — `identity.target`;
 - an undeclared final kind or an incompatible requested connector — `identity.kind` or `identity.kindForm`;
 - an undeclared tag, an invalid style value, metadata LikeC4 cannot hold — `tags[i]`, `style.<field>`, `metadata.<key>`;
+- a faulty link — `links`, `links[i].url`, `links[i].label`;
 - a `tags`, `links` or `metadata` update while a loaded file has syntax errors (`validate()` is not empty) — that field. A title, description, technology or style update is still accepted.
 
 ## Removing deployment relationships
@@ -351,7 +354,7 @@ mutator.addDeploymentExtend('prod.eu', { file: 'ops.c4', tags: ['public'], metad
 //   }
 ```
 
-Rejected, with nothing changed: a node that is not declared, is declared more than once or is an instance (LikeC4: `ExtendDeployment allows only DeploymentNode`) — `node`; nothing to contribute (no tag, link or metadata key) — `tags`; an undeclared tag or metadata LikeC4 cannot hold — `tags[i]`, `metadata.<key>`; a missing or unloaded `file` — `file`.
+Rejected, with nothing changed: a node that is not declared, is declared more than once or is an instance (LikeC4: `ExtendDeployment allows only DeploymentNode`) — `node`; a faulty link — `links`, `links[i].url`, `links[i].label` (checked before the contributions are counted, so `links: null` alone is rejected on `links`); nothing to contribute (no tag, link or metadata key) — `tags`; an undeclared tag or metadata LikeC4 cannot hold — `tags[i]`, `metadata.<key>`; a missing or unloaded `file` — `file`.
 
 `removeDeploymentExtend({ node, file, occurrence? })` removes one block, selected by the node id written after `extend` and its file; when the file holds several blocks of the node, `occurrence` picks one, counted from 1 in source order. What is declared in the block goes with it, following the rules of [removing nodes](#removing-nodes): the nodes and instances declared there with their subtrees and the `extend` blocks of those subtrees, the relationships declared there, and every relationship whose endpoint resolves into what was declared there. It returns `{ removedRelationships }`.
 

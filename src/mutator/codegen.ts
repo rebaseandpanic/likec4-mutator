@@ -1018,7 +1018,9 @@ export function isLinkUrl(url: string): boolean {
 
 /**
  * Validate a link URL for emission as an unquoted `link` token and return it
- * unchanged.
+ * unchanged.  This plain `Error` is the rejection of `generateElement` and
+ * `generateRelationship`; the write operations reject a faulty link earlier,
+ * before any edit, with an `InvalidWriteError` from `checkLinks`.
  *
  * @throws {Error} when the URL contains whitespace or does not match one of
  *   the LikeC4 URI forms (`scheme://…`, `/…`, `./…`, `../…`, `@alias/…`) —
