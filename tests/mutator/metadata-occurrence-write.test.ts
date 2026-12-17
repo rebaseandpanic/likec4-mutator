@@ -123,6 +123,7 @@ describe('row 43: set replaces one occurrence or the key as one group, in the fo
     ['an array slot takes one text as a one-item array', "tags ['x', 'y'] // t", 'solo', "tags ['solo'] // t"],
     ['a Boolean slot takes a Boolean, bare', 'on true', false, 'on false'],
     ['a text slot takes text', "t: 'x';", 'u', "t: 'u';"],
+    ['a text slot takes an explicit txt', "t: 'x';", { txt: 'u' }, "t: 'u';"],
   ])('preserve: %s', async (_, attribute, value, expected) => {
     const source = { 'spec.c4': spec, 'a.c4': apiFile(`    metadata {\n      ${attribute}\n      other 'o'\n    }\n`) };
     const key = attribute.split(/[ :]/)[0]!;
@@ -139,6 +140,13 @@ describe('row 43: set replaces one occurrence or the key as one group, in the fo
     await expectValidLikeC4(after);
   });
 
+  it('repeat over neighbouring occurrences rewrites each in place, its comment kept on its line', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a 'x'\n      a 'z' // two\n      b 'k'\n    }\n") };
+    const { files: after, result } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: ['1', '2'], grouping: 'repeat' });
+    expect(after['a.c4']).toBe(apiFile("    metadata {\n      a '1'\n      a '2' // two\n      b 'k'\n    }\n"));
+    expect(result.subjects[0]!.after).toEqual({ a: ['1', '2'], b: 'k' });
+  });
+
   it('repeat over scattered occurrences: the first keeps its separators and comment, later ones the defaults or theirs, gathered after it', async () => {
     const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a: 'x'; // one\n      b 'k'\n      a 'z' // two\n    }\n") };
     const { files: after } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: ['1', '2', '3'], grouping: 'repeat' });
@@ -151,6 +159,14 @@ describe('row 43: set replaces one occurrence or the key as one group, in the fo
     ['a tab instead of a colon', "      a 'x'\n      b 'k'\n      a\t'z';\n", ['1', '2'], "      a '1'\n      a\t'2';\n      b 'k'\n"],
     ['a comment between `:` and the value: the default space, the comment kept once', "      a 'x'\n      b 'k'\n      a: /* in */ 'z'\n", ['1', '2'],
       "      a '1'\n      a: '2'\n      b 'k'\n      /* in */\n"],
+    ['a comment between the key and `:`: the `:` kept, the comment after the block\'s attributes', "      a 'x'\n      b 'k'\n      a /* c */: 'z'\n", ['1', '2'],
+      "      a '1'\n      a: '2'\n      b 'k'\n      /* c */\n"],
+    ['a comment between the key and the value: the default space', "      a 'x'\n      b 'k'\n      a /* c */ 'z'\n", ['1', '2'],
+      "      a '1'\n      a '2'\n      b 'k'\n      /* c */\n"],
+    ['a comment before `;`: the `;` kept', "      a 'x'\n      b 'k'\n      a 'z' /* c */;\n", ['1', '2'],
+      "      a '1'\n      a '2';\n      b 'k'\n      /* c */\n"],
+    ['three values over three occurrences: each its own', "      a 'x'\n      b 'k'\n      a 'y'\n      a: 'z';\n", ['1', '2', '3'],
+      "      a '1'\n      a '2'\n      a: '3';\n      b 'k'\n"],
   ])('repeat over scattered occurrences: a gathered attribute keeps the written separators of the one whose place it takes, %s (review w2 finding 7)', async (_, body, value, expected) => {
     const source = { 'spec.c4': spec, 'a.c4': apiFile(`    metadata {\n${body}    }\n`) };
     const { files: after, result } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value, grouping: 'repeat' });
@@ -196,6 +212,8 @@ describe('row 43: set replaces one occurrence or the key as one group, in the fo
         "a'x'b true b '2'", { a: 'x', b: [true, '2'] }],
       ['a to a one-item array', { action: 'set', block: 1, key: 'a', value: ['1'], grouping: 'array' },
         "a['1']b'y'", { a: '1', b: 'y' }],
+      ['a to one Boolean, touching b', { action: 'set', block: 1, key: 'a', value: [true], grouping: 'repeat' },
+        "a true b'y'", { a: true, b: 'y' }],
     ])('%s', async (_, edit, block, metadata) => {
       const { files: after, m } = await written(compact, { element: 'api' }, edit);
       expect(after['a.c4']).toBe(apiFile(`    metadata { ${block} }\n`));
@@ -204,6 +222,14 @@ describe('row 43: set replaces one occurrence or the key as one group, in the fo
       // LikeC4 reads both keys: a repeated key as one array of its values.
       const native = await buildLikeC4Model(after);
       expect(Object.keys(native.elements['api']!.metadata ?? {}).sort()).toEqual(['a', 'b']);
+    });
+
+    it('two compact occurrences to three Booleans: a space at every boundary', async () => {
+      const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata { a'x'a'y'b'z' }\n") };
+      const { files: after, m } = await written(source, { element: 'api' }, { action: 'set', block: 1, key: 'a', value: [true, false, true], grouping: 'repeat' });
+      expect(after['a.c4']).toBe(apiFile("    metadata { a true a false a true b'z' }\n"));
+      expect(m.getElement('api')!.metadata).toEqual({ a: [true, false, true], b: 'z' });
+      await expectValidLikeC4(after);
     });
   });
 });
@@ -235,6 +261,17 @@ describe('row 44: remove deletes one occurrence or every one of the key; the blo
     expect(native.elements['api']!.metadata ?? {}).toEqual({});
   });
 
+  it.each([
+    ['a multi-line block', "    metadata {\n      a 'x' /* tail */ }\n"],
+    ['a one-line block', "    metadata { a 'x' /* c */ }\n"],
+  ])('the last attribute of %s, its comment followed by `}`: the comment on its own line, `}` on the next', async (_, body) => {
+    const comment = /\/\*.*\*\//.exec(body)![0];
+    const source = { 'spec.c4': spec, 'a.c4': apiFile(body) };
+    const { files: after, result } = await written(source, { element: 'api' }, { action: 'remove', block: 1, key: 'a' });
+    expect(after['a.c4']).toBe(apiFile(`    metadata {\n      ${comment}\n    }\n`));
+    expect(result.subjects[0]).toMatchObject({ before: { a: 'x' }, after: {}, changed: true });
+  });
+
   it("an instance's emptied own block shows its element's whole map, reported in full", async () => {
     const source = {
       'spec.c4': spec,
@@ -262,6 +299,18 @@ describe('row 45: insert adds an occurrence at the end, before or after an attri
     ['before an attribute of a one-line block, next to it', oneLine,
       { action: 'insert', block: 1, key: 'k', value: 'v', position: { before: { key: 'b', occurrence: 1 } } },
       "    metadata { a 'x'; k 'v' b 'y' }\n", { a: 'x', k: 'v', b: 'y' }],
+    ['before an attribute of a one-line block, a list laid out from the block line\'s indentation', oneLine,
+      { action: 'insert', block: 1, key: 'k', value: ['v', 'w'], position: { before: { key: 'b', occurrence: 1 } } },
+      "    metadata { a 'x'; k [\n      'v',\n      'w'\n    ] b 'y' }\n", { a: 'x', k: ['v', 'w'], b: 'y' }],
+    ['before an attribute of a one-line block, repeated: the values on its line', oneLine,
+      { action: 'insert', block: 1, key: 'k', value: ['n', 'm'], grouping: 'repeat', position: { before: { key: 'b', occurrence: 1 } } },
+      "    metadata { a 'x'; k 'n' k 'm' b 'y' }\n", { a: 'x', k: ['n', 'm'], b: 'y' }],
+    ['after an attribute of a one-line block, repeated: the values on its line', oneLine,
+      { action: 'insert', block: 1, key: 'k', value: ['n', 'm'], grouping: 'repeat', position: { after: { key: 'a', occurrence: 1 } } },
+      "    metadata { a 'x'; k 'n' k 'm' b 'y' }\n", { a: 'x', k: ['n', 'm'], b: 'y' }],
+    ['set of a list in a one-line block: laid out from the block line\'s indentation, its `;` kept', oneLine,
+      { action: 'set', block: 1, key: 'a', value: ['p', 'q'], grouping: 'array' },
+      "    metadata { a [\n      'p',\n      'q'\n    ]; b 'y' }\n", { a: ['p', 'q'], b: 'y' }],
     ['at the end of a multi-line block, on its own line', multi,
       { action: 'insert', block: 1, key: 'k', value: ['1'], grouping: 'array' },
       "    metadata {\n      a 'x' // c\n      b 'y'\n      k ['1']\n    }\n", { a: 'x', b: 'y', k: '1' }],
