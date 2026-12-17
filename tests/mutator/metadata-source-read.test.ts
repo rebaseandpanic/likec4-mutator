@@ -208,6 +208,35 @@ deployment {
     expect(attribute).not.toHaveProperty('form');
   });
 
+  it('reads a block recovered without its opening brace', () => {
+    const files = { 'a.c4': spec + "model {\n  service api {\n    metadata\n      k 'v'\n    }\n  }\n}\n" };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.validate()).not.toEqual([]);
+    expect(m.getMetadataSource({ element: 'api' }).blocks).toEqual([
+      block(files, 'a.c4', 1, "metadata\n      k 'v'\n    }", [['k', 1, "k 'v'", 'v', 'text']]),
+    ]);
+  });
+
+  it.each<[string, string, Attribute]>([
+    ['an empty array: recovered without a value', 'k []', ['k', 1, 'k []']],
+    ['a trailing comma: the written item is the value', "j ['a', ]", ['j', 1, "j ['a', ]", ['a'], 'array']],
+  ])('reads an array in a file with syntax errors, %s', (_, attribute, expected) => {
+    const files = { 'a.c4': spec + `model {\n  service api {\n    metadata {\n      ${attribute}\n    }\n  }\n}\n` };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(m.validate()).not.toEqual([]);
+    expect(m.getMetadataSource({ element: 'api' }).blocks).toEqual([
+      block(files, 'a.c4', 1, `metadata {\n      ${attribute}\n    }`, [expected]),
+    ]);
+  });
+
+  it('reads a block on the first line of a file: line 0, its columns from the line start', () => {
+    const files = { 'spec.c4': spec, 'one.c4': "model { service api { metadata { k 'v' } } }" };
+    expect(LikeC4Mutator.fromFiles(files).getMetadataSource({ element: 'api' }).blocks).toEqual([{
+      block: 1, file: 'one.c4', sourceRange: { offset: 22, end: 40, line: 0, column: 22 }, read: true,
+      attributes: [{ key: 'k', occurrence: 1, sourceRange: { offset: 33, end: 38, line: 0, column: 33 }, value: 'v', form: 'text' }],
+    }]);
+  });
+
   it('reads an extension in a file with syntax errors, where the write refuses the file', () => {
     const files = { 'base.c4': spec + 'model {\n  service a\n}\n', 'ext.c4': "model {\n  extend a {\n    metadata { k 'x' }\n    title\n  }\n}\n" };
     const m = LikeC4Mutator.fromFiles(files);
@@ -251,6 +280,17 @@ describe('row 37 and regression №8: subjects', () => {
       .toEqual(['s -> t', 's -> t', "s -> t {\n    metadata { z 'z' }\n  }"]);
   });
 
+  it.each([['z.c4', 'a.c4'], ['a.c4', 'z.c4']])('the file order holds where the later file\'s recipient has the smaller offset, files given as %s, %s', (...order) => {
+    // A comment line moves the recipients of a.c4 past the one of z.c4.
+    const prefix = `// ${'x'.repeat(200)}\n`;
+    const files = Object.fromEntries(order.map(file => [file, file === 'z.c4' ? z : prefix + a]));
+    const shifted = { relationshipExtend: { source: 's', target: 't', file: 'a.c4', position: { file: 'a.c4', line: 3, column: 3 } } };
+    const info = LikeC4Mutator.fromFiles(files).getMetadataSource(shifted);
+    expect(info.subjects.map(subject => [subject.file, subject.sourceRange.offset])).toEqual([
+      ['a.c4', prefix.length + at(a, 's -> t').offset], ['a.c4', prefix.length + second + 2], ['z.c4', at(z, 's -> t {').offset],
+    ]);
+  });
+
   it('a relationship with the coordinates of one in another file reports its own file and map', () => {
     const m = LikeC4Mutator.fromFiles({ 'z.c4': z, 'a.c4': a });
     expect(m.getMetadataSource({ relationship: { source: 's', target: 't', position: { file: 'z.c4', line: 8, column: 3 } } }).subjects)
@@ -285,6 +325,27 @@ describe('row 37 and regression №8: subjects', () => {
     const ranges = (['p.c4', 'q.c4'] as const).map((file) =>
       m.getMetadataSource({ relationship: { source: 's', target: 't', position: { file, line: 4, column: 3 } } }).subjects[0]!.sourceRange);
     expect(ranges[0]).toEqual(ranges[1]);
+  });
+
+  it('identifies a relationship and a deployment relationship by kind and title, which are absent when not written or empty', () => {
+    const files = { 'a.c4': spec.replace('}\n', '  relationship calls\n}\n') + "model {\n  service api\n  service db\n  api -[calls]-> db 'reads'\n" +
+      "  db -> api ''\n  api -> api\n}\ndeployment {\n  zone east\n  zone prod\n  east -[calls]-> prod 'reads'\n  east -> prod\n}\n" };
+    const text = files['a.c4'];
+    const m = LikeC4Mutator.fromFiles(files);
+    const subjects = (owner: MetadataOwner) => m.getMetadataSource(owner).subjects;
+    const relationship = (source: string, target: string, written: string) => ({
+      type: 'relationship', sourceFqn: source, targetFqn: target, bidirectional: false, file: 'a.c4', sourceRange: at(text, written), present: true, metadata: {},
+    });
+    expect(subjects({ relationship: { source: 'api', target: 'db' } })).toStrictEqual([{ ...relationship('api', 'db', "api -[calls]-> db 'reads'"), kind: 'calls', title: 'reads' }]);
+    expect(subjects({ relationship: { source: 'db', target: 'api' } })).toStrictEqual([relationship('db', 'api', "db -> api ''")]);
+    expect(subjects({ relationship: { source: 'api', target: 'api' } })).toStrictEqual([relationship('api', 'api', 'api -> api')]);
+    const deployment = (written: string) => ({
+      type: 'deploymentRelationship', source: { id: 'east' }, target: { id: 'prod' }, bidirectional: false, file: 'a.c4',
+      sourceRange: at(text, written), present: true, metadata: {},
+    });
+    const address = (occurrence: number) => ({ deploymentRelationship: { source: { id: 'east' }, target: { id: 'prod' }, address: { file: 'a.c4', occurrence } } });
+    expect(subjects(address(1))).toStrictEqual([{ ...deployment("east -[calls]-> prod 'reads'"), kind: 'calls', title: 'reads' }]);
+    expect(subjects(address(2))).toStrictEqual([deployment('east -> prod')]);
   });
 
   it('identifies a bidirectional relationship, the subjects of every owner kind and an instance absent from the model', () => {
@@ -428,6 +489,27 @@ describe('row 39: refusals of the read', () => {
     const node = refusal(() => m.getMetadataSource({ deploymentNode: 'nope' }));
     expect(node.constructor).toBe(InvalidWriteError);
     expect(node.field).toBe('owner.deploymentNode');
+  });
+
+  it.each<[string, MetadataOwner, Function, string, string?]>([
+    ['an unknown instance', { deploymentInstance: 'nope' }, InvalidWriteError, 'owner.deploymentInstance'],
+    ['an element extension absent from its file', { elementExtend: { fqn: 'api', file: 'a.c4' } }, AuthoredExtendError, 'owner.elementExtend.fqn', 'no-applicable-extend'],
+    ['an element extension in a file not loaded', { elementExtend: { fqn: 'api', file: 'missing.c4' } }, InvalidWriteError, 'owner.elementExtend.file'],
+    ['a deployment extension in a file not loaded', { deploymentExtend: { node: 'east', file: 'missing.c4' } }, InvalidWriteError, 'owner.deploymentExtend.file'],
+  ])('refuses %s with the class and field of the update selector', (_, owner, kind, field, reason) => {
+    const error = refusal(() => m.getMetadataSource(owner));
+    expect(error.constructor).toBe(kind);
+    expect(error.field).toBe(field);
+    if (reason) expect(error).toMatchObject({ reason });
+  });
+
+  it('refuses an occurrence past the extensions of a relationship in its file on the occurrence', () => {
+    const extended = LikeC4Mutator.fromFiles({
+      'z.c4': spec + "model {\n  service s\n  service t\n  s -> t\n}\n", 'e.c4': "model {\n  extend s -> t { metadata { k 'v' } }\n}\n",
+    });
+    const error = refusal(() => extended.getMetadataSource({ relationshipExtend: { source: 's', target: 't', file: 'e.c4', occurrence: 2 } }));
+    expect(error).toBeInstanceOf(AuthoredExtendError);
+    expect(error).toMatchObject({ field: 'owner.relationshipExtend.occurrence', reason: 'occurrence-out-of-range' });
   });
 
   it('changes no file, address or read when refused', async () => {
