@@ -645,6 +645,12 @@ describe('a block whose `{` and `}` are on different lines gets the new attribut
       "    metadata {\n      k 'v'\n      a 'x'\n    }\n", ['k', 'a']],
     ['a on the `{` line, at the end: above the `}`', openLine, insert(), "    metadata { a 'x'\n      k 'v'\n    }\n", ['a', 'k']],
     ['a on the `{` line, after a: below it', openLine, insert({ after: { key: 'a', occurrence: 1 } }), "    metadata { a 'x'\n      k 'v'\n    }\n", ['a', 'k']],
+    ['a on the `{` line after spaces, before a: k on its own line', "    metadata {  a 'x'\n    }\n", insert({ before: { key: 'a', occurrence: 1 } }),
+      "    metadata {\n      k 'v'\n      a 'x'\n    }\n", ['k', 'a']],
+    ['a ending its line with spaces, after a: below it, the spaces kept', "    metadata {\n      a 'x'  \n    }\n", insert({ after: { key: 'a', occurrence: 1 } }),
+      "    metadata {\n      a 'x'  \n      k 'v'\n    }\n", ['a', 'k']],
+    ['the `}` right after a trailing comment, after a: below the comment, before the `}`', "    metadata {\n      a 'x' /* tail */}\n", insert({ after: { key: 'a', occurrence: 1 } }),
+      "    metadata {\n      a 'x' /* tail */\n      k 'v'}\n", ['a', 'k']],
   ])('%s', async (_, body, edit, expected, keys) => {
     for (const convert of [(text: string) => text, crlf]) {
       const source = { 'spec.c4': convert(spec), 'a.c4': convert(apiFile(body)) };
@@ -656,10 +662,19 @@ describe('a block whose `{` and `}` are on different lines gets the new attribut
     await expectValidLikeC4({ 'spec.c4': spec, 'a.c4': apiFile(expected) });
   });
 
-  it('an update adding a key to such a block places it the same way', () => {
-    const m = LikeC4Mutator.fromFiles({ 'spec.c4': spec, 'a.c4': apiFile(tailBrace) });
-    m.updateElement('api', { metadata: { k: 'v' } });
-    expect(m.serialize()['a.c4']).toBe(apiFile(below));
+  it.each<[string, string, Record<string, string>, string]>([
+    ['the `}` after a trailing comment', tailBrace, { k: 'v' }, below],
+    ['the `}` on a line of its own, an attribute on the `{` line: one level past the `}` line', "    metadata { c 'c'\n      }\n", { a: 'x' },
+      "    metadata { c 'c'\n        a 'x'\n      }\n"],
+    ['the `}` after a comment and an attribute: at their line\'s indentation', "    metadata { c 'c'\n      /* x */ d 'd' }\n", { a: 'x' },
+      "    metadata { c 'c'\n      /* x */ d 'd'\n      a 'x' }\n"],
+    ['the `}` after a tab: the tab stays before the `}`', "    metadata {\n      c 'c'\t}\n", { a: 'x' }, "    metadata {\n      c 'c'\n      a 'x'\t}\n"],
+    ['two new keys: each on a line of its own', "    metadata {\n      c 'c' }\n", { a: 'x', b: 'y' }, "    metadata {\n      c 'c'\n      a 'x'\n      b 'y' }\n"],
+  ])('an update adding a key to such a block places it the same way: %s', async (_, body, metadata, expected) => {
+    const m = LikeC4Mutator.fromFiles({ 'spec.c4': spec, 'a.c4': apiFile(body) });
+    m.updateElement('api', { metadata });
+    expect(m.serialize()['a.c4']).toBe(apiFile(expected));
+    await expectValidLikeC4({ 'spec.c4': spec, 'a.c4': apiFile(expected) });
   });
 
   it('removing the inserted occurrence again leaves a with its trailing comment', () => {
@@ -672,9 +687,19 @@ describe('a block whose `{` and `}` are on different lines gets the new attribut
     expect(m.getElement('api')!.metadata).toEqual({ a: 'x' });
   });
 
-  it('next to an attribute that shares its line with another, the new one stays on that line: no two attributes are parted', async () => {
-    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      a 'x' b 'y'\n    }\n") };
+  it.each<[string, string, MetadataOccurrenceEdit, string]>([
+    ['after the first', "    metadata {\n      a 'x' b 'y'\n    }\n", insert({ after: { key: 'a', occurrence: 1 } }), "    metadata {\n      a 'x' k 'v' b 'y'\n    }\n"],
+    ['before the second', "    metadata {\n      a 'x' b 'y'\n    }\n", insert({ before: { key: 'b', occurrence: 1 } }), "    metadata {\n      a 'x' k 'v' b 'y'\n    }\n"],
+    ['before a longer key after `;`', "    metadata { a 'x'; bb 'y' }\n", insert({ before: { key: 'bb', occurrence: 1 } }), "    metadata { a 'x'; k 'v' bb 'y' }\n"],
+  ])('next to an attribute that shares its line with another, the new one stays on that line, %s: no two attributes are parted', async (_, body, edit, expected) => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile(body) };
+    const { files: after } = await written(source, { element: 'api' }, edit);
+    expect(after['a.c4']).toBe(apiFile(expected));
+  });
+
+  it('after the last of two attributes that share the line of the `}`: below them, the `}` after it', async () => {
+    const source = { 'spec.c4': spec, 'a.c4': apiFile("    metadata {\n      b 'y' a 'x' }\n") };
     const { files: after } = await written(source, { element: 'api' }, insert({ after: { key: 'a', occurrence: 1 } }));
-    expect(after['a.c4']).toBe(apiFile("    metadata {\n      a 'x' k 'v' b 'y'\n    }\n"));
+    expect(after['a.c4']).toBe(apiFile("    metadata {\n      b 'y' a 'x'\n      k 'v' }\n"));
   });
 });
