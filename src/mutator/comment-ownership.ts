@@ -179,11 +179,6 @@ export function attributeKeptComments(
     .map(({ offset, end }) => ({ offset, end }));
 }
 
-/** The comments a tag list keeps when it is removed (ИНВ-2): the list's own comments, in source order. */
-export function tagListKeptComments(list: TagListComments): TextRange[] {
-  return list.comments.filter(({ owner }) => owner === 'list').map(({ offset, end }) => ({ offset, end }));
-}
-
 /**
  * Whether `block` keeps a comment after `removals` (the ИНВ-3 predicate): a
  * block comment, a comment of an attribute that stays, or a comment a
