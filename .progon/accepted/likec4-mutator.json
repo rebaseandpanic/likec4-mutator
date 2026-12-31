@@ -23761,6 +23761,50 @@
       "run": "likec4-mutator-mutation-20261215-002918-91dd"
     },
     {
+      "date": "2026-12-31T09:12:42Z",
+      "digest": "sha256:6bcaf200700c2cd7f3850593b02905b4855b4143c61d78da6e5310da1670c059",
+      "fingerprint": {
+        "file": "src/mutator/import-references.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2ea523e369c6105c90ec575704963ad9cfc0dc4917d44a30c289af6c1002034e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "file === undefined",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 79,
+            "line": 40,
+            "start": 61
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/mutator/import-references.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-references.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r6bcaf200700c2cd7f3850593b02905b4855b4143c61d78da6e5310da1670c059",
+      "readable": {
+        "file": "src/mutator/import-references.ts",
+        "line": 41,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "file === undefined"
+      },
+      "reason": "Equivalent through the import API. All workspace ASTs passed by a bound project carry their filenames, including those in the rebuilt index. The unnamed AST branch is never selected here.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p2"
+    },
+    {
       "date": "2026-12-15T01:30:33Z",
       "digest": "sha256:7b27a4ee3eee6f0aa2ff9f4508588c4377393b29796921273150a5a8893617d6",
       "fingerprint": {
@@ -23891,6 +23935,270 @@
       },
       "reason": "lc4m-67 equivalent, src/mutator/import-references.ts: В связанной интерпретации все документы уже имеют имена файлов, поэтому выбор объектной формы без проверки совпадает с исходным.",
       "run": "likec4-mutator-mutation-20261215-002918-91dd"
+    },
+    {
+      "date": "2026-12-31T09:10:50Z",
+      "digest": "sha256:3fdb6eed3ef8a1c3f66190f901939da685601a921495d79e2432eb4cc6fd64f5",
+      "fingerprint": {
+        "file": "src/mutator/import-references.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2ea523e369c6105c90ec575704963ad9cfc0dc4917d44a30c289af6c1002034e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "before.workspace.hasDuplicateElementDeclarations() ||\n    before.views.declarations().some(view => view.type === 'element' && view.declarationCount > 1)",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 99,
+            "line": 61,
+            "start": 26
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/import-references.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-references.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r3fdb6eed3ef8a1c3f66190f901939da685601a921495d79e2432eb4cc6fd64f5",
+      "readable": {
+        "file": "src/mutator/import-references.ts",
+        "line": 62,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "before.workspace.hasDuplicateElementDeclarations() ||\n    before.views.declarations().some(view => view.type === 'element' && view.declarationCount > 1)"
+      },
+      "reason": "Equivalent for binding verification. The mutation enables native comparison for extra projects, where stable declarations resolve identically. It leaves the duplicate element view cases that need native scope enabled.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
+      "date": "2026-12-31T09:10:50Z",
+      "digest": "sha256:3be2c55962c74db5920288f578d034d7aa1963b8a79c1b6a4a2c3c1d470fb571",
+      "fingerprint": {
+        "file": "src/mutator/import-references.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2ea523e369c6105c90ec575704963ad9cfc0dc4917d44a30c289af6c1002034e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "view.declarationCount > 1",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 98,
+            "line": 62,
+            "start": 73
+          },
+          "replacement": "view.declarationCount >= 1",
+          "scope": null,
+          "tree": "src/mutator/import-references.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-references.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r3be2c55962c74db5920288f578d034d7aa1963b8a79c1b6a4a2c3c1d470fb571",
+      "readable": {
+        "file": "src/mutator/import-references.ts",
+        "line": 63,
+        "mutator": "EqualityOperator",
+        "replacement": "view.declarationCount >= 1",
+        "source": "view.declarationCount > 1"
+      },
+      "reason": "Equivalent for binding verification. The mutation enables native comparison for extra projects, where stable declarations resolve identically. It leaves the duplicate element view cases that need native scope enabled.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
+      "date": "2026-12-31T09:10:50Z",
+      "digest": "sha256:707b52e8e27cba51a7bd160c409c498a111b800f7218b90e025447ed3060d9e7",
+      "fingerprint": {
+        "file": "src/mutator/import-references.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2ea523e369c6105c90ec575704963ad9cfc0dc4917d44a30c289af6c1002034e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "view.declarationCount > 1",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 98,
+            "line": 62,
+            "start": 73
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/import-references.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-references.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r707b52e8e27cba51a7bd160c409c498a111b800f7218b90e025447ed3060d9e7",
+      "readable": {
+        "file": "src/mutator/import-references.ts",
+        "line": 63,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "view.declarationCount > 1"
+      },
+      "reason": "Equivalent for binding verification. The mutation enables native comparison for extra projects, where stable declarations resolve identically. It leaves the duplicate element view cases that need native scope enabled.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
+      "date": "2026-12-31T09:10:50Z",
+      "digest": "sha256:8eaac7eda26db1c139880245e2528c51e914557063cd6c6748a3cbb701abbdd7",
+      "fingerprint": {
+        "file": "src/mutator/import-references.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2ea523e369c6105c90ec575704963ad9cfc0dc4917d44a30c289af6c1002034e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "view.type === 'element'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 69,
+            "line": 62,
+            "start": 46
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/import-references.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-references.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r8eaac7eda26db1c139880245e2528c51e914557063cd6c6748a3cbb701abbdd7",
+      "readable": {
+        "file": "src/mutator/import-references.ts",
+        "line": 63,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "view.type === 'element'"
+      },
+      "reason": "Equivalent for binding verification. The mutation enables native comparison for extra projects, where stable declarations resolve identically. It leaves the duplicate element view cases that need native scope enabled.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
+      "date": "2026-12-31T09:10:50Z",
+      "digest": "sha256:ae29a7d7523cf522ed9f8c4c134c6628d5516146a9bf02e1b4559236d6c1185c",
+      "fingerprint": {
+        "file": "src/mutator/import-references.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2ea523e369c6105c90ec575704963ad9cfc0dc4917d44a30c289af6c1002034e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "view.type === 'element' && view.declarationCount > 1",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 98,
+            "line": 62,
+            "start": 46
+          },
+          "replacement": "view.type === 'element' || view.declarationCount > 1",
+          "scope": null,
+          "tree": "src/mutator/import-references.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-references.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rae29a7d7523cf522ed9f8c4c134c6628d5516146a9bf02e1b4559236d6c1185c",
+      "readable": {
+        "file": "src/mutator/import-references.ts",
+        "line": 63,
+        "mutator": "LogicalOperator",
+        "replacement": "view.type === 'element' || view.declarationCount > 1",
+        "source": "view.type === 'element' && view.declarationCount > 1"
+      },
+      "reason": "Equivalent for binding verification. The mutation enables native comparison for extra projects, where stable declarations resolve identically. It leaves the duplicate element view cases that need native scope enabled.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
+      "date": "2026-12-31T09:10:50Z",
+      "digest": "sha256:bf07dbde8dbe4267dabede39c36b9378c7e327af67c63e7323cc601066c542fb",
+      "fingerprint": {
+        "file": "src/mutator/import-references.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2ea523e369c6105c90ec575704963ad9cfc0dc4917d44a30c289af6c1002034e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "view.type === 'element' && view.declarationCount > 1",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 98,
+            "line": 62,
+            "start": 46
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/mutator/import-references.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/import-references.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbf07dbde8dbe4267dabede39c36b9378c7e327af67c63e7323cc601066c542fb",
+      "readable": {
+        "file": "src/mutator/import-references.ts",
+        "line": 63,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "view.type === 'element' && view.declarationCount > 1"
+      },
+      "reason": "Equivalent for binding verification. The mutation enables native comparison for extra projects, where stable declarations resolve identically. It leaves the duplicate element view cases that need native scope enabled.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
     },
     {
       "date": "2026-12-15T01:30:34Z",
@@ -38457,6 +38765,50 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2026-12-31T09:12:43Z",
+      "digest": "sha256:1ba815416ae4b0e6fb9277bc9fac4d9964fcbe05e985211f76a048db7c5b8897",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f82b9c48a215ceaafcbe5238bc76f1703dce295842665a0776c3a5a234d9b5d5",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'would change its binding'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 129,
+            "line": 1097,
+            "start": 103
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r1ba815416ae4b0e6fb9277bc9fac4d9964fcbe05e985211f76a048db7c5b8897",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 1098,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'would change its binding'"
+      },
+      "reason": "Unproductive for the public contract. The refusal still carries the same InvalidWriteError, field and related source position. The particular prose suffix is not part of the contract.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p2"
+    },
+    {
       "date": "2026-12-06T07:47:23Z",
       "digest": "sha256:5067cc6f103907b18785e05645fcd86540dc8299cd96b2c3f7b807662bab528b",
       "fingerprint": {
@@ -38543,6 +38895,50 @@
       },
       "reason": "lc4m-67 not worth a test, src/mutator/mutator.ts: Мутанты меняют только пояснение `detail` или внутренний текст ошибки. Поле, структурированные координаты и отсутствие публикации тестируются без привязки к формулировке.",
       "run": "likec4-mutator-mutation-20261215-002918-91dd"
+    },
+    {
+      "date": "2026-12-31T09:12:44Z",
+      "digest": "sha256:2a660e52941ac8e4ff7c0235f05a74d5a2cd1af82dcef730c40ad88fbc2e8a56",
+      "fingerprint": {
+        "file": "src/mutator/mutator.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f82b9c48a215ceaafcbe5238bc76f1703dce295842665a0776c3a5a234d9b5d5",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'name'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 60,
+            "line": 1101,
+            "start": 54
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/mutator/mutator.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/mutator.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2a660e52941ac8e4ff7c0235f05a74d5a2cd1af82dcef730c40ad88fbc2e8a56",
+      "readable": {
+        "file": "src/mutator/mutator.ts",
+        "line": 1102,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'name'"
+      },
+      "reason": "Equivalent for this public entry point. Block placement already selects an editable file, selected project errors supply their own field, and an import does not alter exported declarations. Discovery never puts an editable file in another project's contributions.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p2"
     },
     {
       "date": "2026-12-08T02:45:12Z",
@@ -122365,6 +122761,94 @@
       "run": "likec4-mutator-mutation-20261213-035426-8bb1-p1"
     },
     {
+      "date": "2026-12-31T09:10:51Z",
+      "digest": "sha256:1a194e56ada6111ecfc5adf7d3c268900764148013a0cd5ed1de5d908a56da81",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:fa729bc069a3b59ea49015f60ba3385950c763f451f54a43b99a83156682bf9b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "count > 1",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 20,
+            "line": 568,
+            "start": 11
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r1a194e56ada6111ecfc5adf7d3c268900764148013a0cd5ed1de5d908a56da81",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 569,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "count > 1"
+      },
+      "reason": "Equivalent for binding verification. The duplicate predicate only switches the comparison index. Enabling native scopes for additional projects retains the same binding when their declaration names are unique.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
+      "date": "2026-12-31T09:10:51Z",
+      "digest": "sha256:2d56ffe25f1b694b7002414734c8d41e51dac5d2563d1727a4d11a5adf627c8f",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:fa729bc069a3b59ea49015f60ba3385950c763f451f54a43b99a83156682bf9b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "count > 1",
+          "gaps": [],
+          "mutator": "EqualityOperator",
+          "position": {
+            "end": 20,
+            "line": 568,
+            "start": 11
+          },
+          "replacement": "count >= 1",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r2d56ffe25f1b694b7002414734c8d41e51dac5d2563d1727a4d11a5adf627c8f",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 569,
+        "mutator": "EqualityOperator",
+        "replacement": "count >= 1",
+        "source": "count > 1"
+      },
+      "reason": "Equivalent for binding verification. The duplicate predicate only switches the comparison index. Enabling native scopes for additional projects retains the same binding when their declaration names are unique.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
       "date": "2026-12-15T01:30:48Z",
       "digest": "sha256:7d6f33255cc8fbc75e37b4a9b4df53d1cbd6e29c3c66285cb2ac25dd01c41f0e",
       "fingerprint": {
@@ -122495,6 +122979,50 @@
       },
       "reason": "lc4m-67 equivalent, src/query/workspace-index.ts: Таблица occurrence нужна для целей самих import-item. В изменяемой записи используются нормальный каталог и отдельная проверка записи; прочие import-item при нативном сравнении остаются прежними или симметрично получают неопределённую цель.",
       "run": "likec4-mutator-mutation-20261215-002918-91dd"
+    },
+    {
+      "date": "2026-12-31T09:10:51Z",
+      "digest": "sha256:ef00fbb87b8e2fa9b5d0b5d54ba50b367b9c42e1e06b8a2afca5531d92c9a165",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:fa729bc069a3b59ea49015f60ba3385950c763f451f54a43b99a83156682bf9b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "BooleanLiteral",
+          "position": {
+            "end": 17,
+            "line": 570,
+            "start": 12
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ref00fbb87b8e2fa9b5d0b5d54ba50b367b9c42e1e06b8a2afca5531d92c9a165",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 571,
+        "mutator": "BooleanLiteral",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "Equivalent for binding verification. The duplicate predicate only switches the comparison index. Enabling native scopes for additional projects retains the same binding when their declaration names are unique.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
     },
     {
       "date": "2026-12-15T01:30:49Z",
@@ -123507,6 +124035,226 @@
       },
       "reason": "equivalent: src/query/workspace-index.ts:846: An empty or missing name finds nothing in documentScope, roots, the import map or `uniqueDescendants(parent)`, since no element has an empty name, so the result is `undefined` as with the guard.",
       "run": "likec4-mutator-mutation-20261213-035426-8bb1-p2"
+    },
+    {
+      "date": "2026-12-31T09:13:39Z",
+      "digest": "sha256:ac86e601078a6497e10df7ed416354b64bc8f2f3b2a6c5b6770a4a503607789c",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:fa729bc069a3b59ea49015f60ba3385950c763f451f54a43b99a83156682bf9b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "[]",
+          "gaps": [],
+          "mutator": "ArrayDeclaration",
+          "position": {
+            "end": 68,
+            "line": 864,
+            "start": 66
+          },
+          "replacement": "[\"Stryker was here\"]",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rac86e601078a6497e10df7ed416354b64bc8f2f3b2a6c5b6770a4a503607789c",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 865,
+        "mutator": "ArrayDeclaration",
+        "replacement": "[\"Stryker was here\"]",
+        "source": "[]"
+      },
+      "reason": "Equivalent even when the optional body is missing. The scope builder ignores entries without an Element or ExtendElement AST tag, so the replacement string and an empty array yield identical scopes.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p2"
+    },
+    {
+      "date": "2026-12-31T09:14:45Z",
+      "digest": "sha256:4dd4d66d07bb1b4ad1ead66be2fe2ea6c661c787fc3ddd40c4b590073983f2a2",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:fa729bc069a3b59ea49015f60ba3385950c763f451f54a43b99a83156682bf9b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ fqn, node: up }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 52,
+            "line": 865,
+            "start": 35
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4dd4d66d07bb1b4ad1ead66be2fe2ea6c661c787fc3ddd40c4b590073983f2a2",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 866,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ fqn, node: up }"
+      },
+      "reason": "Unproductive with the mutation runner's type checks disabled. The replacement is the value of the self binding, and an empty object lacks its required element FQN.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p2"
+    },
+    {
+      "date": "2026-12-31T09:14:46Z",
+      "digest": "sha256:86f38f2f1f117a89d2d7a9bdd89c19c0b9a2871b5d52985ed66e92b418a336f2",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:fa729bc069a3b59ea49015f60ba3385950c763f451f54a43b99a83156682bf9b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "up.body?.elements",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 62,
+            "line": 869,
+            "start": 45
+          },
+          "replacement": "up.body.elements",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r86f38f2f1f117a89d2d7a9bdd89c19c0b9a2871b5d52985ed66e92b418a336f2",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 870,
+        "mutator": "OptionalChaining",
+        "replacement": "up.body.elements",
+        "source": "up.body?.elements"
+      },
+      "reason": "Equivalent for parsed LikeC4 source. The ExtendElement grammar requires a body, so replacing optional access to the body with direct access cannot change reference resolution.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
+      "date": "2026-12-31T09:14:45Z",
+      "digest": "sha256:14630f201bad5797ce3fb8ae5b8667064ba2f4f1d6a286aa58f4519ee2e61a8d",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:fa729bc069a3b59ea49015f60ba3385950c763f451f54a43b99a83156682bf9b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{ fqn: extended }",
+          "gaps": [],
+          "mutator": "ObjectLiteral",
+          "position": {
+            "end": 52,
+            "line": 870,
+            "start": 35
+          },
+          "replacement": "{}",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r14630f201bad5797ce3fb8ae5b8667064ba2f4f1d6a286aa58f4519ee2e61a8d",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 871,
+        "mutator": "ObjectLiteral",
+        "replacement": "{}",
+        "source": "{ fqn: extended }"
+      },
+      "reason": "Unproductive with the mutation runner's type checks disabled. The replacement is the value of the self binding, and an empty object lacks its required element FQN.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
+    },
+    {
+      "date": "2026-12-31T09:14:47Z",
+      "digest": "sha256:47710b375472da4e60e7aa894e87c875c2b8197498ef499a662d59394afdeb25",
+      "fingerprint": {
+        "file": "src/query/workspace-index.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:fa729bc069a3b59ea49015f60ba3385950c763f451f54a43b99a83156682bf9b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "item.body?.elements?.length",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 38,
+            "line": 1272,
+            "start": 11
+          },
+          "replacement": "item.body?.elements.length",
+          "scope": null,
+          "tree": "src/query/workspace-index.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/workspace-index.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r47710b375472da4e60e7aa894e87c875c2b8197498ef499a662d59394afdeb25",
+      "readable": {
+        "file": "src/query/workspace-index.ts",
+        "line": 1273,
+        "mutator": "OptionalChaining",
+        "replacement": "item.body?.elements.length",
+        "source": "item.body?.elements?.length"
+      },
+      "reason": "Equivalent for parsed LikeC4 source. When the body is present the generated parser initializes its elements array. When it is absent, both expressions short-circuit on the body.",
+      "run": "likec4-mutator-mutation-20261231-080202-381e-p1"
     },
     {
       "date": "2026-12-13T06:42:45Z",
