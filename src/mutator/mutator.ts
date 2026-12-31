@@ -1082,21 +1082,24 @@ export class LikeC4Mutator {
     if (declarations.some(declaration => declaration.items.some(item => item.name === options.name))) {
       throw new InvalidWriteError('name', `an import named '${options.name}' is already written in '${file}'`);
     }
-    const doc = this.document(file);
-    const edits = addImportEdits(doc, declarations, options);
+    const edits = addImportEdits(this.document(file), declarations, options);
     const expected = `@${options.project}.${options.name}`;
-    const verify: VerifyReferenceGeneration = (snapshot, catalogue, _documents, workspace) => {
+    const verify: VerifyReferenceGeneration = (_snapshot, catalogue) => {
       const item = catalogue.entries().find(entry => entry.file === file && entry.role === 'import-item' && entry.text === options.name);
       if (!item?.target || !('model' in item.target) || item.target.model !== expected) {
         throw new InvalidWriteError('name', `the written import does not resolve to '${expected}'`);
       }
-      const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, views: this.views };
-      const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]));
-      const violation = additionReferenceViolation(before, { snapshot, catalogue, workspace }, carry);
-      if (violation) throw projectReferenceError(catalogue.project!, 'name', violation.entry, 'would change its binding');
     };
-    const changedFiles = refusedOn('name', () => this.applyEditGroups(new Map([[file, edits]]), 'name', undefined, verify));
-    return { changedFiles };
+    const verification: ProjectEditVerification = {
+      each: () => {},
+      complete: () => {},
+      selectedComparison: (_documents, before, after, carry) => {
+        const violation = additionReferenceViolation(before, after, carry);
+        if (violation) throw projectReferenceError(after.catalogue.project!, 'name', violation.entry, 'would change its binding');
+      },
+    };
+    return { changedFiles: refusedOn('name', () =>
+      this.applyEditGroups(new Map([[file, edits]]), 'name', undefined, verify, undefined, undefined, verification)) };
   }
 
   private appendAddressedImport(options: AddImportOptions, into: SourceAddress): { changedFiles: string[] } {
@@ -10975,7 +10978,7 @@ interface ProjectEditVerification {
   /** Run the write's reference policy in the selected interpretation. */
   readonly selectedComparison?: (
     documents: { current: ReadonlyMap<string, ParsedDocument>; prospective: ReadonlyMap<string, ParsedDocument> },
-    before: ProjectReferenceGeneration,
+    before: ProjectReferenceGeneration & { views: ViewIndex },
     after: ProjectReferenceGeneration,
     carry: CarryReferenceLocation,
   ) => void;

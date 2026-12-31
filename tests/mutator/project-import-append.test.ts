@@ -250,6 +250,34 @@ it.each([
   checkReferenceRefusal(app, other, 'b.api', input, field);
 });
 
+it('keeps the predicate on its own import when a later duplicate view supplies its scope without into', async () => {
+  const source = {
+    ...files,
+    [a]: files[a] + 'views { view base of b { include * } view base { include * } }\n',
+    [other]: "import b from 'p'\nviews { view page extends base { include b.api } }\n",
+  };
+  const staged = { ...source, [a]: source[a] + "import b from 'p'\n" };
+  const before = await native(source);
+  const after = await native(staged);
+  const base = (ref: typeof before[number]) => ref.file === other && ref.role === 'view-extends' && ref.text === 'base';
+  const predicate = (ref: typeof before[number]) => ref.file === other && ref.role === 'predicate-item' && ref.text === 'b.api';
+  const of = (ref: typeof before[number]) => ref.file === a && ref.role === 'view-of' && ref.text === 'b';
+  for (const refs of [before, after]) {
+    expect(refs.find(base)).toMatchObject({ declaration: { file: a, offset: source[a].indexOf('view base {') } });
+    expect(refs.find(predicate)).toMatchObject({
+      target: { model: 'b.api' }, declaration: { file: p }, importSite: { file: other, offset: 'import '.length },
+    });
+  }
+  expect(before.find(of)).toMatchObject({ target: null });
+  expect(after.find(of)).toMatchObject({
+    target: { model: 'b' }, importSite: { file: a, offset: source[a].length + 'import '.length },
+  });
+
+  const app = await bind(source);
+  expect(app.addImport({ project: 'p', name: 'b' })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(staged);
+});
+
 it.each([
   ['5a capture', 'api', { model: 'b.api' }],
   ['5b loss', 'api.leaf', null],
