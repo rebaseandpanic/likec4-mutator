@@ -172,6 +172,59 @@ it('activates a view scope without into when its predicate was unresolved', asyn
   expect(await predicate(written)).toMatchObject({ target: { model: 'b.api' }, declaration: { file: p } });
 });
 
+it('resolves a qualified relationship endpoint through the new import without into', async () => {
+  const source = { ...files, [a]: files[a] + 'model { client -> b.api }\n' };
+  const endpoint = async (sources: Record<string, string>) =>
+    (await native(sources)).find(ref => ref.file === a && ref.role === 'relationship-endpoint' && ref.text === 'b.api');
+  expect(await endpoint(source)).toMatchObject({ target: null });
+
+  const app = await bind(source);
+  expect(app.addImport({ project: 'p', name: 'b' })).toEqual({ changedFiles: [a] });
+  const written = app.serialize();
+  expect(written).toEqual({ ...source, [a]: source[a] + "import b from 'p'\n" });
+  expect(await endpoint(written)).toMatchObject({
+    target: { model: 'b.api' }, declaration: { file: p },
+    importSite: { file: a, offset: source[a].length + 'import '.length },
+  });
+});
+
+it('refuses to redirect a predicate inherited from the last duplicate view without into', async () => {
+  const source = { ...files, [a]: files[a] + [
+    'model { api = service }',
+    'views {',
+    '  view base { include * }',
+    '  view base of b { include * }',
+    '  view page extends base { include api }',
+    '}',
+    '',
+  ].join('\n') };
+  const staged = { ...source, [a]: source[a] + "import b from 'p'\n" };
+  const before = await native(source);
+  const after = await native(staged);
+  const base = (ref: typeof before[number]) => ref.file === a && ref.role === 'view-extends' && ref.text === 'base';
+  const predicate = (ref: typeof before[number]) => ref.file === a && ref.role === 'predicate-item' && ref.text === 'api';
+  const originalBase = { declaration: { file: a, offset: source[a].indexOf('view base of b') } };
+  expect(before.find(base)).toMatchObject(originalBase);
+  expect(after.find(base)).toMatchObject(originalBase);
+  expect(before.find(predicate)).toMatchObject({ target: { model: 'api' }, declaration: { file: a } });
+  expect(after.find(predicate)).toMatchObject({ target: { model: 'b.api' }, declaration: { file: p } });
+  checkReferenceRefusal(await bind(source), a, 'api', { project: 'p', name: 'b' }, 'name');
+});
+
+it('activates a predicate outside the scope of duplicate children without into', async () => {
+  const source = { ...files, [a]: files[a] + 'model { local = service { api = service api = service } }\n' +
+    'views { view page of b { include api } }\n' };
+  const predicate = async (sources: Record<string, string>) =>
+    (await native(sources)).find(ref => ref.file === a && ref.role === 'predicate-item' && ref.text === 'api');
+  const staged = { ...source, [a]: source[a] + "import b from 'p'\n" };
+  expect(await predicate(source)).toMatchObject({ target: null });
+  expect(await predicate(staged)).toMatchObject({ target: { model: 'b.api' }, declaration: { file: p } });
+
+  const app = await bind(source);
+  expect(app.addImport({ project: 'p', name: 'b' })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(staged);
+});
+
 it.each([
   { mode: 'with into', prefix: appended + '\n', suffix: '', field: 'into' },
   { mode: 'without into', prefix: keep + '\n', suffix: "import b from 'p'\n", field: 'name' },

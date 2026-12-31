@@ -199,6 +199,12 @@ interface ScopedElement {
 /** Name → declaration binding in one scope container. */
 type LocalScope = Map<string, ScopedElement>;
 
+interface ContainerScope {
+  scope: LocalScope;
+  /** Direct siblings still count separately when a parent scope collects names. */
+  duplicateNames?: ReadonlySet<string>;
+}
+
 const SELF_ALIASES = ['this', 'it'] as const;
 
 interface SpecificationWinners {
@@ -293,6 +299,7 @@ export class WorkspaceIndex {
   private relationExtends: Map<string, ExtendRelationBlockRef[]> | undefined;
   private relationExtendList: Array<{ key: string; block: ExtendRelationBlockRef }> | undefined;
   private nativeElements?: ReadonlySet<string>;
+  private importAdditionScopes = false;
 
   /**
    * @param documents - Every document of the project: root ASTs, or
@@ -557,14 +564,26 @@ export class WorkspaceIndex {
     return false;
   }
 
+  hasDuplicateElementDeclarations(): boolean {
+    for (const count of this.declarations.values()) {
+      if (count > 1) return true;
+    }
+    return false;
+  }
+
   hasRoot(name: string): boolean {
     return this.roots.has(name);
   }
 
-  /** Project scope for synchronous import verification, where MapScope selects a duplicate root. */
-  forImportVerification(): WorkspaceIndex {
+  get nativeImportAdditionScopes(): boolean {
+    return this.importAdditionScopes;
+  }
+
+  /** Import verification scope with MapScope root selection and, for additions, native view and sibling lookup. */
+  forImportVerification(operation?: 'addition'): WorkspaceIndex {
     const documents = this.specificationDocuments.map(({ doc: { file, ast } }) => file === undefined ? ast : { file, ast });
     const index = new ImportVerificationIndex(documents, this.hasCustomLibraryIcon, this.fileKey);
+    index.importAdditionScopes = operation === 'addition';
     index.providerIndexes = this.providerIndexes;
     for (const { ast } of this.documents) {
       const occurrences = this.importOccurrences.get(ast);
@@ -740,12 +759,12 @@ export function resolveRelations(
 
   // Document scope: names visible in each model block, kept only when unique
   // across all model blocks of the document.
-  const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null).scope);
+  const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null, workspace.nativeImportAdditionScopes));
   const documentScope = uniqueAcross(modelScopes);
 
   const resolver = new EndpointResolver(workspace, ast, documentScope);
   models.forEach((model, i) => {
-    resolver.walkContainer(model.elements ?? [], [{ scope: modelScopes[i] }], '', results);
+    resolver.walkContainer(model.elements ?? [], [{ scope: modelScopes[i].scope }], '', results);
   });
   return results;
 }
@@ -809,9 +828,11 @@ export class DocumentReferenceResolver {
     ast: WorkspaceDocumentAst,
     private readonly workspace: WorkspaceIndex,
   ) {
-    this.models = ast.models ?? [];
-    this.modelScopes = (ast.models ?? []).map((m) => computeLocalScope(m.elements ?? [], null).scope);
-    this.resolver = new EndpointResolver(workspace, ast, uniqueAcross(this.modelScopes));
+    const models = ast.models ?? [];
+    this.models = models;
+    const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null, workspace.nativeImportAdditionScopes));
+    this.modelScopes = modelScopes.map(({ scope }) => scope);
+    this.resolver = new EndpointResolver(workspace, ast, uniqueAcross(modelScopes));
   }
 
   /** A visible local name from the file or project scope. */
@@ -841,11 +862,13 @@ export class DocumentReferenceResolver {
       if (up.$type === 'Element') {
         const fqn = declaredFqn(up);
         if (fqn === undefined) return undefined;
-        chain.push({ scope: computeLocalScope(up.body?.elements ?? [], fqn).scope, self: { fqn, node: up } });
+        const { scope } = computeLocalScope(up.body?.elements ?? [], fqn, this.workspace.nativeImportAdditionScopes);
+        chain.push({ scope, self: { fqn, node: up } });
       } else if (up.$type === 'ExtendElement') {
         const extended = readStrictFqnRef(up.element);
         if (extended === undefined) return undefined;
-        chain.push({ scope: computeLocalScope(up.body?.elements ?? [], extended).scope, self: { fqn: extended }, extended });
+        const { scope } = computeLocalScope(up.body?.elements ?? [], extended, this.workspace.nativeImportAdditionScopes);
+        chain.push({ scope, self: { fqn: extended }, extended });
       } else if (up.$type === 'Model') {
         const scope = this.modelScopes[this.models.indexOf(up)];
         if (scope) chain.push({ scope });
@@ -1023,10 +1046,10 @@ export function resolveDocumentReferences(
   }
 
   const models = ast.models ?? [];
-  const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null).scope);
+  const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null, workspace.nativeImportAdditionScopes));
   const resolver = new EndpointResolver(workspace, ast, uniqueAcross(modelScopes));
   models.forEach((model, i) => {
-    const chain: ScopeFrame[] = [{ scope: modelScopes[i] }];
+    const chain: ScopeFrame[] = [{ scope: modelScopes[i].scope }];
     for (const raw of model.elements ?? []) {
       const item = raw as AstNodeLike;
       if (item.$type === 'ExtendRelation') {
@@ -1072,10 +1095,10 @@ function resolveExtendRelations(
 ): ExtendRelationBlockRef[] {
   const results: ExtendRelationBlockRef[] = [];
   const models = ast.models ?? [];
-  const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null).scope);
+  const modelScopes = models.map((m) => computeLocalScope(m.elements ?? [], null, workspace.nativeImportAdditionScopes));
   const resolver = new EndpointResolver(workspace, ast, uniqueAcross(modelScopes));
   models.forEach((model, i) => {
-    const chain: ScopeFrame[] = [{ scope: modelScopes[i] }];
+    const chain: ScopeFrame[] = [{ scope: modelScopes[i].scope }];
     for (const raw of model.elements ?? []) {
       const item = raw as AstNodeLike;
       if (item.$type !== 'ExtendRelation') continue;
@@ -1123,7 +1146,7 @@ class EndpointResolver {
         const body = item.body;
         if (!body?.elements) continue;
         const frame: ScopeFrame = {
-          scope: computeLocalScope(body.elements, fqn).scope,
+          scope: computeLocalScope(body.elements, fqn, this.workspace.nativeImportAdditionScopes).scope,
           self: { fqn, node: item },
         };
         this.walkContainer(body.elements, [frame, ...chain], fqn, results);
@@ -1132,7 +1155,7 @@ class EndpointResolver {
         const body = item.body;
         if (!extended || !body?.elements) continue;
         const frame: ScopeFrame = {
-          scope: computeLocalScope(body.elements, extended).scope,
+          scope: computeLocalScope(body.elements, extended, this.workspace.nativeImportAdditionScopes).scope,
           self: { fqn: extended },
           extended,
         };
@@ -1238,32 +1261,35 @@ class EndpointResolver {
 function computeLocalScope(
   elements: unknown[],
   ownerFqn: string | null,
-): { scope: LocalScope } {
+  preserveDuplicates: boolean,
+): ContainerScope {
   const direct = new Map<string, ScopedElement[]>();
-  const nested: LocalScope[] = [];
+  const nested: ContainerScope[] = [];
   for (const raw of elements) {
     const item = raw as AstNodeLike;
     if (item.$type === 'Element' && item.name) {
       const fqn = ownerFqn ? `${ownerFqn}.${item.name}` : item.name;
       push(direct, item.name, { fqn, node: item });
-      if (item.body?.elements?.length) nested.push(computeLocalScope(item.body.elements, fqn).scope);
+      if (item.body?.elements?.length) nested.push(computeLocalScope(item.body.elements, fqn, preserveDuplicates));
     } else if (item.$type === 'ExtendElement') {
       const extended = readStrictFqnRef(item.element);
       if (extended && item.body?.elements?.length) {
-        nested.push(computeLocalScope(item.body.elements, extended).scope);
+        nested.push(computeLocalScope(item.body.elements, extended, preserveDuplicates));
       }
     }
   }
 
   const scope: LocalScope = new Map();
+  const duplicateNames = preserveDuplicates ? new Set<string>() : undefined;
   for (const [name, fqns] of direct) {
     // LikeC4 keeps the first declaration; a duplicate is reported by its validator.
     scope.set(name, fqns[0]);
+    if (fqns.length > 1) duplicateNames?.add(name);
   }
   for (const [name, fqn] of uniqueAcross(nested)) {
     if (!direct.has(name)) scope.set(name, fqn);
   }
-  return { scope };
+  return { scope, duplicateNames };
 }
 
 /**
@@ -1290,16 +1316,17 @@ function declaredFqn(element: AstNodeLike): string | undefined {
 }
 
 /** Names that occur in exactly one of the given scopes. */
-function uniqueAcross(scopes: LocalScope[]): LocalScope {
-  const seen = new Map<string, ScopedElement[]>();
-  for (const scope of scopes) {
-    for (const [name, fqn] of scope) push(seen, name, fqn);
+function uniqueAcross(scopes: ContainerScope[]): LocalScope {
+  const unique: LocalScope = new Map();
+  const ambiguous = new Set<string>();
+  for (const { scope, duplicateNames } of scopes) {
+    for (const [name, binding] of scope) {
+      if (unique.has(name) || duplicateNames?.has(name)) ambiguous.add(name);
+      else unique.set(name, binding);
+    }
   }
-  const out: LocalScope = new Map();
-  for (const [name, fqns] of seen) {
-    if (fqns.length === 1) out.set(name, fqns[0]);
-  }
-  return out;
+  for (const name of ambiguous) unique.delete(name);
+  return unique;
 }
 
 /** A document with its optional file name. */

@@ -36,8 +36,8 @@ function keepsBinding(old: ReferenceRecord, current: ReferenceRecord, carry: Car
 }
 
 /** Resolve complete paths through the usual scopes, with native project-root precedence. */
-function nativeReferenceSnapshot({ workspace, catalogue }: ProjectReferenceGeneration): ReferenceSnapshot {
-  const native = workspace.forImportVerification();
+function nativeReferenceSnapshot({ workspace, catalogue }: ProjectReferenceGeneration, operation?: 'addition'): ReferenceSnapshot {
+  const native = workspace.forImportVerification(operation);
   const documents = native.documents.map(({ file, ast }) => file === undefined ? ast : { file, ast });
   const deployments = new DeploymentIndex(documents, native.fileKey);
   const views = new ViewIndex(documents, native.fileKey);
@@ -53,15 +53,16 @@ function nativeReferenceLookup(generation: ProjectReferenceGeneration) {
   };
 }
 
-/** An unaddressed addition must preserve existing bindings, including to duplicated project roots. */
+/** An unaddressed addition preserves bindings, using native scope rules for duplicate declarations. */
 export function additionReferenceViolation(
-  before: ProjectReferenceGeneration,
+  before: ProjectReferenceGeneration & { views: ViewIndex },
   after: ProjectReferenceGeneration,
   carry: CarryReferenceLocation,
 ): ReferenceRecord | undefined {
-  const useNativeScope = before.workspace.hasDuplicateRoots();
-  const previous = useNativeScope ? nativeReferenceSnapshot(before) : before.snapshot;
-  const written = useNativeScope ? nativeReferenceSnapshot(after) : after.snapshot;
+  const useNativeScope = before.workspace.hasDuplicateElementDeclarations() ||
+    before.views.declarations().some(view => view.type === 'element' && view.declarationCount > 1);
+  const previous = useNativeScope ? nativeReferenceSnapshot(before, 'addition') : before.snapshot;
+  const written = useNativeScope ? nativeReferenceSnapshot(after, 'addition') : after.snapshot;
   return changedContributionReference(previous, written, carry, () => true);
 }
 

@@ -140,12 +140,15 @@ export class ViewReferenceResolver {
   }
 
   /**
-   * The declaration `extends` links to: the first element view declared
-   * with the written id; undefined when none is declared.
+   * The element view declaration for the written `extends` id. Import
+   * addition verification takes the last match, as LikeC4's MapScope does.
    */
   extendsParent(view: ViewDeclaration): ViewDeclaration | undefined {
     const text = this.extendsText(view);
-    return text === undefined ? undefined : this.views.declarationsOf(text).find((d) => d.type === 'element');
+    if (text === undefined) return undefined;
+    const candidates = this.views.declarationsOf(text);
+    const isElementView = (d: ViewDeclaration) => d.type === 'element';
+    return this.workspace.nativeImportAdditionScopes ? candidates.filter(isElementView).at(-1) : candidates.find(isElementView);
   }
 
   /**

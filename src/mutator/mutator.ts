@@ -1090,7 +1090,7 @@ export class LikeC4Mutator {
       if (!item?.target || !('model' in item.target) || item.target.model !== expected) {
         throw new InvalidWriteError('name', `the written import does not resolve to '${expected}'`);
       }
-      const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace };
+      const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace, views: this.views };
       const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]));
       const violation = additionReferenceViolation(before, { snapshot, catalogue, workspace }, carry);
       if (violation) throw projectReferenceError(catalogue.project!, 'name', violation.entry, 'would change its binding');
