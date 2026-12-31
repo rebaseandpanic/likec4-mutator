@@ -188,6 +188,26 @@ it('resolves a qualified relationship endpoint through the new import without in
   });
 });
 
+it('keeps a relationship extension bound to the nested element in its own model block after adding an import', async () => {
+  const source = { ...files, [a]: files[a] + [
+    "model { first = service { b = service } client -> b 'Request' extend client -> b 'Local receiver' {} }",
+    'model { second = service { b = service } }',
+    '',
+  ].join('\n') };
+  const written = { ...source, [a]: source[a] + "import b from 'p'\n" };
+  const endpoint = async (sources: Record<string, string>) =>
+    (await native(sources)).find(ref => ref.file === a && ref.role === 'extend-relationship-endpoint' && ref.text === 'b');
+  const local = { target: { model: 'first.b' }, declaration: { file: a, offset: source[a].indexOf('b = service') } };
+  expect(await endpoint(source)).toMatchObject(local);
+
+  const app = await bind(source);
+  expect(app.addImport({ project: 'p', name: 'b' })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(written);
+  expect(await endpoint(written)).toMatchObject(local);
+  expect(app.removeImport({ project: 'p', name: 'b', file: a })).toEqual({ changedFiles: [a] });
+  expect(app.serialize()).toEqual(source);
+});
+
 it('refuses to redirect a predicate inherited from the last duplicate view without into', async () => {
   const source = { ...files, [a]: files[a] + [
     'model { api = service }',
@@ -195,6 +215,7 @@ it('refuses to redirect a predicate inherited from the last duplicate view witho
     '  view base { include * }',
     '  view base of b { include * }',
     '  view page extends base { include api }',
+    '  view page { include * }',
     '}',
     '',
   ].join('\n') };
@@ -295,17 +316,20 @@ it.each([
   checkReferenceRefusal(await bind(source), a, text);
 });
 
-it('refuses loss of a native binding to a duplicated local root without into', async () => {
+it.each([
+  { change: 'loss', text: 'api.leaf', root: 'api = service { leaf = service }', target: null },
+  { change: 'capture', text: 'api', root: 'api = service', target: { model: 'b.api' } },
+])('refuses $change of a native binding to a duplicated local root without into', async ({ text, root, target }) => {
   const selected = 'app/z.c4';
   const source = {
-    ...files, [a]: files[a] + 'views { view page of b { include api.leaf } }\n',
-    [other]: 'model { api = service }\n', [selected]: 'model { api = service { leaf = service } }\n',
+    ...files, [a]: `${keep}\nspecification { element service }\nviews { view page of b { include ${text} } }\n`,
+    [other]: 'model { api = service }\n', [selected]: `model { ${root} }\n`,
   };
   const predicate = async (sources: Record<string, string>) =>
-    (await native(sources)).find(ref => ref.file === a && ref.role === 'predicate-item' && ref.text === 'api.leaf');
-  expect(await predicate(source)).toMatchObject({ target: { model: 'api.leaf' }, declaration: { file: selected } });
-  expect(await predicate({ ...source, [a]: source[a] + "import b from 'p'\n" })).toMatchObject({ target: null });
-  checkReferenceRefusal(await bind(source), a, 'api.leaf', { project: 'p', name: 'b' }, 'name');
+    (await native(sources)).find(ref => ref.file === a && ref.role === 'predicate-item' && ref.text === text);
+  expect(await predicate(source)).toMatchObject({ target: { model: text }, declaration: { file: selected } });
+  expect(await predicate({ ...source, [a]: source[a] + "import b from 'p'\n" })).toMatchObject({ target });
+  checkReferenceRefusal(await bind(source), a, text, { project: 'p', name: 'b', file: a }, 'name');
 });
 
 it('row 6 refuses selector conflicts on their first field without writing', async () => {
