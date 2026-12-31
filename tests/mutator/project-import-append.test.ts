@@ -110,14 +110,17 @@ it('row 3 leaves an unrelated dangling relationship unchanged', async () => {
   expect(app.serialize()).toEqual(expected);
 });
 
-function checkReferenceRefusal(app: LikeC4Mutator, file: string, text: string) {
+function checkReferenceRefusal(
+  app: LikeC4Mutator, file: string, text: string,
+  input: AddImportOptions = { project: 'p', name: 'b', into: address(app) }, field = 'into',
+) {
   const source = app.serialize();
   const body = source[file]!;
   const offset = body.lastIndexOf(text);
   const line = body.slice(0, offset).split('\n').length;
   const column = offset - body.lastIndexOf('\n', offset - 1);
-  expect(() => app.addImport({ project: 'p', name: 'b', into: address(app) })).toThrow(expect.objectContaining({
-    name: InvalidWriteError.name, field: 'into',
+  expect(() => app.addImport(input)).toThrow(expect.objectContaining({
+    name: InvalidWriteError.name, field,
     related: [expect.objectContaining({ project: 'app', file, line, column })],
   }));
   expect(app.serialize()).toEqual(source);
@@ -134,23 +137,64 @@ it('row 4a refuses to capture a local view reference', async () => {
   checkReferenceRefusal(await bind(source), a, 'api');
 });
 
-it('row 4b keeps the import occurrence through an inherited view scope', async () => {
+it.each([
+  { placement: 'separate declaration', before: keep + '\n', after: keep + '\n', suffix: "import b from 'p'\n", line: 5 },
+  { placement: 'braced list', before: "import {\n  keep\n} from 'p'\n", after: "import {\n  keep,\n  b\n} from 'p'\n", suffix: '', line: 7 },
+])('refuses to capture a local view reference when adding to a $placement without into', async ({ before, after, suffix, line }) => {
+  const body = model + 'model { api = service }\nviews { view page of b { include api } }\n';
+  const source = { ...files, [a]: before + body };
+  const staged = { ...source, [a]: after + body + suffix };
+  const predicate = async (sources: Record<string, string>) =>
+    (await native(sources)).find(ref => ref.file === a && ref.role === 'predicate-item' && ref.text === 'api');
+  expect(await predicate(source)).toMatchObject({ target: { model: 'api' }, declaration: { file: a } });
+  expect(await predicate(staged)).toMatchObject({ target: { model: 'b.api' }, declaration: { file: p } });
+
+  const app = await bind(source);
+  const originalAddress = address(app);
+  expect(() => app.addImport({ project: 'p', name: 'b' })).toThrow(expect.objectContaining({
+    name: InvalidWriteError.name, field: 'name',
+    related: [expect.objectContaining({ project: 'app', file: a, line, column: 34 })],
+  }));
+  expect(app.serialize()).toEqual(source);
+  expect(address(app)).toEqual(originalAddress);
+});
+
+it('activates a view scope without into when its predicate was unresolved', async () => {
+  const source = { ...files, [a]: files[a] + 'views { view page of b { include api } }\n' };
+  const predicate = async (sources: Record<string, string>) =>
+    (await native(sources)).find(ref => ref.file === a && ref.role === 'predicate-item' && ref.text === 'api');
+  expect(await predicate(source)).toMatchObject({ target: null });
+
+  const app = await bind(source);
+  expect(app.addImport({ project: 'p', name: 'b' })).toEqual({ changedFiles: [a] });
+  const written = app.serialize();
+  expect(written).toEqual({ ...source, [a]: source[a] + "import b from 'p'\n" });
+  expect(await predicate(written)).toMatchObject({ target: { model: 'b.api' }, declaration: { file: p } });
+});
+
+it.each([
+  { mode: 'with into', prefix: appended + '\n', suffix: '', field: 'into' },
+  { mode: 'without into', prefix: keep + '\n', suffix: "import b from 'p'\n", field: 'name' },
+])('row 4b keeps the import occurrence through an inherited view scope $mode', async ({ prefix, suffix, field }) => {
   const body = 'views { view base of b { include * } }\n';
   const source = {
     ...files, [a]: files[a] + body, [other]: "import b from 'p'\nviews { view page extends base { include b.api } }\n",
   };
   const before = await native(source);
-  const after = await native({ ...source, [a]: appended + '\n' + model + body });
+  const staged = { ...source, [a]: prefix + model + body + suffix };
+  const after = await native(staged);
   const predicate = (ref: typeof before[number]) => ref.file === other && ref.text === 'b.api' && ref.role === 'predicate-item';
   expect(before.find(predicate)).toMatchObject({ target: { model: 'b.api' }, importSite: { file: other, offset: 'import '.length } });
   expect(after.find(predicate)).toMatchObject({ target: { model: 'b.api' }, declaration: before.find(predicate)!.declaration });
   expect(after.find(ref => ref.file === other && ref.text === 'base' && ref.role === 'view-extends')).toMatchObject({
-    declaration: { file: a, offset: source[a].indexOf('view base') + 3 },
+    declaration: { file: a, offset: staged[a].indexOf('view base') },
   });
   expect(after.find(ref => ref.file === a && ref.role === 'view-of')).toMatchObject({
-    text: 'b', importSite: { file: a, offset: 'import keep, '.length },
+    text: 'b', importSite: { file: a, offset: staged[a].lastIndexOf("b from 'p'") },
   });
-  checkReferenceRefusal(await bind(source), other, 'b.api');
+  const app = await bind(source);
+  const input = { project: 'p', name: 'b', ...(field === 'into' && { into: address(app) }) };
+  checkReferenceRefusal(app, other, 'b.api', input, field);
 });
 
 it.each([
@@ -168,6 +212,19 @@ it.each([
   expect(before.find(predicate)).toMatchObject({ text, target: { model: text }, declaration: { file: 'app/z.c4' } });
   expect(after.find(predicate)).toMatchObject({ text, target: expected });
   checkReferenceRefusal(await bind(source), a, text);
+});
+
+it('refuses loss of a native binding to a duplicated local root without into', async () => {
+  const selected = 'app/z.c4';
+  const source = {
+    ...files, [a]: files[a] + 'views { view page of b { include api.leaf } }\n',
+    [other]: 'model { api = service }\n', [selected]: 'model { api = service { leaf = service } }\n',
+  };
+  const predicate = async (sources: Record<string, string>) =>
+    (await native(sources)).find(ref => ref.file === a && ref.role === 'predicate-item' && ref.text === 'api.leaf');
+  expect(await predicate(source)).toMatchObject({ target: { model: 'api.leaf' }, declaration: { file: selected } });
+  expect(await predicate({ ...source, [a]: source[a] + "import b from 'p'\n" })).toMatchObject({ target: null });
+  checkReferenceRefusal(await bind(source), a, 'api.leaf', { project: 'p', name: 'b' }, 'name');
 });
 
 it('row 6 refuses selector conflicts on their first field without writing', async () => {

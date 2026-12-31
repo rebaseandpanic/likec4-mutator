@@ -86,6 +86,13 @@ imports stay in that provider's files.
 
 `addImport({ project, name, file?, form? })` imports one provider root into an editable source. It appends to the provider's first braced declaration in that file when one is present. `form: 'single'` writes a separate declaration. With no suitable list, the default is a new singleton and `form: 'list'` writes braces.
 
+The addition can resolve a previously unresolved reference. It preserves the
+target, physical declaration and import occurrence of each resolved reference
+in the selected project. This includes local references inside a `view of`
+whose scope opens with the import. A binding conflict raises `InvalidWriteError`
+on `name` with the reference's original project, file, line and column. The
+sources and current addresses are preserved on refusal.
+
 `addImport({ project, name, into, file? })` appends a root to the declaration
 containing the occurrence addressed by `into`. The declaration supplies its
 file and keeps its bare or braced form. Give its written provider in `project`.

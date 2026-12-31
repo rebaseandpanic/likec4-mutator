@@ -86,6 +86,9 @@ a declaration in the requested form, defaulting to a single unbraced item.
 Setting `form` to `single` always creates a separate declaration. Existing bare lists
 stay intact when adding a declaration.
 
+An addition without `into` preserves existing reference bindings. A conflict
+reports `mutations[i].name` and the original reference location.
+
 Set `into` to an import item's `address` from `list-imports --json` to
 append to its bare or braced declaration. Use the declaration's provider.
 An optional `file` must agree with `into.file`, and `form` must be omitted.

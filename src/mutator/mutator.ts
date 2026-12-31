@@ -170,7 +170,10 @@ import {
   importDeclarationText, removeImportEdits, updateImportEdits,
   type AddImportOptions, type ImportPatch, type RemoveImportSelector, type UpdateImportSelector,
 } from './import-ops.js';
-import { appendReferenceViolation, extendApplicabilityViolation, replacementReferenceViolation, type ProjectReferenceGeneration } from './import-references.js';
+import {
+  additionReferenceViolation, appendReferenceViolation, extendApplicabilityViolation, replacementReferenceViolation,
+  type ProjectReferenceGeneration,
+} from './import-references.js';
 import { elementPlacementField, readElementTextPlacement, type TextInput } from './text-values.js';
 import {
   addElementEdit,
@@ -1057,8 +1060,9 @@ export class LikeC4Mutator {
   }
 
   /**
-   * Import one provider root into an editable source file. With `into`,
-   * append to the declaration containing that current import address.
+   * Import one provider root into an editable source file, preserving existing
+   * reference bindings. Without `into`, a binding conflict is refused on `name`.
+   * With `into`, append to the declaration containing that current import address.
    * `project` must match its provider, `file` must agree when given, and
    * `form` is refused. A stale address, invalid edited file or changed
    * reference binding is refused on `into`.
@@ -1078,14 +1082,20 @@ export class LikeC4Mutator {
     if (declarations.some(declaration => declaration.items.some(item => item.name === options.name))) {
       throw new InvalidWriteError('name', `an import named '${options.name}' is already written in '${file}'`);
     }
-    const edits = addImportEdits(this.document(file), declarations, options);
+    const doc = this.document(file);
+    const edits = addImportEdits(doc, declarations, options);
     const expected = `@${options.project}.${options.name}`;
-    const changedFiles = refusedOn('name', () => this.applyEditGroups(new Map([[file, edits]]), 'name', undefined, (_after, catalogue) => {
+    const verify: VerifyReferenceGeneration = (snapshot, catalogue, _documents, workspace) => {
       const item = catalogue.entries().find(entry => entry.file === file && entry.role === 'import-item' && entry.text === options.name);
       if (!item?.target || !('model' in item.target) || item.target.model !== expected) {
         throw new InvalidWriteError('name', `the written import does not resolve to '${expected}'`);
       }
-    }));
+      const before = { snapshot: this.referenceSnapshot(), catalogue: this.referenceCatalogue(), workspace: this.workspace };
+      const carry = carryLocations(new Map([[file, copiedFileRanges(doc.fullText, edits)]]));
+      const violation = additionReferenceViolation(before, { snapshot, catalogue, workspace }, carry);
+      if (violation) throw projectReferenceError(catalogue.project!, 'name', violation.entry, 'would change its binding');
+    };
+    const changedFiles = refusedOn('name', () => this.applyEditGroups(new Map([[file, edits]]), 'name', undefined, verify));
     return { changedFiles };
   }
 

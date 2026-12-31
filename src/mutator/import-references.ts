@@ -2,6 +2,7 @@ import type { ParsedDocument } from '../parser/types.js';
 import { DeploymentIndex } from '../query/deployment-index.js';
 import { buildReferenceCatalogue, type ReferenceCatalogue } from '../query/reference-catalogue.js';
 import {
+  changedContributionReference,
   referenceLocationKey,
   sameReferenceLocation,
   takeReferenceSnapshot,
@@ -35,19 +36,33 @@ function keepsBinding(old: ReferenceRecord, current: ReferenceRecord, carry: Car
 }
 
 /** Resolve complete paths through the usual scopes, with native project-root precedence. */
-function nativeReferenceLookup({ workspace, catalogue }: ProjectReferenceGeneration) {
+function nativeReferenceSnapshot({ workspace, catalogue }: ProjectReferenceGeneration): ReferenceSnapshot {
+  const native = workspace.forImportVerification();
+  const documents = native.documents.map(({ file, ast }) => file === undefined ? ast : { file, ast });
+  const deployments = new DeploymentIndex(documents, native.fileKey);
+  const views = new ViewIndex(documents, native.fileKey);
+  const linked = buildReferenceCatalogue(native, deployments, views, catalogue.project);
+  return takeReferenceSnapshot(linked, deployments);
+}
+
+function nativeReferenceLookup(generation: ProjectReferenceGeneration) {
   let byNode: ReadonlyMap<object, ReferenceRecord> | undefined;
   return (reference: ReferenceRecord): ReferenceRecord => {
-    if (!byNode) {
-      const native = workspace.forImportVerification();
-      const documents = native.documents.map(({ file, ast }) => file === undefined ? ast : { file, ast });
-      const deployments = new DeploymentIndex(documents, native.fileKey);
-      const views = new ViewIndex(documents, native.fileKey);
-      const linked = buildReferenceCatalogue(native, deployments, views, catalogue.project);
-      byNode = new Map(takeReferenceSnapshot(linked, deployments).records.map(record => [record.entry.node, record]));
-    }
+    byNode ??= new Map(nativeReferenceSnapshot(generation).records.map(record => [record.entry.node, record]));
     return byNode.get(reference.entry.node) ?? reference;
   };
+}
+
+/** An unaddressed addition must preserve existing bindings, including to duplicated project roots. */
+export function additionReferenceViolation(
+  before: ProjectReferenceGeneration,
+  after: ProjectReferenceGeneration,
+  carry: CarryReferenceLocation,
+): ReferenceRecord | undefined {
+  const useNativeScope = before.workspace.hasDuplicateRoots();
+  const previous = useNativeScope ? nativeReferenceSnapshot(before) : before.snapshot;
+  const written = useNativeScope ? nativeReferenceSnapshot(after) : after.snapshot;
+  return changedContributionReference(previous, written, carry, () => true);
 }
 
 /** An append may activate an unresolved reference through the new occurrence. */

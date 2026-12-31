@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `addImport` without `into` now rejects changes to existing reference bindings, including when an imported root would redirect a local reference inside a `view of`. The error identifies `name` and the original reference location. Sources and current addresses are preserved on refusal. (lc4m-68)
+
 ## [0.27.0] - 2026-12-17
 
 ### Added
