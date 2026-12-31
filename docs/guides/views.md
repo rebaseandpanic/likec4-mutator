@@ -36,7 +36,7 @@ A view reports its own values, as LikeC4 parses the declaration:
 
 Absent fields mean the view declares none.  Values a view gets through `extends` from its parent, the element title LikeC4 shows for an untitled `view of X`, and the default title of `index` are not applied.  Views LikeC4 generates — an `index` when none is declared, implicit views — are not listed; [Generated views](#generated-views) reads them.  An id declared more than once (a LikeC4 error) is listed once per declaration; `getView` reports its first declaration in LikeC4 document order.
 
-Reads are best effort on files with syntax errors: a view the parser recovers is listed when its recovered rules can be read. A recovered rule missing an operand, such as `include ->`, makes `listViews`, and `getView` of that view, throw.
+Reads are best effort on files with syntax errors: a view the parser recovers is listed with the rules the parser recovered. A recovered rule missing an operand, such as `include ->`, is reported at its position among them ([Reading view rules](view-rules.md#reading-view-rules) shows how it reads); text the parser does not recover into a rule is absent.
 
 ### Generated views
 

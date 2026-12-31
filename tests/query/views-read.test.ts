@@ -389,3 +389,48 @@ describe('R002: getView reads an address, and keeps its released string results'
     for (const id of native) expect(mutator.getView(id)).toBeNull();
   });
 });
+
+describe('a rule recovered without an operand (lc4m-61 row 1)', () => {
+  it('getView and listViews report it at its place, with the valid rules and the other views', () => {
+    const text = `${SPEC}${MODEL}views {\n  view v {\n    include *\n    include ->\n  }\n  view w {\n    exclude app\n  }\n}\n`;
+    const other = `views {\n  view other {\n    include *\n  }\n}\n`;
+    const alone = `views {\n  view alone {\n    include ->\n  }\n}\n`;
+    const mutator = LikeC4Mutator.fromFiles({ 'a.c4': text, 'b.c4': other, 'c.c4': alone });
+    /** `{ offset, end, line, column }` of `written` in `source`, at or after `from`. */
+    const range = (source: string, written: string, from = 0) => {
+      const offset = source.indexOf(written, from);
+      expect(offset, written).toBeGreaterThanOrEqual(0);
+      const before = source.slice(0, offset);
+      return { offset, end: offset + written.length, line: before.split('\n').length - 1, column: offset - (before.lastIndexOf('\n') + 1) };
+    };
+    const wildcard = (source: string) => ({
+      index: 0, path: [0], kind: 'include', text: 'include *', sourceRange: range(source, 'include *'),
+      items: [{ text: '*', sourceRange: range(source, '*'), expression: { type: 'wildcard' } }],
+    });
+    const incomplete = (source: string, index: number) => ({
+      index, path: [index], kind: 'include', text: 'include ->', sourceRange: range(source, 'include ->'),
+      items: [{
+        text: '->',
+        sourceRange: range(source, '->', source.indexOf('include ->')),
+        expression: { type: 'incoming', target: { type: 'element', ref: { text: '', target: null } } },
+      }],
+    });
+
+    const view = mutator.getView('v')!;
+    expect(view.rules).toStrictEqual([wildcard(text), incomplete(text, 1)]);
+
+    const listed = mutator.listViews();
+    expect(listed.map((v) => v.id)).toEqual(['v', 'w', 'other', 'alone']);
+    expect(listed[0]).toEqual(view);
+    expect(listed[1]!.rules).toStrictEqual([{
+      index: 0, path: [0], kind: 'exclude', text: 'exclude app', sourceRange: range(text, 'exclude app'),
+      items: [{
+        text: 'app',
+        sourceRange: range(text, 'app', text.indexOf('exclude app')),
+        expression: { type: 'element', ref: { text: 'app', target: 'app' } },
+      }],
+    }]);
+    expect(listed[2]!.rules).toStrictEqual([wildcard(other)]);
+    expect(listed[3]!.rules).toStrictEqual([incomplete(alone, 0)]);
+  });
+});

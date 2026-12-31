@@ -419,7 +419,9 @@ function mapped(edits: readonly TextEdit[], p: number): number {
 /**
  * The plan of a `where` patch of the item `item` (an `Expressions` value
  * of the document `context.fullText`).  The patch has passed
- * `wherePatchShape` (T001).
+ * `wherePatchShape` (T001).  The caller has refused an incomplete item
+ * (`isIncompleteItem`), so the condition as read and its syntax tree have
+ * the same shape.
  *
  * @throws {InvalidWriteError} on `<field>.at` (a path that names no node,
  *   the root or the only operand of a `not` to remove, a non-leaf for a leaf

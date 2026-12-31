@@ -1561,7 +1561,9 @@ export class LikeC4Mutator {
    * element view is listed with `id: null` and its `address`; a declaration without a body
    * with `inModel: false`; an id declared more than once (a LikeC4 error)
    * once per declaration.  Views LikeC4 generates (an `index` that is not
-   * declared, implicit views) are not listed.
+   * declared, implicit views) are not listed.  A rule item the parser
+   * recovered without an operand (`include ->`) is reported at its position
+   * (see {@link ViewPredicateItem}).
    */
   listViews(opts?: { type?: ViewType; file?: string }): ViewInfo[] {
     const resolver = this.viewResolver();
@@ -1578,7 +1580,7 @@ export class LikeC4Mutator {
    * id LikeC4 generates for an unnamed view and for an address whose file is
    * not loaded or whose occurrence is past the end.  An id declared more
    * than once is reported from its first declaration in LikeC4 document
-   * order.
+   * order.  Incomplete rule items are reported as by {@link listViews}.
    *
    * @throws {InvalidWriteError} on `id`, `id.file` or `id.occurrence` for a
    *   malformed selector
@@ -1910,6 +1912,8 @@ export class LikeC4Mutator {
    * Every definition is reported as written, those LikeC4 drops (repeated or
    * empty) included.  References inside resolve as LikeC4 scopes
    * `global { }`: an element, then a deployment node, then an instance.
+   * Incomplete items of both kinds of predicate group are reported as by
+   * {@link listViews}.
    */
   getGlobals(): GlobalsInfo {
     return buildGlobalsInfo(this.globals, this.viewResolver());
@@ -5509,6 +5513,11 @@ export class LikeC4Mutator {
    * re-checked only when the expression changes (on `patch.expression`).
    * A patch the item already reads changes nothing.
    *
+   * A `where` patch, `null` included, of an item the parser recovered
+   * without an operand (`->`, `* where not`; see {@link ViewPredicateItem})
+   * is refused on `patch.where`, also when `expression` would complete the
+   * item, unless an earlier check refuses the call.
+   *
    * Checked in this order: the input form; the view; the view's file is
    * editable (else `address`); the addresses; the parts.
    *
@@ -5870,7 +5879,8 @@ export class LikeC4Mutator {
    * `item: { index, text? }` — of a rule of the predicate group or dynamic
    * predicate group `name` (lc4m-64 US-1, US-3, US-4), as
    * {@link updateViewRuleItem} patches one, checked in the global scope as
-   * {@link addGlobalRuleItem} checks a new item.
+   * {@link addGlobalRuleItem} checks a new item.  A `where` patch of an
+   * incomplete item is refused on `patch.where` as there.
    *
    * Checked in this order: the input form; the definition; its file is
    * editable (else `address`); the addresses; the parts.

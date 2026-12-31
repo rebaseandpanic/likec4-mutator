@@ -434,12 +434,22 @@ class PredicateReader {
           bidirectional: node.isBidirectional === true,
         };
       case 'IncomingRelationExpr':
-        return { type: 'incoming', target: this.elementExpression(node.to as ViewAstNode) };
+        return { type: 'incoming', target: this.relationElementExpression(node) };
       case 'InOutRelationExpr':
-        return { type: 'inOut', element: this.elementExpression((node.inout as ViewAstNode).to as ViewAstNode) };
+        return { type: 'inOut', element: this.relationElementExpression(node) };
       default:
         return this.elementExpression(node);
     }
+  }
+
+  /**
+   * The element of an incoming or in-out relation.  One the parser did not
+   * recover (`include ->`) reads as an empty reference that does not
+   * resolve: the resolvers do not accept an absent one.
+   */
+  private relationElementExpression(relation: ViewAstNode): ViewElementExpression {
+    const element = relationElement(relation);
+    return element ? this.elementExpression(element) : { type: 'element', ref: { text: '', target: null } };
   }
 
   /** An element expression: wildcard, reference with selector, `element.kind` / `element.tag`. */
@@ -525,21 +535,30 @@ class PredicateReader {
     return { text, target: this.resolver.resolveViewText(text, role) ?? null };
   }
 
-  /** A `where` condition; same-operator `and` / `or` chains are flattened, as LikeC4 does. */
-  private condition(node: ViewAstNode): ViewWhereCondition {
+  /**
+   * A `where` condition; same-operator `and` / `or` chains are flattened, as
+   * LikeC4 does.  A `not` the parser recovered without an operand is left
+   * out, and so is a `not`, `and` or `or` that keeps no operand: undefined
+   * when nothing remains.
+   */
+  private condition(node: ViewAstNode): ViewWhereCondition | undefined {
     switch (node.$type) {
       case 'WhereBinaryExpression': {
         const operator = String(node.operator).toLowerCase() === 'or' ? 'or' : 'and';
         const operands = [node.left, node.right].flatMap((side) => {
           if (!side) return [];
           const child = this.condition(side as ViewAstNode);
+          if (!child) return [];
           return operator in child ? (child as Record<string, ViewWhereCondition[]>)[operator]! : [child];
         });
+        if (operands.length === 0) return undefined;
         return operator === 'or' ? { or: operands } : { and: operands };
       }
       case 'WhereElementNegation':
-      case 'WhereRelationNegation':
-        return { not: this.condition(node.value as ViewAstNode) };
+      case 'WhereRelationNegation': {
+        const operand = node.value ? this.condition(node.value as ViewAstNode) : undefined;
+        return operand && { not: operand };
+      }
       default:
         return this.leaf(node);
     }
@@ -559,6 +578,44 @@ class PredicateReader {
     else if (node.value !== undefined && node.value !== null) leaf.value = node.value as string | boolean;
     return leaf;
   }
+}
+
+/** The element of an incoming or in-out relation expression; undefined when the parser recovered none. */
+function relationElement(relation: ViewAstNode): ViewAstNode | undefined {
+  const incoming = relation.$type === 'InOutRelationExpr' ? (relation.inout as ViewAstNode) : relation;
+  return incoming.to as ViewAstNode | undefined;
+}
+
+/** Whether the condition `node` holds a `not` without an operand, at any depth. */
+function hasEmptyNegation(node: ViewAstNode): boolean {
+  switch (node.$type) {
+    case 'WhereBinaryExpression':
+      return [node.left, node.right].some((side) => Boolean(side) && hasEmptyNegation(side as ViewAstNode));
+    case 'WhereElementNegation':
+    case 'WhereRelationNegation':
+      return !node.value || hasEmptyNegation(node.value as ViewAstNode);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether the parser recovered the item `item` of an include / exclude rule
+ * without an operand that the read replaces or leaves out: an incoming or
+ * in-out relation without its element, or a `not` without its operand
+ * anywhere in the condition.  Decided from the syntax tree, since the read
+ * does not show a left-out `not`.  An absent side of `and` / `or`, an absent
+ * condition and a written reference that does not resolve are not such
+ * operands.
+ */
+export function isIncompleteItem(item: ViewAstNode): boolean {
+  let subject = item;
+  if (subject.$type === 'FqnExprWith' || subject.$type === 'RelationExprWith') subject = subject.subject as ViewAstNode;
+  if (subject.$type === 'FqnExprWhere' || subject.$type === 'RelationExprWhere') {
+    if (subject.where && hasEmptyNegation(subject.where as ViewAstNode)) return true;
+    subject = subject.subject as ViewAstNode;
+  }
+  return (subject.$type === 'IncomingRelationExpr' || subject.$type === 'InOutRelationExpr') && !relationElement(subject);
 }
 
 const SELECTORS: Readonly<Record<string, 'children' | 'descendants' | 'expanded'>> = {

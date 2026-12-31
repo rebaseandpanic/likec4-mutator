@@ -447,3 +447,270 @@ describe('the rule reader uses the view resolver (row 15)', () => {
     expect(firstItem(input, 'v').with).toEqual({ navigateTo: { text: 't', target: null } });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Items the parser recovers without an operand (lc4m-61, rows 2–7)
+// ---------------------------------------------------------------------------
+
+describe('items recovered without an operand (lc4m-61)', () => {
+  const HEAD = `specification {
+  element system
+  deploymentNode node
+  relationship calls
+  tag a
+  tag b
+}
+model {
+  s = system
+  q = system
+  s -[calls]-> q
+}
+deployment {
+  node n1
+}
+views {
+`;
+  const files = (view: string): Record<string, string> => ({ 'm.c4': `${HEAD}${view}\n}\n` });
+
+  type Content = Omit<ViewPredicateItem, 'text' | 'sourceRange'>;
+  const EMPTY = { type: 'element' as const, ref: { text: '', target: null } };
+  const INCOMING: Content = { expression: { type: 'incoming', target: EMPTY } };
+  const IN_OUT: Content = { expression: { type: 'inOut', element: EMPTY } };
+  const WILDCARD: Content = { expression: { type: 'wildcard' } };
+  const element = (name: string): Content => ({ expression: { type: 'element', ref: { text: name, target: name } } });
+  const A = { field: 'tag' as const, operator: 'is' as const, value: 'a' };
+  const B = { field: 'tag' as const, operator: 'is' as const, value: 'b' };
+  const CALLS = { field: 'kind' as const, operator: 'is' as const, value: 'calls' };
+  const TITLE = { title: 'x' };
+
+  /**
+   * The rule `text` at `path`, found in the file of `view` at or after
+   * `from`, with its items as [source text, content] in source order.
+   */
+  function expectedRule(
+    view: string,
+    kind: 'include' | 'exclude',
+    path: number[],
+    text: string,
+    items: Array<[string, Content]>,
+    from = text,
+  ): ViewRuleInfo {
+    const source = files(view)['m.c4']!;
+    const sourceRange = rangeOf(source, text, source.indexOf(from, HEAD.length));
+    let cursor = sourceRange.offset + kind.length;
+    return {
+      index: path.at(-1)!,
+      path,
+      kind,
+      text,
+      sourceRange,
+      items: items.map(([itemText, content]) => {
+        const range = rangeOf(source, itemText, cursor);
+        cursor = range.end;
+        return { text: itemText, sourceRange: range, ...content };
+      }),
+    };
+  }
+
+  /** The rule at `path` of the view `v`. */
+  function ruleAt(view: string, path: number[]): ViewRuleInfo {
+    let rules = rulesOf(files(view), 'v');
+    for (const index of path.slice(0, -1)) {
+      expect(rules.length, `group ${index}`).toBeGreaterThan(index);
+      rules = rules[index]!.rules!;
+    }
+    expect(rules).toHaveLength(path.at(-1)! + 1);
+    return rules[path.at(-1)!]!;
+  }
+
+  const n1: Content = { expression: { type: 'element', ref: { text: 'n1', target: { deployment: 'n1' } } } };
+  const PLACES: Array<{ place: string; kinds: Array<'include' | 'exclude'>; path: number[]; neighbour: [string, Content]; view: (rule: string) => string }> = [
+    { place: 'an element view', kinds: ['include', 'exclude'], path: [0], neighbour: ['s', element('s')], view: (rule) => `  view v {\n    ${rule}\n  }` },
+    {
+      place: 'a group', kinds: ['include', 'exclude'], path: [0, 0], neighbour: ['s', element('s')],
+      view: (rule) => `  view v {\n    group 'G' {\n      ${rule}\n    }\n  }`,
+    },
+    {
+      place: 'a group in a group', kinds: ['include', 'exclude'], path: [0, 0, 0], neighbour: ['s', element('s')],
+      view: (rule) => `  view v {\n    group 'G' {\n      group {\n        ${rule}\n      }\n    }\n  }`,
+    },
+    // The step comes first: directly before a step, `->` would take the step's source.
+    { place: 'a dynamic view', kinds: ['include'], path: [0], neighbour: ['q', element('q')], view: (rule) => `  dynamic view v {\n    s -> q\n    ${rule}\n  }` },
+    { place: 'a deployment view', kinds: ['include', 'exclude'], path: [0], neighbour: ['n1', n1], view: (rule) => `  deployment view v {\n    ${rule}\n  }` },
+  ];
+  const FORMS: Array<[string, Content]> = [['->', INCOMING], ['-> ->', IN_OUT]];
+
+  it.each(
+    PLACES.flatMap(({ kinds, ...place }) => kinds.flatMap((kind) => FORMS.map(([form, content]) => ({ ...place, kind, form, content })))),
+  )('row 2: `$kind $form` in $place, alone and first in a list', ({ kind, form, content, path, neighbour, view }) => {
+    const alone = view(`${kind} ${form}`);
+    expect(ruleAt(alone, path)).toStrictEqual(expectedRule(alone, kind, path, `${kind} ${form}`, [[form, content]]));
+    const text = `${kind} ${form}, ${neighbour[0]}`;
+    const list = view(text);
+    expect(ruleAt(list, path)).toStrictEqual(expectedRule(list, kind, path, text, [[form, content], neighbour]));
+  });
+
+  const VIEW_TYPES = PLACES.filter(({ path }) => path.length === 1);
+
+  const TAILS: Array<[string, Omit<Content, 'expression'>]> = [
+    [' where kind is calls', { where: CALLS }],
+    [' where', {}],
+    [" with { title 'x' }", { with: TITLE }],
+    [' with { }', { with: {} }],
+    [' with', { with: {} }],
+    [" where kind is calls with { title 'x' }", { where: CALLS, with: TITLE }],
+  ];
+
+  it.each(
+    VIEW_TYPES.flatMap(({ place, view }) => FORMS.flatMap(([form, content]) => TAILS.map(([tail, rest]) => ({ place, view, item: `${form}${tail}`, content: { ...content, ...rest } })))),
+  )('row 3: `$item` in $place keeps its recovered tail', ({ view, item, content }) => {
+    const source = view(`include ${item}`);
+    expect(ruleAt(source, [0])).toStrictEqual(expectedRule(source, 'include', [0], `include ${item}`, [[item, content]]));
+  });
+
+  const CONDITIONS: Array<[string, Omit<Content, 'expression'>]> = [
+    ['not', {}],
+    ['(not)', {}],
+    ['not not', {}],
+    ['not (not)', {}],
+    ['(not) and tag is #a', { where: { and: [A] } }],
+    ['(not) or tag is #a', { where: { or: [A] } }],
+    ['((not) and tag is #a) and tag is #b', { where: { and: [A, B] } }],
+    ['((not) or tag is #a) or tag is #b', { where: { or: [A, B] } }],
+    ['((not) or tag is #a) and tag is #b', { where: { and: [{ or: [A] }, B] } }],
+    ['not ((not) and tag is #a)', { where: { not: { and: [A] } } }],
+    ['((not) or tag is #a) and not tag is #b', { where: { and: [{ or: [A] }, { not: B }] } }],
+    ["not with { title 'x' }", { with: TITLE }],
+    ["(not) and tag is #a with { title 'x' }", { where: { and: [A] }, with: TITLE }],
+  ];
+  const [ELEMENT_VIEW, ...OTHER_VIEWS] = VIEW_TYPES;
+
+  it.each([
+    ...CONDITIONS.map(([condition, rest]) => ({ ...ELEMENT_VIEW!, condition, rest })),
+    ...OTHER_VIEWS.flatMap((type) => CONDITIONS.filter(([condition]) => condition === 'not' || condition === '(not) and tag is #a').map(([condition, rest]) => ({ ...type, condition, rest }))),
+  ])('row 4: `* where $condition` in $place leaves the empty `not` out', ({ view, condition, rest }) => {
+    const item = `* where ${condition}`;
+    const source = view(`include ${item}`);
+    expect(ruleAt(source, [0])).toStrictEqual(expectedRule(source, 'include', [0], `include ${item}`, [[item, { ...WILDCARD, ...rest }]]));
+  });
+
+  // What the parser cuts is not read: these forms are recorded, not promised.
+  it.each<[string, string, Content]>([
+    ['* where tag is #a and not', '* where tag is #a', { ...WILDCARD, where: A }],
+    ['* where (tag is #a and not) and tag is #b', '* where (tag is #a', { ...WILDCARD, where: A }],
+    ['* where (tag is #a or not) and tag is #b', '* where (tag is #a', { ...WILDCARD, where: A }],
+    [
+      's -> q where not',
+      's -> q where',
+      {
+        expression: {
+          type: 'direct',
+          source: { type: 'element', ref: { text: 's', target: 's' } },
+          target: { type: 'element', ref: { text: 'q', target: 'q' } },
+          bidirectional: false,
+        },
+      },
+    ],
+    ["-> where (not) and kind is calls with { title 'x' }", '-> where', INCOMING],
+  ])('row 5: the parser cuts `%s` to `%s`', (written, recovered, content) => {
+    const source = `  view v {\n    include ${written}\n  }`;
+    const [rule] = rulesOf(files(source), 'v');
+    expect(rule!.items).toStrictEqual(expectedRule(source, 'include', [0], `include ${recovered}`, [[recovered, content]]).items);
+  });
+
+  it('row 6: valid neighbours keep their place and content, in the view and in groups', () => {
+    const view = `  view v {
+    include q
+    group 'G' {
+      include s where tag is #a with { title 'S' }
+      include * where not, s where tag is #b with { title 'T' }
+      exclude -> , q
+      group {
+        include -> ->
+        exclude s, * where (not) and tag is #a, q
+        include q
+      }
+    }
+    exclude s
+    style q { color red }
+    exclude ->,, q,
+    include ->, * where not, s
+    include s
+  }`;
+    const source = files(view)['m.c4']!;
+    const s = element('s');
+    const q = element('q');
+    const rules = rulesOf(files(view), 'v');
+    expect(rules.map((r) => r.kind)).toEqual(['include', 'group', 'exclude', 'style', 'exclude', 'include', 'include']);
+    const [first, group, exclude, style, gaps, several, last] = rules;
+    expect(first).toStrictEqual(expectedRule(view, 'include', [0], 'include q', [['q', q]]));
+    expect(exclude).toStrictEqual(expectedRule(view, 'exclude', [2], 'exclude s', [['s', s]], 'exclude s\n'));
+    expect(style).toStrictEqual({
+      index: 3,
+      path: [3],
+      kind: 'style',
+      text: 'style q { color red }',
+      sourceRange: rangeOf(source, 'style q { color red }'),
+      targets: [{ text: 'q', sourceRange: rangeOf(source, 'q', source.indexOf('style q') + 'style '.length), ...q }],
+      style: { color: 'red' },
+    });
+    expect(gaps).toStrictEqual(expectedRule(view, 'exclude', [4], 'exclude ->,, q,', [['->', INCOMING], ['q', q]]));
+    expect(several).toStrictEqual(
+      expectedRule(view, 'include', [5], 'include ->, * where not, s', [['->', INCOMING], ['* where not', WILDCARD], ['s', s]]),
+    );
+    expect(last).toStrictEqual(expectedRule(view, 'include', [6], 'include s', [['s', s]], 'include s\n'));
+
+    const groupText = view.slice(view.indexOf("group 'G'"), view.indexOf('    exclude s\n')).trimEnd();
+    expect([group!.index, group!.path, group!.title, group!.text, group!.sourceRange]).toEqual([1, [1], 'G', groupText, rangeOf(source, groupText)]);
+    expect(group!.rules).toHaveLength(4);
+    const inner = group!.rules![3]!;
+    expect(group!.rules!.slice(0, 3)).toStrictEqual([
+      expectedRule(view, 'include', [1, 0], "include s where tag is #a with { title 'S' }", [
+        ["s where tag is #a with { title 'S' }", { ...s, where: A, with: { title: 'S' } }],
+      ]),
+      expectedRule(view, 'include', [1, 1], "include * where not, s where tag is #b with { title 'T' }", [
+        ['* where not', WILDCARD],
+        ["s where tag is #b with { title 'T' }", { ...s, where: B, with: { title: 'T' } }],
+      ]),
+      expectedRule(view, 'exclude', [1, 2], 'exclude -> , q', [['->', INCOMING], ['q', q]]),
+    ]);
+
+    const innerText = groupText.slice(groupText.indexOf('group {'), groupText.lastIndexOf('}')).trimEnd();
+    expect([inner.kind, inner.index, inner.path, inner.text, inner.sourceRange]).toEqual(['group', 3, [1, 3], innerText, rangeOf(source, innerText)]);
+    expect(inner.rules).toStrictEqual([
+      expectedRule(view, 'include', [1, 3, 0], 'include -> ->', [['-> ->', IN_OUT]]),
+      expectedRule(view, 'exclude', [1, 3, 1], 'exclude s, * where (not) and tag is #a, q', [
+        ['s', s],
+        ['* where (not) and tag is #a', { ...WILDCARD, where: { and: [A] } }],
+        ['q', q],
+      ]),
+      expectedRule(view, 'include', [1, 3, 2], 'include q', [['q', q]], 'include q\n      }'),
+    ]);
+  });
+
+  it('row 7: a view without an incomplete item reads as before', () => {
+    const view = `  view v {
+    include -> nope
+    include s ->
+    include s, * where (
+    include * where not and tag is #a
+    exclude (
+  }`;
+    const source = files(view)['m.c4']!;
+    // The condition the parser fills in for a missing leaf.
+    const PLACEHOLDER = { field: 'metadata' as const, key: '' };
+    expect(rulesOf(files(view), 'v')).toStrictEqual([
+      expectedRule(view, 'include', [0], 'include -> nope', [
+        ['-> nope', { expression: { type: 'incoming', target: { type: 'element', ref: { text: 'nope', target: null } } } }],
+      ]),
+      expectedRule(view, 'include', [1], 'include s ->', [
+        ['s ->', { expression: { type: 'outgoing', source: { type: 'element', ref: { text: 's', target: 's' } }, bidirectional: false } }],
+      ]),
+      expectedRule(view, 'include', [2], 'include s, * where (', [['s', element('s')], ['* where (', { ...WILDCARD, where: PLACEHOLDER }]]),
+      expectedRule(view, 'include', [3], 'include * where not and tag is #a', [
+        ['* where not and tag is #a', { ...WILDCARD, where: { not: PLACEHOLDER } }],
+      ]),
+      { index: 4, path: [4], kind: 'exclude', text: 'exclude', sourceRange: rangeOf(source, 'exclude'), items: [] },
+    ]);
+  });
+});

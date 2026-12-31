@@ -26709,6 +26709,138 @@
       "run": "likec4-mutator-mutation-20261214-060330-047e"
     },
     {
+      "date": "2026-12-31T12:05:00Z",
+      "digest": "sha256:4291513e8f4427a439c8bac617e0f6ff0362591940e56535505b4a308ba1b385",
+      "fingerprint": {
+        "file": "src/mutator/item-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9e1bb20c5600901b2be95bab0d1959852a7a2475fc4dd99339ef7649943ab5b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "item.$cstNode?.text",
+          "gaps": [],
+          "mutator": "OptionalChaining",
+          "position": {
+            "end": 53,
+            "line": 181,
+            "start": 34
+          },
+          "replacement": "item.$cstNode.text",
+          "scope": null,
+          "tree": "src/mutator/item-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/item-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r4291513e8f4427a439c8bac617e0f6ff0362591940e56535505b4a308ba1b385",
+      "readable": {
+        "file": "src/mutator/item-ops.ts",
+        "line": 182,
+        "mutator": "OptionalChaining",
+        "replacement": "item.$cstNode.text",
+        "source": "item.$cstNode?.text"
+      },
+      "reason": "equivalent: an item reached by updateItemEdits comes from a parsed document, so its $cstNode is always set; the optional chaining only satisfies the type",
+      "run": "likec4-mutator-mutation-20261231-113733-7211"
+    },
+    {
+      "date": "2026-12-31T12:04:48Z",
+      "digest": "sha256:572500fe7286fa6d71be9e34f6e3ac206181d5a285c40d3c3c2ba7ab9c9f018f",
+      "fingerprint": {
+        "file": "src/mutator/item-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9e1bb20c5600901b2be95bab0d1959852a7a2475fc4dd99339ef7649943ab5b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "item.$cstNode?.text ?? ''",
+          "gaps": [],
+          "mutator": "LogicalOperator",
+          "position": {
+            "end": 59,
+            "line": 181,
+            "start": 34
+          },
+          "replacement": "item.$cstNode?.text && ''",
+          "scope": null,
+          "tree": "src/mutator/item-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/item-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r572500fe7286fa6d71be9e34f6e3ac206181d5a285c40d3c3c2ba7ab9c9f018f",
+      "readable": {
+        "file": "src/mutator/item-ops.ts",
+        "line": 182,
+        "mutator": "LogicalOperator",
+        "replacement": "item.$cstNode?.text && ''",
+        "source": "item.$cstNode?.text ?? ''"
+      },
+      "reason": "message text only: the mutant changes the wording of the refusal while preserving the InvalidWriteError type and patch.where field, which callers can use to handle the error",
+      "run": "likec4-mutator-mutation-20261231-113733-7211"
+    },
+    {
+      "date": "2026-12-31T12:04:48Z",
+      "digest": "sha256:e05fcfafe01a971b1c4dad6efca61f8a48f03237eee6ef0df95f83f96ad10767",
+      "fingerprint": {
+        "file": "src/mutator/item-ops.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9e1bb20c5600901b2be95bab0d1959852a7a2475fc4dd99339ef7649943ab5b",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "`the item ${JSON.stringify(item.$cstNode?.text ?? '')} is incomplete: a relation without its element or a not without its operand; replace the rule or correct the source text`",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 182,
+            "line": 181,
+            "start": 7
+          },
+          "replacement": "``",
+          "scope": null,
+          "tree": "src/mutator/item-ops.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/mutator/item-ops.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "re05fcfafe01a971b1c4dad6efca61f8a48f03237eee6ef0df95f83f96ad10767",
+      "readable": {
+        "file": "src/mutator/item-ops.ts",
+        "line": 182,
+        "mutator": "StringLiteral",
+        "replacement": "``",
+        "source": "`the item ${JSON.stringify(item.$cstNode?.text ?? '')} is incomplete: a relation without its element or a not without its operand; replace the rule or correct the source text`"
+      },
+      "reason": "message text only: the mutant changes the wording of the refusal while preserving the InvalidWriteError type and patch.where field, which callers can use to handle the error",
+      "run": "likec4-mutator-mutation-20261231-113733-7211"
+    },
+    {
       "date": "2026-12-14T10:43:45Z",
       "digest": "sha256:158560699ed4c819fa37767519a2a39636b381861d976318e75a5f35c90fc44f",
       "fingerprint": {
@@ -122011,6 +122143,138 @@
       },
       "reason": "equivalent: view-query.ts:97: By the same R001 line-331 argument, the survivor is `view.file !== undefined` becoming true. `buildViewInfo` is called only from mutator.ts:1116/1133 over `this.views`, which is built from file-keyed documents (mutator.ts:6913, 740), so `file` is always defined",
       "run": "likec4-mutator-mutation-20261213-035426-8bb1-p1"
+    },
+    {
+      "date": "2026-12-31T12:04:50Z",
+      "digest": "sha256:3b1f6156fd1e96f665a1eee0dee35c2f5cd8b76217712daa334db821a403370e",
+      "fingerprint": {
+        "file": "src/query/view-query.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:60c0f30a564a3ff90fff47ead103bdbeb575b0b94788e13da7020976e060ee51",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "operands.length === 0",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 34,
+            "line": 553,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": null,
+          "tree": "src/query/view-query.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/view-query.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "r3b1f6156fd1e96f665a1eee0dee35c2f5cd8b76217712daa334db821a403370e",
+      "readable": {
+        "file": "src/query/view-query.ts",
+        "line": 554,
+        "mutator": "ConditionalExpression",
+        "replacement": "false",
+        "source": "operands.length === 0"
+      },
+      "reason": "unproductive defensive branch: none of 16275 recovered items, covering conditions up to 5 tokens (not, parentheses, and, or, a leaf) on *, * -> * and s -> q, kept an and / or without an operand. A test forcing that state would have to bypass the parser",
+      "run": "likec4-mutator-mutation-20261231-113733-7211"
+    },
+    {
+      "date": "2026-12-31T12:04:52Z",
+      "digest": "sha256:ee30f593110234446c53cef87bc718227924021f20d2ef789c9dd961f022c41e",
+      "fingerprint": {
+        "file": "src/query/view-query.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:60c0f30a564a3ff90fff47ead103bdbeb575b0b94788e13da7020976e060ee51",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "'WhereRelationNegation'",
+          "gaps": [],
+          "mutator": "StringLiteral",
+          "position": {
+            "end": 33,
+            "line": 594,
+            "start": 10
+          },
+          "replacement": "\"\"",
+          "scope": null,
+          "tree": "src/query/view-query.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/view-query.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "ree30f593110234446c53cef87bc718227924021f20d2ef789c9dd961f022c41e",
+      "readable": {
+        "file": "src/query/view-query.ts",
+        "line": 595,
+        "mutator": "StringLiteral",
+        "replacement": "\"\"",
+        "source": "'WhereRelationNegation'"
+      },
+      "reason": "unproductive defensive branch: among 16275 recovered items there were 686 relations with a not, each with its operand. For example, the parser cuts s -> q where not to s -> q where. A test forcing an empty relation negation would have to bypass the parser",
+      "run": "likec4-mutator-mutation-20261231-113733-7211"
+    },
+    {
+      "date": "2026-12-31T12:04:53Z",
+      "digest": "sha256:c30089e4fd5503020559267064467293ffa472de018fd3a3a58e7423893a8033",
+      "fingerprint": {
+        "file": "src/query/view-query.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:60c0f30a564a3ff90fff47ead103bdbeb575b0b94788e13da7020976e060ee51",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "default:\n      return false;",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 20,
+            "line": 596,
+            "start": 5
+          },
+          "replacement": "default:",
+          "scope": null,
+          "tree": "src/query/view-query.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/view-query.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rc30089e4fd5503020559267064467293ffa472de018fd3a3a58e7423893a8033",
+      "readable": {
+        "file": "src/query/view-query.ts",
+        "line": 597,
+        "mutator": "ConditionalExpression",
+        "replacement": "default:",
+        "source": "default:\n      return false;"
+      },
+      "reason": "equivalent: the emptied default returns undefined instead of false, and every caller uses the result only as a condition",
+      "run": "likec4-mutator-mutation-20261231-113733-7211"
     },
     {
       "date": "2026-12-08T21:18:35Z",

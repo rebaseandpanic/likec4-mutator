@@ -454,6 +454,8 @@ Each public read of the library has a command (`serialize` aside); `get-element`
 
 A `get-*` command whose construct does not exist exits 1 with the reason on stderr (`View 'nope' not found`) and nothing on stdout. `get-specification` of a model without a specification succeeds (`--json` prints `null`), and so does an empty list. `list-views` prints an unnamed view's address `<file> #<occurrence>` in place of its id (`list-views-blocks` keeps `<unnamed>`); `get-view --view-address '{"file":"views.c4","occurrence":1}'` selects it and prints an `Address` line in that form instead of the `ID` line. An address past the end, or into a file that is not loaded, is not found (exit 1).
 
+`get-view`, `list-views` and `get-globals` succeed on a file where the parser recovered a rule without an operand, such as `include ->`: they print their usual summary, or the library result with `--json`, which reports the incomplete item ([Reading view rules](view-rules.md#reading-view-rules)).
+
 `list-computed-views` and `get-computed-view --id <id>` read the views LikeC4 generates for the selected project ([Generated views](views.md#generated-views)); the text output names each id, its type, title and provenance (`generated-index` or `implicit <fqn>`). A `get-computed-view` id that is not in the generated set is not found (exit 1, nothing on stdout); an authored view with that id does not decide it, since a bodyless declaration leaves the generated view in place ([Generated views](views.md#generated-views)). When LikeC4 cannot build the project's model, both print `Error: [generated-views-unavailable] <detail>` on stderr, nothing on stdout, and exit 1. Reads are not operations of `apply`.
 
 `get-element --source` prints the exact declaration slice followed by a LF.

@@ -687,7 +687,7 @@ export type ViewSelector = string | ViewAddress;
  * `LinkedTarget` shape), or a view id (`navigateTo`, `extends`).
  */
 export interface ViewReference<T = string> {
-  /** The reference as written, e.g. 'app.api' */
+  /** The reference as written, e.g. 'app.api'; empty when the parser recovered no reference (`include ->`) */
   text: string;
   /** The resolved target; `null` when the reference does not resolve (unknown or ambiguous name, wrong target type) */
   target: T | null;
@@ -854,7 +854,16 @@ export interface ViewWithProperties {
   multiple?: boolean;
 }
 
-/** One item of an include or exclude rule, in source order (a trailing comma adds no item). */
+/**
+ * One item of an include or exclude rule, in source order (a trailing comma
+ * adds no item).  On a file with syntax errors an item can be incomplete:
+ * - a relation without its element (`->`, `-> ->`) reads as `incoming` or
+ *   `inOut` whose element has an empty reference `text` and a `null` target;
+ * - a `not` without its operand is left out of `where`, as is a `not`, `and`
+ *   or `or` that keeps no operand; `where` is absent when nothing remains.
+ *
+ * `text` shows what is written.
+ */
 export interface ViewPredicateItem {
   /** The item's source text */
   text: string;

@@ -76,9 +76,9 @@ npx likec4-mutator validate --dir ./architecture
 
 Use an exact project ID for a scoped read or write. In TypeScript, open the directory with `LikeC4Workspace.fromDirectory` and call `workspace.bind('storefront')`. [Project configuration and SDK example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/library.md#project-configuration-files) · [CLI selection and overlay example](https://github.com/rebaseandpanic/likec4-mutator/blob/main/docs/guides/cli.md#project-selection)
 
-## What's new in 0.28.0
+## What's new in 0.28.1
 
-- Adding an import now fails if it would change the target of an existing reference. The error identifies the original reference, and the source files remain unchanged. [Import editing](docs/guides/model.md#imports)
+- View and global predicate reads handle incomplete rules such as `include ->`. Other rules remain visible, and edits to `where` on an incomplete item report a validation error. [Reading view rules](docs/guides/view-rules.md#reading-view-rules)
 
 ## Known coverage limits
 

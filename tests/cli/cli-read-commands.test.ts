@@ -15,7 +15,7 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildProgram } from '../../src/cli/program.js';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
 import { loadDirectory } from '../../src/cli/files.js';
@@ -520,5 +520,71 @@ describe('row 31: list-elements keeps its text', SLOW, () => {
     const result = await read(MINIMAL, ['list-elements', '--kind', 'nothing']);
     expect(result.code).toBe(0);
     expect(result.stdout).toBe('No elements found\n');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Items the parser recovers without an operand (lc4m-61, row 12)
+// ---------------------------------------------------------------------------
+
+describe('the read commands on items recovered without an operand (lc4m-61 row 12)', SLOW, () => {
+  const files = {
+    'm.c4': `specification {
+  element system
+  tag a
+}
+model {
+  s = system
+}
+global {
+  predicateGroup pg {
+    include * where (not) and tag is #a
+  }
+}
+views {
+  view v {
+    include *
+    include ->
+  }
+}
+`,
+  };
+  let dir: string;
+  beforeAll(() => {
+    dir = modelOf(files);
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it.each([
+    { args: ['get-view', '--id', 'v'], text: 'ID:    v\nType:  element\nFile:  m.c4:14\nRules: 2\n', call: (m: LikeC4Mutator) => m.getView('v') as unknown },
+    { args: ['list-views'], text: 'v  [element]  (m.c4)\n', call: (m: LikeC4Mutator) => m.listViews() as unknown },
+    { args: ['get-globals'], text: 'predicateGroup  pg  (m.c4:9)\n', call: (m: LikeC4Mutator) => m.getGlobals() as unknown },
+  ])('$args.0 prints its summary, and the library value with --json', async ({ args, text, call }) => {
+    const summary = await read(dir, args);
+    expect(summary).toEqual({ code: 0, stdout: text, stderr: '' });
+
+    const json = await read(dir, [...args, '--json']);
+    expect([json.code, json.stderr]).toEqual([0, '']);
+    const value = JSON.parse(json.stdout);
+    expect(value).toEqual(asJson(call(await mutatorOf(dir))));
+    if (args[0] === 'get-globals') {
+      expect(value.predicateGroups[0].predicates[0].items).toMatchObject([
+        { text: '* where (not) and tag is #a', expression: { type: 'wildcard' }, where: { and: [{ field: 'tag', operator: 'is', value: 'a' }] } },
+      ]);
+    } else {
+      const view = args[0] === 'get-view' ? value : value[0];
+      expect(view.rules[1].items).toMatchObject([
+        { text: '->', expression: { type: 'incoming', target: { type: 'element', ref: { text: '', target: null } } } },
+      ]);
+    }
+  });
+
+  it('get-view still refuses a malformed address and an unknown view', async () => {
+    const malformed = await read(dir, ['get-view', '--view-address', '{"file":"m.c4","occurrence":0}']);
+    expect([malformed.code, malformed.stdout]).toEqual([1, '']);
+    expect(malformed.stderr.startsWith('Error: --view-address.occurrence: '), malformed.stderr).toBe(true);
+    const unknown = await read(dir, ['get-view', '--id', 'nope']);
+    expect([unknown.code, unknown.stdout]).toEqual([1, '']);
+    expect(unknown.stderr).not.toBe('');
   });
 });

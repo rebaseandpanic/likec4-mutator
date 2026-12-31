@@ -437,3 +437,11 @@ it.each(['list-projects', 'get-project-config', 'list-elements', 'add-element', 
     expect(paths.filter(path => path === join(root, 'a/m.c4'))).toHaveLength(1);
   },
 );
+
+it('get-view of a rule recovered without an operand keeps the loader warning (lc4m-61 row 13)', async () => {
+  const damaged = 'views {\n  view overview {\n    include *\n    include ->\n  }\n}\n';
+  const result = await invoke(disk({ ...c, 'solo/m.c4': source + damaged }), view);
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.stdout).toBe('ID:    overview\nType:  element\nFile:  solo/m.c4:6\nRules: 2\n');
+  checkWarnings(result, solo);
+});

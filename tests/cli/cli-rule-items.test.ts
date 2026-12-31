@@ -732,3 +732,53 @@ describe('row 15: a batch of item writes', SLOW, () => {
     expectTransportRejection(outcome, TWO, 'mutations[1].address.item.text', mode);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Items the parser recovers without an operand (lc4m-61, row 14)
+// ---------------------------------------------------------------------------
+
+describe('a where patch of an item recovered without an operand (lc4m-61 row 14)', SLOW, () => {
+  const A = 'specification {\n  element e\n}\nmodel {\n  cloud = e\n}\n';
+  const ADD = { op: 'addElement', id: 'added', kind: 'e' };
+  const ADDED = A.replace('  cloud = e\n', '  cloud = e\n  added = e\n');
+  const address = { index: 0, item: { index: 0 } };
+
+  // Each patch would complete its item, the only damage of its file.
+  const CASES: Array<{ op: string; damaged: string; input: Record<string, unknown>; flags: string[]; patch: object }> = [
+    {
+      op: 'updateViewRuleItem',
+      damaged: 'views {\n  view v {\n    include * where not\n  }\n}\n',
+      input: { id: 'v' },
+      flags: ['--id', 'v'],
+      patch: { where: null },
+    },
+    {
+      op: 'updateGlobalRuleItem',
+      damaged: 'global {\n  predicateGroup pg {\n    include ->\n  }\n}\n',
+      input: { type: 'predicateGroup', name: 'pg' },
+      flags: ['--type', 'predicateGroup', '--name', 'pg'],
+      patch: { expression: '*', where: null },
+    },
+  ];
+
+  it.each(CASES.flatMap((c) => (['in-place', 'existing-output'] as const).map((mode) => ({ ...c, mode }))))(
+    '$op is refused by the command and in a batch, which writes nothing ($mode)',
+    async ({ op, damaged, input, flags, patch, mode }) => {
+      const files: Files = { 'a.c4': A, 'b.c4': damaged };
+      const command = { command: [kebab(op), ...flags, '--address', json(address), '--patch', json(patch)] };
+      expectTransportRejection(await runWrite(files, command, mode), files, '--patch.where', mode);
+
+      // The first operation alone is written, so the batch below had something to write.
+      const alone = await runWrite(files, { mutations: [ADD] }, mode);
+      expect([alone.code, alone.stderr]).toEqual([0, '']);
+      if (mode === 'in-place') expect(alone.files).toEqual({ ...files, 'a.c4': ADDED });
+      else {
+        expect(alone.files).toEqual(files);
+        expect(alone.output).toMatchObject({ 'a.c4': ADDED });
+      }
+
+      const batch = await runWrite(files, { mutations: [ADD, { op, ...input, address, patch }] }, mode);
+      expectTransportRejection(batch, files, 'mutations[1].patch.where', mode);
+    },
+  );
+});

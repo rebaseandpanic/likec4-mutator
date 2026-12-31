@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-31
+
+### Fixed
+
+- `getView`, `listViews` and `getGlobals`, and `get-view`, `list-views` and `get-globals` in the CLI, no longer fail with an internal `TypeError` on a rule the parser recovered without an operand. A relation without its element (`include ->`) reads with an empty reference `text` and a `null` `target`, a `not` without its operand is left out of `where`, and the other rules and views read as before. A `where` patch of such an item by `updateViewRuleItem` or `updateGlobalRuleItem`, which failed with the same internal error, is now refused with an `InvalidWriteError` on `patch.where` (`--patch.where` in the commands, `mutations[i].patch.where` in `apply`); as before, nothing is written. [Reading view rules](docs/guides/view-rules.md#reading-view-rules) (lc4m-61, lc4m-61.2.2.1, lc4m-61.2.2.2)
+
 ## [0.28.0] - 2026-12-31
 
 ### Fixed

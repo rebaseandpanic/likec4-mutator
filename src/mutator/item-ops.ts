@@ -9,6 +9,7 @@
  */
 import type { IncludeViewType, ParsedAstNode, ViewRuleKeyword } from '../parser/grammar.js';
 import type { ViewAstNode, ViewRuleEntry } from '../query/view-index.js';
+import { isIncompleteItem } from '../query/view-query.js';
 import type { ViewReferenceResolver } from '../query/view-resolver.js';
 import type { WorkspaceIndex } from '../query/workspace-index.js';
 import { addListItemEdit, listLayout, removeListItemEdit, separatedEdit } from './list-edits.js';
@@ -134,10 +135,12 @@ export function removeItemEdits(rule: ViewRuleEntry & { kind: ViewRuleKeyword },
  * its own range, the `where` and the `with` planned against the item's
  * current layout, in the contexts of the old and the final expression
  * class.  The final item is checked at its place by `checkRuleItemAt`.
+ * A `where` patch of an item the parser recovered without an operand
+ * (`isIncompleteItem`) is refused, whatever the patch would make of it.
  *
  * @returns the edits; none when the item reads the same after the patch
  * @throws {InvalidWriteError} on `<field>.index` / `<field>.text`,
- *   `patch.expression`, `patch.where.*`, `patch.with.*`
+ *   `patch.expression`, `patch.where`, `patch.where.*`, `patch.with.*`
  */
 export function updateItemEdits(rule: ViewRuleEntry & { kind: ViewRuleKeyword }, address: RulePartAddress, field: string, patch: RuleItemPatch, place: ItemPlace): ItemWrite {
   const item = itemAt(rule, address, field);
@@ -173,6 +176,12 @@ export function updateItemEdits(rule: ViewRuleEntry & { kind: ViewRuleKeyword },
 
   const withPlan = patch.with === undefined ? undefined : planWithPatch(item, patch.with, { fullText, oldClass, finalClass });
   const otherEdits = [...(expressionEdit ? [expressionEdit] : []), ...(withPlan?.edits ?? [])];
+  if (patch.where !== undefined && isIncompleteItem(item)) {
+    throw new InvalidWriteError(
+      'patch.where',
+      `the item ${JSON.stringify(item.$cstNode?.text ?? '')} is incomplete: a relation without its element or a not without its operand; replace the rule or correct the source text`,
+    );
+  }
   const wherePlan = patch.where === undefined
     ? undefined
     : planWherePatch(item, patch.where, { fullText, kind: rule.kind, type: place.type, resolver: place.resolver, itemEdits: otherEdits });

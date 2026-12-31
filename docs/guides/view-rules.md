@@ -20,6 +20,11 @@
   - `where` — the condition tree: `{ and: [...] }`, `{ or: [...] }`, `{ not }`, and leaves `{ field: 'tag' | 'kind' | 'metadata', participant?, key?, operator?, value? }` with the operator as written (`=`, `!=`, `is`, `is not`);
   - `with` — the properties of the `with { … }` block: `title`, `description`, `technology`, `notation`, `notes`, `navigateTo` (resolved to a view id), style fields as written, `multiple` of a relation.
 
+On a file with syntax errors the parser can recover an item without an operand. Such an incomplete item is reported at its position, and its `text` still shows what is written:
+
+- A relation without its element keeps its type, and the missing element is an `element` whose reference has an empty `text` and a `null` `target`. `include ->` reads as `{ type: 'incoming', target: { type: 'element', ref: { text: '', target: null } } }`, and `include -> ->` has the same element in `element` of an `inOut`. An empty `text` means that no reference was recovered; a written reference that does not resolve keeps its text. A recovered `where` or `with` is reported as for a complete item: `include -> where kind is calls with { title 'x' }` keeps both, `include -> where` has no `where`, and `include -> with` and `include -> with { }` read with `with: {}`.
+- A `not` without its operand is left out of `where`, and so is a `not`, `and` or `or` that keeps no operand: `* where (not) and tag is #a` reads with `where` `{ and: [{ field: 'tag', operator: 'is', value: 'a' }] }`. When nothing remains, as in `* where not`, the item has no `where`.
+
 References in rules resolve as LikeC4 scopes them inside the view: a name unique in the same document, the element of `view … of X` (and of an `extends` parent's `of`), qualified names; deployment views resolve deployment nodes and instances first (the `target` is then `{ deployment }`, or `{ model }` for an element).  Rules of a `views { style … }` block are not rules of its views.  Items LikeC4 ignores — a relation predicate or a `with` on a wildcard, kind or tag in a dynamic view's `include` — are reported as written.
 
 ## Writing rules
@@ -129,6 +134,8 @@ Parentheses are added only where the meaning needs them: around a `not` that get
 
 **Order of the checks.** The input form first — as `apply` checks the whole batch before it reads a file — so a malformed input is rejected on its own field even in a file that is not editable; then the view (`id`) or global definition (`type`, `name`); then whether its file is editable, rejected on `rule` (`name` for a global group) for an add and on `address` for an update or remove; only then the rule and item addresses, their `text` guards and the values. In a read-only file a well-formed input with a stale guard or a bad value is therefore rejected on the container field.
 
+A `where` patch of an incomplete item ([Reading view rules](#reading-view-rules)), `null` included, is refused on `patch.where`, also when `expression` would complete the item. Any check that refuses the call before the item's condition is read keeps its own error. Examples are the form of the input, the form of `expression`, a `with` field that does not apply to the expression, and an invalid value of a `with` field that applies: `{ where: null, with: { navigateTo: 'other color red' } }` on `include ->` is refused on `patch.with.navigateTo`. A name that does not exist and a `where` path that names no node are not reported for such an item. To change it, replace the whole rule with `replaceViewRule` (`updateGlobalRule` for a global group) or correct the source text. The replacement passes the usual checks of a written rule ([Writing rules](#writing-rules)), so `include missing` is refused on `rule.expression`, and the file must have no other syntax error after it.
+
 ```typescript
 // appView: include app.api, app.db
 mutator.addViewRuleItem('appView', { index: 0 }, 'app.cache with { color amber }', { before: { index: 1 } });
@@ -151,7 +158,7 @@ mutator.removeViewRuleItem('appView', { index: 0, item: { index: 0 } });
   - An empty patch (`patch`).
   - An expression that is not exactly one expression or that carries `where` / `with` (`patch.expression`).
   - The `where` forms:
-    - `patch.where` — a text that is not exactly one condition, or a shape that is none of the forms;
+    - `patch.where` — a text that is not exactly one condition, a shape that is none of the forms, or any `where` patch of an incomplete item, `null` included, unless an earlier check refuses it (see the order of the checks above);
     - `patch.where.at` — a path that names no node, a leaf patch of a node that is not a leaf, or removing the root or a `not`'s only operand;
     - `patch.where.replace` / `patch.where.add` — a text that is not one condition, or an undeclared name;
     - `patch.where.operator`, `patch.where.value`, `patch.where.position` — a value out of its form, or an undeclared name in a `value`.
@@ -199,7 +206,7 @@ mutator.removeViewRuleTarget('appView', { index: 1, target: { index: 2 } });
 
 `getGlobals()` returns the definitions of every `global { }` block in four lists — `predicateGroups`, `dynamicPredicateGroups`, `styles`, `styleGroups` — each in LikeC4 document order, then source order.  Each definition has its `name`, `file`, `sourceRange` and `declarationCount`:
 
-- `predicates` — of a predicate group (`include` / `exclude`) or a dynamic predicate group (`include`), as view rules with paths `[i]`;
+- `predicates` — of a predicate group (`include` / `exclude`) or a dynamic predicate group (`include`), as view rules with paths `[i]`; both kinds report incomplete items as view rules do ([Reading view rules](#reading-view-rules));
 - `targets`, `style`, `notation` — of a global style, as a view `style` rule;
 - `styles` — of a style group, its `style` rules with paths `[i]`.
 

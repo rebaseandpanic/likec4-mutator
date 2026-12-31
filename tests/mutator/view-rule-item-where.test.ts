@@ -12,9 +12,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LikeC4Mutator } from '../../src/mutator/mutator.js';
-import type { WherePatch } from '../../src/mutator/rule-specs.js';
+import type { RuleItemPatch, WherePatch } from '../../src/mutator/rule-specs.js';
 import { InvalidWriteError, ReferencedRemovalError } from '../../src/mutator/write-checks.js';
-import type { ViewWhereCondition } from '../../src/query/types.js';
+import type { ViewRuleInfo, ViewWhereCondition } from '../../src/query/types.js';
 import { expectValidLikeC4, linkedKindReferences } from '../helpers/likec4-model.js';
 
 const SLOW = { timeout: 120_000 };
@@ -505,5 +505,118 @@ describe('names written by a leaf value patch (row 22)', SLOW, () => {
     expectRemovalRejected(m, () => m.removeKind('relationship', 'sends'));
     m.renameKind('relationship', 'sends', 'posts');
     expect(m.serialize()).toEqual({ 'm.c4': at('s -> q where kind is posts')['m.c4']!.replace('  relationship sends\n', '  relationship posts\n') });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Items the parser recovers without an operand (lc4m-61, rows 9–11)
+// ---------------------------------------------------------------------------
+
+describe('a where patch of an item recovered without an operand (lc4m-61)', () => {
+  const HEAD = SOURCE.slice(0, SOURCE.indexOf('views {'));
+
+  interface Container {
+    name: string;
+    /** The file whose first rule holds only `item`, the one damage of the file; the second rule is complete. */
+    files: (item: string) => Files;
+    /** Patches the first item of the rule `rule`. */
+    patch: (m: LikeC4Mutator, rule: number, patch: RuleItemPatch) => unknown;
+    rules: (m: LikeC4Mutator) => ViewRuleInfo[];
+  }
+  const body = (item: string): string => `    include ${item}\n    include s where ${A}, q\n`;
+  const address = (index: number) => ({ index, item: { index: 0 } });
+  const VIEW: Container = {
+    name: 'a view',
+    files: (item) => ({ 'm.c4': `${HEAD}views {\n  view v {\n${body(item)}  }\n}\n` }),
+    patch: (m, rule, patch) => m.updateViewRuleItem('v', address(rule), patch),
+    rules: (m) => m.getView('v')!.rules,
+  };
+  const PREDICATE_GROUP: Container = {
+    name: 'a predicateGroup',
+    files: (item) => ({ 'm.c4': `${HEAD}global {\n  predicateGroup g {\n${body(item)}  }\n}\n` }),
+    patch: (m, rule, patch) => m.updateGlobalRuleItem('predicateGroup', 'g', address(rule), patch),
+    rules: (m) => m.getGlobals().predicateGroups[0]!.predicates,
+  };
+  const DYNAMIC_GROUP: Container = {
+    name: 'a dynamicPredicateGroup',
+    files: (item) => ({ 'm.c4': `${HEAD}global {\n  dynamicPredicateGroup g {\n${body(item)}  }\n}\n` }),
+    patch: (m, rule, patch) => m.updateGlobalRuleItem('dynamicPredicateGroup', 'g', address(rule), patch),
+    rules: (m) => m.getGlobals().dynamicPredicateGroups[0]!.predicates,
+  };
+
+  function expectRefused(m: LikeC4Mutator, container: Container, patch: RuleItemPatch, field: string): void {
+    const before = m.serialize();
+    let error: unknown;
+    try {
+      container.patch(m, 0, patch);
+    } catch (err) {
+      error = err;
+    }
+    const label = JSON.stringify(patch);
+    expect(error, label).toBeInstanceOf(InvalidWriteError);
+    expect((error as InvalidWriteError).field, label).toBe(field);
+    expect(m.serialize(), label).toEqual(before);
+  }
+
+  const INCOMPLETE = [
+    '->',
+    '-> ->',
+    "-> with { title 'x' }",
+    '-> where kind is calls',
+    "-> -> where kind is calls with { title 'x' }",
+    '* where not',
+    "* where not with { title 'x' }",
+    '* where not not',
+    `* where (not) and ${A}`,
+    `* where ((not) or ${A}) and ${B}`,
+  ];
+  const WHERE: WherePatch[] = [null, B, { at: [], replace: B }];
+  // `s` completes the item in every container: a dynamic group would refuse a relation on `patch.expression`.
+  const PATCHES: RuleItemPatch[] = WHERE.flatMap((where) => [{ where }, { expression: 's', where }]);
+
+  it.each([VIEW, PREDICATE_GROUP, DYNAMIC_GROUP].flatMap((container) => INCOMPLETE.map((item) => ({ name: container.name, item, container }))))(
+    'row 9: `$item` in $name is refused on patch.where; a complete item of the file is not',
+    ({ item, container }) => {
+      const m = LikeC4Mutator.fromFiles(container.files(item));
+      const read = container.rules(m);
+      expect(read.map((r) => r.items!.map((i) => i.text))).toEqual([[item], [`s where ${A}`, 'q']]);
+      for (const patch of PATCHES) expectRefused(m, container, patch, 'patch.where');
+      expect(container.patch(m, 1, { where: A })).toEqual({ changedFiles: [] });
+      expect(m.serialize()).toEqual(container.files(item));
+      expect(container.rules(m)).toEqual(read);
+    },
+  );
+
+  it.each([VIEW, PREDICATE_GROUP])('row 10: the refusal keeps its place among the checks of `->` in $name', (container) => {
+    const queue = { style: { shape: 'queue' } } as const;
+    const cases: Array<[RuleItemPatch, string]> = [
+      [{ where: { at: [-1], remove: true } }, 'patch.where.at'],
+      [{ expression: '* where kind is service', where: null }, 'patch.expression'],
+      [{ where: null, with: queue }, 'patch.with.style.shape'],
+      [{ where: null, with: { navigateTo: 'other color red' } }, 'patch.with.navigateTo'],
+      [{ expression: '*', where: null, with: queue }, 'patch.where'],
+      [{ where: { at: [0], remove: true } }, 'patch.where'],
+      [{ expression: 'missing', where: null }, 'patch.where'],
+    ];
+    const m = LikeC4Mutator.fromFiles(container.files('->'));
+    for (const [patch, field] of cases) expectRefused(m, container, patch, field);
+  });
+
+  it.each(
+    [VIEW, PREDICATE_GROUP].flatMap((container) =>
+      ([
+        ['->', { expression: '*' }, '*'],
+        ['* where (', { where: null }, '*'],
+        ['* where (', { where: B }, `* where ${B}`],
+        [`* where not and ${A}`, { where: null }, '*'],
+        [`* where not and ${A}`, { where: B }, `* where ${B}`],
+        ['-> nope', { where: null }, '-> nope'],
+        ['-> nope', { where: B }, `-> nope where ${B}`],
+      ] satisfies Array<[string, RuleItemPatch, string]>).map(([item, patch, after]) => ({ name: container.name, container, item, patch, after })),
+    ),
+  )('row 11: $patch on `$item` in $name gives `$after`', ({ container, item, patch, after }) => {
+    const m = LikeC4Mutator.fromFiles(container.files(item));
+    expect(container.patch(m, 0, patch)).toEqual({ changedFiles: after === item ? [] : ['m.c4'] });
+    expect(m.serialize()).toEqual(container.files(after));
   });
 });
