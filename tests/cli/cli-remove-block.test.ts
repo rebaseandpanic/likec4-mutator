@@ -60,3 +60,30 @@ describe('remove-block and apply (row 26)', () => {
     expect(bad.stderr).toContain('mutations[2].block');
   });
 });
+
+describe('remove-block and apply on a tag use with text between # and the name (lc4m-71 row 17)', () => {
+  it.each([
+    [
+      'a kind use and a gapped tag use',
+      { [file]: 'specification {\n  element box\n  tag old\n}\nmodel {\n  a = box {\n    # /* keep */ old\n  }\n}\n' },
+      { file, index: 0 },
+      ['m.c4:6:7', 'm.c4:7:5'],
+    ],
+    [
+      'a recovered use and its diagnostic',
+      { 's.c4': 'specification {\n  element s\n}\nspecification {\n  tag old\n}\n', [file]: 'model {\n  a = s {\n    # 1old\n  }\n}\n' },
+      { file: 's.c4', index: 1 },
+      ['m.c4:3:5', 'm.c4:3:7'],
+    ],
+  ] as Array<[string, Record<string, string>, { file: string; index: number }, string[]]>)('names both places: %s', async (_label, input, address, places) => {
+    const flags = ['--type', 'specification', '--block', JSON.stringify(address)];
+    const cli = await run(input, { command, flags, output: 'existing' });
+    const batch = await run(input, { mutations: [{ ...remove, type: 'specification', block: address }], output: 'existing' });
+    expect(cli.stderr).toContain('--block:');
+    expect(batch.stderr).toContain('mutations[0].block:');
+    for (const result of [cli, batch]) {
+      expect([result.code, result.stdout, result.files, result.output]).toEqual([1, '', input, { 'sentinel.txt': 'keep' }]);
+      expect(result.stderr.match(/[\w./-]+\.c4:\d+:\d+/g)).toEqual(places);
+    }
+  });
+});

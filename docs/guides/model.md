@@ -23,11 +23,11 @@ tree, visiting top-level block kinds in order of first appearance, then each
 kind's blocks in text order. For example, `model`, `deployment`, `model` yields
 the two model blocks' uses followed by the deployment uses.
 
-`LikeC4Mutator.fromFiles` uses that same icon order regardless of input order.
-It still rejects names that represent the same virtual path, including
-`app/a/a.c4` together with `app/a\a.c4`. Without a workspace project,
-`validateModel()` loads files in input order and can silently resolve a
-duplicate differently from the reads.
+With `LikeC4Mutator.fromFiles`, icon reads and `validateModel()` both resolve
+an icon to its first custom declaration regardless of input order, including
+when it has the same name as a built-in.
+`fromFiles` rejects names that represent the same virtual path, including
+`app/a/a.c4` together with `app/a\a.c4`.
 
 `removeLibraryIcon({ address })` removes an occurrence returned by `listLibraryIcons`. `removeLibraryIcon({ name, file? })` requires a unique matching custom declaration. It removes an empty library wrapper with its last icon and protects the bindings above. In the POSIX example, a use of the duplicated name blocks removal from `app/a/z.c4` and allows removal from `app/a\a.c4`. Both add and remove return `{ changedFiles }`.
 

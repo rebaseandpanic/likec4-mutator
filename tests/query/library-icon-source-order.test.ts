@@ -1,6 +1,10 @@
 import { sep } from 'node:path';
+import { isLikeC4Builtin } from '@likec4/language-server/likec4lib';
+import { AstUtils } from 'langium';
 import { expect, it } from 'vitest';
 import { LikeC4Mutator, LikeC4Workspace } from '../../src/index.js';
+import { loadFlatSources } from '../../src/validation/likec4-check.js';
+import { initializeValidationServices } from '../../src/validation/project-workspace.js';
 
 const literal = 'app/a\\a.c4';
 const configs = { 'app/likec4.config.json': '{name:"app"}' };
@@ -42,6 +46,36 @@ it.each([
   const files = pair(first, name, second);
   expectPair(LikeC4Mutator.fromFiles(files), first, name, second);
   expectPair(LikeC4Mutator.fromFiles(Object.fromEntries(Object.entries(files).reverse())), first, name, second);
+});
+
+it.each([
+  { name: 'tech:flat-order', order: 'natural', entries: ['m2.c4', 'm10.c4'] },
+  { name: 'tech:flat-order', order: 'reverse', entries: ['m10.c4', 'm2.c4'] },
+  { name: 'tech:postgresql', order: 'natural', entries: ['m2.c4', 'm10.c4'] },
+  { name: 'tech:postgresql', order: 'reverse', entries: ['m10.c4', 'm2.c4'] },
+])('flat validation links $name to the read winner with $order input order', async ({ name, entries }) => {
+  const sources: Record<string, string> = {
+    'm2.c4': declaration(name) + `specification { element service }\nmodel { less = service { icon ${name} } }`,
+    'm10.c4': declaration(name) + `model { greater = service { icon ${name} } }`,
+  };
+  const files = Object.fromEntries(entries.map(file => [file, sources[file]]));
+  expectPair(LikeC4Mutator.fromFiles(files), 'm2.c4', name, 'm10.c4');
+
+  const services = await initializeValidationServices();
+  const names = await loadFlatSources(services, files);
+  const links = services.shared.workspace.LangiumDocuments.userDocuments.flatMap(document =>
+    document.references.filter(reference => reference.$refText === name).map(reference => {
+      const target = reference.ref && AstUtils.getDocument(reference.ref);
+      return {
+        file: names.get(document.uri.toString()),
+        target: target && (isLikeC4Builtin(target) ? 'builtin' : names.get(target.uri.toString())),
+      };
+    }),
+  ).toArray();
+  expect(links).toEqual([
+    { file: 'm2.c4', target: 'm2.c4' },
+    { file: 'm10.c4', target: 'm2.c4' },
+  ]);
 });
 
 it('I04 preserves the walk order of interleaved model and deployment blocks', () => {

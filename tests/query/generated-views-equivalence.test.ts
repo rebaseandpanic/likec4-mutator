@@ -229,9 +229,19 @@ const FIXTURES: Fixture[] = [
     select: 'app',
     expected: 'failed',
   },
-  // The flat loader orders documents naturally per `/` segment: m9 before m10, a/b.c4 before a.c4.
+  // LikeC4 orders documents naturally per `/` segment: m9 before m10, a/b.c4 before a.c4.
   { name: 'flat colour order: m9 valid, m10 invalid', flat: { 'm10.c4': S + BAD_COLOUR, 'm9.c4': GOOD_COLOUR }, expected: 'failed' },
   { name: 'flat colour order: a/b.c4 invalid before a.c4 valid', flat: { 'a.c4': S + GOOD_COLOUR, 'a/b.c4': BAD_COLOUR }, expected: ['index'] },
+  {
+    name: 'flat colour order: tied paths keep the later valid declaration',
+    flat: { 'a9007199254740993.c4': BAD_COLOUR, 'a9007199254740992.c4': S + GOOD_COLOUR },
+    expected: ['index'],
+  },
+  {
+    name: 'flat colour order: tied paths keep the later invalid declaration',
+    flat: { 'a9007199254740992.c4': S + GOOD_COLOUR, 'a9007199254740993.c4': BAD_COLOUR },
+    expected: 'failed',
+  },
   { name: 'an import name at an unmodelled place is no unrecovered text', flat: { 'a.c4': "import ghost from 'provider'\n" + S }, expected: ['index'], negatives: ['ghost'] },
   { name: 'a child of an element of an undeclared kind named tags, impl', ...implicit(SP + 'model {\n  app = system\n  tags = undeclared {\n    x = system\n  }\n}\n'), expected: ['index', '__app'], negatives: ['__tags_x'] },
   { name: 'an element and a deployment node the parser left without a kind', flat: { 'a.c4': DSP + 'model {\n  app =\n}\ndeployment {\n  n =\n}\n' }, expected: ['index'] },

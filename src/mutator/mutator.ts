@@ -3007,9 +3007,11 @@ export class LikeC4Mutator {
 
   /**
    * Rename the tag `name` to `newName` (both without `#`; lc4m-15.30 US-7):
-   * the declaration and every tag reference (`#name`) in every file.  The
-   * tag's color block is kept; `#name` inside string and markdown values is
-   * untouched.  Each changed file is written once.
+   * the declaration and every tag reference (`#name`) in every file.  Only
+   * the name token of a reference changes: spaces, line breaks and comments
+   * between its `#` and the name stay.  The tag's color block is kept;
+   * `#name` inside string and markdown values is untouched.  Each changed
+   * file is written once.
    *
    * Rejected, with nothing changed (`InvalidWriteError`): on `name`, no
    * such tag is declared, it is declared more than once (D94), or a
@@ -3057,7 +3059,9 @@ export class LikeC4Mutator {
    * Rejected, with nothing changed: `InvalidWriteError` on `name` when no
    * such tag is declared or it is declared more than once (D94);
    * {@link ReferencedRemovalError} on `name` while the tag is used, listing
-   * its uses as {@link removeKind} does.
+   * its uses as {@link removeKind} does.  A use counts by its name token,
+   * which spaces, line breaks and comments may part from its `#`; its
+   * position is the `#`.
    */
   removeTag(name: string): SpecificationWriteResult {
     const declaration = this.soleDeclaration('tag', name);
@@ -3162,8 +3166,7 @@ export class LikeC4Mutator {
     if (!nameCst) throw new Error('Internal error: a kind or tag declaration without a name position');
     const edits = new Map<string, TextEdit[]>([[declaration.file, [{ offset: nameCst.offset, end: nameCst.end, newText: newName }]]]);
     for (const place of places) {
-      const offset = place.text.startsWith('#') ? place.offset + 1 : place.offset;
-      edits.set(place.file, [...(edits.get(place.file) ?? []), { offset, end: place.end, newText: newName }]);
+      edits.set(place.file, [...(edits.get(place.file) ?? []), { offset: place.nameOffset, end: place.end, newText: newName }]);
     }
     return this.writeSpecification(edits, 'newName');
   }

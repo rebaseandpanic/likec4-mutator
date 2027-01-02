@@ -428,6 +428,13 @@ interface ValidationRecord {
 - The sources are copied when the method is called: mutations made while the check runs do not change its result, and concurrent calls, on one instance or on several, are independent.
 - The promise rejects when the check cannot run (LikeC4's services cannot be built); that is not a record.
 
+For a mutator created with `LikeC4Mutator.fromFiles(files)`, semantic validation
+resolves a library icon to its first custom declaration when one exists, as
+the [library icon reads](model.md#library-icons) do. Custom declarations follow
+LikeC4's hierarchical natural file order (`m2.c4` before `m10.c4`) and text
+order within a file. Only `/` separates path segments, and code units break
+ties between source keys. Built-in icons supply names without a custom declaration.
+
 `workspace.validateModel()` checks every project, including `default`. Use
 `workspace.validateModel({ project: 'default' })` to check only that exact project.
 A mutator bound with `workspace.bind(...)` checks its selected project's current

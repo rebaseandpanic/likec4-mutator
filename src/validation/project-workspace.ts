@@ -1,4 +1,4 @@
-import { URI, UriUtils, stream, type LangiumDocument } from 'langium';
+import { URI, UriUtils, stream, type IndexManager, type LangiumDocument } from 'langium';
 import { createIsolatedServices } from '../parser/services.js';
 import { compareSourceOrder } from '../workspace/paths.js';
 import type { WorkspaceProject } from '../workspace/workspace.js';
@@ -55,14 +55,20 @@ export async function buildProjectWorkspace(sources: Readonly<Record<string, str
     }
   }
 
-  const allElements = IndexManager.allElements.bind(IndexManager);
-  IndexManager.allElements = (type, uris) => {
+  orderLibraryIconScope(IndexManager, uri => contributions.get(uri)?.file);
+  await DocumentBuilder.build(documents, { validation: true });
+  return { services, documents, contributions, ids };
+}
+
+/** Order authored icon declarations before built-ins and collapse copies of shared declarations. */
+export function orderLibraryIconScope(index: IndexManager, sourceFile: (uri: string) => string | undefined): void {
+  const allElements = index.allElements.bind(index);
+  index.allElements = (type, uris) => {
     const descriptions = allElements(type, uris);
     if (type !== 'LibIcon') return descriptions;
-    // The native workspace loads physical sources in caller path order, then the built-in library.
     const icons = descriptions.map(description => ({
       description,
-      file: contributions.get(description.documentUri.toString())?.file,
+      file: sourceFile(description.documentUri.toString()),
     })).toArray().sort((a, b) => {
       if (a.file === undefined) return b.file === undefined ? 0 : 1;
       if (b.file === undefined) return -1;
@@ -72,9 +78,6 @@ export async function buildProjectWorkspace(sources: Readonly<Record<string, str
       .distinct(({ description, file }) => file === undefined ? description : JSON.stringify([file, description.path]))
       .map(({ description }) => description);
   };
-
-  await DocumentBuilder.build(documents, { validation: true });
-  return { services, documents, contributions, ids };
 }
 
 type ProjectRegistry = Awaited<ReturnType<typeof initializeValidationServices>>['shared']['workspace']['ProjectsManager'];

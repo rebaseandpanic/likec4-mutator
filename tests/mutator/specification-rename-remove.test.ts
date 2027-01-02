@@ -163,6 +163,10 @@ interface PlaceCase {
   model?: (n: string) => string;
   deployment?: (n: string) => string;
   views?: (n: string) => string;
+  /** A definition of a `global` block */
+  global?: (n: string) => string;
+  /** The global definition the place lies in */
+  definition?: NonNullable<RemovalReference['global']>;
 }
 
 const view = (body: string): string => `  view v {\n${body}  }\n`;
@@ -317,8 +321,8 @@ const PLACES: PlaceCase[] = [
   { label: 'where kind !==, element kind', type: 'element', role: 'where-kind:predicate', negated: true, view: 'v', views: (n) => elementView(`include * where kind !== ${n}`) },
 ];
 
-/** The written form of the name `name` of type `type` at a place: `#name` for a tag. */
-const written = (type: NameType, name: string): string => (type === 'tag' ? `#${name}` : name);
+/** The written form of the name `name` of type `type` at a place: `#name` for a tag, with `gap` after the `#`. */
+const written = (type: NameType, name: string, gap = ''): string => (type === 'tag' ? `#${gap}${name}` : name);
 
 /** The declaration of `name` for `type` in a specification. */
 const declaration = (type: NameType, name: string): string => (type === 'tag' ? `tag ${name}` : `${type} ${name}`);
@@ -327,10 +331,11 @@ const declaration = (type: NameType, name: string): string => (type === 'tag' ? 
  * The workspace of `place` with the name `name`: the declaration in
  * `spec.c4`, the place in `model.c4`.  With `use`, the model also uses the
  * name outside the place (an element, node, relationship or tagged element),
- * so the computed model reports it.
+ * so the computed model reports it.  `gap` separates a tag's name from its
+ * `#` at the place only.
  */
-function workspace(place: PlaceCase, name: string, use: boolean): Files {
-  const n = written(place.type, name);
+function workspace(place: PlaceCase, name: string, use: boolean, gap = ''): Files {
+  const n = written(place.type, name, gap);
   const uses: Partial<Record<NameType, { model?: string; deployment?: string }>> = use
     ? {
         element: { model: `  d = ${name} 'D'\n` },
@@ -346,7 +351,7 @@ function workspace(place: PlaceCase, name: string, use: boolean): Files {
     'model.c4':
       `model {\n  a = sys 'A'\n  b = sys 'B'\n  a -[uses]-> b 'calls'\n${uses[place.type]?.model ?? ''}${place.model?.(n) ?? ''}}\n` +
       `deployment {\n  env prod {\n    ia = instanceOf a\n    ib = instanceOf b\n  }\n${uses[place.type]?.deployment ?? ''}${place.deployment?.(n) ?? ''}}\n` +
-      `views {\n${place.views?.(n) ?? ''}}\n`,
+      `views {\n${place.views?.(n) ?? ''}}\n${place.global ? `global {\n${place.global(n)}}\n` : ''}`,
   };
 }
 
@@ -999,5 +1004,409 @@ describe('an edit the file would not parse after (row 126)', () => {
     // P: the loaded file does not parse.
     expect(m.validate().length).toBeGreaterThan(0);
     expectRejected(m, () => write(m), field);
+  });
+});
+
+// ----- tag uses with text between `#` and the name (lc4m-71) -----------------
+
+/** The gap of the place tests: a comment that holds `#old`, a line break, a line comment and indentation. */
+const GAP = ' /* #old */\n// keep old\n    ';
+
+/** The forms of a tag predicate: its construct, the positive form first, then the negated ones. */
+const TAG_PREDICATES: Array<{ label: string; role: string; forms: Array<[string, (n: string) => string]> }> = [
+  {
+    label: 'element.tag',
+    role: 'element.tag:predicate',
+    forms: [
+      ['=', (n) => `element.tag = ${n}`],
+      ['!=', (n) => `element.tag != ${n}`],
+      ['!==', (n) => `element.tag !== ${n}`],
+    ],
+  },
+  ...([
+    ['where tag of an element', 'where-tag:predicate', '*', 'tag'],
+    ['where tag of a relation', 'relation-where-tag:predicate', '* -> *', 'tag'],
+    ['where source.tag', 'participant-tag:predicate', '* -> *', 'source.tag'],
+    ['where target.tag', 'participant-tag:predicate', '* -> *', 'target.tag'],
+  ] as const).map(([label, role, subject, operand]) => ({
+    label,
+    role,
+    forms: [
+      ['is', (n) => `${subject} where ${operand} is ${n}`],
+      ['is not', (n) => `${subject} where ${operand} is not ${n}`],
+      ['!==', (n) => `${subject} where ${operand} !== ${n}`],
+      ['not (… is …)', (n) => `${subject} where not (${operand} is ${n})`],
+    ] as Array<[string, (n: string) => string]>,
+  })),
+];
+
+/** A context of a predicate: `views` or `global` writes the rule into its block. */
+interface PredicateContext extends Pick<PlaceCase, 'view' | 'definition'> {
+  name: string;
+  views?: (rule: string) => string;
+  global?: (rule: string) => string;
+}
+
+const ELEMENT_VIEW: PredicateContext = { name: 'an element view', view: 'v', views: (rule) => view(`    include *\n    ${rule}\n`) };
+const CONTEXTS_WITH_EXCLUDE: PredicateContext[] = [
+  { name: 'a group', view: 'v', views: (rule) => view(`    group 'G' {\n      include *\n      ${rule}\n    }\n`) },
+  { name: 'a deployment view', view: 'dv', views: (rule) => `  deployment view dv {\n    include prod\n    ${rule}\n  }\n` },
+  {
+    name: 'a global predicateGroup',
+    definition: { type: 'predicateGroup', name: 'g' },
+    global: (rule) => `  predicateGroup g {\n    include *\n    ${rule}\n  }\n`,
+  },
+];
+const CONTEXTS_WITHOUT_EXCLUDE: PredicateContext[] = [
+  { name: 'a dynamic view', view: 'dv', views: (rule) => `  dynamic view dv {\n    ${rule}\n    a -> b\n  }\n` },
+  {
+    name: 'a global dynamicPredicateGroup',
+    definition: { type: 'dynamicPredicateGroup', name: 'g' },
+    global: (rule) => `  dynamicPredicateGroup g {\n    include *\n    ${rule}\n  }\n`,
+  },
+];
+
+const STYLE_BODY = '{\n      color red\n    }';
+
+/** Every tag place of the specification guide, with each owner, view type, direction and negated form. */
+const TAG_PLACES: PlaceCase[] = [
+  ...PLACES.filter((place) => place.type === 'tag' && /^(tags:|element\.tag:(style|rank)-target$)/.test(place.role)),
+  // tags lists of the owners `PLACES` leaves out
+  ...([
+    { label: 'relationship tags in the header', role: 'tags:relationship', model: (n) => `  b -> a 'tagged' ${n}\n` },
+    { label: 'deployment relationship tags in the header', role: 'tags:deployment-relationship', deployment: (n) => `  prod.ib -> prod.ia 'back' ${n}\n` },
+    { label: 'dynamic view tags', role: 'tags:view', view: 'dv', views: (n) => `  dynamic view dv {\n    ${n}\n    a -> b\n  }\n` },
+    { label: 'deployment view tags', role: 'tags:view', view: 'dv', views: (n) => `  deployment view dv {\n    ${n}\n    include prod\n  }\n` },
+    { label: 'extend relationship tags', role: 'tags:extend', model: (n) => `  extend a -[uses]-> b 'calls' {\n    ${n}\n  }\n` },
+    { label: 'extend deployment node tags', role: 'tags:extend', deployment: (n) => `  extend prod {\n    ${n}\n  }\n` },
+    { label: 'relationship kind default tags', role: 'tags:kind-default', spec: (n) => `  relationship tagged {\n    ${n}\n  }\n` },
+    { label: 'deployment node kind default tags', role: 'tags:kind-default', spec: (n) => `  deploymentNode tagged {\n    ${n}\n  }\n` },
+  ] as Array<Omit<PlaceCase, 'type' | 'negated'>>).map((place): PlaceCase => ({ ...place, type: 'tag', negated: false })),
+  // predicates: every form in both directions in an element view, a positive and a negated form elsewhere
+  ...TAG_PREDICATES.flatMap(({ label, role, forms }): PlaceCase[] => {
+    const at = ({ name, views, global, ...context }: PredicateContext, direction: 'include' | 'exclude', index: number): PlaceCase => {
+      const [form, expression] = forms[index]!;
+      return {
+        ...context,
+        label: `${label} ${form} in an ${direction} of ${name}`,
+        type: 'tag',
+        role,
+        negated: index > 0,
+        ...(views && { views: (n) => views(`${direction} ${expression(n)}`) }),
+        ...(global && { global: (n) => global(`${direction} ${expression(n)}`) }),
+      };
+    };
+    return [
+      ...forms.flatMap((_, index) => [at(ELEMENT_VIEW, 'include', index), at(ELEMENT_VIEW, 'exclude', index)]),
+      ...CONTEXTS_WITH_EXCLUDE.flatMap((context) => [at(context, 'include', 0), at(context, 'exclude', 1)]),
+      ...CONTEXTS_WITHOUT_EXCLUDE.flatMap((context) => [at(context, 'include', 0), at(context, 'include', 1)]),
+    ];
+  }),
+  // style and rank targets `PLACES` leaves out
+  ...([
+    { label: 'style target in an element view', negated: false, view: 'v', views: (n) => view(`    include *\n    style element.tag = ${n} ${STYLE_BODY}\n`) },
+    { label: 'style target !== in an element view', negated: true, view: 'v', views: (n) => view(`    include *\n    style element.tag !== ${n} ${STYLE_BODY}\n`) },
+    { label: 'style target in a dynamic view', negated: false, view: 'dv', views: (n) => `  dynamic view dv {\n    a -> b\n    style element.tag = ${n} ${STYLE_BODY}\n  }\n` },
+    { label: 'style target in a deployment view', negated: false, view: 'dv', views: (n) => `  deployment view dv {\n    include prod\n    style element.tag = ${n} ${STYLE_BODY}\n  }\n` },
+    { label: 'target of a global style', negated: false, definition: { type: 'style', name: 'g' }, global: (n) => `  style g element.tag = ${n} {\n    color red\n  }\n` },
+    { label: 'target in a global styleGroup', negated: false, definition: { type: 'styleGroup', name: 'g' }, global: (n) => `  styleGroup g {\n    style element.tag = ${n} ${STYLE_BODY}\n  }\n` },
+  ] as Array<Omit<PlaceCase, 'type' | 'role'>>).map((place): PlaceCase => ({ ...place, type: 'tag', role: 'element.tag:style-target' })),
+  {
+    label: 'element.tag !== as a rank target',
+    type: 'tag',
+    role: 'element.tag:rank-target',
+    negated: true,
+    view: 'v',
+    views: (n) => view(`    include *\n    rank same {\n      element.tag !== ${n}\n    }\n`),
+  },
+];
+
+/** The file and offset of the one `needle` in `files`. */
+function only(files: Files, needle: string): { file: string; offset: number } {
+  const found = Object.entries(files).flatMap(([file, text]) => (text.includes(needle) ? [{ file, offset: text.indexOf(needle), last: text.lastIndexOf(needle) }] : []));
+  if (found.length !== 1 || found[0]!.offset !== found[0]!.last) throw new Error(`test input: '${needle}' is not written exactly once`);
+  return { file: found[0]!.file, offset: found[0]!.offset };
+}
+
+/** LikeC4's reference at the exact position of the gapped `#` of `files`. */
+async function linkedAtGap(files: Files): Promise<{ role: string; target: string | null; negated: boolean } | undefined> {
+  const { file, offset } = only(files, `#${GAP}`);
+  const linked = (await linkedKindReferences(files)).find((r) => r.file === file && r.offset === offset);
+  return linked && { role: `${linked.place.construct}:${linked.place.context}`, target: linked.target, negated: linked.negated };
+}
+
+describe('renameTag at every tag place with a gap (lc4m-71 row 2)', SLOW, () => {
+  it.each(TAG_PLACES.map((place) => [place.label, place] as const))('%s', async (_label, place) => {
+    const before = workspace(place, 'old', true, GAP);
+    // P: the input is valid and LikeC4 links the gapped use, at its place, to `old`.
+    await expectValidLikeC4(before);
+    expect(await linkedAtGap(before)).toEqual({ role: place.role, target: 'old', negated: place.negated });
+
+    const m = LikeC4Mutator.fromFiles(before);
+    m.renameTag('old', 'fresh');
+    const after = m.serialize();
+    expect(after).toEqual(workspace(place, 'fresh', true, GAP));
+    await expectValidLikeC4(after);
+    expect(await linkedAtGap(after)).toEqual({ role: place.role, target: 'fresh', negated: place.negated });
+  });
+});
+
+describe('removeTag and removeBlock with a gapped use at every tag place (lc4m-71 row 3)', SLOW, () => {
+  /** The kinds the model uses, in a block of their own. */
+  const KINDS = 'specification {\n  element sys\n  deploymentNode env\n  relationship uses\n  tag base\n}\n';
+  /** The workspace of `place` where the second specification block holds only the tag and, for a kind default, its unused kind. */
+  const apart = (place: PlaceCase, gap = ''): Files => ({
+    ...workspace(place, 'old', false, gap),
+    'spec.c4': `${KINDS}specification {\n  tag old\n${place.spec?.(written('tag', 'old', gap)) ?? ''}}\n`,
+  });
+
+  it.each(TAG_PLACES.map((place) => [place.label, place] as const))('%s', (_label, place) => {
+    const gapped = apart(place, GAP);
+    const { file, offset } = only(gapped, `#${GAP}`);
+    const record: RemovalReference = {
+      file,
+      line: gapped[file]!.slice(0, offset).split('\n').length,
+      column: column(gapped[file]!, offset),
+      role: place.role as RemovalReference['role'],
+      cascadable: false,
+      ...(place.view !== undefined && { view: place.view }),
+      ...(place.definition && { global: place.definition }),
+    };
+    for (const files of [gapped, apart(place)]) {
+      const m = LikeC4Mutator.fromFiles(files);
+      expect(expectReferencedRemoval(m, () => m.removeTag('old'), 'name').references).toEqual([record]);
+      const removeBlock = (): unknown => m.removeBlock('specification', { file: 'spec.c4', index: 1 });
+      if (place.role === 'tags:kind-default') {
+        // The only use lies inside the removed block.
+        removeBlock();
+        expect(m.serialize()).toEqual({ ...files, 'spec.c4': KINDS });
+      } else {
+        expect(expectReferencedRemoval(m, removeBlock, 'block').references).toEqual([record]);
+      }
+    }
+  });
+});
+
+describe('each form of the gap (lc4m-71 row 4)', SLOW, () => {
+  const GAPS: Array<[string, string]> = [
+    ['a space', ' '],
+    ['a tab', '\t'],
+    ['a line break', '\n'],
+    ['a CRLF line break', '\r\n'],
+    ['a block comment', '/* keep */'],
+    ['a block comment between spaces', ' /* keep */ '],
+    ['a line comment', ' // keep\n'],
+    ['two comments and line breaks', ' /* one */\n    // two\n    '],
+    ['a comment with the name', ' /* #old old */ '],
+  ];
+  const list = (gap: string, name: string): Files => ({
+    'spec.c4': `specification {\n  element sys\n}\nspecification {\n  tag ${name}\n}\n`,
+    'model.c4': `model {\n  a = sys 'A' {\n    #${gap}${name}\n  }\n}\n`,
+  });
+  const condition = (gap: string, name: string): Files => ({
+    'spec.c4': `specification {\n  element sys\n  tag ${name}\n}\n`,
+    'model.c4': `model {\n  a = sys 'A'\n}\nviews {\n  view v {\n    include * where tag is #${gap}${name}\n  }\n}\n`,
+  });
+  const listUse: RemovalReference = { file: 'model.c4', line: 3, column: 5, role: 'tags:element', cascadable: false };
+  const conditionUse: RemovalReference = { file: 'model.c4', line: 6, column: 28, role: 'where-tag:predicate', cascadable: false, view: 'v' };
+
+  it.each(GAPS)('%s: the rename keeps it and the removal lists the use at its #', (_label, gap) => {
+    for (const [files, use] of [[list, listUse], [condition, conditionUse]] as const) {
+      const m = LikeC4Mutator.fromFiles(files(gap, 'old'));
+      expect(expectReferencedRemoval(m, () => m.removeTag('old'), 'name').references).toEqual([use]);
+      m.renameTag('old', 'fresh');
+      expect(m.serialize()).toEqual(files(gap, 'fresh'));
+    }
+  });
+
+  it.each([['no gap', ''], ...GAPS])('%s: the block that declares the tag is not removed', (_label, gap) => {
+    const m = LikeC4Mutator.fromFiles(list(gap, 'old'));
+    const error = expectReferencedRemoval(m, () => m.removeBlock('specification', { file: 'spec.c4', index: 1 }), 'block');
+    expect(error.references).toEqual([listUse]);
+  });
+});
+
+describe('a gapped tag beside other tags (lc4m-71 row 5)', SLOW, () => {
+  const before: Files = {
+    'spec.c4':
+      "specification {\n  element sys\n  tag old\n  tag other\n}\nmodel {\n  a = sys 'A' {\n    # /* keep */ old, #other, #old\n  }\n}\n",
+    'model.c4':
+      "model {\n  b = sys 'B' {\n    # /* old */ other #old /* old tail */, #\n      old\n  }\n  c = sys 'C' {\n    #\n    third\n  }\n" +
+      "  d = sys 'D' {\n    # /* old */ fresh\n  }\n  e = sys 'E' {\n    #old\n  }\n}\n",
+  };
+  const targets = async (files: Files): Promise<Array<[string, string | null]>> =>
+    (await linkedKindReferences(files)).filter((r) => r.kindType === 'tag').map((r) => [r.file, r.target]);
+
+  it('renames every use of the tag in both files and leaves the other and the undeclared tags', async () => {
+    // P: LikeC4 resolves neither `third` nor `fresh` before the rename.
+    expect(await targets(before)).toEqual([
+      ['spec.c4', 'old'], ['spec.c4', 'other'], ['spec.c4', 'old'],
+      ['model.c4', 'other'], ['model.c4', 'old'], ['model.c4', 'old'], ['model.c4', null], ['model.c4', null], ['model.c4', 'old'],
+    ]);
+    const m = LikeC4Mutator.fromFiles(before);
+    const { changedFiles } = m.renameTag('old', 'fresh');
+    expect([...changedFiles].sort()).toEqual(['model.c4', 'spec.c4']);
+    const after = m.serialize();
+    expect(after).toEqual({
+      'spec.c4':
+        "specification {\n  element sys\n  tag fresh\n  tag other\n}\nmodel {\n  a = sys 'A' {\n    # /* keep */ fresh, #other, #fresh\n  }\n}\n",
+      'model.c4':
+        "model {\n  b = sys 'B' {\n    # /* old */ other #fresh /* old tail */, #\n      fresh\n  }\n  c = sys 'C' {\n    #\n    third\n  }\n" +
+        "  d = sys 'D' {\n    # /* old */ fresh\n  }\n  e = sys 'E' {\n    #fresh\n  }\n}\n",
+    });
+    expect(await targets(after)).toEqual([
+      ['spec.c4', 'fresh'], ['spec.c4', 'other'], ['spec.c4', 'fresh'],
+      ['model.c4', 'other'], ['model.c4', 'fresh'], ['model.c4', 'fresh'], ['model.c4', null], ['model.c4', 'fresh'], ['model.c4', 'fresh'],
+    ]);
+  });
+});
+
+describe('a gapped use in a file the project may not edit (lc4m-71 row 6)', () => {
+  it('refuses the rename on newName and the removal on name', async () => {
+    const files: Files = {
+      'app/m.c4': 'specification {\n  element service\n  tag old\n}\nmodel {\n  app = service\n}\n',
+      'shared/s.c4': 'views {\n  view v of app {\n    # /* keep */ old\n    include *\n  }\n}\n',
+    };
+    const workspace = await LikeC4Workspace.fromFiles({
+      rootName: 'workspace', files, configs: { 'app/.likec4rc': '{name:"app",include:{paths:["../shared"]}}' },
+    });
+    const m = workspace.bind('app');
+    expectRejected(m, () => m.renameTag('old', 'fresh'), 'newName');
+    expect(expectReferencedRemoval(m, () => m.removeTag('old'), 'name').references).toEqual([
+      { file: 'shared/s.c4', line: 3, column: 5, role: 'tags:view', cascadable: false, view: 'v' },
+    ]);
+  });
+});
+
+describe('the order of gapped and plain uses a removal lists (lc4m-71 row 7)', () => {
+  it('lists each use once, in LikeC4 document order, then by position', () => {
+    // Loaded as views10, views2: LikeC4 orders views2 first.
+    const files: Files = {
+      'views10.c4': 'views {\n  view a {\n    #\n      old, #old\n    include *\n  }\n}\n',
+      'views2.c4':
+        'global {\n  predicateGroup g {\n    include * where tag is # /* keep */ old\n  }\n}\n' +
+        'views {\n  view b {\n    #old\n    include element.tag = #\n      old\n  }\n}\n',
+      'spec.c4': 'specification {\n  element sys\n  tag old\n}\nmodel {\n  x = sys\n}\n',
+    };
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(expectReferencedRemoval(m, () => m.removeTag('old'), 'name').references).toEqual([
+      { file: 'views2.c4', line: 3, column: 28, role: 'where-tag:predicate', cascadable: false, global: { type: 'predicateGroup', name: 'g' } },
+      { file: 'views2.c4', line: 8, column: 5, role: 'tags:view', cascadable: false, view: 'b' },
+      { file: 'views2.c4', line: 9, column: 27, role: 'element.tag:predicate', cascadable: false, view: 'b' },
+      { file: 'views10.c4', line: 3, column: 5, role: 'tags:view', cascadable: false, view: 'a' },
+      { file: 'views10.c4', line: 4, column: 12, role: 'tags:view', cascadable: false, view: 'a' },
+    ]);
+  });
+});
+
+describe('a gapped use of a tag without one declaration (lc4m-71 row 8)', () => {
+  it.each([
+    ['undeclared', ''],
+    ['declared twice', '  tag old\n  tag old\n'],
+  ])('%s: the rename and the removal are refused on name', (_label, tags) => {
+    const m = LikeC4Mutator.fromFiles({
+      'spec.c4': `specification {\n  element sys\n${tags}}\n`,
+      'model.c4': "model {\n  a = sys 'A' {\n    # /* keep */ old\n  }\n}\n",
+    });
+    for (const write of [() => m.renameTag('old', 'fresh'), () => m.removeTag('old')]) {
+      expect(expectRejected(m, write, 'name')).not.toBeInstanceOf(ReferencedRemovalError);
+    }
+  });
+});
+
+describe('a comment in the gap names no tag (lc4m-71 row 9)', () => {
+  const MODEL = "model {\n  a = sys 'A' {\n    # /* #old */ keep\n  }\n}\n";
+  const APART: Files = {
+    'spec.c4': 'specification {\n  element sys\n  tag keep\n}\nspecification {\n  tag old\n}\n',
+    'model.c4': MODEL,
+  };
+
+  it.each([
+    ['renameTag', (m: LikeC4Mutator) => m.renameTag('old', 'fresh'), 'specification {\n  tag fresh\n}\n'],
+    ['removeTag', (m: LikeC4Mutator) => m.removeTag('old'), 'specification {\n}\n'],
+    ['removeBlock', (m: LikeC4Mutator) => m.removeBlock('specification', { file: 'spec.c4', index: 1 }), ''],
+  ] as const)('%s of the tag in the comment changes only its declaration', (_label, write, block) => {
+    const m = LikeC4Mutator.fromFiles(APART);
+    write(m);
+    expect(m.serialize()).toEqual({ 'spec.c4': `specification {\n  element sys\n  tag keep\n}\n${block}`, 'model.c4': MODEL });
+  });
+
+  it('removeBlock lists the use of the tag the token names', () => {
+    const m = LikeC4Mutator.fromFiles({
+      'spec.c4': 'specification {\n  element sys\n}\nspecification {\n  tag old\n  tag keep\n}\n',
+      'model.c4': MODEL,
+    });
+    const error = expectReferencedRemoval(m, () => m.removeBlock('specification', { file: 'spec.c4', index: 1 }), 'block');
+    expect(error.references).toEqual([{ file: 'model.c4', line: 3, column: 5, role: 'tags:element', cascadable: false }]);
+  });
+});
+
+describe('kinds beside a gapped tag of the same name (lc4m-71 row 10)', () => {
+  const files = (kind: string, relationship: string, spare = '  element spare\n'): Files => ({
+    'spec.c4': `specification {\n  element sys\n  element ${kind}\n${spare}  relationship ${relationship}\n  tag old\n}\n`,
+    'model.c4':
+      `model {\n  a = ${kind} 'A' {\n    # /* old */ old\n  }\n  b = sys 'B'\n  a .${relationship} b 'dotted'\n}\n` +
+      `views {\n  view v {\n    include element.kind = ${kind}\n  }\n  dynamic view d {\n    a -[${relationship}]-> b\n    b .${relationship} a\n  }\n}\n`,
+  });
+
+  it.each([
+    ['the element kind', (m: LikeC4Mutator) => m.renameKind('element', 'old', 'fresh'), files('fresh', 'calls')],
+    ['the relationship kind', (m: LikeC4Mutator) => m.renameKind('relationship', 'calls', 'asks'), files('old', 'asks')],
+    ['an unused kind, removed,', (m: LikeC4Mutator) => m.removeKind('element', 'spare'), files('old', 'calls', '')],
+  ] as const)('a write of %s leaves the tag use as written', (_label, write, after) => {
+    const m = LikeC4Mutator.fromFiles(files('old', 'calls'));
+    write(m);
+    expect(m.serialize()).toEqual(after);
+  });
+
+  it('removeKind lists only the uses of the kind', () => {
+    const m = LikeC4Mutator.fromFiles(files('old', 'calls'));
+    expect(expectReferencedRemoval(m, () => m.removeKind('element', 'old'), 'name').references).toEqual([
+      { file: 'model.c4', line: 2, column: 7, role: 'declaration:element', cascadable: false },
+      { file: 'model.c4', line: 10, column: 28, role: 'element.kind:predicate', cascadable: false, view: 'v' },
+    ]);
+  });
+});
+
+describe('tag references in a file with a syntax error (lc4m-71 rows 11, 12)', () => {
+  const SPEC = 'specification {\n  element s\n}\nspecification {\n  tag old\n}\n';
+  const recovered = (form: string, tail = ''): Files => ({ 's.c4': SPEC, 'm.c4': `model {\n  a = s {\n    ${form}\n  }\n}\n${tail}` });
+  const at = (role: RemovalReference['role'], line: number, column: number): RemovalReference => ({ file: 'm.c4', line, column, role, cascadable: false });
+  const removeBlock = (m: LikeC4Mutator): unknown => m.removeBlock('specification', { file: 's.c4', index: 1 });
+
+  it.each([
+    ['# 1old', recovered('# 1old'), at('tags:element', 3, 5), at('syntax-diagnostic', 3, 7)],
+    ['## old', recovered('## old'), at('tags:element', 3, 6), at('syntax-diagnostic', 3, 6)],
+    ['# /* keep */ old and a stray brace', recovered('# /* keep */ old', '}\n'), at('tags:element', 3, 5), at('syntax-diagnostic', 6, 1)],
+  ])('%s is a use of the tag', (_label, files, use, diagnostic) => {
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(expectReferencedRemoval(m, () => m.removeTag('old'), 'name').references).toEqual([use]);
+    expect(expectReferencedRemoval(m, () => removeBlock(m), 'block').references).toEqual([use, diagnostic]);
+    expect(expectRejected(m, () => m.renameTag('old', 'fresh'), 'newName')).not.toBeInstanceOf(ReferencedRemovalError);
+  });
+
+  it.each([
+    ['#', [at('syntax-diagnostic', 4, 3)]],
+    ["# 'old'", [at('syntax-diagnostic', 3, 7)]],
+    ['# .old', [at('syntax-diagnostic', 3, 7), at('syntax-diagnostic', 4, 3)]],
+    ['# /* old */', [at('syntax-diagnostic', 4, 3)]],
+  ])('%s is a use of no tag', (form, diagnostics) => {
+    const files = recovered(form);
+    const m = LikeC4Mutator.fromFiles(files);
+    expect(expectReferencedRemoval(m, () => removeBlock(m), 'block').references).toEqual(diagnostics);
+    m.renameTag('old', 'fresh');
+    expect(m.serialize()).toEqual({ ...files, 's.c4': SPEC.replace('tag old', 'tag fresh') });
+    const removing = LikeC4Mutator.fromFiles(files);
+    removing.removeTag('old');
+    expect(removing.serialize()).toEqual({ ...files, 's.c4': SPEC.replace('  tag old\n', '') });
+  });
+
+  it('#1 old is a use of no tag, and its name in unrecovered text is protected as before', () => {
+    const m = LikeC4Mutator.fromFiles(recovered('#1 old'));
+    expect(expectRejected(m, () => m.renameTag('old', 'fresh'), 'name')).not.toBeInstanceOf(ReferencedRemovalError);
+    expect(expectReferencedRemoval(m, () => m.removeTag('old'), 'name').references).toEqual([at('unrecovered', 3, 8)]);
+    expect(expectReferencedRemoval(m, () => removeBlock(m), 'block').references).toEqual([
+      at('syntax-diagnostic', 3, 6), at('syntax-diagnostic', 3, 8), at('unrecovered', 3, 8), at('syntax-diagnostic', 5, 1),
+    ]);
   });
 });

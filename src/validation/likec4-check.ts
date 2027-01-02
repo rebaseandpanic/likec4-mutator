@@ -16,7 +16,7 @@
 import { DocumentValidator, GrammarUtils, URI, UriUtils, type LangiumDocument } from 'langium';
 import { withConsoleDiscarded } from '../parser/services.js';
 import type { WorkspaceProject } from '../workspace/workspace.js';
-import { buildProjectWorkspace, initializeValidationServices, VALIDATION_ROOT } from './project-workspace.js';
+import { buildProjectWorkspace, initializeValidationServices, orderLibraryIconScope, VALIDATION_ROOT } from './project-workspace.js';
 
 /** One failure of the check. */
 export interface ValidationRecord {
@@ -124,6 +124,7 @@ export async function loadFlatSources(services: ValidationServices, files: Reado
     workspace.LangiumDocuments.addDocument(document);
     return document;
   });
+  orderLibraryIconScope(workspace.IndexManager, uri => names.get(uri));
   await workspace.DocumentBuilder.build(documents, { validation: true });
   return names;
 }

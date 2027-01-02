@@ -13,11 +13,11 @@ async function open(source: string, bound: boolean, other: Record<string, string
     : LikeC4Mutator.fromFiles(files);
 }
 
-function refused(m: LikeC4Mutator, type: BlockType, index = 0) {
+function refused(m: LikeC4Mutator, type: BlockType, index = 0, source = file) {
   const before = m.serialize();
   const blocks = m.listBlocks();
   try {
-    m.removeBlock(type, { file, index });
+    m.removeBlock(type, { file: source, index });
     throw new Error('expected dependency refusal');
   } catch (error) {
     expect(error).toBeInstanceOf(ReferencedRemovalError);
@@ -321,4 +321,95 @@ it('reports the physical shared source in the selected project (row 23)', async 
   const workspace = await LikeC4Workspace.fromFiles({ rootName: 'workspace', files,
     configs: { 'app/.likec4rc': '{name:"app",include:{paths:["../shared"]}}' } });
   expect(refused(workspace.bind('app'), 'model')).toEqual([site('view-of', 1, 19, { file: 'shared/s.c4', view: 'v' })]);
+});
+
+// ----- tag uses with text between `#` and the name (lc4m-71) -----------------
+
+describe.each([false, true])('removal of a block whose tag is used with a gap, bound = %s (lc4m-71 row 13)', bound => {
+  const second = 'app/n.c4';
+  const removed = 'specification {\n  tag old\n  element idle {\n    # /* in */ old\n  }\n}\n';
+
+  it.each([['declared once', ''], ['declared again in the second block', 'tag old ']])('lists the uses outside the block in document order: %s', async (_label, again) => {
+    const source = removed
+      + `specification {\n  ${again}element service {\n    # /* kind */ old\n  }\n}\n`
+      + 'model {\n  a = service {\n    # /* element */ old\n  }\n}\n'
+      + 'views {\n  view v {\n    # /* view */ old\n    include element.tag = # /* rule */ old\n  }\n}\n'
+      + 'global {\n  style tint element.tag = # /* style */ old {\n    color red\n  }\n}\n';
+    const m = await open(source, bound, { [second]: 'model {\n  b = service {\n    #\n      old\n  }\n}\n' });
+    expect(refused(m, 'specification')).toEqual([
+      site('tags:kind-default', 9, 5), site('tags:element', 14, 5), site('tags:view', 19, 5, { view: 'v' }),
+      site('element.tag:predicate', 20, 27, { view: 'v' }),
+      site('element.tag:style-target', 24, 28, { global: { type: 'style', name: 'tint' } }),
+      site('tags:element', 3, 5, { file: second }),
+    ]);
+  });
+
+  it('removes the block when only its own kind default uses the tag', async () => {
+    const rest = 'specification {\n  element service\n}\nmodel {\n  a = service\n}\n';
+    const m = await open(removed + rest, bound);
+    expect(m.removeBlock('specification', first)).toEqual({ changedFiles: [file] });
+    expect(m.serialize()[file]).toBe(rest);
+  });
+});
+
+describe('gapped tag uses across projects (lc4m-71 row 14)', () => {
+  const other = 'other/q.c4';
+  const declarations = 'specification {\n  tag old\n}\nspecification {\n  element service\n}\n';
+
+  it('lists the use of the selected project and only the syntax error of another one', async () => {
+    const bind = async (body: string) => (await LikeC4Workspace.fromFiles({
+      rootName: 'workspace',
+      files: {
+        [file]: declarations + `model {\n  a = service${body}\n}\n`,
+        [other]: 'specification {\n  element service\n  tag old\n}\nmodel {\n  b = service {\n    # /* keep */ old\n  }\n}\n}\n',
+      },
+      configs: { ...config, 'other/.likec4rc': '{name:"other"}' },
+    })).bind('app');
+    const diagnostic = site('syntax-diagnostic', 10, 1, { file: other, project: 'other' });
+    const both = refused(await bind(' {\n    # /* keep */ old\n  }'), 'specification');
+    expect(both).toHaveLength(2);
+    expect(both).toEqual(expect.arrayContaining([site('tags:element', 9, 5), diagnostic]));
+    expect(refused(await bind(''), 'specification')).toEqual([diagnostic]);
+  });
+
+  it('lists a use in a file both projects read once, for the selected project', async () => {
+    const shared = 'shared/s.c4';
+    const workspace = await LikeC4Workspace.fromFiles({
+      rootName: 'workspace',
+      files: {
+        [file]: declarations + 'model {\n  a = service\n}\n',
+        [other]: 'specification {\n  element service\n  tag old\n}\nmodel {\n  b = service\n}\n',
+        [shared]: 'views {\n  view v {\n    # /* keep */ old\n    include *\n  }\n}\n',
+      },
+      configs: {
+        'app/.likec4rc': '{name:"app",include:{paths:["../shared"]}}',
+        'other/.likec4rc': '{name:"other",include:{paths:["../shared"]}}',
+      },
+    });
+    expect(refused(workspace.bind('app'), 'specification')).toEqual([site('tags:view', 3, 5, { file: shared, view: 'v' })]);
+  });
+});
+
+describe('a gapped tag use beside entries of other sources (lc4m-71 row 18)', () => {
+  it('keeps its place among imports, kinds and colors', async () => {
+    const source = "import brand, branded from 'p'\nspecification { element service tag hot color brand #3366ff }\n"
+      + 'specification { element service }\nmodel {\n  a = service {\n    # /* keep */ hot\n    style { color brand iconColor brand }\n  }\n}\n';
+    expect(refused(await open(source, false), 'specification')).toEqual([
+      site('import-item', 1, 8), site('declaration:element', 5, 7), site('tags:element', 6, 5),
+      site('color-reference', 7, 19), site('icon-color-reference', 7, 35),
+    ]);
+  });
+
+  it('follows the unrecovered name and the diagnostics of an earlier file', () => {
+    const m = LikeC4Mutator.fromFiles({
+      's.c4': 'specification {\n  element s\n}\nspecification {\n  tag old\n}\n',
+      'm.c4': 'model {\n  a = s {\n    #1 old\n  }\n}\n',
+      'n.c4': 'model {\n  b = s {\n    # /* keep */ old\n  }\n}\n',
+    });
+    const broken = { file: 'm.c4' };
+    expect(refused(m, 'specification', 1, 's.c4')).toEqual([
+      site('syntax-diagnostic', 3, 6, broken), site('syntax-diagnostic', 3, 8, broken), site('unrecovered', 3, 8, broken),
+      site('syntax-diagnostic', 5, 1, broken), site('tags:element', 3, 5, { file: 'n.c4' }),
+    ]);
+  });
 });

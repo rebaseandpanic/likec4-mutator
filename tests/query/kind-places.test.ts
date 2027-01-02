@@ -154,3 +154,38 @@ describe('a kind on a later hop of a step chain (row 117)', () => {
     expect(places.map((place) => JSON.stringify([place.file, place.offset, place.text, place.kindType, place.role]))).toEqual(expected);
   });
 });
+
+describe('tag references with text between # and the name (lc4m-71 row 1)', () => {
+  const SPEC = 'specification {\n  element s\n  tag old\n  tag keep\n}\n';
+  const body = (...tags: string[]): string => `model {\n${tags.map((tag, i) => `  e${i} = s {\n    ${tag}\n  }\n`).join('')}}\n`;
+  const tagPlaces = (source: string) =>
+    kindPlaces([{ file: 'm.c4', parsed: new C4Parser().parse(source) }]).filter(({ kindType }) => kindType === 'tag');
+
+  /** The uses of each source: the reference as written, its name, and the tag LikeC4 links it to. */
+  it.each([
+    [
+      'valid references',
+      body('#old # /* keep */\n      // old\n      old', '# third # /* #old */ keep'),
+      [
+        ['#old', 'old', 'old'],
+        ['# /* keep */\n      // old\n      old', 'old', 'old'],
+        ['# third', 'third', null],
+        ['# /* #old */ keep', 'keep', 'keep'],
+      ],
+    ],
+    ['a skipped character', body('# 1old'), [['# 1old', 'old', 'old']]],
+    ['a second #', body('## old'), [['# old', 'old', 'old']]],
+  ] as Array<[string, string, Array<[string, string, string | null]>]>)('lists %s by the name token, at the #', async (_label, source, uses) => {
+    const expected = uses.map(([text, name, target]) => ({ offset: source.indexOf(text), text, name, target }));
+    expect(tagPlaces(source).map(({ offset, text, name }) => ({ offset, text, name })))
+      .toEqual(expected.map(({ offset, text, name }) => ({ offset, text, name })));
+    const linked = (await linkedKindReferences({ 's.c4': SPEC, 'm.c4': source })).filter((r) => r.file === 'm.c4' && r.kindType === 'tag');
+    for (const { offset, text, target } of expected) {
+      expect(linked.filter((r) => r.offset === offset).map((r) => [r.text, r.target])).toEqual([[text, target]]);
+    }
+  });
+
+  it.each(['#', "# 'old'", '# .old', '#1 old', '# /* old */'])('does not list the lone # of %s', (form) => {
+    expect(tagPlaces(body(form))).toEqual([]);
+  });
+});

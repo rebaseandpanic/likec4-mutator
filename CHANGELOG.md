@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.28.2] - 2027-01-02
+
+### Fixed
+
+- Flat `validateModel()` selects the same first custom icon declaration as the library icon reads, including for a name shared with a built-in. It uses LikeC4's hierarchical natural source order regardless of input order. (lc4m-69, lc4m-69.1)
+- `renameTag`, `removeTag` and `removeBlock` of a specification block recognize tag references with spaces, line breaks or comments after `#`, such as `# /* keep */ hot`. Renaming preserves the text between `#` and the name. Removing a referenced tag or its specification block returns `ReferencedRemovalError` with the locations of the references. This applies to the SDK, CLI and `apply`. [Renaming and removing kinds and tags](docs/guides/specification.md#renaming-and-removing-kinds-and-tags) (lc4m-71)
+
 ## [0.28.1] - 2026-12-31
 
 ### Fixed

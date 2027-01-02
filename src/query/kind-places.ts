@@ -16,6 +16,7 @@
  * inside string and markdown values is never a reference.
  */
 import { AstUtils, type AstNode, type CstNode, type Reference } from 'langium';
+import { tagNameToken } from '../mutator/tag-list.js';
 import { getServices } from '../parser/services.js';
 import type { ParsedDocument } from '../parser/types.js';
 import { isUnmodelledPlace } from './reference-catalogue.js';
@@ -76,10 +77,12 @@ export interface KindPlace {
   offset: number;
   /** End offset of the name as written */
   end: number;
-  /** The name as written (`#t` for a tag) */
+  /** The reference as written; for a tag, from its `#` to the end of its name, with any spaces, line breaks and comments between them */
   text: string;
-  /** The kind or tag name: the written text without `#` */
+  /** The kind or tag name; for a tag, the text of its name token */
   name: string;
+  /** Offset where the name itself starts: for a tag, its name token; for a kind, `offset` */
+  nameOffset: number;
   kindType: KindPlaceType;
   role: KindPlaceRole;
   /** Written in a negated form: `!=`, `!==`, `is not`, or inside a `not (…)` condition */
@@ -147,7 +150,8 @@ const EXPRESSION_CONTEXTS: Readonly<Record<string, KindExpressionContext>> = {
 
 /**
  * The FR-002 places of `documents`, per file in source order, files in the
- * order given.
+ * order given.  A `#` the parser kept without a name token names no tag and
+ * is not listed.
  *
  * @throws {Error} (internal) for a kind or tag reference at a place the classification does not know
  */
@@ -163,11 +167,13 @@ export function kindPlaces(documents: Iterable<{ file: string; parsed: ParsedDoc
         if (!kindType) continue;
         const written = (info.reference as Reference & { $refNode?: CstNode }).$refNode;
         if (!written) continue;
+        const nameToken = kindType === 'tag' ? tagNameToken(written) : written;
+        if (!nameToken) continue;
         const text = written.text;
         const occurrence = kindType === 'relationship' ? views.stepReference(node as unknown as ViewAstNode) : undefined;
         if (occurrence?.role === 'connector:step') {
           found.push({ file, offset: occurrence.range.offset, end: occurrence.range.end, text, name: text,
-            kindType, role: occurrence.role, negated: false, constructOffset: occurrence.segment.offset });
+            nameOffset: occurrence.range.offset, kindType, role: occurrence.role, negated: false, constructOffset: occurrence.segment.offset });
           continue;
         }
         if (underUnmodelledPlace(node)) continue;
@@ -177,7 +183,8 @@ export function kindPlaces(documents: Iterable<{ file: string; parsed: ParsedDoc
           offset: written.offset,
           end: written.end,
           text,
-          name: text.startsWith('#') ? text.slice(1) : text,
+          name: nameToken.text,
+          nameOffset: nameToken.offset,
           kindType,
           role,
           negated: isNegated(node),

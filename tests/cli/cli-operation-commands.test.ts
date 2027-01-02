@@ -4416,3 +4416,56 @@ describe('lc4m-59 R076: SDK, apply and the operation command agree on addressed 
     expect(command.files).toEqual(all);
   });
 });
+
+describe('tag commands and apply on a use with text between # and the name (lc4m-71 rows 15, 16)', () => {
+  const coordinates = (stderr: string): string[] => stderr.match(/[\w./-]+\.c4:\d+:\d+/g) ?? [];
+  const input = (name: string): Record<string, string> => ({
+    's.c4': `specification {\n  element s\n  tag ${name}\n}\n`,
+    'm.c4': `model {\n  a = s {\n    # /* keep old */ ${name}\n  }\n}\n`,
+  });
+  const recovered: Record<string, string> = { ...input('old'), 'm.c4': 'model {\n  a = s {\n    ## old\n  }\n}\n' };
+  const shared: Record<string, string> = {
+    'app/likec4.config.json': '{"name":"app","include":{"paths":["../shared"]}}',
+    'app/m.c4': 'specification {\n  element s\n  tag old\n}\nmodel {\n  a = s\n}\n',
+    'shared/s.c4': 'views {\n  view v {\n    # /* keep */ old\n    include *\n  }\n}\n',
+  };
+  const rename = {
+    write: { command: 'rename-tag', flags: ['--name', 'old', '--new-name', 'fresh'] },
+    mutation: { op: 'renameTag', name: 'old', newName: 'fresh' },
+  };
+  const removal = { write: { command: 'remove-tag', flags: ['--name', 'old'] }, mutation: { op: 'removeTag', name: 'old' } };
+
+  it('renames the use and keeps the text before its name', async () => {
+    for (const write of [rename.write, { mutations: [rename.mutation] }]) {
+      const result = await runDeploymentWrite(input('old'), write);
+      expect([result.code, result.stderr, result.files]).toEqual([0, '', input('fresh')]);
+    }
+  });
+
+  it.each([
+    ['remove-tag on --name, at the #', input('old'), removal, '--name', 'name', ['m.c4:3:5'], []],
+    ['rename-tag on --new-name for a shared file', shared, rename, '--new-name', 'newName', undefined, ['--project', 'app']],
+    ['rename-tag on --new-name for a file with a syntax error', recovered, rename, '--new-name', 'newName', undefined, []],
+    ['remove-tag on --name for a recovered use, at the second #', recovered, removal, '--name', 'name', ['m.c4:3:6'], []],
+  ] as Array<[string, Record<string, string>, typeof rename | typeof removal, string, string, string[] | undefined, string[]]>)(
+    'refuses %s', async (_label, files, operation, flag, field, places, options) => {
+      const command = await runDeploymentWrite(files, { ...operation.write, output: 'existing' }, options);
+      const batch = await runDeploymentWrite(files, { mutations: [operation.mutation], output: 'existing' }, options);
+      expect(command.stderr).toContain(`${flag}:`);
+      expect(batch.stderr).toContain(`mutations[0].${field}:`);
+      for (const result of [command, batch]) {
+        expect([result.code, result.stdout, result.files, result.output]).toEqual([1, '', files, { 'sentinel.txt': 'keep' }]);
+        if (places) expect(coordinates(result.stderr)).toEqual(places);
+      }
+    });
+
+  it('a removal after a rename in one batch sees the renamed use, and nothing is published', async () => {
+    const files = input('old');
+    const result = await runDeploymentWrite(files, {
+      mutations: [{ op: 'renameTag', name: 'old', newName: 'new' }, { op: 'removeTag', name: 'new' }], output: 'new',
+    });
+    expect([result.code, result.stdout, result.files, result.output]).toEqual([1, '', files, undefined]);
+    expect(result.stderr).toContain('mutations[1].name:');
+    expect(coordinates(result.stderr)).toEqual(['m.c4:3:5']);
+  });
+});

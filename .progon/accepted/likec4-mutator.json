@@ -118229,6 +118229,50 @@
       "run": "likec4-mutator-mutation-20261205-162101-712c"
     },
     {
+      "date": "2027-01-02T07:02:21Z",
+      "digest": "sha256:bb8dd5bcb3a3f289472efbd652f6bd4096192f3af71e41b651620426bafbaa88",
+      "fingerprint": {
+        "file": "src/query/kind-places.ts",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4a67098c4f6bed4e55309485c5e9bcf69749d850756e12eb99545845700c0c0d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "kindType === 'tag'",
+          "gaps": [],
+          "mutator": "ConditionalExpression",
+          "position": {
+            "end": 45,
+            "line": 169,
+            "start": 27
+          },
+          "replacement": "true",
+          "scope": null,
+          "tree": "src/query/kind-places.ts"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/query/kind-places.ts",
+          "repo": ".."
+        },
+        "tool": "stryker-js",
+        "workdir": "."
+      },
+      "id": "rbb8dd5bcb3a3f289472efbd652f6bd4096192f3af71e41b651620426bafbaa88",
+      "readable": {
+        "file": "src/query/kind-places.ts",
+        "line": 170,
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "source": "kindType === 'tag'"
+      },
+      "reason": "Equivalent: every kind reference in the LikeC4 grammar is one Id token without a hash, and the parser assigns no reference that consumed no token, so tagNameToken returns a leaf with the same text and offset as the reference itself.",
+      "run": "likec4-mutator-mutation-20270102-052813-99d4"
+    },
+    {
       "date": "2026-12-08T21:18:22Z",
       "digest": "sha256:bdff7ef93d2f9c8dbe167a1e0f7241fa02b6f9d6e1305bcaf091de631931b309",
       "fingerprint": {
